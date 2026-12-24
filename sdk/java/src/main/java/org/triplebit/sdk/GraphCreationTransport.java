@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URLEncoder;
 import java.net.StandardProtocolFamily;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -54,16 +55,28 @@ final class GraphCreationTransport {
             "404:not_found", "411:length_required", "413:request_too_large",
             "415:content_type", "503:busy", "503:audit_unavailable", "504:timeout");
 
+    private static final Set<String> GUARDED_REJECTIONS = Set.of(
+            "400:write_request_id","400:write_catalog_version","400:guarded_write_target",
+            "400:guarded_write_parameters","400:shacl_parameters","400:encoding",
+            "400:invalid_sparql","400:truncated","401:unauthenticated","403:forbidden",
+            "403:host","403:origin","403:read_only","404:not_found","411:length_required",
+            "413:request_too_large","415:content_type","503:busy","503:audit_unavailable",
+            "504:timeout","504:write_admission_timeout");
+    private record Guard(String id, String version, String dataGraph, String shapesGraph) {}
     private enum Mode {
-        CREATE("/v1/data"), APPEND("/v1/append-graph");
+        CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql");
         final String path;
         Mode(String path) { this.path = path; }
-        ServiceException unknown(int status, String cause) {
-            return this == CREATE ? new GraphCreationOutcomeUnknownException(status, cause)
-                    : new GraphAppendOutcomeUnknownException(status, cause);
+        IOException unknown(int status, String cause, Guard guard) {
+            return switch (this) {
+                case CREATE -> new GraphCreationOutcomeUnknownException(status, cause);
+                case APPEND -> new GraphAppendOutcomeUnknownException(status, cause);
+                case GUARDED -> new WriteOutcomeUnknownException(guard.id(),
+                        new ServiceException(status, cause, "Guarded recorded write outcome unknown"));
+            };
         }
     }
-    private record Reply(String location, BigInteger inserted) {}
+    private record Reply(String location, BigInteger inserted, GuardedWriteResult guarded) {}
 
     private GraphCreationTransport() {}
 
@@ -125,15 +138,22 @@ final class GraphCreationTransport {
 
     static String create(int port, Duration timeout, String token, String media, byte[] body)
             throws IOException, InterruptedException {
-        return exchange(port, timeout, token, media, body, Mode.CREATE).location();
+        return exchange(port, timeout, token, media, body, Mode.CREATE, null).location();
     }
 
     static BigInteger append(int port, Duration timeout, String token, byte[] body)
             throws IOException, InterruptedException {
-        return exchange(port, timeout, token, "application/n-triples", body, Mode.APPEND).inserted();
+        return exchange(port, timeout, token, "application/n-triples", body, Mode.APPEND, null).inserted();
     }
 
-    private static Reply exchange(int port, Duration timeout, String token, String media, byte[] body, Mode mode)
+    static GuardedWriteResult guarded(int port, Duration timeout, String token, byte[] body, String id,
+                                     String version, String dataGraph, String shapesGraph)
+            throws IOException, InterruptedException {
+        return exchange(port, timeout, token, "application/sparql-update; charset=utf-8", body, Mode.GUARDED,
+                new Guard(id, version, dataGraph, shapesGraph)).guarded();
+    }
+
+    private static Reply exchange(int port, Duration timeout, String token, String media, byte[] body, Mode mode, Guard guard)
             throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Graph write not started");
         long nanos;
@@ -145,26 +165,34 @@ final class GraphCreationTransport {
         // redirect, reconnect, authentication negotiation, or JVM retry.
         try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
             channel.configureBlocking(false);
-            exchange = new Exchange(channel, selector, nanos, mode);
+            exchange = new Exchange(channel, selector, nanos, mode, guard);
             var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
             if (!channel.connect(address)) {
                 while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
             }
-            String headers = "POST " + mode.path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+            String path = mode.path;
+            String guardedHeaders = "";
+            if (guard != null) {
+                path += "?data=" + URLEncoder.encode(guard.dataGraph(), StandardCharsets.UTF_8)
+                        + "&shapes=" + URLEncoder.encode(guard.shapesGraph(), StandardCharsets.UTF_8);
+                guardedHeaders = "X-TripleBit-Write-ID: " + guard.id() + "\r\nX-TripleBit-Write-Expect-Version: "
+                        + guard.version() + "\r\nAccept: application/json\r\n";
+            }
+            String headers = "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
                     + "\r\nContent-Type: " + media + "\r\nContent-Length: " + body.length
-                    + "\r\nConnection: close\r\n"
+                    + "\r\nConnection: close\r\n" + guardedHeaders
                     + (token == null ? "" : "Authorization: Bearer " + token + "\r\n") + "\r\n";
             exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
             exchange.send(ByteBuffer.wrap(body));
             return exchange.response();
-        } catch (ServiceException known) {
+        } catch (ServiceException | WriteOutcomeUnknownException known) {
             throw known;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw mode.unknown(exchange == null ? 0 : exchange.status, "interrupted");
+            throw mode.unknown(exchange == null ? 0 : exchange.status, "interrupted", guard);
         } catch (IOException failed) {
             throw mode.unknown(exchange == null ? 0 : exchange.status,
-                    exchange != null && exchange.expired() ? "timeout" : "transport_error");
+                    exchange != null && exchange.expired() ? "timeout" : "transport_error", guard);
         }
     }
 
@@ -174,16 +202,18 @@ final class GraphCreationTransport {
         private final SelectionKey key;
         private final long budget;
         private final Mode mode;
+        private final Guard guard;
         private final long start = System.nanoTime();
         private final ByteBuffer input = ByteBuffer.allocate(4096);
         private int headerBytes = 0;
         private int status = 0;
 
-        Exchange(SocketChannel channel, Selector selector, long budget, Mode mode) throws IOException {
+        Exchange(SocketChannel channel, Selector selector, long budget, Mode mode, Guard guard) throws IOException {
             this.channel = channel;
             this.selector = selector;
             this.budget = budget;
             this.mode = mode;
+            this.guard = guard;
             key = channel.register(selector, 0);
             input.limit(0);
         }
@@ -284,12 +314,12 @@ final class GraphCreationTransport {
                 if (!"0".equals(length) || location == null || !IRI.matcher(location).matches()
                         || input.hasRemaining()) throw unknown("response_format");
                 // Content-Length frames the response. Never use this socket again.
-                return new Reply(location, null);
+                return new Reply(location, null, null);
             }
-            if (status < 400 && !(mode == Mode.APPEND && status == 200)) throw unknown("unexpected_status");
+            if (status < 400 && !((mode == Mode.APPEND || mode == Mode.GUARDED) && status == 200)) throw unknown("unexpected_status");
             String media = only(headers, "content-type");
             if (headers.containsKey("location") || length == null || !length.matches("[0-9]{1,10}")
-                    || Long.parseLong(length) > MAX_ERROR || media == null
+                    || Long.parseLong(length) > (mode == Mode.GUARDED && status == 200 ? 8 * 1024 * 1024 : MAX_ERROR) || media == null
                     || !"application/json".equalsIgnoreCase(media.split(";", 2)[0].trim()))
                 throw unknown("response_format");
             byte[] error = new byte[Integer.parseInt(length)];
@@ -302,7 +332,16 @@ final class GraphCreationTransport {
                             || !node.path("inserted").isIntegralNumber()) throw unknown("response_format");
                     BigInteger count = node.get("inserted").bigIntegerValue();
                     if (count.signum() < 0 || count.bitLength() > 64) throw unknown("response_format");
-                    return new Reply(null, count);
+                    return new Reply(null, count, null);
+                } catch (IOException | RuntimeException invalid) {
+                    throw unknown("response_format");
+                }
+            }
+            if (mode == Mode.GUARDED && status == 200) {
+                try {
+                    utf8(error); // strict UTF-8, not a guessed JSON encoding
+                    return new Reply(null, null, Results.guardedWriteResult(error, guard.id(), guard.version(),
+                            "DEFAULT".equals(guard.dataGraph()) ? null : guard.dataGraph(), guard.shapesGraph()));
                 } catch (IOException | RuntimeException invalid) {
                     throw unknown("response_format");
                 }
@@ -322,6 +361,13 @@ final class GraphCreationTransport {
             } catch (IOException | RuntimeException invalid) {
                 throw unknown("response_format");
             }
+            if (mode == Mode.GUARDED) {
+                if (GUARDED_REJECTIONS.contains(status + ":" + code)
+                        && (outcome == null || "not_committed".equals(outcome))
+                        || status == 409 && "stale_write_catalog".equals(code) && "not_committed".equals(outcome))
+                    throw new ServiceException(status, code, "Guarded recorded attempt rejected by the service", true);
+                throw unknown(Set.of("guarded_write_timeout","guarded_write_unknown").contains(code) ? code : "unconfirmed_rejection");
+            }
             if (mode == Mode.APPEND) {
                 if (APPEND_REJECTIONS.contains(status + ":" + code)
                         && (outcome == null || "not_committed".equals(outcome)))
@@ -338,8 +384,8 @@ final class GraphCreationTransport {
             throw unknown(status >= 500 ? "server_error" : "unconfirmed_rejection");
         }
 
-        ServiceException unknown(String cause) {
-            return mode.unknown(status, cause);
+        IOException unknown(String cause) {
+            return mode.unknown(status, cause, guard);
         }
     }
 }

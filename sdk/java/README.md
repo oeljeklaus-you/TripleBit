@@ -383,6 +383,38 @@ policy or add automatic retries.
 
 
 
+### Guarded recorded updates (Linux)
+
+Enable the service's separate
+[`--dataset-guarded-write-address-space-mib`](../../docs/http.md#opt-in-guarded-recorded-updates-linux)
+option with a write credential. The original version, both graph
+selectors, exact update and unique ID must be retained before dispatch.
+
+```java
+try {
+    GuardedWriteResult result = client.updateRecordedValidatedAt(
+        update, id, originalVersion, "DEFAULT", "urn:rules");
+    if (result instanceof GuardedWriteCommitted committed) {
+        System.out.println(committed.receipt().committedVersion());
+    } else if (result instanceof GuardedWriteRejection rejected) {
+        System.out.println(rejected.report().results());  // no commit receipt
+    }
+} catch (WriteOutcomeUnknownException e) {
+    var receipt = client.writeReceipt(e.requestId());
+    // Empty is not proof of non-commit. Preserve the original parameters.
+}
+```
+
+The sealed result distinguishes committed receipts from SHACL rejections;
+counts are exact `BigInteger` values. Unlike the ordinary recorded
+`HttpClient` method, this guarded method uses one direct numeric-loopback
+socket and one POST, bypassing JVM proxy/redirect/retry properties. An
+interruption after dispatch, malformed reply, timeout or unverified
+failure is an unknown outcome, not a confirmed rejected write. A
+`ServiceException` describes an allowed prepublication refusal of this
+attempt only. The client does not automatically retry or grant write
+authority to an operator preview credential.
+
 To monitor aggregate receipt capacity without write access, use a named
 `receipt_monitor` credential with the authenticated loopback service:
 

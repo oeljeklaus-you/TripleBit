@@ -80,6 +80,63 @@ def ranked_evidence(binary, work, classpath, sdk):
             raise RuntimeError("the refreshed Java evidence read changed the catalog")
 
 
+def guarded_writes(binary, work, classpath, sdk, policy, tokens):
+    import fcntl
+    from unittest.mock import patch
+    from triplebit_http.server import Handler
+    if not sys.platform.startswith("linux"):
+        return
+    dataset = work / "java-guarded-db"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=b"""INSERT DATA {
+      <urn:focus> <urn:p> <urn:old> .
+      GRAPH <urn:rules> { <urn:r> <http://www.w3.org/ns/shacl#targetNode> <urn:focus> ;
+        <http://www.w3.org/ns/shacl#path> <urn:p> ; <http://www.w3.org/ns/shacl#minCount> 1 }
+    }""", check=True)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   dataset_guarded_write_address_space_mib=128, auth_policy=policy)
+    def usage():
+        return json.loads(subprocess.check_output([binary, "dataset-write-receipts", dataset], timeout=15))
+    def check(url, mode, version):
+        subprocess.run(["java", "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", classpath,
+                        str(sdk / "src/test/fixtures/InstalledGuardedWrite.java"), url, mode, version],
+                       env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"], "TB_SYNTHETIC_WRITE": tokens["write"]},
+                       check=True, timeout=60)
+    with serving(binary, dataset, True, **profile, timeout_ms=5000) as url:
+        check(url, "live", usage()["version"])
+        before = usage()
+        assert before["used"] == 1
+        original = Handler.reply
+        replies = []
+        def drop_reply(handler, status, media, length, **kwargs):
+            if status == 200 and handler.headers.get("X-TripleBit-Write-ID") == "b" * 32:
+                replies.append(status)
+                handler.close_connection = True
+                try:
+                    handler.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                return
+            return original(handler, status, media, length, **kwargs)
+        with patch.object(Handler, "reply", drop_reply):
+            check(url, "lost", before["version"])
+        assert replies == [200]
+        committed = usage()
+        assert committed["used"] == 2 and committed["version"] != before["version"]
+    with serving(binary, dataset, True, **profile, timeout_ms=5000) as url:
+        check(url, "recover", before["version"])
+        assert usage() == committed
+    with serving(binary, dataset, True, **profile, timeout_ms=600) as url:
+        with (dataset / "READERS").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            check(url, "timeout", committed["version"])
+    assert usage() == committed
+    data = subprocess.check_output([binary, "dataset-export", dataset, "nquads"], timeout=15).decode()
+    assert data.count("<urn:focus> <urn:p> <urn:lost> .") == 1
+    assert data.count("<urn:focus> <urn:p> <urn:new> .") == 1
+    print("Packaged Java guarded writer: actual atomic receipt, known rejection and unknown lost reply; JVM automatic retry setting cannot duplicate writes")
+
+
 def recorded_writes(binary, work, classpath, sdk, policy, tokens):
     dataset = work / "java-receipts-db"
     subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
@@ -882,6 +939,7 @@ def run(binary):
         export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
+        guarded_writes(binary, work, package_classpath, sdk, policy, tokens)
         bound_graph_append(binary, work, package_classpath, sdk)
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)

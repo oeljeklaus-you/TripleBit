@@ -303,6 +303,27 @@ public final class TripleBitClient {
         sendRecordedUpdate(sparql, requestId, expectedVersion);
     }
 
+    /** Submit exactly one guarded recorded update. Retain the original ID, body, version and scopes. */
+    public GuardedWriteResult updateRecordedValidatedAt(String sparql, String requestId, String expectedVersion,
+                                                        String dataGraph, String shapesGraph)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Guarded recorded write requires a write credential");
+        validateReceiptTarget(requestId);
+        checkedGraphVersion(expectedVersion);
+        if ((!"DEFAULT".equals(dataGraph) && !CheckpointPlan.validGraph(dataGraph))
+                || !CheckpointPlan.validGraph(shapesGraph) || Objects.equals(dataGraph, shapesGraph))
+            throw new IllegalArgumentException("Expected distinct data and named shapes graphs");
+        if (sparql == null || sparql.isBlank() || sparql.length() > 1024 * 1024
+                || !StandardCharsets.UTF_8.newEncoder().canEncode(sparql))
+            throw new IllegalArgumentException("Expected a nonempty valid UTF-8 update of at most 1 MiB");
+        byte[] body = sparql.getBytes(StandardCharsets.UTF_8);
+        if (body.length > 1024 * 1024) throw new IllegalArgumentException("Guarded update exceeds 1 MiB");
+        // Use a single direct numeric-loopback socket, not HttpClient's
+        // JVM-configurable retry behavior for non-idempotent POST requests.
+        return GraphCreationTransport.guarded(base.getPort(), timeout, token, body, requestId,
+                expectedVersion, dataGraph, shapesGraph);
+    }
+
     private void sendRecordedUpdate(String sparql, String requestId, String expectedVersion)
             throws IOException, InterruptedException {
         validateReceiptTarget(requestId);

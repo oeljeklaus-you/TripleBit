@@ -257,6 +257,30 @@ final class Results {
         return new GraphCatalogPage(version, graphs, continuation);
     }
 
+    static GuardedWriteResult guardedWriteResult(byte[] body, String id, String version,
+                                                   String dataGraph, String shapesGraph) throws ServiceException {
+        var invalid = invalid("Invalid guarded recorded write result");
+        JsonNode root;
+        try { root = ERROR_JSON.readTree(body); }
+        catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || !id.equals(root.path("request_id").textValue())) throw invalid;
+        if ("rejected".equals(root.path("status").textValue())) {
+            if (root.size() != 7 || !version.equals(root.path("version").textValue())
+                    || !root.path("shacl_conforms").isBoolean() || root.path("shacl_conforms").booleanValue()
+                    || !(dataGraph == null ? root.path("data_graph").isNull() : dataGraph.equals(root.path("data_graph").textValue()))
+                    || !shapesGraph.equals(root.path("shapes_graph").textValue()) || !root.path("results").isArray()) throw invalid;
+            var report = JSON.createObjectNode().put("conforms", false).put("version", version);
+            report.set("data_graph", root.get("data_graph"));
+            report.set("shapes_graph", root.get("shapes_graph"));
+            report.set("results", root.get("results"));
+            try {
+                return new GuardedWriteRejection(id, shaclReport(JSON.writeValueAsBytes(report), dataGraph, shapesGraph, version));
+            } catch (IOException | IllegalArgumentException cause) { throw invalid; }
+        }
+        if (root.size() != 6 || !version.equals(root.path("previous_version").textValue())) throw invalid;
+        return new GuardedWriteCommitted(writeReceipt(body, id));
+    }
+
     static UpdatePreviewResult updatePreview(byte[] body, String version, String dataGraph, String shapesGraph)
             throws ServiceException {
         var invalid = invalid("Invalid update preview response");

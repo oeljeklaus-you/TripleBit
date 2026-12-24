@@ -1100,6 +1100,9 @@ result raises `WriteOutcomeUnknown` with the original ID.
 Node.js and TypeScript clients can use the equivalent
 [`updateRecordedValidatedAt`](../sdk/javascript/README.md#guarded-recorded-writes-linux)
 method with a discriminated immutable result and exact bigint counters.
+Java clients can use the sealed
+[`updateRecordedValidatedAt`](../sdk/java/README.md#guarded-recorded-updates-linux)
+result with a direct, non-retrying socket transport.
 
 All guarded POST responses are non-cacheable. The published native receipt
 uses the existing format, including recovery after lost output and
