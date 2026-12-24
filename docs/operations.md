@@ -696,8 +696,9 @@ resuming admission. If a rotation response is lost, inspect the verified
 status instead of retrying an uncertain mutation with a new version.
 The [million-quad rehearsal](benchmarks/p3-receipt-rotation-1m.md) and
 [repeat after index read-ahead](benchmarks/p3-receipt-rotation-buffer.md)
+and the [four-cycle rehearsal](benchmarks/p3-receipt-rotation-multicycle.md)
 illustrate why the complete operation needs a measured window, but
-neither provides a production outage bound.
+none provides a production outage bound.
 
 Small cold generations increase lookup cost because every referenced manifest
 is verified even when the requested ID is absent. An explicit compaction
