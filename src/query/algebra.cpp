@@ -1523,6 +1523,18 @@ private:
         const auto phase = optional ? Phase::Optional : Phase::Join;
         auto work = clock_.measure(phase);
         const bool flat = optional && plain_triples(*step.group);
+        // A UNION made solely of independent, unfiltered nonempty BGPs can
+        // inherit the left binding for its branch-specific indexed probes.
+        // Keep the ordinary OPTIONAL fallback for zero compatible results.
+        // Arbitrary branch algebra/filter/correlation must remain isolated.
+        const bool union_seed = optional && source.graph.on_disk() && !source.correlation &&
+            !step.group->has_anonymous && step.group->filters.empty() && step.group->steps.size() == 1 &&
+            step.group->steps.front().kind == Query::Step::Kind::Union &&
+            std::all_of(step.group->steps.front().branches.begin(), step.group->steps.front().branches.end(),
+                [](const auto& branch) {
+                    return !branch->has_anonymous && branch->filters.empty() &&
+                           !branch->steps.empty() && plain_triples(*branch);
+                });
         // A single unfiltered plain triple is seeded with the entire left
         // binding; scan() only adds compatible terms, and group() does not
         // project any of them away. Reuse that completed row rather than
@@ -1533,7 +1545,7 @@ private:
             !step.group->has_anonymous && step.group->filters.empty() && step.group->steps.size() == 1;
         bool matched = false;
         Binding empty(memory_);
-        const auto& seed = flat ? row : empty;
+        const auto& seed = (flat || union_seed) ? row : empty;
         if (group(source, *step.group, seed, [&](const Binding& right) {
             auto match = clock_.measure(phase);
             if (reuse_seeded) {

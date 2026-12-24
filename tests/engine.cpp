@@ -728,6 +728,20 @@ void union_and_offset() {
         "{ ?s <urn:p> ?x } UNION { ?s <urn:q> ?x } }"), [](const auto&) {});
     require(seeded.algebra.scans.rows == 3 && seeded.algebra.union_branches == 4 &&
         seeded.algebra.union_rows == 3, "disk UNION skips incompatible index rows");
+    const auto optional_union = parse("SELECT ?s ?tag ?q { ?s <urn:p> ?x OPTIONAL { "
+        "{ ?s <urn:tag> ?tag } UNION { ?s <urn:q> ?q } } }");
+    const Rows optional_expected{{"<urn:a>", "", "<urn:z>"}, {"<urn:a>", "<urn:ok>", ""},
+        {"<urn:b>", "", ""}};
+    require(run(eager, optional_union)==optional_expected && run(larger_disk, optional_union)==optional_expected,
+        "OPTIONAL UNION preserves unmatched and branch-local unbound columns");
+    const auto optional_probe = larger_disk.profile(optional_union, [](const auto&) {});
+    require(optional_probe.algebra.scans.rows==4 && optional_probe.algebra.optional_matches==2 &&
+        optional_probe.algebra.optional_fallbacks==1, "OPTIONAL UNION avoids incompatible branch scans");
+    const auto filtered_optional = parse("SELECT ?s ?tag { ?s <urn:p> ?x OPTIONAL { "
+        "{ ?s <urn:tag> ?tag FILTER(BOUND(?x)) } UNION { ?s <urn:missing> ?tag } } }");
+    const Rows filtered_empty{{"<urn:a>", ""}, {"<urn:b>", ""}};
+    require(run(eager, filtered_optional)==filtered_empty && run(larger_disk, filtered_optional)==filtered_empty,
+        "OPTIONAL UNION filtered branch retains its independent scope");
     for (const auto& store : {eager, larger_disk}) {
         require(!store.ask(parse("ASK { <urn:a> <urn:tag> ?outer "
                                  "{ FILTER(BOUND(?outer)) } UNION { <urn:missing> <urn:p> ?x } }")),
