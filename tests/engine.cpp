@@ -6,6 +6,7 @@
 #include "storage/replay_term_cache.hpp"
 #include "storage/wal_dictionary.hpp"
 #include "storage/wal_changes.hpp"
+#include "cli/export_file.hpp"
 
 #include "query/parallel/query_workers.hpp"
 
@@ -3334,6 +3335,66 @@ void sequential_disk_export_pins_catalog() {
     }, "reject stale sequential export pin");
     require(!visited, "stale pin invokes no graph consumer");
     std::cout << "Sequential disk graph visitor retains the old WAL while checkpoint advances HEAD\n";
+}
+
+void sequential_disk_export_cancel_after_staging() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "sequential-cancel";
+    const auto destination = temp.path / "previous.nq";
+    Dataset initial(build("<urn:s> <urn:p> <urn:default> ."));
+    initial.add_graph("<urn:empty>", Store{});
+    initial.add_graph("<urn:named>", build("<urn:s> <urn:p> <urn:old> ."));
+    DatasetStore::create(root, initial);
+    write(destination, "previous export\n");
+    const auto pinned = DatasetStore::committed_version(root);
+    const auto destination_text = destination.string();
+    const auto select = parse("SELECT ?s ?p ?o { ?s ?p ?o }");
+    std::stop_source cancel;
+    unsigned visited = 0;
+    bool emitted = false, held_pin = false;
+    require_error([&] {
+        triplebit::detail::write_export(root, destination_text, [&](std::ostream& out) {
+            DatasetStore::visit_versioned_disk_graphs(root, 1024 * 1024, pinned,
+                [&](std::string_view name, const Store& graph) {
+                    ++visited;
+                    require(name.empty(), "only the first graph should emit before cancellation");
+                    graph.select(select, [&](const Store::Row& row) {
+                        out << row[0] << ' ' << row[1] << ' ' << row[2] << " .\n";
+                    });
+                    out.flush();
+                    require(bool(out), "first graph flushed into private export stage");
+                    for (const auto& file : std::filesystem::directory_iterator(temp.path)) {
+                        if (file.path().filename().string().starts_with(".triplebit-export-")) {
+                            require(read(file.path() / "rdf") == "<urn:s> <urn:p> <urn:default> .\n",
+                                    "staged output contains the first graph");
+                            emitted = true;
+                        }
+                    }
+                    require(emitted && read(destination) == "previous export\n", "preserve previous file before rename");
+                    auto tx = DatasetStore::begin(root);
+                    std::istringstream input("<urn:s> <urn:p> <urn:new> .");
+                    tx.apply("<urn:named>", input, Store::Edit::Insert);
+                    tx.commit();
+                    require(DatasetStore::checkpoint(root) > 0, "retire previous components under an active visitor");
+                    held_pin = vacuum_busy(root);
+                    require(held_pin, "visitor pin prevents reclamation while output is staged");
+                    cancel.request_stop();
+                }, cancel.get_token());
+        }, cancel.get_token());
+    }, "cancel sequential export after first graph and before rename");
+    require(visited == 1 && emitted && held_pin && cancel.stop_requested() &&
+            read(destination) == "previous export\n", "late cancellation leaves old destination and no later graph");
+    for (const auto& file : std::filesystem::directory_iterator(temp.path))
+        require(!file.path().filename().string().starts_with(".triplebit-export-"), "cancel removes export stage");
+    require(DatasetStore::vacuum(root) > 0 &&
+            DatasetStore::open_graph(root, "<urn:named>").ask(parse("ASK { <urn:s> <urn:p> <urn:old> }")) &&
+            DatasetStore::open_graph(root, "<urn:named>").ask(parse("ASK { <urn:s> <urn:p> <urn:new> }")) &&
+            DatasetStore::committed_version(root) != pinned,
+            "cancel releases pin; vacuum reclaims obsolete components and preserves current data");
+    std::cout << "Sequential export cancellation after staging preserves prior destination and releases reader pin\n";
 }
 
 void managed_dataset_backup_restore() {
@@ -8563,6 +8624,7 @@ int main(int argc, char** argv) {
         managed_wal_only_compaction();
         managed_dataset_vacuum();
         sequential_disk_export_pins_catalog();
+        sequential_disk_export_cancel_after_staging();
         managed_dataset_backup_restore();
         snapshot_versions();
         canonical_identity_and_backup();
