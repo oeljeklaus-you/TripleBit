@@ -5,6 +5,7 @@
 #include "storage/recovery_test.hpp"
 #include "storage/replay_term_cache.hpp"
 #include "storage/wal_dictionary.hpp"
+#include "storage/wal_changes.hpp"
 
 #include "query/parallel/query_workers.hpp"
 
@@ -6089,6 +6090,49 @@ void spilled_wal_term_index() {
             "checkpoint preserves dictionary order and every triple after index spill");
 }
 
+void spilled_wal_changes_exact_tags() {
+    using triplebit::detail::WalChanges;
+    using Key = triplebit::detail::Triple;
+    WalChanges changes;
+    std::map<Key, bool> expected;
+    const auto put = [&](const Key& key, bool tag) {
+        const auto at = expected.find(key);
+        const auto prior = changes.set(key, tag);
+        require(at == expected.end() ? !prior : prior && *prior == at->second,
+                "spilled WAL mutation prior tag");
+        expected[key] = tag;
+    };
+    const auto verify = [](const WalChanges& source, const std::map<Key,bool>& expected) {
+        require(source.size() == expected.size(), "spilled WAL mutation size");
+        auto scan = source.lower_bound({});
+        Key key{};
+        bool tag = false;
+        for (const auto& [want, present] : expected) {
+            require(scan.next(key, tag) && key == want && tag == present &&
+                    source.find(want) == std::optional<bool>(present), "exact spilled WAL key and tag");
+        }
+        require(!scan.next(key, tag), "no duplicate spilled WAL tags");
+        require(!source.find({99999, 99999, 99999}), "missing spilled WAL key remains absent");
+    };
+    for (unsigned i = 0; i < 2048; ++i) {
+        const auto v = (i * 137U) % 2048;
+        put({v+1, v%7+1, v%31+1}, i%2 == 0);
+    }
+    verify(changes, expected);
+    const auto pinned = changes;
+    const auto original = expected;
+    // Alternate existing tags, cause further splits and scratch tree growth,
+    // and verify the copy's direct scratch reads are unaffected.
+    auto reader = std::async(std::launch::async, [&] { verify(pinned, original); });
+    for (unsigned i = 0; i < 4096; ++i) {
+        const auto v = (i * 353U) % 4096;
+        put({v+1, v%7+1, v%31+1}, i%3 != 0);
+    }
+    reader.get();
+    verify(pinned, original);
+    verify(changes, expected);
+}
+
 void spilled_triple_overlay() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -8422,6 +8466,7 @@ int main(int argc, char** argv) {
         spilled_wal_terms();
         fork_spilled_wal_dictionary();
         spilled_wal_term_index();
+        spilled_wal_changes_exact_tags();
         spilled_triple_overlay();
         bounded_checkpoints();
         neighbor_reads_pin_the_committed_dataset();
