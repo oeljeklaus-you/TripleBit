@@ -448,6 +448,28 @@ shapes graph using the supported SHACL subset. A complete nonconforming report
 is a normal result. Stale versions, authorization errors and invalid reports
 raise errors; nothing is written. Findings are typed and immutable.
 
+### Version-pinned update preview
+
+With the [opt-in Linux operator preview](../../docs/http.md#opt-in-operator-update-preview-linux):
+
+```java
+UpdatePreviewResult result = operator.previewUpdate(update, reviewedVersion,
+        "DEFAULT", "urn:rules");
+if (result instanceof UpdatePreviewRejection rejected) {
+    System.out.println(rejected.report().results());
+} else if (result instanceof UpdatePreview staged) {
+    System.out.println(staged.stagedInserted());
+}
+```
+
+The two-argument overload omits SHACL. Success has immutable registered and
+removed graph lists, exact unsigned counts represented by `BigInteger`,
+and `shaclConforms()` is null without validation. Nonconformance is a
+separate immutable result containing the typed SHACL report, never success
+counts. Review the version and input before a separate actual commit:
+this operation never publishes or obtains a receipt. Authorization, stale
+version and resource/deadline errors are exceptions; no retry is implied.
+
 ## Inspect and cancel active reads
 
 The operator role can use `listQueries()` to get an immutable list of

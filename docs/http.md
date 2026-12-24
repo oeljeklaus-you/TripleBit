@@ -1009,7 +1009,8 @@ Both results are immutable. Unchecked previews have
 The rejection contains a typed `ShaclReport` with the original scope and
 version. The client refuses invalid parameters before making a request,
 validates response shape, version and scope, and performs neither a
-recorded write nor a retry. It does not report a commit receipt.
+recorded write nor a retry. It does not report a commit receipt. Java clients can use the corresponding
+[typed preview result](../sdk/java/README.md#version-pinned-update-preview).
 
 ## Opt-in operator full verification
 

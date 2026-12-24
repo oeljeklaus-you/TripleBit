@@ -434,6 +434,17 @@ def shacl_report(binary, work, classpath, sdk):
             fixture(url, "timeout")
     with serving(binary, db, False, **options, timeout_ms=3000) as url:
         fixture(url, "normal")
+    if sys.platform.startswith("linux"):
+        def preview_fixture(url, state):
+            subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledUpdatePreview.java"),
+                            url, pin, stale, iri, state], env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                            "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+        with serving(binary, db, False, **options, timeout_ms=3000, dataset_update_preview_address_space_mib=128) as url:
+            preview_fixture(url, "normal")
+        with serving(binary, db, False, **options, timeout_ms=350, dataset_update_preview_address_space_mib=128) as url:
+            with (db / "READERS").open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                preview_fixture(url, "timeout")
     assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 

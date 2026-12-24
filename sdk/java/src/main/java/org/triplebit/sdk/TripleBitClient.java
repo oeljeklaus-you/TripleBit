@@ -835,6 +835,35 @@ public final class TripleBitClient {
                 shapesGraph, version));
     }
 
+    /** Preview a version-pinned update without publication or a write receipt. */
+    public UpdatePreviewResult previewUpdate(String sparql, String version) throws IOException, InterruptedException {
+        return previewUpdate(sparql, version, null, null);
+    }
+
+    /** Preview an update with optional paired data/shapes graphs, as an operator. */
+    public UpdatePreviewResult previewUpdate(String sparql, String version, String dataGraph, String shapesGraph)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Update preview requires an operator credential");
+        checkedGraphVersion(version);
+        if ((dataGraph == null) != (shapesGraph == null) || shapesGraph != null &&
+                ((!"DEFAULT".equals(dataGraph) && !CheckpointPlan.validGraph(dataGraph))
+                 || !CheckpointPlan.validGraph(shapesGraph) || Objects.equals(dataGraph, shapesGraph)))
+            throw new IllegalArgumentException("Expected distinct data and named shapes graphs, or neither");
+        if (sparql == null || sparql.isBlank()) throw new IllegalArgumentException("Expected a nonempty SPARQL update");
+        byte[] payload = sparql.getBytes(StandardCharsets.UTF_8);
+        if (payload.length > 1024 * 1024) throw new IllegalArgumentException("Update preview request exceeds 1 MiB");
+        String route = "maintenance/update-preview?version=" + version;
+        if (shapesGraph != null) route += "&data=" + URLEncoder.encode(dataGraph, StandardCharsets.UTF_8)
+                + "&shapes=" + URLEncoder.encode(shapesGraph, StandardCharsets.UTF_8);
+        var req = request(route).header("Accept", "application/json")
+                .header("Content-Type", "application/sparql-update; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Update preview response",
+                info.statusCode() == 200 ? 8 * 1024 * 1024 : 8192), "application/json", localReadTransport(), true);
+        return decode(body, data -> Results.updatePreview(data, version,
+                "DEFAULT".equals(dataGraph) ? null : dataGraph, shapesGraph));
+    }
+
     /** List the first operator WAL inventory page, up to 50 graphs. */
     public GraphWalPage walInventory() throws IOException, InterruptedException {
         return walInventory(50, null);
@@ -994,7 +1023,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/receipt-segment-status", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership", "/v1/maintenance/equivalent-class-membership" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/update-preview", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/receipt-segment-status", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership", "/v1/maintenance/equivalent-class-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

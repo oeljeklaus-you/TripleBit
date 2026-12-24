@@ -1,7 +1,7 @@
 # Supply-chain traceability / 供应链溯源
 
 A five-minute local example using **synthetic** orders, shipment batches,
-container states and invoice references. It needs Python 3 and a **current
+container states and invoice references. It needs Python 3.9+ and a **current
 main-branch CLI** (the explicit SHACL messages are newer than v0.13.0).
 No server, credentials, network, external packages or business data is used.
 
@@ -21,7 +21,7 @@ directory.
 ## No compiler: published v0.13.0 query-only walkthrough
 
 If you have Linux x86-64 with a runtime compatible with the Ubuntu 24.04
-build and Python 3, try the pinned published CLI without building. See
+build and Python 3.9+, try the pinned published CLI without building. See
 [release runtime requirements](../../docs/operations.md#linux-release-operations):
 glibc 2.39 or later alone is not enough; the matching C++ runtime,
 OpenSSL libcrypto and PCRE2-8 are also required. The commands use curl,
@@ -96,7 +96,7 @@ from external systems or inferred.
 
 ## 中文
 
-这是一个五分钟可运行的**完全合成**供应链图数据库示例，需要 Python 3
+这是一个五分钟可运行的**完全合成**供应链图数据库示例，需要 Python 3.9+
 与当前 main 源码构建的 CLI（包含 v0.13.0 发布后的 SHACL 双语提示能力）。
 不需要启动服务，也不会读取、上传或修改真实业务数据。
 

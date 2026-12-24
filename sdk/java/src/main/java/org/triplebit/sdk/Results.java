@@ -257,6 +257,53 @@ final class Results {
         return new GraphCatalogPage(version, graphs, continuation);
     }
 
+    static UpdatePreviewResult updatePreview(byte[] body, String version, String dataGraph, String shapesGraph)
+            throws ServiceException {
+        var invalid = invalid("Invalid update preview response");
+        JsonNode root;
+        try {
+            root = ERROR_JSON.readTree(body);
+        } catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || !version.equals(root.path("version").textValue())) throw invalid;
+        if ("rejected".equals(root.path("status").textValue())) {
+            if (shapesGraph == null || root.size() != 6
+                    || !root.path("shacl_conforms").isBoolean() || root.path("shacl_conforms").booleanValue()
+                    || !(dataGraph == null ? root.path("data_graph").isNull() : dataGraph.equals(root.path("data_graph").textValue()))
+                    || !shapesGraph.equals(root.path("shapes_graph").textValue()) || !root.path("results").isArray()) throw invalid;
+            var report = JSON.createObjectNode().put("conforms", false).put("version", version);
+            report.set("data_graph", root.get("data_graph"));
+            report.set("shapes_graph", root.get("shapes_graph"));
+            report.set("results", root.get("results"));
+            try {
+                return new UpdatePreviewRejection(shaclReport(JSON.writeValueAsBytes(report), dataGraph, shapesGraph, version));
+            } catch (IOException | IllegalArgumentException cause) { throw invalid; }
+        }
+        var conform = root.path("shacl_conforms");
+        var inserted = root.path("staged_inserted");
+        var deleted = root.path("staged_deleted");
+        if (!"preview".equals(root.path("status").textValue()) || root.size() != (shapesGraph == null ? 6 : 7)
+                || !u64(inserted) || !u64(deleted)
+                || (shapesGraph == null ? !conform.isMissingNode() : !conform.isBoolean() || !conform.booleanValue()))
+            throw invalid;
+        var added = previewGraphs(root.path("registered_graphs"));
+        var removed = previewGraphs(root.path("removed_graphs"));
+        if (added.stream().anyMatch(new HashSet<>(removed)::contains)) throw invalid;
+        return new UpdatePreview(version, inserted.bigIntegerValue(), deleted.bigIntegerValue(), added, removed,
+                shapesGraph == null ? null : Boolean.TRUE);
+    }
+
+    private static List<String> previewGraphs(JsonNode nodes) throws ServiceException {
+        if (!nodes.isArray()) throw invalid("Invalid update preview graph names");
+        List<String> result = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (JsonNode node : nodes) {
+            if (!node.isTextual() || !CheckpointPlan.validGraph(node.textValue()) || !seen.add(node.textValue()))
+                throw invalid("Invalid update preview graph names");
+            result.add(node.textValue());
+        }
+        return result;
+    }
+
     static ShaclReport shaclReport(byte[] body, String dataGraph, String shapesGraph, String expectedVersion)
             throws ServiceException {
         JsonNode root;
