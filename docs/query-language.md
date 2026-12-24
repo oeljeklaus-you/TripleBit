@@ -427,8 +427,32 @@ virtual address-space ceiling, not an RSS guarantee or graph workspace;
 it cannot raise an inherited lower limit. An allocation refusal exits
 with an error, never a successful preview. The option is rejected for
 actual writes, transactions, or non-Linux builds rather than silently
-ignored. No time deadline or HTTP preview is implied. A request may
-update several graphs. Write targets include the default graph,
+ignored. No local CLI time deadline is implied.
+
+For a local guarded write with a durable receipt, use both the exact
+reviewed catalog and the two SHACL graph selectors:
+
+```sh
+triplebit dataset-update data edit.ru --expect-version "$version" \
+  --validate DEFAULT '<urn:rules>' --request-id "$request_id"
+triplebit dataset-write-receipt data "$request_id"
+```
+
+Supply a dataset-scoped 32-digit lowercase hexadecimal request ID.
+The first command publishes only a conforming staged transaction and
+returns the same JSON receipt format as the second. It accepts up to
+1 MiB of exact request bytes from a file or stdin, and rejects
+`--dry-run` and `--load-source` with `--request-id`. Retain the original
+request bytes, version, selectors and ID; resubmitting exactly those
+values returns a recorded result without reapplying the update.
+A changed request with that ID is refused. A new ID against the old
+version fails with exit 4. A SHACL rejection exits 3 with a report on
+stderr and no success receipt. If a command is interrupted or output is
+lost, inspect its receipt; `not_observed` is not proof that an in-flight
+write failed. This eager local operation has no HTTP write semantics
+or address-space guarantee.
+
+A request may update several graphs. Write targets include the default graph,
 a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads
 the default graph, or the WITH graph when specified. An explicit template
 GRAPH can direct writes to a different named graph. INSERT DATA and INSERT

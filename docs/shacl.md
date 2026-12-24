@@ -813,11 +813,40 @@ For a non-publishing, version-pinned Linux preview, add
 `--expect-version TOKEN --dry-run --address-space-mib N` to
 `dataset-update ... --validate ...`. The entire eager preview process is
 address-space limited; a resource refusal cannot publish a staged change.
+
 The C++ equivalent is `DatasetStore::Transaction::commit_validated()`;
 `ShaclViolation` exposes the report. Read-only C++ callers use
 `validate_shacl()`; the older `validate_shacl_cardinality()` still rejects
 rules outside the original cardinality subset. Tests cover archived data isolation,
 changes to the rule graph after validation, and final-state repairs.
+
+### Local guarded recorded writes
+
+An embedded application can use
+`DatasetStore::update_recorded_validated_at(directory, update, request_id,
+reviewed_version, data_graph, shapes_graph)` when it needs a durable result
+after a lost reply rather than just a successful transaction. Supply the
+exact version used to review the update, a dataset-scoped 128-bit lowercase
+hex request ID, the full SPARQL update (1 MiB maximum), and the two canonical
+graph selectors (empty data selector means DEFAULT). The API computes a
+domain-separated SHA-256 fingerprint over length-prefixed original version,
+data graph, rules graph and exact request bytes. A trusted embedded caller
+must not manufacture ordinary recorded-write digests to imitate this
+operation. The same complete request and ID can retrieve the already
+recorded result, even after the catalog has advanced; reuse with a changed
+request, version or scope is rejected.
+
+On a fresh request, the coordinated writer checks the original catalog,
+receipt capacity and optional storage reserve, applies the update without a
+LOAD resolver, and validates the staged final graph against unchanged rules.
+The catalog is rechecked under the existing publication lock. Receipt and
+graph data publish together using the current durable recorded-write
+format. A validation failure, stale attempt or refusal before publication
+does not record a successful receipt. An absent receipt alone cannot
+establish the outcome of an in-flight operation. This is an eager local
+API, not a bounded HTTP write endpoint or default SHACL enforcement.
+The admission timeout covers lock admission, not the whole update or a
+publication deadline.
 
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，

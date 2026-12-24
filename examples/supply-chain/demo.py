@@ -166,8 +166,19 @@ def demonstrate(binary, folder, query_only=False):
     # Explicitly re-review the new version and apply that same guarded request.
     preview(review_version)
     assert fingerprint() == review_files and version() == review_version
-    run(*guard, "--expect-version", review_version, data=REPAIR)
+    # The fixed ID belongs only to this fresh disposable synthetic dataset.
+    repair_id = "b" * 32
+    receipt_lookup = ("dataset-write-receipt", db, repair_id)
+    assert json.loads(run(*receipt_lookup))["status"] == "not_observed"
+    recorded_guard = (*guard, "--expect-version", review_version, "--request-id", repair_id)
+    receipt = json.loads(run(*recorded_guard, data=REPAIR))
+    assert receipt == {"status": "committed", "request_id": repair_id, "previous_version": review_version,
+                       "committed_version": version(), "inserted": 1, "deleted": 1}
     assert version() != review_version and json.loads(run(*validation))["conforms"]
+    committed_files = fingerprint()
+    assert json.loads(run(*receipt_lookup)) == receipt
+    assert json.loads(run(*recorded_guard, data=REPAIR)) == receipt and fingerprint() == committed_files
+    print("Recorded repair: original request safely returns the same durable receipt")
     final_quads = set(run("dataset-export", db, "nquads").splitlines())
     assert final_quads - set(review_rdf.splitlines()) == {
         "<urn:demo:Container-7> <urn:demo:status> <urn:demo:Departed> <urn:demo:shipping> ."}
@@ -185,7 +196,8 @@ def demonstrate(binary, folder, query_only=False):
     assert sorted(run("dataset-export", restored, "nquads").splitlines()) == sorted(
         run("dataset-export", db, "nquads").splitlines())
     assert query(DETAIL, restored) == []
-    print("Backup and separate restore verified: exact RDF and query results")
+    assert json.loads(run("dataset-write-receipt", restored, repair_id)) == receipt
+    print("Backup and separate restore verified: exact RDF, query results and recorded receipt")
 
 
 def main():

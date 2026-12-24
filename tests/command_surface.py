@@ -1494,6 +1494,53 @@ def checked(binary, root):
     assert (root / "implicit-class-quality" / "HEAD").read_bytes() == preview_head
     assert run("dataset-export", "implicit-class-quality", "nquads") == preview_before
 
+    # Guarded recorded CLI publication: ID includes the original scope and
+    # exact request bytes, never a detached preview or an unguarded write.
+    recorded = (*implicit_guard, "--expect-version", preview_version, "--request-id", "1" * 32)
+    missing = ("dataset-write-receipt", "implicit-class-quality", "1" * 32)
+    def recorded_fingerprint():
+        # The first coordinated write may create its empty admission lock.
+        # It must remain empty; compare every other dataset file exactly.
+        files = {f.name: f.read_bytes() for f in (root / "implicit-class-quality").iterdir()}
+        assert files.pop("HTTP-WRITER", b"") == b""
+        return files
+    recorded_files = recorded_fingerprint()
+    assert json.loads(run(*missing))["status"] == "not_observed"
+    for invalid in (
+        (*implicit_guard, "--request-id", "1" * 32),
+        ("dataset-update", "implicit-class-quality", "-", "--expect-version", preview_version, "--request-id", "1" * 32),
+        (*recorded, "--dry-run"),
+        (*recorded, "--load-source", "<urn:source>", "extra.nt"),
+        (*recorded, "--request-id", "2" * 32),
+        (*implicit_guard, "--expect-version", preview_version, "--request-id", "A" * 32),
+        ("dataset-transaction", "implicit-class-quality", "-", "--request-id", "1" * 32),
+    ):
+        assert not run(*invalid, data=preview_request, code=1)
+    assert not run(*recorded, data=" " * (1024 * 1024 + 1), code=1, error="exceeds 1 MiB")
+    invalid_update = subprocess.run([binary, *recorded], cwd=root, text=True, capture_output=True, timeout=30,
+        input="INSERT DATA { <urn:preview> a <urn:Order> }")
+    assert invalid_update.returncode == 3 and not invalid_update.stdout
+    assert json.loads(invalid_update.stderr)["results"][0]["focus"] == "<urn:preview>"
+    assert json.loads(run(*missing))["status"] == "not_observed"
+    assert recorded_fingerprint() == recorded_files
+
+    # File and stdin are interchangeable only when the actual request bytes match.
+    (root / "guarded-recorded.ru").write_bytes(preview_request.encode("utf-8"))
+    receipt = json.loads(run(*recorded[:2], "guarded-recorded.ru", *recorded[3:]))
+    assert receipt == {"status": "committed", "request_id": "1" * 32, "previous_version": preview_version,
+                       "committed_version": json.loads(run("dataset-list", "implicit-class-quality", "--json"))["version"],
+                       "inserted": 2, "deleted": 0}
+    assert receipt["committed_version"] != preview_version
+    assert json.loads(run(*missing)) == receipt
+    published = recorded_fingerprint()
+    assert json.loads(run(*recorded, data=preview_request)) == receipt
+    assert not run(*recorded, data=preview_request + "\n", code=1, error="different digest")
+    assert not run(*recorded[:-1], "2" * 32, data=preview_request, code=4, error="version is stale")
+    assert json.loads(run("dataset-write-receipt", "implicit-class-quality", "2" * 32))["status"] == "not_observed"
+    assert recorded_fingerprint() == published
+    assert json.loads(run(*implicit_validation))["conforms"]
+    assert run("dataset-query", "implicit-class-quality", "-", data="ASK { <urn:preview> <urn:reference> <urn:value> }") == "true\n"
+
     # Nested property shapes validate their parent's value nodes, not the
     # original focus. Empty parent paths do not activate child rules.
     run("dataset-create", "nested-quality")

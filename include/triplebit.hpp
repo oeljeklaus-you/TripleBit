@@ -585,6 +585,17 @@ public:
         const std::filesystem::path& directory, std::istream& request,
         std::string_view request_id, std::string_view digest, std::string_view expected_version,
         std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data);
+    // Replays an existing receipt for the identical guarded request, or
+    // validates the staged final graph and publishes it atomically with a
+    // receipt at the exact reviewed catalog version. The digest binds the
+    // operation, original version and both graph selectors. No LOAD resolver.
+    // The request is at most 1 MiB; this is an eager, local API.
+    static RecordedWrite update_recorded_validated_at(
+        const std::filesystem::path& directory, std::string_view request,
+        std::string_view request_id, std::string_view expected_version,
+        std::string_view data_graph, std::string_view shapes_graph,
+        std::chrono::milliseconds admission_timeout = {},
+        std::uint64_t minimum_available_bytes = 0);
     // Explicit opt-in: check free capacity only for a fresh coordinated
     // recorded write after receipt replay and fence checks. Zero disables
     // the check. An empty expected_version has unfenced semantics.
@@ -1390,7 +1401,8 @@ private:
         const std::filesystem::path& directory, std::istream& request,
         std::string_view request_id, std::string_view digest, std::string_view expected_version,
         std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data,
-        std::uint64_t minimum_available_bytes = 0);
+        std::uint64_t minimum_available_bytes = 0,
+        std::optional<std::pair<std::string_view, std::string_view>> validation = {});
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

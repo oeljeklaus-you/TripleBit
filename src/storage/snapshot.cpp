@@ -4789,10 +4789,39 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_with_reserve(
                                 prefer_disk_data, minimum_available_bytes);
 }
 
+DatasetStore::RecordedWrite DatasetStore::update_recorded_validated_at(
+    const std::filesystem::path& directory, std::string_view request,
+    std::string_view request_id, std::string_view expected_version,
+    std::string_view data_graph, std::string_view shapes_graph,
+    std::chrono::milliseconds admission_timeout, std::uint64_t minimum_available_bytes) {
+    if (request.empty() || request.size() > 1024 * 1024)
+        throw std::invalid_argument("guarded recorded request must be 1..1048576 bytes");
+    if (expected_version.empty() || expected_version.size() > 41)
+        throw std::invalid_argument("guarded recorded write requires the original catalog version");
+    const auto named = [](std::string_view graph) {
+        return !graph.empty() && graph.size() <= 65536 &&
+            detail::rdf_value(graph).kind == detail::RdfKind::Iri;
+    };
+    if ((!data_graph.empty() && !named(data_graph)) || !named(shapes_graph) || data_graph == shapes_graph)
+        throw std::invalid_argument("SHACL requires a separate named shapes graph");
+    // A trusted local caller does not supply a digest for this operation.
+    // Length-prefix all fields to avoid ambiguity, and bind the guard and
+    // original review version so an unguarded receipt cannot be reused.
+    std::string envelope("TripleBit:guarded-recorded:v1");
+    for (const auto field : {expected_version, data_graph, shapes_graph, request})
+        index_file::append_term(envelope, field);
+    const auto fingerprint = index_file::sha256(envelope);
+    std::istringstream input{std::string(request)};
+    return update_recorded_impl(directory, input, request_id, fingerprint, expected_version,
+                                admission_timeout, 0, minimum_available_bytes,
+                                std::pair{data_graph, shapes_graph});
+}
+
 DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
     std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout,
-    std::size_t prefer_disk_data, std::uint64_t minimum_available_bytes) {
+    std::size_t prefer_disk_data, std::uint64_t minimum_available_bytes,
+    std::optional<std::pair<std::string_view, std::string_view>> validation) {
     if (prefer_disk_data && prefer_disk_data < detail::minimum_disk_budget)
         throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
     const auto deadline = detail::write_admission_deadline(admission_timeout);
@@ -4837,6 +4866,18 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     if (tx.state_->head.receipt_count() >= tx.state_->head.receipt_limit)
         throw std::length_error("managed write receipt capacity reached");
     tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
+    if (validation) {
+        const auto [data, shapes] = *validation;
+        tx.validate_staged(data, shapes);
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetValidated);
+        // A normal guarded transaction must not merge changes across a
+        // catalog revision. Atomic graph + receipt publication uses the
+        // existing exact-catalog locked path; no receipt on rejection.
+        tx.state_->require_expected_version = true;
+        RecordedWrite result{std::string(digest), {}, {}, {}};
+        tx.commit_impl(true, nullptr, request_id, &result);
+        return result;
+    }
     return tx.commit_recorded(request_id, digest);
 }
 

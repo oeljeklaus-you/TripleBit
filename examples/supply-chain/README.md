@@ -2,7 +2,7 @@
 
 A five-minute local example using **synthetic** orders, shipment batches,
 container states and invoice references. It needs Python 3.9+ and a **current
-main-branch CLI** (the explicit SHACL messages and update previews are newer than v0.13.0).
+main-branch CLI** (the explicit SHACL messages, update previews and guarded recorded writes are newer than v0.13.0).
 No server, credentials, network, external packages or business data is used.
 
 ## Run
@@ -77,9 +77,11 @@ temporary directory when finished.
    independent order annotation changes the catalog; attempting either the
    preview or the guarded commit with the old token must fail, preserving the
    new catalog byte for byte. Re-review the new version, then apply the same
-   request with that version and rule scope. The exact RDF diff is checked.
+   request with that version and rule scope, recording a durable receipt.
+   Replaying the identical original request ID must return the same receipt
+   with no file change. The exact RDF diff is checked.
 4. No delayed batch matches after correction. A separate-target verified
-   backup and restore must reproduce all RDF terms and query results.
+   backup and restore must reproduce all RDF terms, query results and the recorded receipt.
 
 Expected output:
 
@@ -90,8 +92,9 @@ Delayed-container impact: 140 loaded pieces, 2 customer orders
 Rejected evidence deletion (both graphs unchanged): "Shipment evidence is required"@en / "必须提供发货凭证"@zh
 Reviewed repair: would delete 1 and insert 1 triple; nothing committed
 Stale review refused after an unrelated commit; no repair published
+Recorded repair: original request safely returns the same durable receipt
 Status corrected: no delayed-container rows remain
-Backup and separate restore verified: exact RDF and query results
+Backup and separate restore verified: exact RDF, query results and recorded receipt
 ```
 
 The [demo source](demo.py) holds every synthetic triple, query and mutation,
@@ -115,8 +118,9 @@ from external systems or inferred.
   连同本次事务其他图修改整体回滚，目录版本与全部文件不变。
 - 先按目录版本预览柜状态修正，再模拟另一位操作员提交订单备注。
   旧版本的预览与提交均被拒绝；重新审核新版本并提交相同操作，
-  检查实际 RDF 差异，仅改变柜状态。
-- 正常修正柜状态后重新查询；独立备份、校验和恢复全部通过。
+  检查实际 RDF 差异，仅改变柜状态；原请求 ID 再次提交只返回相同持久化回执，
+  不重复更新。
+- 正常修正柜状态后重新查询；独立备份、校验和恢复保留所有 RDF 与回执。
 
 符合 Ubuntu 24.04 构建版[运行时依赖](../../docs/operations.md#linux-release-operations)的
 Linux x86-64 环境也可按上面的 v0.13.0 固定版本步骤下载并核验，无需编译。

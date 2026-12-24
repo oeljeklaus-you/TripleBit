@@ -8297,6 +8297,129 @@ void checked_dataset_commit_is_atomic() {
             "a valid final view commits all writes together and reopens cleanly");
 }
 
+void guarded_recorded_dataset_commit_is_atomic() {
+    using namespace triplebit;
+    using Stage = detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto db = temp.path / "managed";
+    Dataset initial(build("<urn:alice> <urn:email> <urn:current> ."));
+    initial.add_graph("<urn:archive>", build("<urn:alice> <urn:email> <urn:archived> ."));
+    initial.add_graph("<urn:shapes>", build(
+        "<urn:rule> <http://www.w3.org/ns/shacl#targetNode> <urn:alice> .\n"
+        "<urn:rule> <http://www.w3.org/ns/shacl#path> <urn:email> .\n"
+        "<urn:rule> <http://www.w3.org/ns/shacl#minCount> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> ."));
+    DatasetStore::create(db, initial);
+    DatasetStore::enable_fenced_receipts(db, DatasetStore::committed_version(db));
+    const auto version = DatasetStore::committed_version(db);
+    const auto head = read(db / "HEAD");
+    const std::string bad_id(32, 'a'), good_id(32, 'b'), stale_id(32, 'c'), race_id(32, 'd');
+    const std::string bad = "DELETE DATA { <urn:alice> <urn:email> <urn:current> }; "
+        "INSERT DATA { GRAPH <urn:archive> { <urn:never> <urn:status> <urn:staged> } }";
+    const std::string good = "INSERT DATA { <urn:alice> <urn:email> <urn:second> }";
+    const auto active = parse("ASK { <urn:alice> <urn:email> <urn:current> }");
+    const auto second = parse("ASK { <urn:alice> <urn:email> <urn:second> }");
+    const auto staged = parse("ASK { GRAPH <urn:archive> { <urn:never> <urn:status> <urn:staged> } }");
+    auto submit = [&](std::string_view request, std::string_view id, std::string_view token,
+                      std::string_view data = "", std::string_view shapes = "<urn:shapes>") {
+        return DatasetStore::update_recorded_validated_at(db, request, id, token, data, shapes);
+    };
+    bool rejected = false;
+    try { submit(bad, bad_id, version); }
+    catch (const ShaclViolation& error) {
+        rejected = error.violations().size() == 1 && error.violations()[0].focus_node == "<urn:alice>";
+    }
+    require(rejected && read(db / "HEAD") == head && !DatasetStore::recorded_write(db, bad_id) &&
+            DatasetStore::open(db).ask(active) && !DatasetStore::open(db).ask(staged),
+            "guarded recorded rejection publishes neither receipt nor any staged changes");
+    require_error<std::invalid_argument>([&] {
+        submit("INSERT DATA { GRAPH <urn:shapes> { <urn:r> <urn:p> <urn:o> } }", bad_id, version);
+    }, "guarded writes cannot mutate their shapes graph");
+    require_error<std::invalid_argument>([&] { submit(good, bad_id, ""); }, "mandatory version");
+    require_error<std::invalid_argument>([&] { submit(std::string(1024 * 1024 + 1, 'x'), bad_id, version); }, "input cap");
+    crash_at(Stage::DatasetBeforePublish, [&] { submit(good, good_id, version); });
+    require(read(db / "HEAD") == head && !DatasetStore::recorded_write(db, good_id) &&
+            !DatasetStore::open(db).ask(second), "lost pre-publication attempt has no committed effects");
+    crash_at(Stage::DatasetPublished, [&] { submit(good, good_id, version); });
+    const auto receipt = DatasetStore::recorded_write(db, good_id);
+    const auto current = DatasetStore::committed_version(db);
+    require(receipt && receipt->previous_version == version && receipt->committed_version == current &&
+            receipt->changes.inserted == 1 && receipt->changes.deleted == 0 &&
+            DatasetStore::open(db).ask(second), "lost post-publication response recovers exact guarded receipt and RDF");
+    const auto after = read(db / "HEAD");
+    require(submit(good, good_id, version).digest == receipt->digest && read(db / "HEAD") == after,
+            "identical original guarded request replays without restaging");
+    require_error<std::invalid_argument>([&] { submit(good, good_id, current); }, "receipt binds original version");
+    require_error<std::invalid_argument>([&] { submit(good, good_id, version, "<urn:archive>"); }, "receipt binds data scope");
+    require_error<std::invalid_argument>([&] { submit(good, good_id, version, "", "<urn:archive>"); }, "receipt binds shapes scope");
+    require_error<std::invalid_argument>([&] { submit(bad, good_id, version); }, "receipt binds complete update");
+    require_error<StaleDatasetVersion>([&] { submit(good, stale_id, version); }, "fresh ID at stale version must fail");
+    require(!DatasetStore::recorded_write(db, stale_id) && read(db / "HEAD") == after, "no stale receipt");
+
+    // Inject a noncooperating local writer precisely after validation. An
+    // unrelated graph change must still invalidate the entire reviewed catalog.
+    static const std::filesystem::path* root;
+    root = &db;
+    detail::recovery_test_hook = [](Stage stage) {
+        if (stage != Stage::DatasetValidated) return;
+        auto tx = DatasetStore::begin(*root);
+        std::istringstream update("INSERT DATA { GRAPH <urn:archive> { <urn:review> <urn:p> <urn:o> } }");
+        tx.apply_sparql(update);
+        tx.commit();
+    };
+    bool raced = false;
+    try { submit("INSERT DATA { <urn:alice> <urn:email> <urn:third> }", race_id, current); }
+    catch (const StaleDatasetVersion&) { raced = true; }
+    detail::recovery_test_hook = nullptr;
+    require(raced && !DatasetStore::recorded_write(db, race_id) &&
+            !DatasetStore::open(db).ask(parse("ASK { <urn:alice> <urn:email> <urn:third> }")) &&
+            DatasetStore::open(db).ask(parse("ASK { GRAPH <urn:archive> { <urn:review> <urn:p> <urn:o> } }")),
+            "publication rechecks exact reviewed version after validation");
+
+    // Refusing space before work cannot record a new receipt; replaying an
+    // already committed request is independent of capacity and current rules.
+    const auto reviewed = DatasetStore::committed_version(db);
+    const auto reviewed_head = read(db / "HEAD");
+    const std::string noop_id(32, 'e'), ordinary_id(32, 'f'), ordinary_digest(64, '1');
+    require_error<RecordedStorageReserve>([&] {
+        DatasetStore::update_recorded_validated_at(db, good, noop_id, reviewed, "", "<urn:shapes>", {},
+                                                  std::numeric_limits<std::uint64_t>::max());
+    }, "guarded recorded capacity refusal before application");
+    require(!DatasetStore::recorded_write(db, noop_id) && read(db / "HEAD") == reviewed_head,
+            "storage refusal has no receipt or catalog change");
+    const auto noop = submit(good, noop_id, reviewed);
+    require(noop.previous_version == reviewed && noop.committed_version != reviewed &&
+            noop.changes.inserted == 0 && noop.changes.deleted == 0,
+            "a conforming no-op still records the exact result");
+    std::istringstream ordinary("INSERT DATA { GRAPH <urn:shapes> { <urn:rule> <http://www.w3.org/ns/shacl#minCount> 3 } }; "
+                               "DELETE DATA { GRAPH <urn:shapes> { <urn:rule> <http://www.w3.org/ns/shacl#minCount> 1 } }");
+    const auto rule_change = DatasetStore::update_recorded_at(db, ordinary, ordinary_id, ordinary_digest,
+                                                              noop.committed_version);
+    require(rule_change.changes.inserted == 1 && rule_change.changes.deleted == 1,
+            "ordinary operations retain their own receipt semantics");
+    const auto changed_head = read(db / "HEAD");
+    const auto replayed = DatasetStore::update_recorded_validated_at(db, good, good_id, version, "", "<urn:shapes>", {},
+                                                                    std::numeric_limits<std::uint64_t>::max());
+    require(replayed.committed_version == current && read(db / "HEAD") == changed_head,
+            "replay uses the stored original guard result instead of changed rules or capacity");
+    require_error<std::invalid_argument>([&] { submit(good, ordinary_id, noop.committed_version); },
+                                        "a different ordinary receipt cannot authorize the guarded request");
+    require(!validate_shacl(DatasetStore::open(db), "", "<urn:shapes>").empty(),
+            "the current rules actually reject the old result");
+    require(read(db / "HEAD") == changed_head, "receipt digest mismatch does not publish");
+
+    DatasetStore::checkpoint(db);
+    DatasetStore::vacuum(db);
+    const auto backup = temp.path / "backup", restored = temp.path / "restored";
+    DatasetStore::backup(db, backup);
+    DatasetStore::restore(backup, restored);
+    const auto restored_receipt = DatasetStore::update_recorded_validated_at(
+        restored, good, good_id, version, "", "<urn:shapes>");
+    require(restored_receipt.digest == receipt->digest && restored_receipt.committed_version == current &&
+            DatasetStore::open(restored).ask(second) && DatasetStore::verify(restored) == 3,
+            "guarded receipt survives checkpoint, vacuum and separate-target restore");
+    std::cout << "Guarded recorded SHACL writes reject atomically, fence races and recover receipts\n";
+}
+
 void shacl_language_constraints_validate_and_rollback() {
     using namespace triplebit;
     using Kind = ShaclResult::Kind;
@@ -8820,6 +8943,7 @@ int main(int argc, char** argv) {
         standalone_disk_edit_revalidates_before_consuming_input();
         standalone_disk_reader_replays_only_verified_suffix();
         checked_dataset_commit_is_atomic();
+        guarded_recorded_dataset_commit_is_atomic();
         shacl_language_constraints_validate_and_rollback();
         shacl_pattern_limits_and_rollback();
         shacl_closed_shapes_and_edge_limits();

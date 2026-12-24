@@ -78,7 +78,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run [--address-space-mib N (Linux)]]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run [--address-space-mib N (Linux)]]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id>]]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -588,6 +588,7 @@ struct ManagedWriteOptions {
     std::size_t preview_address_mib = 0;
     std::optional<std::pair<std::string, std::string>> validation;
     std::optional<std::string_view> expected_version;
+    std::optional<std::string_view> request_id;
     bool with_receipt = false;
     bool dry_run = false;
 };
@@ -612,6 +613,12 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             if (options.with_receipt) throw std::invalid_argument("duplicate --with-receipt");
             options.with_receipt = true;
             ++i;
+        } else if (!transaction && option == "--request-id" && !options.request_id && i + 1 < argc) {
+            const std::string_view id(argv[i + 1]);
+            if (id.size() != 32 || id.find_first_not_of("0123456789abcdef") != id.npos)
+                throw std::invalid_argument("--request-id requires 32 lowercase hexadecimal digits");
+            options.request_id = id;
+            i += 2;
         } else if (!transaction && option == "--dry-run" && !options.dry_run) {
             options.dry_run = true;
             ++i;
@@ -634,7 +641,7 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         } else {
             throw std::invalid_argument(transaction ?
                 "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version, --with-receipt or --validate DEFAULT|<data-iri> <shapes-iri>"
-                : "expected --expect-version, --dry-run, --address-space-mib, --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
+                : "expected --expect-version, --dry-run, --address-space-mib, --load-source or --validate DEFAULT|<data-iri> <shapes-iri> [--request-id <id>]");
         }
     }
     if (options.with_receipt && !options.expected_version)
@@ -643,6 +650,9 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         throw std::invalid_argument("--dry-run requires --expect-version");
     if (options.preview_address_mib && !options.dry_run)
         throw std::invalid_argument("--address-space-mib requires --dry-run");
+    if (options.request_id && (!options.expected_version || !options.validation || options.dry_run || !options.documents.empty()))
+        throw std::invalid_argument("--request-id requires --expect-version and --validate; no --dry-run or --load-source");
+
     return options;
 }
 
@@ -3515,6 +3525,23 @@ int main(int argc, char** argv) {
             try {
                 if (options.preview_address_mib) limit_verification_address_space(options.preview_address_mib);
                 with_input(argv[3], [&](std::istream& request) {
+                    if (options.request_id) {
+                        // Read at most one byte past the API cap; an oversized
+                        // or interrupted input never reaches the writer.
+                        std::string text(1024 * 1024 + 1, '\0');
+                        request.read(text.data(), static_cast<std::streamsize>(text.size()));
+                        if (request.bad() || (!request.eof() && request.fail()))
+                            throw std::runtime_error("could not read guarded update");
+                        text.resize(static_cast<std::size_t>(request.gcount()));
+                        if (text.size() > 1024 * 1024)
+                            throw std::invalid_argument("guarded recorded request exceeds 1 MiB");
+                        const auto& [data, shapes] = *options.validation;
+                        const auto receipt = triplebit::DatasetStore::update_recorded_validated_at(
+                            argv[2], text, *options.request_id, *options.expected_version, data, shapes);
+                        json_write_receipt(std::cout, *options.request_id, receipt);
+                        std::cout << '\n';
+                        return;
+                    }
                     auto tx = options.expected_version
                         ? triplebit::DatasetStore::begin_at(argv[2], *options.expected_version)
                         : triplebit::DatasetStore::begin(argv[2]);
