@@ -148,6 +148,12 @@ if(BUILD_TESTING)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME update_preview_limit
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/update_preview_limit.py"
+                             "$<TARGET_FILE:triplebit>")
+            set_tests_properties(update_preview_limit PROPERTIES TIMEOUT 240)
+        endif()
         add_test(NAME supply_chain_demo
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/supply-chain/demo.py"
                          "$<TARGET_FILE:triplebit>")

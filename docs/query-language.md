@@ -420,7 +420,14 @@ under the same SHACL rules as a real commit. Success includes
 `"shacl_conforms":true`; violations emit the normal SHACL report to stderr
 and exit 3, without producing a successful preview or publishing. Use the
 same validation scope, request and mapped LOAD files when committing,
-since the token pins the catalog, not the input files. A request may
+since the token pins the catalog, not the input files. On Linux, add
+`--address-space-mib N` to a version-pinned dry run to cap the entire
+eager preview process before it opens the input or catalog. This is a
+virtual address-space ceiling, not an RSS guarantee or graph workspace;
+it cannot raise an inherited lower limit. An allocation refusal exits
+with an error, never a successful preview. The option is rejected for
+actual writes, transactions, or non-Linux builds rather than silently
+ignored. No time deadline or HTTP preview is implied. A request may
 update several graphs. Write targets include the default graph,
 a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads
 the default graph, or the WITH graph when specified. An explicit template

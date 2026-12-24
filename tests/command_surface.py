@@ -1465,6 +1465,35 @@ def checked(binary, root):
     run(*implicit_guard, data="INSERT DATA { <urn:new> a <urn:Order> ; <urn:reference> <urn:value> }")
     assert json.loads(run(*implicit_validation))["conforms"]
 
+    # Bounded update preview is a process limit, never a publication flag.
+    preview_version = json.loads(run("dataset-list", "implicit-class-quality", "--json"))["version"]
+    preview_args = ("dataset-update", "implicit-class-quality", "-", "--expect-version", preview_version,
+                    "--dry-run", "--validate", "DEFAULT", "<urn:rules>")
+    preview_head = (root / "implicit-class-quality" / "HEAD").read_bytes()
+    preview_before = run("dataset-export", "implicit-class-quality", "nquads")
+    preview_request = "INSERT DATA { <urn:preview> a <urn:Order> ; <urn:reference> <urn:value> }"
+    original_preview = json.loads(run(*preview_args, data=preview_request))
+    assert original_preview["shacl_conforms"] and original_preview["staged_inserted"] == 2
+    assert not run("dataset-update", "implicit-class-quality", "-", "--expect-version", preview_version,
+                   "--address-space-mib", "128", code=1, error="requires --dry-run", data=preview_request)
+    assert not run(*preview_args, "--address-space-mib", "0", code=1, data=preview_request)
+    assert not run(*preview_args, "--address-space-mib", "128", "--address-space-mib", "128",
+                   code=1, data=preview_request)
+    if sys.platform.startswith("linux"):
+        assert json.loads(run(*preview_args, "--address-space-mib", "128", data=preview_request)) == original_preview
+        assert not run(*preview_args, "--address-space-mib", "1", code=1,
+                       error="address-space limit is below current process mappings", data=preview_request)
+        rejected_preview = subprocess.run([binary, *preview_args, "--address-space-mib", "128"],
+            input="INSERT DATA { <urn:preview> a <urn:Order> }", text=True, capture_output=True,
+            cwd=root, timeout=30)
+        assert rejected_preview.returncode == 3 and not rejected_preview.stdout
+        assert json.loads(rejected_preview.stderr)["results"][0]["focus"] == "<urn:preview>"
+    else:
+        assert not run(*preview_args, "--address-space-mib", "128", code=1,
+                       error="supported only on Linux", data=preview_request)
+    assert (root / "implicit-class-quality" / "HEAD").read_bytes() == preview_head
+    assert run("dataset-export", "implicit-class-quality", "nquads") == preview_before
+
     # Nested property shapes validate their parent's value nodes, not the
     # original focus. Empty parent paths do not activate child rules.
     run("dataset-create", "nested-quality")

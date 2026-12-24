@@ -78,7 +78,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run [--address-space-mib N (Linux)]]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -585,6 +585,7 @@ struct ManagedWriteOptions {
     LocalSources documents;
     std::chrono::milliseconds timeout{};
     std::size_t graph_workspace = 0;
+    std::size_t preview_address_mib = 0;
     std::optional<std::pair<std::string, std::string>> validation;
     std::optional<std::string_view> expected_version;
     bool with_receipt = false;
@@ -614,6 +615,11 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         } else if (!transaction && option == "--dry-run" && !options.dry_run) {
             options.dry_run = true;
             ++i;
+        } else if (!transaction && option == "--address-space-mib" && i + 1 < argc && !options.preview_address_mib) {
+            options.preview_address_mib = number_option(argv[i + 1],
+                std::numeric_limits<std::size_t>::max() / (1024 * 1024),
+                "expected a positive --address-space-mib value");
+            i += 2;
         } else if (option == "--expect-version") {
             if (options.expected_version || i + 1 >= argc || std::string_view(argv[i + 1]).empty() ||
                 std::string_view(argv[i + 1]).starts_with("--"))
@@ -628,13 +634,15 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         } else {
             throw std::invalid_argument(transaction ?
                 "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version, --with-receipt or --validate DEFAULT|<data-iri> <shapes-iri>"
-                : "expected --expect-version, --dry-run, --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
+                : "expected --expect-version, --dry-run, --address-space-mib, --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
         }
     }
     if (options.with_receipt && !options.expected_version)
         throw std::invalid_argument("--with-receipt requires --expect-version and BEGIN GRAPH EDITS");
     if (options.dry_run && !options.expected_version)
         throw std::invalid_argument("--dry-run requires --expect-version");
+    if (options.preview_address_mib && !options.dry_run)
+        throw std::invalid_argument("--address-space-mib requires --dry-run");
     return options;
 }
 
@@ -3502,46 +3510,54 @@ int main(int argc, char** argv) {
             dataset_export(argc, argv);
         } else if (command == "dataset-update" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, false);
-            with_input(argv[3], [&](std::istream& request) {
-                auto tx = options.expected_version
-                    ? triplebit::DatasetStore::begin_at(argv[2], *options.expected_version)
-                    : triplebit::DatasetStore::begin(argv[2]);
-                if (options.dry_run) {
-                    const auto initial = tx.named_graphs();
-                    const auto edits = apply_managed_update(tx, request, options.documents);
-                    if (options.validation) {
-                        const auto& [data, shapes] = *options.validation;
-                        tx.validate_staged(data, shapes);
-                    }
-                    const auto staged = tx.named_graphs();
-                    tx.rollback();
-                    const auto names_only_in = [&](const auto& names, const auto& excluded) {
-                        std::cout << '[';
-                        bool first = true;
-                        for (const auto& name : names) {
-                            if (std::binary_search(excluded.begin(), excluded.end(), name)) continue;
-                            if (!first) std::cout << ',';
-                            first = false;
-                            json_graph_name(std::cout, name);
+            // The eager staged transaction is not a disk query workspace.
+            // Bound the entire Linux preview process before opening input or catalog.
+            try {
+                if (options.preview_address_mib) limit_verification_address_space(options.preview_address_mib);
+                with_input(argv[3], [&](std::istream& request) {
+                    auto tx = options.expected_version
+                        ? triplebit::DatasetStore::begin_at(argv[2], *options.expected_version)
+                        : triplebit::DatasetStore::begin(argv[2]);
+                    if (options.dry_run) {
+                        const auto initial = tx.named_graphs();
+                        const auto edits = apply_managed_update(tx, request, options.documents);
+                        if (options.validation) {
+                            const auto& [data, shapes] = *options.validation;
+                            tx.validate_staged(data, shapes);
                         }
-                        std::cout << ']';
-                    };
-                    std::cout << "{\"status\":\"preview\",\"version\":";
-                    json_string(std::cout, *options.expected_version);
-                    std::cout << ",\"staged_inserted\":" << edits.inserted
-                              << ",\"staged_deleted\":" << edits.deleted
-                              << ",\"registered_graphs\":";
-                    names_only_in(staged, initial);
-                    std::cout << ",\"removed_graphs\":";
-                    names_only_in(initial, staged);
-                    if (options.validation) std::cout << ",\"shacl_conforms\":true";
-                    std::cout << "}\n";
-                    return;
-                }
-                apply_managed_update(tx, request, options.documents);
-                const auto result = commit_managed(tx, options);
-                std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
-            });
+                        const auto staged = tx.named_graphs();
+                        tx.rollback();
+                        const auto names_only_in = [&](const auto& names, const auto& excluded) {
+                            std::cout << '[';
+                            bool first = true;
+                            for (const auto& name : names) {
+                                if (std::binary_search(excluded.begin(), excluded.end(), name)) continue;
+                                if (!first) std::cout << ',';
+                                first = false;
+                                json_graph_name(std::cout, name);
+                            }
+                            std::cout << ']';
+                        };
+                        std::cout << "{\"status\":\"preview\",\"version\":";
+                        json_string(std::cout, *options.expected_version);
+                        std::cout << ",\"staged_inserted\":" << edits.inserted
+                                  << ",\"staged_deleted\":" << edits.deleted
+                                  << ",\"registered_graphs\":";
+                        names_only_in(staged, initial);
+                        std::cout << ",\"removed_graphs\":";
+                        names_only_in(initial, staged);
+                        if (options.validation) std::cout << ",\"shacl_conforms\":true";
+                        std::cout << "}\n";
+                        return;
+                    }
+                    apply_managed_update(tx, request, options.documents);
+                    const auto result = commit_managed(tx, options);
+                    std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+                });
+            } catch (const std::bad_alloc&) {
+                if (!options.preview_address_mib) throw;
+                throw std::runtime_error("dataset update preview allocation failed under address-space limit");
+            }
         } else if (command == "dataset-transaction" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });

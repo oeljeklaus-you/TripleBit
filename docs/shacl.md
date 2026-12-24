@@ -809,6 +809,10 @@ Invalid shape rules or input and catalog conflicts use exit 1.
 
 This is an explicit per-transaction opt-in, not a stored database policy.
 Ordinary CLI updates, HTTP and existing unguarded transactions do not opt in.
+For a non-publishing, version-pinned Linux preview, add
+`--expect-version TOKEN --dry-run --address-space-mib N` to
+`dataset-update ... --validate ...`. The entire eager preview process is
+address-space limited; a resource refusal cannot publish a staged change.
 The C++ equivalent is `DatasetStore::Transaction::commit_validated()`;
 `ShaclViolation` exposes the report. Read-only C++ callers use
 `validate_shacl()`; the older `validate_shacl_cardinality()` still rejects
@@ -818,7 +822,7 @@ changes to the rule graph after validation, and final-state repairs.
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
 本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为。已支持选定图内的子类关系和限定范围的数据
-类型检查及 RDF 节点种类校验，并支持按类、子类和指定关系的起点或终点选择校验对象。隐式目标及复杂路径仍不支持。
+类型检查及 RDF 节点种类校验，并支持按类、子类和指定关系的起点或终点选择校验对象。直接双类型隐式类目标及有限路径已支持；不支持通用隐式推理或任意递归路径。
 
 ## S5 acceptance evidence
 
