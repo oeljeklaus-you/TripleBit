@@ -1,0 +1,148 @@
+"""Real loopback operator preview; never commits or allocates a receipt."""
+import argparse
+from http.client import HTTPConnection
+import hashlib
+import fcntl
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import urlencode, urlsplit
+
+from http_service import serving
+from triplebit_http.auth import AuthPolicy
+from triplebit_http.server import Endpoint
+
+
+def check(binary, root):
+    db = root / "preview-http"
+    subprocess.run([binary, "dataset-create", db], check=True)
+    stale = json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"]))["version"]
+    subprocess.run([binary, "dataset-update", db, "-"], input="""
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        INSERT DATA { <urn:order> <urn:reference> <urn:value> .
+            GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:order> ; sh:path <urn:reference> ; sh:minCount 1 . } }
+        """, text=True, check=True)
+    version = json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"]))["version"]
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor")}
+    config = root / "preview-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(token.encode()).hexdigest()}
+        for role, token in tokens.items()]}))
+    config.chmod(0o600)
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config), timeout_ms=3000)
+    route = "/v1/maintenance/update-preview"
+    plain = route + "?" + urlencode({"version": version})
+    guarded = plain + "&" + urlencode({"data": "DEFAULT", "shapes": "urn:rules"})
+    add = "INSERT DATA { GRAPH <urn:preview> { <urn:extra> <urn:p> <urn:o> } }"
+    remove = "DELETE DATA { <urn:order> <urn:reference> <urn:value> }"
+
+    def request(url, path=plain, body=add, role="operator", method="POST", media="application/sparql-update", extra=None):
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        headers = {"Content-Type": media, **({"Authorization": "Bearer " + tokens[role]} if role else {}),
+                   **(extra or {})}
+        try:
+            conn.request(method, path, body, headers)
+            response = conn.getresponse()
+            return response.status, response.getheader("Cache-Control"), json.loads(response.read())
+        finally:
+            conn.close()
+
+    with serving(binary, db, False, **opts) as url:
+        assert request(url)[0] == 404
+    enabled = dict(opts, dataset_update_preview_address_space_mib=128)
+    if not sys.platform.startswith("linux"):
+        try:
+            Endpoint(binary, db, **enabled)
+        except ValueError:
+            return
+        raise AssertionError("non-Linux preview enabled")
+    scoped_config = root / "preview-scoped.json"
+    scoped_config.write_text(json.dumps({"version": 3, "tokens": [{
+        "role": "read", "principal_id": "scoped", "graph_iri": "urn:rules",
+        "sha256": hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest()}]}))
+    scoped_config.chmod(0o600)
+    for invalid in ({"dataset": True}, {"dataset": False, "auth_policy": opts["auth_policy"]},
+                    dict(opts, fixed_catalog_version=version, dataset_disk_reads=True),
+                    dict(opts, auth_policy=AuthPolicy.load(scoped_config))):
+        try:
+            Endpoint(binary, db, dataset_update_preview_address_space_mib=128, **invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("preview enabled outside authenticated unrestricted dataset")
+    for invalid_budget in (0, True, 31, 4097):
+        try:
+            Endpoint(binary, db, dataset_update_preview_address_space_mib=invalid_budget, **opts)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid preview budget")
+    before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+    class BusyPreview(Endpoint):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            assert self._verification_lock.acquire(blocking=False)
+    with serving(binary, db, False, endpoint=BusyPreview, **enabled) as url:
+        status, cache, problem = request(url)
+        assert (status, cache, problem["code"]) == (503, "no-store", "busy")
+    # A malformed native reply must never be forwarded as success.
+    class MalformedPreview(Endpoint):
+        def _managed_read(self, *a, **kw):
+            return json.dumps({"status": "preview", "version": version, "staged_inserted": True,
+                               "staged_deleted": 0, "registered_graphs": [], "removed_graphs": []}).encode(), 0
+    with serving(binary, db, False, endpoint=MalformedPreview, **enabled) as url:
+        assert request(url)[0] == 500
+
+    with serving(binary, db, False, **enabled) as url:
+        assert request(url, role=None)[0] == 401
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[0] == 403
+        assert request(url, method="GET", body=None)[0] == 404
+        assert request(url, media="application/sparql-query")[0] == 415
+        # Refuse oversized declared length without reading the body.
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        try:
+            conn.request("POST", plain, headers={"Content-Type": "application/sparql-update",
+                "Authorization": "Bearer " + tokens["operator"], "Content-Length": str(1024 * 1024 + 1)})
+            response = conn.getresponse()
+            assert (response.status, response.getheader("Cache-Control"), json.loads(response.read())["code"]) == (
+                413, "no-store", "request_too_large")
+        finally:
+            conn.close()
+        for args in ("", "version=bad", "version="+version+"&version="+version,
+                     "version="+version+"&data=DEFAULT", "version="+version+"&shapes=urn%ZZ"):
+            assert request(url, route + "?" + args)[0] == 400
+        assert request(url, route + "?" + urlencode({"version": stale}))[2]["code"] == "stale_dataset"
+        assert request(url, extra={"X-TripleBit-Write-ID": "a"*32})[0] == 400
+        assert request(url, extra={"X-TripleBit-Write-Expect-Version": version})[0] == 400
+        assert request(url, plain, body="LOAD <https://example.invalid/document>")[0] == 400
+        expect = {"status": "preview", "version": version, "registered_graphs": ["urn:preview"],
+                  "removed_graphs": [], "staged_inserted": 1, "staged_deleted": 0}
+        assert request(url) == (200, "no-store", expect)
+        assert request(url, guarded) == (200, "no-store", dict(expect, shacl_conforms=True))
+        assert request(url, guarded, remove + ";" + add) == (200, "no-store", {
+            "status": "rejected", "version": version, "shacl_conforms": False,
+            "data_graph": None, "shapes_graph": "urn:rules", "results": [
+                {"shape": "<urn:rule>", "focus": "<urn:order>", "path": "<urn:reference>",
+                 "constraint": "minCount", "count": 0, "bound": 1}]})
+        assert request(url, guarded, "DROP GRAPH <urn:rules>")[0] == 404
+        assert request(url, guarded, "INSERT DATA { GRAPH <urn:rules> { <urn:new> <urn:p> <urn:o> } }")[0] == 400
+        assert request(url, guarded, "INSERT DATA { <urn:po> <urn:p> <urn:o> }")[0] == 200
+    with serving(binary, db, False, **dict(enabled, timeout_ms=150)) as url:
+        with (db / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            status, cache, problem = request(url)
+            assert (status, cache, problem["code"]) == (504, "no-store", "timeout")
+    assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+    print("Operator staged preview: opt-in, auth/version/SHACL rejection, LOAD refused, no publication")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory() as tmp:
+        check(args.binary.resolve(), Path(tmp))

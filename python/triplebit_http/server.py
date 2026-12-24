@@ -22,6 +22,7 @@ from uuid import uuid4
 from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
+from .update_preview import decode_update_preview
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership
@@ -208,6 +209,7 @@ RECEIPT_PREFLIGHT_ROUTE = "/v1/maintenance/receipt-preflight"
 RECEIPT_SEGMENT_STATUS_ROUTE = "/v1/maintenance/receipt-segment-status"
 ACTIVE_RECEIPT_ROUTE = "/v1/maintenance/active-receipts"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
+UPDATE_PREVIEW_ROUTE = "/v1/maintenance/update-preview"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
@@ -381,6 +383,32 @@ def shacl_validate_args(query):
     args = ["DEFAULT" if data == "DEFAULT" else "<" + data + ">", "<" + shapes + ">"]
     args.extend(("--expect-version", version) if version is not None else ("--with-version",))
     return args, None if data == "DEFAULT" else data, shapes, version
+
+
+def update_preview_args(query):
+    def invalid():
+        raise Problem(400, "update_preview_parameters", "expected an exact catalog version and optional data/shapes pair")
+    try:
+        if len(query) > 16384 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=3)
+    except ValueError:
+        invalid()
+    options = dict(pairs)
+    if len(options) != len(pairs) or options.keys() not in ({"version"}, {"version", "data", "shapes"}):
+        invalid()
+    version = options["version"]
+    if not _VERSION.fullmatch(version):
+        invalid()
+    args = ["-", "--expect-version", version, "--dry-run"]
+    if "shapes" not in options:
+        return args, version, None, None
+    data, shapes = options["data"], options["shapes"]
+    if ((data != "DEFAULT" and not valid_export_graph_iri(data)) or not valid_export_graph_iri(shapes)
+            or data == shapes):
+        invalid()
+    args.extend(("--validate", "DEFAULT" if data == "DEFAULT" else "<" + data + ">", "<" + shapes + ">"))
+    return args, version, None if data == "DEFAULT" else data, shapes
 
 
 def checkpoint_plan_args(query):
@@ -655,7 +683,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
-                 dataset_verify_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
+                 dataset_verify_address_space_mib=None, dataset_update_preview_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
                  recorded_cold_warning_segments=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
         self.binary = str(Path(binary).resolve(strict=True))
@@ -672,6 +700,15 @@ class Endpoint(HTTPServer):
             if not dataset or auth_policy is None or auth_policy.graph_scoped or fixed_catalog_version is not None:
                 raise ValueError("bounded dataset verification requires an authenticated unrestricted managed catalog")
         self.dataset_verify_address_space_mib = dataset_verify_address_space_mib
+        if dataset_update_preview_address_space_mib is not None:
+            if not sys.platform.startswith("linux"):
+                raise ValueError("bounded update preview requires Linux")
+            if (type(dataset_update_preview_address_space_mib) is not int
+                    or not 32 <= dataset_update_preview_address_space_mib <= 4096):
+                raise ValueError("update preview address-space limit must be in 32..4096 MiB")
+            if not dataset or auth_policy is None or auth_policy.graph_scoped or fixed_catalog_version is not None:
+                raise ValueError("bounded update preview requires an authenticated unrestricted managed catalog")
+        self.dataset_update_preview_address_space_mib = dataset_update_preview_address_space_mib
         if dataset_direct_graph_store and not dataset:
             raise ValueError("direct Graph Store requires a managed dataset")
         self.dataset_direct_graph_store = dataset_direct_graph_store
@@ -1184,6 +1221,9 @@ class Endpoint(HTTPServer):
         catalog = command == "dataset-list"
         checkpoint_plan = command == "dataset-checkpoint"
         validation = command == "dataset-validate"
+        update_preview = command == "dataset-update" and "--dry-run" in args
+        if command == "dataset-update" and not update_preview:
+            raise Problem(500, "engine_error", "refusing a publishing update in the managed read path")
         verification = command == "dataset-verify"
         receipt_preflight = command == "dataset-write-receipt-preflight"
         receipt_segment_status = command == "dataset-write-receipt-segment-status"
@@ -1197,6 +1237,7 @@ class Endpoint(HTTPServer):
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-checkpoint": "checkpoint preview",
                      "dataset-validate": "SHACL validation",
+                     "dataset-update": "update preview",
                      "dataset-verify": "dataset verification",
                      "dataset-write-receipt-preflight": "receipt preflight",
                      "dataset-write-receipt-segment-status": "receipt segment status",
@@ -1268,6 +1309,16 @@ class Endpoint(HTTPServer):
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
                             output.extend(chunk)
                         code = child.wait(timeout=remaining())
+                        if update_preview and code == 3:
+                            errors.seek(0)
+                            rejection = errors.read(SHACL_REPORT_MAX_BYTES + 1)
+                            if len(rejection) > SHACL_REPORT_MAX_BYTES:
+                                raise Problem(413, "result_too_large", "staged validation result exceeds 8 MiB")
+                            if output:
+                                raise Problem(500, "engine_error", "invalid staged validation result")
+                            return rejection, code
+                        if update_preview and code == 0:
+                            return output, code
                         if validation and code in (0, 3):
                             return output, code
                         if code == 0:
@@ -1299,6 +1350,8 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_dataset", "dataset changed; restart graph listing")
                         if code == 4 and checkpoint_plan:
                             raise Problem(409, "stale_dataset", "dataset changed; refresh the checkpoint preview")
+                        if code == 4 and update_preview:
+                            raise Problem(409, "stale_dataset", "dataset changed; refresh the preview version")
                         if code == 4 and validation:
                             raise Problem(409, "stale_dataset", "dataset changed; refresh SHACL validation")
                         if code == 4 and verification:
@@ -1358,6 +1411,19 @@ class Endpoint(HTTPServer):
                             raise Problem(504, "timeout", "active receipt listing exceeded its time budget")
                         if code == 1 and graph_info and error == b"triplebit: dataset info timed out":
                             raise Problem(504, "timeout", "graph info exceeded its time budget")
+                        if code == 1 and update_preview:
+                            if error == b"triplebit: SHACL data or shapes graph does not exist":
+                                raise Problem(404, "graph_not_found", "SHACL data or shapes graph does not exist")
+                            if error in (b"triplebit: dataset update preview allocation failed under address-space limit",
+                                         b"triplebit: verification address-space limit is below current process mappings"):
+                                raise Problem(422, "memory_budget", "update preview exceeded its process memory boundary")
+                            if error.startswith(b"triplebit: unsupported or invalid SHACL shapes: ") or error == b"triplebit: cannot change the shapes graph in a validated transaction":
+                                raise Problem(400, "invalid_shacl", "unsupported, invalid or modified shapes graph")
+                            if error.startswith(b"triplebit: SHACL ") and b"exceed" in error and b"supported" in error:
+                                raise Problem(422, "validation_budget", "SHACL validation exceeded its supported budget")
+                            if error.startswith((b"triplebit: unmapped LOAD source:", b"triplebit: line ")):
+                                raise Problem(400, "invalid_sparql", "invalid or unsupported update preview request")
+                            raise Problem(500, "engine_error", "update preview did not complete")
                         if code == 1 and validation:
                             if error == b"triplebit: SHACL data or shapes graph does not exist":
                                 raise Problem(404, "graph_not_found", "SHACL data or shapes graph does not exist")
@@ -1700,7 +1766,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1725,7 +1791,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2712,6 +2778,54 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as err:
             self.problem(err)
 
+    def update_preview_request(self, parsed):
+        started, status, admitted, inspecting = time.monotonic(), 500, False, False
+        try:
+            self.check_origin()
+            if self.server.dataset_update_preview_address_space_mib is None:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if self.role != "operator":
+                raise Problem(403, "forbidden", "an operator credential is required")
+            if self.headers.get_all(WRITE_EXPECT_VERSION) or self.headers.get_all("Expect"):
+                raise Problem(400, "update_preview_parameters", "use only the preview version parameter")
+            args, version, data, shapes = update_preview_args(parsed.query)
+            if self.headers.get_content_type() != "application/sparql-update":
+                raise Problem(415, "content_type", "expected application/sparql-update")
+            if self.headers.get_content_charset() not in (None, "utf-8", "utf8"):
+                raise Problem(400, "encoding", "expected UTF-8")
+            inspecting = self.server._verification_lock.acquire(blocking=False)
+            if not inspecting:
+                raise Problem(503, "busy", "another bounded inspection is active")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.read_body(deadline=started + self.server.timeout_ms / 1000, operation="update preview")
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            args.extend(("--address-space-mib", str(self.server.dataset_update_preview_address_space_mib)))
+            output, code = self.server._managed_read("dataset-update", args, started, self.server.with_service_base(body))
+            try:
+                result = decode_update_preview(output, version=version, data_graph=data, shapes_graph=shapes, exit_code=code)
+            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                raise Problem(500, "engine_error", "invalid update preview result") from None
+            body = json.dumps(result, separators=(",", ":")).encode("utf-8")
+            status = 200
+            self.reply(status, "application/json", len(body), no_store=True)
+            self.wfile.write(body)
+        except Problem as err:
+            status = err.status
+            self.close_connection = True
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            if inspecting:
+                self.server._verification_lock.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def explain_request(self, parsed):
         started, status, admitted = time.monotonic(), 500, False
         try:
@@ -2788,6 +2902,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/explain":
             self.explain_request(parsed)
+            return
+        if parsed.path == UPDATE_PREVIEW_ROUTE:
+            self.update_preview_request(parsed)
             return
         if self.graph_store_path(parsed.path):
             self.graph_request("post")
@@ -2963,6 +3080,8 @@ def main():
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
     parser.add_argument("--dataset-verify-address-space-mib", type=int, metavar="N",
                         help="opt in to one bounded Linux operator verification at a time (32..4096 MiB)")
+    parser.add_argument("--dataset-update-preview-address-space-mib", type=int, metavar="N",
+                        help="opt in to one bounded Linux operator update preview at a time (32..4096 MiB)")
     parser.add_argument("--dataset-direct-graph-store", action="store_true",
                         help="opt in to canonical numeric-loopback direct named graph URLs")
     parser.add_argument("--dataset-disk-reads", action="store_true",
@@ -3119,12 +3238,14 @@ def main():
                                 dataset_direct_graph_store=args.dataset_direct_graph_store,
                                 request_header_timeout_ms=args.request_header_timeout_ms,
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,
+                                dataset_update_preview_address_space_mib=args.dataset_update_preview_address_space_mib,
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
                                 recorded_cold_warning_segments=args.recorded_cold_warning_segments)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
-                    and args.dataset_verify_address_space_mib is None and args.recorded_min_free_bytes is None
+                    and args.dataset_verify_address_space_mib is None and args.dataset_update_preview_address_space_mib is None
+                    and args.recorded_min_free_bytes is None
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):
                 raise
             parser.error(str(error))

@@ -959,6 +959,37 @@ min_wal_segments=64)` and returns a typed, immutable plan. The Java
 SDK exposes the same preview through
 `client.checkpointPlan(CheckpointPlan.Mode.WAL, 64, null, null)`.
 
+## Opt-in operator update preview (Linux)
+
+Start an authenticated, unrestricted managed dataset service with
+`--dataset-update-preview-address-space-mib N` (32–4096 MiB). This is off
+by default and is refused for fixed-catalog, graph-scoped or non-Linux
+services. No update permission or write admission is needed; an operator
+credential is required, and at most one bounded preview/verification can
+run at a time. The route is independent of ordinary SPARQL updates.
+
+Send a UTF-8 `application/sparql-update` body to
+`POST /v1/maintenance/update-preview?version=TOKEN`. Optionally include both
+`data=DEFAULT` (or an encoded named graph IRI) and `shapes=urn%3Arules`
+to validate the final staged data against an unchanged shapes graph.
+The exact original catalog version is mandatory; a stale version returns
+409. The 1 MiB request limit, service deadline and explicit Linux
+address-space ceiling apply. No remote LOAD or local-file mapping is
+available through this route; write IDs and write-precondition headers are
+not accepted. The child command always uses `--dry-run`, rolls back and
+never writes a commit receipt, including when a preview succeeds.
+
+A conforming checked preview returns the normal CLI JSON counts and graph
+changes with `status: "preview"`, `version` and `shacl_conforms: true`.
+A preview without SHACL lacks the latter field. A nonconforming checked
+preview returns HTTP 200 with `status: "rejected"`, the version, selected
+data/shapes graphs, `shacl_conforms: false`, and the same structured
+findings as native validation; no staging counts are presented as success.
+Malformed requests receive errors, resource refusal is 422, and the
+deadline is 504. All responses are non-cacheable. This is a preview,
+not a guarded HTTP commit or promise that a later write can succeed:
+recheck the version and use the same request and rules when publishing.
+
 ## Opt-in operator full verification
 
 On Linux, the authenticated unrestricted managed catalog can opt into full

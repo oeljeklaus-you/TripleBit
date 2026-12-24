@@ -10018,6 +10018,8 @@ if __name__ == "__main__":
         managed_receipt_preflight_http(args.binary.resolve(), Path(temp))
         managed_receipt_segment_status_http(args.binary.resolve(), Path(temp))
         managed_shacl_http(args.binary.resolve(), Path(temp))
+        from update_preview_http import check as update_preview_http
+        update_preview_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))
