@@ -654,7 +654,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
-                 dataset_verify_address_space_mib=None, recorded_min_free_bytes=None,
+                 dataset_verify_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
@@ -721,6 +721,11 @@ class Endpoint(HTTPServer):
         if dataset_write_receipts and (not dataset_coordinate_writes or fixed_catalog_version is not None):
             raise ValueError("write receipts require coordinated managed updates")
         self.dataset_write_receipts = dataset_write_receipts
+        if recorded_receipt_warning_slots is not None:
+            if (type(recorded_receipt_warning_slots) is not int or not 1 <= recorded_receipt_warning_slots <= 4096
+                    or not dataset_write_receipts or auth_policy is None
+                    or not any(credential.role == "operator" for _, credential in auth_policy.credentials)):
+                raise ValueError("receipt warning requires authenticated recorded writes, an operator credential and 1..4096 slots")
         if recorded_min_free_bytes is not None:
             if not dataset_write_receipts or type(recorded_min_free_bytes) is not int or not 1 <= recorded_min_free_bytes <= 2**63 - 1:
                 raise ValueError("recorded storage reserve requires write receipts and 1..9223372036854775807 bytes")
@@ -761,7 +766,7 @@ class Endpoint(HTTPServer):
             memory_predicate = tuple(evidence_iri(p) for p in selected)
             if len(set(memory_predicate)) != len(memory_predicate):
                 raise ValueError("duplicate memory explorer predicates")
-        self.metrics = Metrics(self.recorded_min_free_bytes)
+        self.metrics = Metrics(self.recorded_min_free_bytes, recorded_receipt_warning_slots)
         if type(request_header_timeout_ms) is not int or not 100 <= request_header_timeout_ms <= 60000:
             raise ValueError("request header timeout must be in 100..60000 ms")
         self.request_header_timeout_ms = request_header_timeout_ms
@@ -2910,6 +2915,8 @@ def main():
                         help="enable recorded SPARQL updates with --dataset-coordinate-writes")
     parser.add_argument("--recorded-min-free-bytes", type=int, metavar="N",
                         help="refuse fresh recorded writes below N service-available bytes; exact receipt replay still works")
+    parser.add_argument("--recorded-receipt-warning-slots", type=int, metavar="N",
+                        help="operator metrics warning at or below N observed free receipt slots (1..4096); advisory only")
     parser.add_argument("--require-receipt-headroom", type=int, metavar="N",
                         help="refuse to start a recorded-write service unless N receipt slots are free")
     parser.add_argument("--expect-startup-version", metavar="TOKEN",
@@ -2996,6 +3003,9 @@ def main():
     if args.recorded_min_free_bytes is not None:
         if not args.dataset_write_receipts or not 1 <= args.recorded_min_free_bytes <= 2**63 - 1:
             parser.error("--recorded-min-free-bytes requires --dataset-write-receipts and 1..9223372036854775807 bytes")
+    if args.recorded_receipt_warning_slots is not None:
+        if (not args.dataset_write_receipts or args.auth_config is None or not 1 <= args.recorded_receipt_warning_slots <= 4096):
+            parser.error("--recorded-receipt-warning-slots requires authenticated --dataset-write-receipts and 1..4096 slots")
     if args.require_receipt_headroom is not None:
         if not args.dataset_write_receipts:
             parser.error("--require-receipt-headroom requires --dataset-write-receipts")
@@ -3081,10 +3091,12 @@ def main():
                                 dataset_direct_graph_store=args.dataset_direct_graph_store,
                                 request_header_timeout_ms=args.request_header_timeout_ms,
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,
-                                recorded_min_free_bytes=args.recorded_min_free_bytes)
+                                recorded_min_free_bytes=args.recorded_min_free_bytes,
+                                recorded_receipt_warning_slots=args.recorded_receipt_warning_slots)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
-                    and args.dataset_verify_address_space_mib is None and args.recorded_min_free_bytes is None):
+                    and args.dataset_verify_address_space_mib is None and args.recorded_min_free_bytes is None
+                    and args.recorded_receipt_warning_slots is None):
                 raise
             parser.error(str(error))
         with endpoint as server:

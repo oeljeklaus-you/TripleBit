@@ -650,6 +650,55 @@ no segment eviction, no deletion of cold files during rotation. Never manually e
 The installed CLI and wheel tests include both synthetic malformed-format
 fixtures and real HTTP writes rotated through the public command.
 
+### Plan a rotation window before exhausting active slots
+
+With authenticated coordinated recorded writes and an operator credential,
+start the service with `--recorded-receipt-warning-slots N` (1–4096) to
+expose an advisory threshold in the existing operator-only Prometheus
+scrape. It does not introduce another native probe or change the admission
+limit, reject any fresh writes, or automatically authorize/perform rotation.
+
+Choose `N = ceil(peak_new_receipts_per_second × lead_seconds)`, including
+scrape/alert latency, human response, measured time to drain writers,
+and the reviewed backup/stage/verify/rotate window, with a safety margin.
+Use measured workload-specific peak rates, not the synthetic benchmark
+rate. For example, 10 new receipts/s and a 60-second lead require at least
+600 free slots before the warning threshold is crossed. If the required
+reserve approaches or exceeds the configured 1,024/4,096 capacity, no
+percentage warning alone can provide enough time: plan admission pauses,
+earlier maintenance and capacity policy explicitly. WAL compaction does
+not free receipt slots. Exact retries of already committed IDs do not
+consume another slot.
+
+A scrape reports `triplebit_recorded_receipt_warning_slots` whenever this
+threshold is enabled and `triplebit_recorded_receipt_warning` only when
+the receipt usage probe succeeds. A flag of 1 means remaining slots are
+at or below the threshold. A missing flag or zero
+`triplebit_recorded_receipt_capacity_observed` means **unknown**, not
+healthy. Distinguish a lost scrape (Prometheus `up == 0`) from an observed
+full ledger. Example alert conditions for a dedicated target (choose
+appropriate scrape and alert timings):
+
+```promql
+triplebit_recorded_receipt_warning == 1
+triplebit_recorded_receipt_capacity_exhausted == 1
+triplebit_recorded_receipt_capacity_enabled == 1
+  and triplebit_recorded_receipt_capacity_observed == 0
+```
+
+On warning, review free slots and peak ingress; explicitly coordinate
+writers at a maintenance freeze, verify the current version and cold
+segment headroom, then create/verify the pinned backup and candidate and
+perform the ordinary explicit rotation. Since a new recorded write can
+invalidate a staged catalog, a warning is not permission to rotate a
+stale candidate. Verify the published binding and active quota before
+resuming admission. If a rotation response is lost, inspect the verified
+status instead of retrying an uncertain mutation with a new version.
+The [million-quad rehearsal](benchmarks/p3-receipt-rotation-1m.md) and
+[repeat after index read-ahead](benchmarks/p3-receipt-rotation-buffer.md)
+illustrate why the complete operation needs a measured window, but
+neither provides a production outage bound.
+
 Small cold generations increase lookup cost because every referenced manifest
 is verified even when the requested ID is absent. An explicit compaction
 operation combines compatible generations (up to 4,096 records per segment):

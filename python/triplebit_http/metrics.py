@@ -59,9 +59,10 @@ class _Histogram:
 
 
 class Metrics:
-    def __init__(self, recorded_min_free_bytes=None):
+    def __init__(self, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None):
         self._lock = Lock()
         self.recorded_min_free_bytes = recorded_min_free_bytes
+        self.recorded_receipt_warning_slots = recorded_receipt_warning_slots
         self.recorded_storage_refusals = Counter()
         self.started = time.monotonic()
         self.requests = self.errors = self.spill = self.workspace_peak = 0
@@ -243,10 +244,15 @@ class Metrics:
         if receipt_capacity:
             usage = managed_metadata.get("receipt_usage") if managed_metadata and managed_metadata["status"] == "ready" else None
             metrics.append(("recorded_receipt_capacity_observed", "gauge", int(usage is not None)))
+            warning_slots = self.recorded_receipt_warning_slots
+            if warning_slots is not None:
+                metrics.append(("recorded_receipt_warning_slots", "gauge", warning_slots))
             if usage is not None:
                 metrics.extend(("recorded_receipt_" + name, "gauge", usage[name])
                                for name in ("used", "limit", "remaining"))
                 metrics.append(("recorded_receipt_capacity_exhausted", "gauge", int(usage["remaining"] == 0)))
+                if warning_slots is not None:
+                    metrics.append(("recorded_receipt_warning", "gauge", int(usage["remaining"] <= warning_slots)))
         metrics.append(("authorization_audit_enabled", "gauge", int(audit is not None)))
         if audit is not None:
             metrics.extend([

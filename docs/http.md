@@ -1390,6 +1390,7 @@ for end-to-end p95 in seconds.
 | `triplebit_recorded_storage_refusals_total{reason="reserve"|"probe_unavailable"}` | Native typed pre-application recorded-write refusals; replay, fence and mismatch do not count |
 | `triplebit_recorded_receipt_capacity_enabled`, `triplebit_recorded_receipt_capacity_observed` | Authenticated recorded-write mode and successful receipt-capacity observation (observed omitted when disabled) |
 | `triplebit_recorded_receipt_used`, `triplebit_recorded_receipt_limit`, `triplebit_recorded_receipt_remaining`, `triplebit_recorded_receipt_capacity_exhausted` | Active receipt count, catalog admission limit, remaining slots (clamped to zero), and exhaustion; omitted on failed or throttled probes |
+| `triplebit_recorded_receipt_warning_slots`, `triplebit_recorded_receipt_warning` | Opt-in advisory free-slot threshold and flag (1 when observed remaining is at or below threshold); threshold is configuration, flag omitted on failed/throttled probes |
 | `triplebit_managed_catalog_enabled`, `triplebit_managed_metadata_observed` | Managed-catalog mode and whether this scrape obtained a successful bounded metadata observation |
 | `triplebit_managed_metadata_throttled` | Managed scrape skipped because another scrape requested a probe less than one second earlier |
 | `triplebit_managed_graphs`, `triplebit_managed_named_graphs`, `triplebit_managed_wal_segments` | Counts from one pinned managed-catalog metadata probe, present only if observed |

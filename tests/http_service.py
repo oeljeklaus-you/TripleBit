@@ -6964,7 +6964,44 @@ def recorded_receipt_capacity_metrics(binary, root):
             return response
     with serving(binary,db,True,InvalidReceiptProbe,**profile) as url:
         assert scrape(url)==unknown
-    print("Recorded receipt capacity: pinned metadata, quota change, replay, auth, no stale metrics")
+    warning_profile = dict(profile, recorded_receipt_warning_slots=1023)
+    with serving(binary,db,True,**warning_profile) as url:
+        before = (db/"HEAD").read_bytes()
+        assert scrape(url, "read", 403) is None and scrape(url, "write", 403) is None
+        assert scrape(url) == {**expected(1,1024),"warning_slots":1023,"warning":1}
+        assert scrape(url) == {**unknown,"warning_slots":1023}
+        assert (db/"HEAD").read_bytes()==before
+        cli("dataset-write-receipt-limit",db,"4096")
+        time.sleep(1.05)
+        assert scrape(url)=={**expected(1,4096),"warning_slots":1023,"warning":0}
+        cli("dataset-write-receipt-limit",db,"1024")
+        # Warning is advisory: it does not reject fresh writes or change receipt semantics.
+        writer=Client(url,token=tokens["write"])
+        writer.update_recorded("INSERT DATA { <urn:warning> <urn:p> <urn:o> }",request_id="b"*32)
+        time.sleep(1.05)
+        assert scrape(url)=={**expected(2,1024),"warning_slots":1023,"warning":1}
+    with serving(binary,db,True,InvalidReceiptProbe,**warning_profile) as url:
+        assert scrape(url)=={**unknown,"warning_slots":1023}
+    source_policy = profile["auth_policy"]
+    no_operator = AuthPolicy(source_policy.version, tuple((digest, credential)
+                 for digest,credential in source_policy.credentials if credential.role != "operator"))
+    for options in ({**profile,"recorded_receipt_warning_slots":0},
+                   {**profile,"recorded_receipt_warning_slots":4097},
+                   {**profile,"recorded_receipt_warning_slots":True},
+                   {**profile,"auth_policy":None,"recorded_receipt_warning_slots":1},
+                   {**profile,"auth_policy":no_operator,"recorded_receipt_warning_slots":1},
+                   {**profile,"dataset_write_receipts":False,"recorded_receipt_warning_slots":1}):
+        try:
+            with Endpoint(binary,db,updates=True,**options):pass
+        except ValueError as error:
+            assert "receipt warning" in str(error),error
+        else:raise AssertionError("invalid warning configuration accepted")
+    command=[sys.executable,"-m","triplebit_http.server",str(db),"--binary",str(binary),
+             "--dataset","--allow-update","--dataset-coordinate-writes","--dataset-write-receipts",
+             "--auth-config",str(config),"--recorded-receipt-warning-slots","0"]
+    invalid=subprocess.run(command,capture_output=True,timeout=10)
+    assert invalid.returncode==2 and b"receipt-warning-slots" in invalid.stderr
+    print("Recorded receipt capacity: pinned metadata, quota change, replay, auth, no stale metrics, advisory warning")
 
 
 def audit_capacity_metrics(binary, root):
