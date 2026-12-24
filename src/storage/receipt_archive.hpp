@@ -285,6 +285,49 @@ inline void verify_exact(const fs::path& root, std::string_view digest,
     check_stop(stop);
 }
 
+// Exact 128-bit request IDs are already canonical lower-case hex. Keep a
+// packed, bounded vector for a global disjointness proof, rather than one
+// heap-allocated tree node and string per ID. No lossy hash or probabilistic
+// membership is used. Growth and sorting are local only; cancellation
+// cannot publish a partial proof.
+class VerifiedIds {
+    using Id = std::array<unsigned char, 16>;
+    std::vector<Id> ids_;
+    std::size_t limit_;
+public:
+    explicit VerifiedIds(std::size_t limit) : limit_(limit) {
+        ids_.reserve(std::min<std::size_t>(limit, 4096));
+    }
+    std::size_t size() const { return ids_.size(); }
+    void add(std::string_view id) {
+        if (id.size() != 32 || ids_.size() >= limit_) invalid();
+        const auto nibble = [](char c) -> unsigned {
+            if (c >= '0' && c <= '9') return static_cast<unsigned>(c - '0');
+            if (c >= 'a' && c <= 'f') return static_cast<unsigned>(c - 'a' + 10);
+            invalid();
+        };
+        Id packed{};
+        for (std::size_t i = 0; i < packed.size(); ++i)
+            packed[i] = static_cast<unsigned char>((nibble(id[2*i]) << 4) | nibble(id[2*i+1]));
+        if (ids_.size() == ids_.capacity())
+            ids_.reserve(std::min(limit_, std::max<std::size_t>(1, ids_.capacity()*2)));
+        ids_.push_back(packed);
+    }
+    bool unique(std::stop_token stop = {}) {
+        check_stop(stop);
+        std::sort(ids_.begin(), ids_.end(), [&](const Id& a, const Id& b) {
+            check_stop(stop);
+            return a < b;
+        });
+        for (std::size_t i = 1; i < ids_.size(); ++i) {
+            check_stop(stop);
+            if (ids_[i-1] == ids_[i]) return false;
+        }
+        check_stop(stop);
+        return true;
+    }
+};
+
 // Admission-time full integrity and uniqueness proof for a bounded set of
 // candidate segments. Unlike a point lookup, this reads every leaf, so a
 // missing or corrupt unrelated leaf also fails closed. A future catalog
@@ -294,17 +337,17 @@ inline std::size_t verify_disjoint(const fs::path& root, std::span<const std::st
     check_stop(stop);
     if (digests.size() > max_segments) invalid();
     std::set<std::string_view> seen_segments;
-    std::set<std::string> seen_ids;
+    VerifiedIds seen_ids(digests.size() * max_entries);
     for (const auto& digest : digests) {
         check_stop(stop);
         if (!seen_segments.insert(digest).second) invalid();
         const auto m = read_manifest(root, digest);
         for (const auto& ref : m.pages) {
             check_stop(stop);
-            for (const auto& row : read_leaf(root, ref))
-                if (!seen_ids.insert(row.id).second) invalid();
+            for (const auto& row : read_leaf(root, ref)) seen_ids.add(row.id);
         }
     }
+    if (!seen_ids.unique(stop)) invalid();
     check_stop(stop);
     return seen_ids.size();
 }

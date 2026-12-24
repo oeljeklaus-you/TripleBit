@@ -57,6 +57,21 @@ void write(const fs::path& path, std::string_view bytes) {
 
 int main() {
     Temp temp;
+    // The exact packed representation must distinguish either nibble,
+    // both halves and the extrema, and detect an identical full ID.
+    cold::VerifiedIds packed(6);
+    for (auto key : {std::string(32,'0'), std::string(31,'0')+"1",
+                     std::string(16,'0')+"1"+std::string(15,'0'),
+                     std::string(1,'1')+std::string(31,'0'), std::string(32,'f')}) packed.add(key);
+    require(packed.size()==5 && packed.unique(), "packed IDs must remain exact");
+    packed.add(std::string(32,'f'));
+    require(!packed.unique(), "duplicate max ID not detected");
+    reject([&] { packed.add(std::string(32,'0')); }, "packed verifier exceeded bound");
+    cold::VerifiedIds invalid_ids(1);
+    reject([&] { invalid_ids.add(std::string(32,'G')); }, "noncanonical hex accepted");
+    reject([&] { invalid_ids.add(std::string(31,'0')); }, "short ID accepted");
+    std::stop_source stopped; stopped.request_stop();
+    reject([&] { (void)packed.unique(stopped.get_token()); }, "cancelled ID proof accepted");
     std::vector<page::Entry> rows, second;
     for (unsigned n = 0; n < cold::max_entries; ++n) {
         rows.push_back(entry(n*2)); // gaps must not become observed.

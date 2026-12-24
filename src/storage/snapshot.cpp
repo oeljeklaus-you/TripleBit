@@ -3602,12 +3602,11 @@ std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem:
 // and vacuum. Point lookups validate every manifest and any relevant leaf.
 std::size_t verify_all_receipts(const std::filesystem::path& root, const DatasetHead& head,
                                 std::stop_token stop = {}) {
-    std::set<std::string> ids;
-    for (const auto& [id, value] : head.receipts) ids.insert(id);
+    receipt_archive::VerifiedIds ids(head.receipt_count() + head.cold_segments.size() * receipt_archive::max_entries);
+    for (const auto& [id, value] : head.receipts) ids.add(id);
     for (const auto& ref : head.receipt_pages) {
         check_read_stop(stop);
-        for (const auto& row : load_receipt_page(root, head, ref))
-            if (!ids.insert(row.id).second) invalid("duplicate active receipt");
+        for (const auto& row : load_receipt_page(root, head, ref)) ids.add(row.id);
     }
     std::size_t archived_count = 0;
     for (const auto& digest : head.cold_segments) {
@@ -3616,11 +3615,11 @@ std::size_t verify_all_receipts(const std::filesystem::path& root, const Dataset
         archived_count += manifest.count;
         for (const auto& ref : manifest.pages) {
             check_read_stop(stop);
-            for (const auto& row : receipt_archive::read_leaf(root, ref))
-                if (!ids.insert(row.id).second) invalid("duplicate active or cold receipt");
+            for (const auto& row : receipt_archive::read_leaf(root, ref)) ids.add(row.id);
         }
     }
     check_read_stop(stop);
+    if (!ids.unique(stop)) invalid("duplicate active or cold receipt");
     if (ids.size() != head.receipt_count() + archived_count)
         invalid("inconsistent verified receipt count");
     return archived_count;

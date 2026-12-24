@@ -1,0 +1,68 @@
+{
+  "scope": "same sealed synthetic 64 x 4096 cold archive, full exact disjointness verification in fresh Linux processes",
+  "baseline": "87a2540dfe711fc73ae5737f0955f4ba482cac63",
+  "order": [
+    "base",
+    "candidate",
+    "candidate",
+    "base",
+    "base",
+    "candidate",
+    "candidate",
+    "base"
+  ],
+  "trials": {
+    "base": [
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 326.772,
+        "vmhwm_kib": 37232
+      },
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 324.271,
+        "vmhwm_kib": 37228
+      },
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 277.991,
+        "vmhwm_kib": 37228
+      },
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 333.554,
+        "vmhwm_kib": 37232
+      }
+    ],
+    "candidate": [
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 484.51,
+        "vmhwm_kib": 8580
+      },
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 253.164,
+        "vmhwm_kib": 8580
+      },
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 257.391,
+        "vmhwm_kib": 8580
+      },
+      {
+        "segments": 64,
+        "verified_ids": 262144,
+        "elapsed_ms": 266.363,
+        "vmhwm_kib": 8580
+      }
+    ]
+  }
+}
