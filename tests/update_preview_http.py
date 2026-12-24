@@ -11,7 +11,9 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode, urlsplit
 
-from http_service import serving
+from http_service import serving, expect_error
+from unittest.mock import patch
+from triplebit_http import Client, UpdatePreview, UpdatePreviewRejection, ShaclReport, ShaclViolation
 from triplebit_http.auth import AuthPolicy
 from triplebit_http.server import Endpoint
 
@@ -131,6 +133,50 @@ def check(binary, root):
         assert request(url, guarded, "DROP GRAPH <urn:rules>")[0] == 404
         assert request(url, guarded, "INSERT DATA { GRAPH <urn:rules> { <urn:new> <urn:p> <urn:o> } }")[0] == 400
         assert request(url, guarded, "INSERT DATA { <urn:po> <urn:p> <urn:o> }")[0] == 200
+        client = Client(url, token=tokens["operator"])
+        assert client.preview_update(add, version=version) == UpdatePreview(version, 1, 0, ("urn:preview",), (), None)
+        assert client.preview_update(add, version=version, data_graph="DEFAULT", shapes_graph="urn:rules") == UpdatePreview(
+            version, 1, 0, ("urn:preview",), (), True)
+        rejected = client.preview_update(remove + ";" + add, version=version, data_graph="DEFAULT", shapes_graph="urn:rules")
+        assert rejected == UpdatePreviewRejection(ShaclReport(False, version, None, "urn:rules", (
+            ShaclViolation("<urn:rule>", "<urn:order>", "<urn:reference>", "minCount", count=0, bound=1),)))
+        assert rejected.status == "rejected" and not rejected.shacl_conforms and not hasattr(rejected, "staged_inserted")
+        expect_error(lambda: client.preview_update(add, version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).preview_update(add, version=version), 403, "forbidden")
+        for invalid in (
+            {"version": "bad"}, {"version": version, "data_graph": "DEFAULT"},
+            {"version": version, "shapes_graph": "urn:rules"},
+            {"version": version, "data_graph": "urn:rules", "shapes_graph": "urn:rules"}):
+            try:
+                client.preview_update(add, **invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid preview arguments accepted")
+        try:
+            Client(url).preview_update(add, version=version)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("anonymous SDK preview accepted")
+        # The SDK validates the public wire independently of the native
+        # decoder, including exact requested scope and nonconformance.
+        reject_doc = {"status": "rejected", "version": version, "shacl_conforms": False,
+                      "data_graph": None, "shapes_graph": "urn:rules", "results": [
+                          {"shape": "<urn:rule>", "focus": "<urn:order>", "path": "<urn:reference>",
+                           "constraint": "minCount", "count": 0, "bound": 1}]}
+        malformed = [dict(expect, version=stale), dict(expect, staged_inserted=True),
+                     dict(expect, removed_graphs=["urn:preview"]), dict(expect, shacl_conforms=False),
+                     dict(reject_doc, version=stale), dict(reject_doc, shapes_graph="urn:other"),
+                     dict(reject_doc, results=[]), dict(reject_doc, staged_inserted=0),
+                     dict(reject_doc, shacl_conforms=True)]
+        for doc in malformed:
+            params = {} if doc["status"] == "preview" else {"data_graph": "DEFAULT", "shapes_graph": "urn:rules"}
+            with patch.object(client, "_request", return_value=("application/json", json.dumps(doc))):
+                expect_error(lambda: client.preview_update(add, version=version, **params), 200, "response_format")
+        with patch.object(client, "_request", return_value=("application/json",
+                json.dumps(expect).replace('"status": "preview"', '"status": "preview", "status": "preview"'))):
+            expect_error(lambda: client.preview_update(add, version=version), 200, "response_format")
     with serving(binary, db, False, **dict(enabled, timeout_ms=150)) as url:
         with (db / "READERS").open("rb") as pin:
             fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)

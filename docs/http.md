@@ -990,6 +990,27 @@ deadline is 504. All responses are non-cacheable. This is a preview,
 not a guarded HTTP commit or promise that a later write can succeed:
 recheck the version and use the same request and rules when publishing.
 
+The Python SDK exposes the same operator-only endpoint:
+
+```python
+from triplebit_http import Client, UpdatePreviewRejection
+
+client = Client("http://127.0.0.1:8080", token=operator_token)
+preview = client.preview_update(update_text, version=reviewed_version,
+                               data_graph="DEFAULT", shapes_graph="urn:rules")
+if isinstance(preview, UpdatePreviewRejection):
+    print(preview.report.results)  # no successful staging counts
+else:
+    print(preview.staged_inserted, preview.staged_deleted)
+```
+
+Both results are immutable. Unchecked previews have
+`shacl_conforms is None`; checked successful previews have `True`.
+The rejection contains a typed `ShaclReport` with the original scope and
+version. The client refuses invalid parameters before making a request,
+validates response shape, version and scope, and performs neither a
+recorded write nor a retry. It does not report a commit receipt.
+
 ## Opt-in operator full verification
 
 On Linux, the authenticated unrestricted managed catalog can opt into full

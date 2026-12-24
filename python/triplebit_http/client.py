@@ -15,6 +15,7 @@ from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 from .shortest_path import ShortestPathResult, decode_shortest_path
 from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
+from .update_preview import UpdatePreview, UpdatePreviewRejection, decode_preview_response
 from .verification import DatasetVerification, parse_verification_receipt
 from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
 from .receipt_segment_status import ReceiptSegmentStatus, parse_receipt_segment_status
@@ -908,6 +909,44 @@ class Client:
                                        shapes_graph=shapes_graph, version=version)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead) as cause:
             raise ServiceError(200, "response_format", "invalid SHACL validation response") from cause
+
+    def preview_update(self, sparql: str, *, version: str, data_graph: str | None = None,
+                       shapes_graph: str | None = None) -> UpdatePreview | UpdatePreviewRejection:
+        """Preview a version-pinned update as an operator without publication.
+
+        Requires the opt-in bounded Linux preview endpoint. Supply DEFAULT
+        or a named data graph together with a separate named shapes graph
+        to check the staged changes. A SHACL rejection is an explicit
+        result without success counts; nothing is committed or retried.
+        """
+        if self._token is None:
+            raise ValueError("update preview requires an operator credential")
+        if not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version):
+            raise ValueError("invalid dataset version")
+        if (data_graph is None) != (shapes_graph is None) or (
+                shapes_graph is not None and ((data_graph != "DEFAULT" and not valid_export_graph_iri(data_graph))
+                    or not valid_export_graph_iri(shapes_graph) or data_graph == shapes_graph)):
+            raise ValueError("expected distinct data and named shapes graphs, or neither")
+        if not isinstance(sparql, str) or not sparql.strip():
+            raise ValueError("expected a nonempty SPARQL update")
+        body = sparql.encode("utf-8")
+        if len(body) > 1024 * 1024:
+            raise ValueError("update preview request exceeds 1 MiB")
+        params = {"version": version}
+        if shapes_graph is not None:
+            params.update(data=data_graph, shapes=shapes_graph)
+        target = self.endpoint.removesuffix("/sparql") + "/maintenance/update-preview?" + urlencode(params)
+        request = Request(target, data=body, method="POST",
+                          headers={"Accept": "application/json", "Content-Type": "application/sparql-update; charset=utf-8"})
+        try:
+            media, content = self._request(request, maximum=SHACL_REPORT_MAX_BYTES,
+                response_kind="update preview", expected_status=200, strict_document=True)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            return decode_preview_response(content, version=version,
+                data_graph=None if data_graph == "DEFAULT" else data_graph, shapes_graph=shapes_graph)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead) as cause:
+            raise ServiceError(200, "response_format", "invalid update preview response") from cause
 
     def wal_inventory(self, *, limit: int = 50,
                       cursor: GraphCatalogCursor | None = None) -> GraphWalPage:
