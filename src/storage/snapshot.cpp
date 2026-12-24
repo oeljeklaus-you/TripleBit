@@ -1538,12 +1538,86 @@ Graph Snapshot::recover(const std::filesystem::path& path, const Journal& journa
 
 Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins,
                        std::stop_token stop) {
-    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical, std::uint64_t) {
+    // Eager recovery used to decompress and re-encode a large predicate
+    // bucket once per tiny WAL batch. Across consecutive small canonical
+    // batches, keep only the final tag for each resolved triple, and merge
+    // each affected base bucket once. Dictionary IDs are still assigned by
+    // read_triples in original batch order. Legacy and large batches use
+    // the original application path after draining pending canonical tags.
+    // This is eager (not budgeted disk) recovery; bound the extra tag map
+    // and fall back at the limit rather than retain an unbounded history.
+    constexpr std::size_t max_pending = 16384;
+    constexpr std::uint64_t max_folded_batch_bytes = 64 * 1024;
+    std::map<Id, std::map<Pair, bool>> pending;
+    std::size_t pending_count = 0;
+    const auto drain = [&] {
+        for (const auto& [predicate, tags] : pending) {
+            check_read_stop(stop);
+            const auto current = graph.buckets_.find(predicate);
+            std::vector<Pair> merged;
+            const auto original_size = current == graph.buckets_.end() ? 0 : current->second.size;
+            if (original_size > merged.max_size() - tags.size()) throw std::length_error("WAL bucket too large");
+            merged.reserve(static_cast<std::size_t>(original_size) + tags.size());
+            auto patch = tags.begin();
+            bool changed = false;
+            if (current != graph.buckets_.end()) {
+                std::size_t checked = 0;
+                for (const auto& block : current->second.so.blocks) {
+                    std::size_t offset = 0;
+                    for (std::size_t row = 0; row < block.size; ++row) {
+                        if ((checked++ & 4095u) == 0) check_read_stop(stop);
+                        const auto pair = block.decode(offset);
+                        while (patch != tags.end() && patch->first < pair) {
+                            if (patch->second) {
+                                merged.push_back(patch->first);
+                                changed = true;
+                            }
+                            ++patch;
+                        }
+                        if (patch != tags.end() && patch->first == pair) {
+                            if (patch->second) merged.push_back(pair);
+                            else changed = true;
+                            ++patch;
+                        } else merged.push_back(pair);
+                    }
+                }
+            }
+            for (; patch != tags.end(); ++patch) {
+                if (patch->second) {
+                    merged.push_back(patch->first);
+                    changed = true;
+                }
+            }
+            if (!changed) continue;
+            const auto remaining = graph.triple_count_ - original_size;
+            if (merged.size() > std::numeric_limits<std::uint64_t>::max() - remaining)
+                throw std::length_error("triple count overflow");
+            graph.triple_count_ = remaining + merged.size();
+            if (merged.empty()) graph.buckets_.erase(current);
+            else graph.buckets_.insert_or_assign(predicate, Graph::make_bucket(merged, {}));
+        }
+        pending.clear();
+        pending_count = 0;
+    };
+    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical, std::uint64_t bytes) {
         if (canonical) graph.normalize_terms();
         else if (graph.canonical_terms_) invalid("legacy WAL transaction follows canonical transaction");
-        graph.apply_changes(triples, edit);
+        if (!canonical || journal.segments.size() < 2 || bytes > max_folded_batch_bytes) {
+            drain();
+            graph.apply_changes(triples, edit);
+            return;
+        }
+        const auto groups = graph.read_triples(triples, edit);
+        for (const auto& [predicate, pairs] : groups) {
+            for (const auto& pair : pairs) {
+                if (pending_count == max_pending) drain();
+                if (pending[predicate].insert_or_assign(pair, edit == Store::Edit::Insert).second)
+                    ++pending_count;
+            }
+        }
     }, stop, pins);
     check_read_stop(stop);
+    drain();
     graph.normalize_terms();
     check_read_stop(stop);
     if (access == Access::Query) graph.rebuild_postings();

@@ -1,0 +1,16 @@
+{"points": 65536, "depth": 0, "trial": 0, "mode": "baseline", "elapsed_ns": 110087312, "quads": 65552, "digest": "e049a7d49a54ef69f44c7783c1b28918c72afacab4713e87d27e06e5ad7301d2"}
+{"points": 65536, "depth": 0, "trial": 0, "mode": "candidate", "elapsed_ns": 190139553, "quads": 65552, "digest": "e049a7d49a54ef69f44c7783c1b28918c72afacab4713e87d27e06e5ad7301d2"}
+{"points": 65536, "depth": 0, "trial": 1, "mode": "candidate", "elapsed_ns": 190969529, "quads": 65552, "digest": "e049a7d49a54ef69f44c7783c1b28918c72afacab4713e87d27e06e5ad7301d2"}
+{"points": 65536, "depth": 0, "trial": 1, "mode": "baseline", "elapsed_ns": 166477011, "quads": 65552, "digest": "e049a7d49a54ef69f44c7783c1b28918c72afacab4713e87d27e06e5ad7301d2"}
+{"points": 65536, "depth": 63, "trial": 0, "mode": "baseline", "elapsed_ns": 488876999, "quads": 65552, "digest": "f4d01375cd45d4907f407e07977e02e416863c2013884b7cc04b45f0ce58783f"}
+{"points": 65536, "depth": 63, "trial": 0, "mode": "candidate", "elapsed_ns": 128078661, "quads": 65552, "digest": "f4d01375cd45d4907f407e07977e02e416863c2013884b7cc04b45f0ce58783f"}
+{"points": 65536, "depth": 63, "trial": 1, "mode": "candidate", "elapsed_ns": 192711491, "quads": 65552, "digest": "f4d01375cd45d4907f407e07977e02e416863c2013884b7cc04b45f0ce58783f"}
+{"points": 65536, "depth": 63, "trial": 1, "mode": "baseline", "elapsed_ns": 478638913, "quads": 65552, "digest": "f4d01375cd45d4907f407e07977e02e416863c2013884b7cc04b45f0ce58783f"}
+{"points": 1000000, "depth": 0, "trial": 0, "mode": "baseline", "elapsed_ns": 4736882948, "quads": 1000016, "digest": "e05918c1e6f9d10eba4f7f27911a41f6fe1098899e17a4a9703111f093b9845a"}
+{"points": 1000000, "depth": 0, "trial": 0, "mode": "candidate", "elapsed_ns": 4188021735, "quads": 1000016, "digest": "e05918c1e6f9d10eba4f7f27911a41f6fe1098899e17a4a9703111f093b9845a"}
+{"points": 1000000, "depth": 0, "trial": 1, "mode": "candidate", "elapsed_ns": 3754164716, "quads": 1000016, "digest": "e05918c1e6f9d10eba4f7f27911a41f6fe1098899e17a4a9703111f093b9845a"}
+{"points": 1000000, "depth": 0, "trial": 1, "mode": "baseline", "elapsed_ns": 3469023815, "quads": 1000016, "digest": "e05918c1e6f9d10eba4f7f27911a41f6fe1098899e17a4a9703111f093b9845a"}
+{"points": 1000000, "depth": 63, "trial": 0, "mode": "baseline", "elapsed_ns": 10364810625, "quads": 1000016, "digest": "a32b90cbc5fb3c8550d023befabf7a972ef70460941b9470d47ab8b4fa802d45"}
+{"points": 1000000, "depth": 63, "trial": 0, "mode": "candidate", "elapsed_ns": 4240688939, "quads": 1000016, "digest": "a32b90cbc5fb3c8550d023befabf7a972ef70460941b9470d47ab8b4fa802d45"}
+{"points": 1000000, "depth": 63, "trial": 1, "mode": "candidate", "elapsed_ns": 3090741542, "quads": 1000016, "digest": "a32b90cbc5fb3c8550d023befabf7a972ef70460941b9470d47ab8b4fa802d45"}
+{"points": 1000000, "depth": 63, "trial": 1, "mode": "baseline", "elapsed_ns": 10005255638, "quads": 1000016, "digest": "a32b90cbc5fb3c8550d023befabf7a972ef70460941b9470d47ab8b4fa802d45"}

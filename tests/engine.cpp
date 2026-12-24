@@ -2104,6 +2104,61 @@ void managed_durable_write_receipt() {
     std::cout << "Managed durable write receipts co-publish with graph data and survive copy/reopen\n";
 }
 
+void eager_managed_wal_folds_canonical_batches() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "eager-folded-wal";
+    constexpr std::size_t workspace = 16 * 1024 * 1024;
+    DatasetStore::create(root, Dataset(build("<urn:base> <urn:p> <urn:o> .\n"
+        "<urn:untouched> <urn:q> \"ok\" .\n<urn:alias> <urn:p> \"hello\"@en .")));
+    const auto apply = [&](const std::string& deleted, const std::string& inserted) {
+        auto tx = DatasetStore::begin_graph_edits(root, workspace);
+        if (!deleted.empty()) {
+            std::istringstream input(deleted);
+            tx.apply("", input, Store::Edit::Delete);
+        }
+        if (!inserted.empty()) {
+            std::istringstream input(inserted);
+            tx.apply("", input, Store::Edit::Insert);
+        }
+        tx.commit();
+    };
+    apply("<urn:base> <urn:p> <urn:o> .", "<urn:cancel> <urn:p> <urn:o> .");
+    apply("<urn:cancel> <urn:p> <urn:o> .", "<urn:base> <urn:p> <urn:o> .");
+    apply("<urn:alias> <urn:p> \"hello\"@EN .", "<urn:alias> <urn:p> \"hello\"@en .");
+    std::ostringstream expected;
+    expected << "<urn:base> <urn:p> <urn:o> .\n<urn:untouched> <urn:q> \"ok\" .\n"
+                "<urn:alias> <urn:p> \"hello\"@en .\n";
+    // More than the bounded pending tag count in small batches.
+    for (unsigned group = 0; group < 18; ++group) {
+        std::ostringstream batch;
+        for (unsigned i = 0; i < 1000; ++i) {
+            batch << "<urn:row:" << group << ":" << i << "> <urn:p> <urn:o> .\n";
+        }
+        apply("", batch.str());
+        expected << batch.str();
+    }
+    // Large batch drains pending tags before the original eager path.
+    std::ostringstream large;
+    for (unsigned i = 0; i < 2600; ++i)
+        large << "<urn:long-row:" << i << "> <urn:p> <urn:large-object> .\n";
+    require(large.str().size() > 64 * 1024, "large fallback fixture exceeds fold limit");
+    apply("", large.str());
+    expected << large.str();
+    apply("", "<urn:tail> <urn:p> <urn:o> .");
+    expected << "<urn:tail> <urn:p> <urn:o> .\n";
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto expected_rows = run(build(expected.str()), all);
+    const auto eager = DatasetStore::open_graph(root, "");
+    require(run(eager, all) == expected_rows &&
+            run(DatasetStore::open_graph(root, "", workspace), all) == expected_rows &&
+            eager.size() == 20604 && DatasetStore::verify(root) == 1,
+            "bounded eager canonical fold agrees with disk replay and exact final RDF across flushes");
+    std::cout << "Eager WAL folds canonical small batches, preserving cancels, aliases and large fallback\n";
+}
+
 void managed_recorded_small_and_spilled_payloads() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -8484,6 +8539,7 @@ int main(int argc, char** argv) {
         managed_version_guarded_sparql_update();
         managed_graph_edit_commit_receipt();
         managed_durable_write_receipt();
+        eager_managed_wal_folds_canonical_batches();
         managed_recorded_small_and_spilled_payloads();
         bounded_recorded_wal_staging();
         managed_paged_receipt_roundtrip();
