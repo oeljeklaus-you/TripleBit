@@ -150,9 +150,7 @@ inline Manifest open_manifest(std::string_view bytes, std::string_view expected_
 }
 
 template<class Read>
-inline auto read_manifest_bytes(const fs::path& root, std::string_view digest, Read&& read) {
-    auto path = manifest_path(root, digest);
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+inline auto read_open_manifest(int fd, Read&& read) {
     if (fd < 0) index_file::index_io("open cold receipt manifest");
     struct Handle { int fd; ~Handle() { ::close(fd); } } handle{fd};
     struct stat info {};
@@ -170,6 +168,25 @@ inline auto read_manifest_bytes(const fs::path& root, std::string_view digest, R
     }
     if (used != static_cast<std::size_t>(info.st_size)) invalid();
     return read(std::string_view(bytes.data(), used));
+}
+
+template<class Read>
+inline auto read_manifest_bytes(const fs::path& root, std::string_view digest, Read&& read) {
+    auto path = manifest_path(root, digest);
+    return read_open_manifest(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                              std::forward<Read>(read));
+}
+
+template<class Read>
+inline auto read_manifest_at(int root_fd, std::string_view digest, Read&& read) {
+    if (!page::hex(digest, index_file::checksum_size)) invalid();
+    constexpr std::string_view prefix = "cold-receipt-segment-", suffix = ".tbr";
+    std::array<char, prefix.size() + index_file::checksum_size + suffix.size() + 1> file{};
+    std::copy(prefix.begin(), prefix.end(), file.begin());
+    std::copy(digest.begin(), digest.end(), file.begin() + prefix.size());
+    std::copy(suffix.begin(), suffix.end(), file.begin() + prefix.size() + digest.size());
+    return read_open_manifest(::openat(root_fd, file.data(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                              std::forward<Read>(read));
 }
 
 inline Manifest read_manifest(const fs::path& root, std::string_view digest) {
@@ -252,18 +269,23 @@ inline bool equal(const DatasetStore::RecordedWrite& a, const DatasetStore::Reco
 // Point lookup checks every manifest reference before opening its selected
 // leaf. Do not materialize unrelated references or return early on a hit:
 // malformed later references must still fail closed.
+inline std::optional<DatasetStore::RecordedWrite> lookup_manifest(
+    const fs::path& root, std::string_view bytes, std::string_view digest, std::string_view id) {
+    std::optional<RefView> selected;
+    scan_manifest(bytes, digest, [](std::string_view, std::size_t, std::size_t) {},
+        [&](const RefView& p) {
+            if (p.first <= id && id <= p.last) selected = p;
+        });
+    if (!selected) return std::nullopt;
+    const auto& p = *selected;
+    return page::lookup(leaf_path(root, p.checksum), p.checksum, id, p.count, p.first, p.last);
+}
+
 inline std::optional<DatasetStore::RecordedWrite> lookup(
     const fs::path& root, std::string_view digest, std::string_view id) {
     if (!page::hex(id, 32)) invalid();
-    return read_manifest_bytes(root, digest, [&](std::string_view bytes) -> std::optional<DatasetStore::RecordedWrite> {
-        std::optional<RefView> selected;
-        scan_manifest(bytes, digest, [](std::string_view, std::size_t, std::size_t) {},
-            [&](const RefView& p) {
-                if (p.first <= id && id <= p.last) selected = p;
-            });
-        if (!selected) return std::nullopt;
-        const auto& p = *selected;
-        return page::lookup(leaf_path(root, p.checksum), p.checksum, id, p.count, p.first, p.last);
+    return read_manifest_bytes(root, digest, [&](std::string_view bytes) {
+        return lookup_manifest(root, bytes, digest, id);
     });
 }
 
@@ -358,11 +380,25 @@ inline std::size_t verify_disjoint(const fs::path& root, std::span<const std::st
 inline std::optional<DatasetStore::RecordedWrite> lookup_segments(
     const fs::path& root, std::span<const std::string> digests, std::string_view id) {
     if (!page::hex(id, 32) || digests.size() > max_segments) invalid();
-    std::set<std::string_view> seen;
+    if (digests.empty()) return std::nullopt;
+    if (digests.size() == 1) return lookup(root, digests.front(), id);
+    // Validate the bounded reference set without allocating tree nodes.
+    // Keep the original scan order and still re-open and verify *every*
+    // manifest on each call. The directory handle only avoids repeated
+    // parent path resolution; it is never a cross-call trust cache.
+    std::array<std::string_view, max_segments> seen;
+    std::copy(digests.begin(), digests.end(), seen.begin());
+    const auto end = seen.begin() + digests.size();
+    std::sort(seen.begin(), end);
+    if (std::adjacent_find(seen.begin(), end) != end) invalid();
+    const int root_fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (root_fd < 0) index_file::index_io("open cold receipt directory");
+    struct Handle { int fd; ~Handle() { ::close(fd); } } handle{root_fd};
     std::optional<DatasetStore::RecordedWrite> result;
     for (const auto& digest : digests) {
-        if (!seen.insert(digest).second) invalid();
-        auto found = lookup(root, digest, id);
+        auto found = read_manifest_at(root_fd, digest, [&](std::string_view bytes) {
+            return lookup_manifest(root, bytes, digest, id);
+        });
         if (found) {
             if (result) invalid();
             result = std::move(found);

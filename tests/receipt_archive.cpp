@@ -154,6 +154,15 @@ int main() {
     fs::create_symlink(manifest_backup, manifest);
     reject([&] { (void)cold::lookup(temp.path, digest, id(1)); }, "manifest symlink followed");
     fs::remove(manifest); fs::rename(manifest_backup, manifest);
+    // Anchored multi-segment lookup still verifies the later manifest
+    // even after a hit in the first one, including missing and symlink files.
+    const auto later_manifest = cold::manifest_path(temp.path, second_digest);
+    const auto later_backup = later_manifest.string()+".hold";
+    fs::rename(later_manifest, later_backup);
+    reject([&] { (void)cold::lookup_segments(temp.path, pair, id(0)); }, "hit skipped missing later manifest");
+    fs::create_symlink(later_backup, later_manifest);
+    reject([&] { (void)cold::lookup_segments(temp.path, pair, id(0)); }, "hit followed later manifest symlink");
+    fs::remove(later_manifest); fs::rename(later_backup, later_manifest);
     write(manifest, contents(cold::manifest_path(temp.path, other_version)));
     reject([&] { (void)cold::lookup(temp.path, digest, id(0)); }, "valid wrong manifest accepted under old digest");
     write(manifest, manifest_bytes.substr(0, manifest_bytes.size()-1));
