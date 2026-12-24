@@ -1081,14 +1081,22 @@ namespace {
 QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& query,
                            const std::function<void(const Store::Row&)>& emit, std::size_t workers,
                            std::stop_token cancellation, std::optional<Store::JoinAlgorithm> algorithm,
-                           bool operator_details = false) {
+                           bool operator_details = false, bool runtime_only = false) {
     check_workers(workers);
     QueryProfile result;
+    // The transport consumes the result and runtime statistics, not the
+    // explanatory duplicate cursor/degree/estimate probes. Restrict omission
+    // to the ordinary single-pattern disk scan, preserving all other paths.
+    const bool omit_plan = runtime_only && graph->on_disk() && query.patterns.size() == 1 &&
+        !query.returns_graph() && !query.group && !query.has_dataset_clause() && query.order.empty() &&
+        query.aggregates.empty() && query.group_by.empty() && query.group_expressions.empty() &&
+        query.having.empty() && !query.trailing_values && query.select_expressions.empty() &&
+        !(query.distinct && query.form == Query::Form::Select);
     const bool ask = query.form == Query::Form::Ask;
     execute_query(*graph, query, [&](const Store::Row& row) {
         if (!ask) emit(row);
         return ask;
-    }, workers, &result.plan, &result, cancellation, algorithm, operator_details);
+    }, workers, omit_plan ? nullptr : &result.plan, &result, cancellation, algorithm, operator_details);
     check_cancelled(cancellation);
     return result;
 }
@@ -1098,6 +1106,11 @@ QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& quer
 QueryProfile Store::profile(const Query& query, const std::function<void(const Row&)>& emit,
                             std::size_t workers, std::stop_token cancellation) const {
     return profile_graph(graph_, query, emit, workers, cancellation, {});
+}
+
+QueryProfile Store::profile_runtime(const Query& query, const std::function<void(const Row&)>& emit,
+                                    std::size_t workers, std::stop_token cancellation) const {
+    return profile_graph(graph_, query, emit, workers, cancellation, {}, false, true);
 }
 
 QueryProfile Store::profile_join(const Query& query, JoinAlgorithm algorithm,
@@ -1236,6 +1249,12 @@ QueryPlan Dataset::explain(const Query& query, std::size_t workers) const {
 QueryProfile Dataset::profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
                               std::size_t workers, std::stop_token stop) const {
     return profile(query, emit, workers, stop, false);
+}
+
+QueryProfile Dataset::profile_runtime(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                                      std::size_t workers, std::stop_token stop) const {
+    if (uses_default_store(query)) return default_.profile_runtime(query, emit, workers, stop);
+    return profile(query, emit, workers, stop);
 }
 
 QueryProfile Dataset::profile(const Query& query, const std::function<void(const Store::Row&)>& emit,

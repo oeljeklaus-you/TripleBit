@@ -1620,7 +1620,7 @@ ProtocolResult protocol_query(const View& store, const triplebit::Query& query,
         }
         write("\n");
     }
-    const auto profile = store.profile(query, [&](const triplebit::Store::Row& row) {
+    const auto profile = store.profile_runtime(query, [&](const triplebit::Store::Row& row) {
         if (ask) return;
         for (std::size_t i = 0; i < row.size(); ++i) {
             if (i) write(query.returns_graph() ? " " : "\t");

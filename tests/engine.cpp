@@ -599,6 +599,68 @@ void sparql_algebra() {
             "grouped top-k counts input rows and groups separately");
 }
 
+void streaming_runtime_profile() {
+    using triplebit::Store;
+    using triplebit::QueryPlan;
+    const TempDirectory temp;
+    const auto path = temp.path / "runtime-profile.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:c> .\n"
+                             "<urn:b> <urn:p> <urn:b> .\n<urn:b> <urn:q> <urn:c> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const auto check = [](const auto& view, const auto& query, bool omit_plan) {
+        Rows full_rows, runtime_rows;
+        const auto full = view.profile(query, [&](const auto& row) {
+            full_rows.emplace_back(row.begin(), row.end());
+        });
+        const auto runtime = view.profile_runtime(query, [&](const auto& row) {
+            runtime_rows.emplace_back(row.begin(), row.end());
+        });
+        require(full_rows == runtime_rows && full.output_rows == runtime.output_rows &&
+                full.solutions == runtime.solutions && full.offset_rows == runtime.offset_rows &&
+                full.actual_strategy == runtime.actual_strategy && full.workers == runtime.workers &&
+                full.algebra.peak_workspace_bytes == runtime.algebra.peak_workspace_bytes &&
+                full.algebra.sort_spill_bytes == runtime.algebra.sort_spill_bytes &&
+                full.algebra.group_spill_bytes == runtime.algebra.group_spill_bytes,
+                "transport profile preserves exact results and runtime accounting");
+        if (omit_plan) {
+            require(!full.plan.patterns.empty() && runtime.plan.patterns.empty() &&
+                    runtime.plan.operators.empty() &&
+                    runtime.actual_strategy == QueryPlan::Strategy::SerialScan &&
+                    full.patterns.front().probe.rows == runtime.patterns.front().probe.rows,
+                    "runtime disk single scan omits only explanatory plan");
+        }
+    };
+    for (const auto* text : {"SELECT ?o { <urn:a> <urn:p> ?o }",
+                            "SELECT ?s { ?s <urn:p> <urn:b> }",
+                            "SELECT ?x { ?x <urn:p> ?x }",
+                            "SELECT ?o { <urn:a> <urn:p> ?o } LIMIT 1 OFFSET 1",
+                            "ASK { <urn:a> <urn:p> <urn:b> }"}) {
+        const auto query = parse(text);
+        check(disk, query, true);
+        check(triplebit::Dataset(disk), query, true);
+        check(eager, query, false);
+    }
+    for (const auto* text : {"ASK { <urn:missing> <urn:p> <urn:b> }",
+                            "SELECT ?o { <urn:a> <urn:p> ?o } LIMIT 0",
+                            "SELECT DISTINCT ?o { ?s <urn:p> ?o } ORDER BY ?o",
+                            "SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?o }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }",
+                            "CONSTRUCT { ?s <urn:new> ?o } WHERE { ?s <urn:p> ?o }"}) {
+        check(disk, parse(text), false);
+    }
+    auto dataset = triplebit::Dataset(disk);
+    dataset.add_graph("<urn:graph>", disk);
+    check(dataset, parse("SELECT ?o { GRAPH <urn:graph> { <urn:a> <urn:p> ?o } }"), false);
+    std::stop_source stop;
+    stop.request_stop();
+    require_error([&] {
+        disk.profile_runtime(parse("SELECT ?o { <urn:a> <urn:p> ?o }"),
+                             [](const auto&) {}, 1, stop.get_token());
+    }, "runtime-only disk profile honors cancellation");
+    std::cout << "Streaming runtime profile preserves results, accounting and explicit plans\n";
+}
+
 void having_and_trailing_values() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -9027,6 +9089,7 @@ int main(int argc, char** argv) {
         numeric_aggregate_batches();
         lexical_aggregate_batches();
         disk_queries();
+        streaming_runtime_profile();
         bounded_disk_range_guards();
         bounded_disk_constant_reuse();
         disk_optional_seeded_match();

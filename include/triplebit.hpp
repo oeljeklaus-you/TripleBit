@@ -332,6 +332,10 @@ public:
     // SELECT emits rows, graph queries emit triples, and ASK reports truth via output_rows.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers = 1, std::stop_token cancellation = {}) const;
+    // Runtime metrics for stream transports. A basic single-pattern disk query
+    // does not construct an unused explanatory plan; plan may be empty.
+    QueryProfile profile_runtime(const Query& query, const std::function<void(const Row&)>& emit,
+                                 std::size_t workers = 1, std::stop_token cancellation = {}) const;
     enum class JoinAlgorithm { Indexed, Merge, Candidate };
     QueryProfile profile_join(const Query& query, JoinAlgorithm algorithm,
                               const std::function<void(const Row&)>& emit, std::stop_token cancellation = {}) const;
@@ -440,6 +444,9 @@ public:
     QueryPlan explain(const Query& query, std::size_t workers = 1) const;
     QueryProfile profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
                          std::size_t workers = 1, std::stop_token stop = {}) const;
+    // Like Store::profile_runtime; retain output, workspace and spill statistics.
+    QueryProfile profile_runtime(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                                 std::size_t workers = 1, std::stop_token stop = {}) const;
     // Detailed instrumentation is optional and covers eligible graph-pattern nodes.
     QueryProfile profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
                          std::size_t workers, std::stop_token stop, bool operator_details) const;
