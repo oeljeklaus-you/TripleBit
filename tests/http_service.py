@@ -4268,6 +4268,10 @@ def managed_shacl_http(binary, directory):
           GRAPH <urn:disabled> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ; sh:deactivated true .
           }}
+          GRAPH <urn:form> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
+              sh:name "Required"@en ; sh:description "Explicit required value" ; sh:order 1 ; sh:defaultValue <urn:value> .
+          }}
           GRAPH <urn:invalid-disabled> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ; sh:deactivated true, false .
           }}
@@ -4323,6 +4327,7 @@ def managed_shacl_http(binary, directory):
         assert request(url, target(rules="urn:disabled")) == (200, "no-store", {
             **failed, "shapes_graph": "urn:disabled", "conforms": True, "results": []})
         assert request(url, target(rules="urn:invalid-disabled"))[:2] == (400, "no-store")
+        assert request(url, target(rules="urn:form")) == (200, "no-store", {**failed, "shapes_graph": "urn:form"})
         assert request(url, target(good)) == (200, "no-store", passed)
         assert request(url, target(good, pin=None)) == (200, "no-store", passed)
         client = Client(url, token=tokens["operator"])

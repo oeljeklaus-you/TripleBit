@@ -112,6 +112,7 @@ struct Shape {
     std::vector<PathStep> flat_steps;
     std::string pattern, pattern_flags, ignored_properties;
     std::optional<bool> unique_language, closed, deactivated;
+    bool form_metadata = false, form_order = false, form_default = false;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths;
@@ -422,6 +423,22 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         } else if (value_types && key == "uniqueLang>") {
             if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
             shape.unique_language = boolean_parameter(object, "sh:uniqueLang");
+        } else if (value_types && (key == "name>" || key == "description>")) {
+            const auto text = detail::rdf_value(object);
+            if (text.kind != detail::RdfKind::String && text.kind != detail::RdfKind::Language)
+                shape_error("sh:name and sh:description require string or language-tagged literals");
+            shape.form_metadata = true;
+        } else if (value_types && key == "order>") {
+            const auto order = detail::rdf_value(object);
+            if (shape.form_order || (order.kind != detail::RdfKind::Integer && order.kind != detail::RdfKind::Decimal) ||
+                !std::isfinite(order.number))
+                shape_error("sh:order requires one finite integer or decimal literal");
+            shape.form_metadata = shape.form_order = true;
+        } else if (value_types && key == "defaultValue>") {
+            const auto kind = value_node_kind(object);
+            if (shape.form_default || (kind != Iri && kind != Literal))
+                shape_error("sh:defaultValue requires one IRI or literal in the supported subset");
+            shape.form_metadata = shape.form_default = true;
         } else if (value_types && key == "deactivated>") {
             if (shape.deactivated) shape_error("sh:deactivated must be a single value");
             shape.deactivated = boolean_parameter(object, "sh:deactivated");
@@ -583,6 +600,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             result.patterns.emplace(id, std::make_unique<detail::BoundedRegex>(pattern, flags));
         }
         if (shape.path.empty()) {
+            if (shape.form_metadata) shape_error("SHACL form metadata requires a property shape in the supported subset");
             if (shape.unique_language) shape_error("sh:uniqueLang requires a property shape");
             if (shape.kind == ShapeKind::Property || shape.minimum || shape.maximum)
                 shape_error("a property shape requires sh:path");

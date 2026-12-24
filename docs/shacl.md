@@ -50,6 +50,23 @@ eager and disk readers (0, 1 and 2 violations respectively). Run with
 The CLI regression also checks malformed and conflicting flags, guard
 rollback across graphs, and refusal to change protected shape flags.
 
+### Non-validating property form metadata
+
+Four [SHACL 1.0 non-validating characteristics](https://www.w3.org/TR/shacl/#nonValidatingPropertyShapeCharacteristics)
+are accepted on property shapes in the managed profile: `sh:name` and
+`sh:description` (string or language-tagged literals, including multiple
+language values), one finite integer or decimal `sh:order`, and one IRI or
+literal `sh:defaultValue`. They are ordinary stored RDF in the shapes graph,
+not additional constraints, field ordering, UI generation, or write rules.
+In particular a default value never satisfies `sh:minCount` and is never
+inserted by validation or a guarded commit. Unsupported form grouping and
+other unrecognized predicates remain errors; the metadata must be on a
+property shape with a supported path. This narrow profile still rejects
+malformed or conflicting single-valued order/default fields. The separate
+legacy cardinality-only API is unchanged. The reference regression adds these
+annotations to the three deactivation cases; Apache Jena 5.4.0 and both
+TripleBit readers still report exactly 0, 1 and 2 violations.
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

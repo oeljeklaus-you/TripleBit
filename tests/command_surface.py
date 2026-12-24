@@ -1420,6 +1420,46 @@ def checked(binary, root):
     assert run("dataset-query", "deactivated-quality", "-", data="ASK { <urn:independent> <urn:must> <urn:present> }") == "true\n"
     assert run("dataset-query", "deactivated-quality", "-", data="ASK { GRAPH <urn:archive> { ?s ?p ?o } }") == "false\n"
 
+    # Known form metadata is non-validating. In particular a default is
+    # not an actual value and cannot discharge a required cardinality.
+    run("dataset-create", "form-quality")
+    run("dataset-update", "form-quality", "-", data=prefix + """
+        INSERT DATA {
+          <urn:valid> <urn:email> "current" .
+          GRAPH <urn:forms> {
+            <urn:rule> sh:path <urn:email> ; sh:targetNode <urn:valid>, <urn:missing> ; sh:minCount 1 ;
+              sh:name "Email"@en, "电子邮箱"@zh ; sh:description "One contact detail" ;
+              sh:order 1.5 ; sh:defaultValue "example" .
+          }
+          GRAPH <urn:bad-name> { <urn:rule> sh:path <urn:email> ; sh:name <urn:invalid> . }
+          GRAPH <urn:bad-order> { <urn:rule> sh:path <urn:email> ; sh:order 1, 2 . }
+          GRAPH <urn:bad-default> { <urn:rule> sh:path <urn:email> ; sh:defaultValue "a", "b" . }
+          GRAPH <urn:bad-node> { <urn:rule> sh:targetNode <urn:valid> ; sh:description "not a property" . }
+          GRAPH <urn:unsupported-group> { <urn:rule> sh:path <urn:email> ; sh:group <urn:group> . }
+        }""")
+    form_validation = ("dataset-validate", "form-quality", "DEFAULT", "<urn:forms>")
+    form_expected = {"conforms": False, "results": [{"shape": "<urn:rule>", "focus": "<urn:missing>",
+                     "path": "<urn:email>", "constraint": "minCount", "count": 0, "bound": 1}]}
+    form_head = (root / "form-quality" / "HEAD").read_bytes()
+    for reader in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(run(*form_validation, *reader, code=3)) == form_expected
+        for bad, msg in (("<urn:bad-name>", "require string or language-tagged"),
+                         ("<urn:bad-order>", "requires one finite integer or decimal"),
+                         ("<urn:bad-default>", "requires one IRI or literal"),
+                         ("<urn:bad-node>", "metadata requires a property shape"),
+                         ("<urn:unsupported-group>", "shacl#group")):
+            run("dataset-validate", "form-quality", "DEFAULT", bad, *reader, code=1, error=msg)
+    assert (root / "form-quality" / "HEAD").read_bytes() == form_head
+    assert run("dataset-query", "form-quality", "-", data="ASK { <urn:missing> <urn:email> ?value }") == "false\n"
+    guarded_form = ("dataset-update", "form-quality", "-", "--validate", "DEFAULT", "<urn:forms>")
+    failure = subprocess.run([binary, *guarded_form], input="INSERT DATA { <urn:missing> <urn:unrelated> <urn:value> }",
+                             text=True, capture_output=True, cwd=root, timeout=30)
+    assert failure.returncode == 3 and json.loads(failure.stderr) == form_expected
+    assert (root / "form-quality" / "HEAD").read_bytes() == form_head
+    run(*guarded_form, data='INSERT DATA { <urn:missing> <urn:email> "actual" }')
+    assert json.loads(run(*form_validation)) == {"conforms": True, "results": []}
+    assert run("dataset-query", "form-quality", "-", data='ASK { <urn:missing> <urn:email> "example" }') == "false\n"
+
     run("dataset-create", "typed-quality")
     typing = prefix + ("PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
                        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "

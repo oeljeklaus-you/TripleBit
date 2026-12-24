@@ -12,7 +12,8 @@ RULES = """
 <urn:disabled-parent> a sh:NodeShape ; sh:targetNode <urn:missing> ;
   sh:deactivated true ; sh:class <urn:MissingClass> ; sh:property <urn:active-child> .
 <urn:active-child> sh:path <urn:must> ; sh:targetNode <urn:independent> ;
-  sh:deactivated false ; sh:minCount 1 .
+  sh:deactivated false ; sh:minCount 1 ; sh:name "Required"@en, "必填"@zh ;
+  sh:description "A value must really exist" ; sh:order 1.5 ; sh:defaultValue <urn:present> .
 <urn:closed-rule> sh:targetNode <urn:closed> ; sh:closed true ; sh:property <urn:disabled-child> .
 <urn:disabled-child> sh:path <urn:allowed> ; sh:targetNode <urn:missing> ;
   sh:deactivated true ; sh:minCount 2 .
