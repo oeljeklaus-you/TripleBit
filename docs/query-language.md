@@ -976,7 +976,43 @@ distinct entity/class pairs. It does not classify superclass instances
 as their subclasses, infer from arbitrary properties, expand anonymous
 class expressions, apply `owl:sameAs`, consult other graphs or modify
 stored RDF. Non-IRI endpoints of either supported schema relation are
-rejected rather than silently ignored.
+rejected rather than silently ignored. This validation covers the entire
+selected schema graph, not just classes reachable from a particular entity.
+An otherwise valid OWL restriction expressed as a blank node, even on an
+unrelated class, can therefore make this profile reject the schema.
+
+Before using an external vocabulary, capture the version from `dataset-list
+data --json` and check the reviewed schema at that same version. With
+`--graph` the selected named graph serves as the query's default graph;
+do not add an inner `GRAPH` clause to this particular scoped query:
+
+```sh
+triplebit dataset-query data - --graph '<urn:schema>' \
+  --graph-memory-mib 8 --timeout-ms 5000 --expect-version VERSION <<'SPARQL'
+ASK {
+  VALUES ?rule {
+    <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+    <http://www.w3.org/2002/07/owl#equivalentClass>
+  }
+  ?a ?rule ?b .
+  FILTER(!isIRI(?a) || !isIRI(?b))
+}
+SPARQL
+```
+
+`true` identifies an unsupported endpoint and predicts rejection by this
+profile; `false` is only this structural check, not certification of OWL
+semantics, graph registration, or sufficient resources. If the original graph
+contains unsupported expressions, retain it unchanged and use a separately
+named, explicitly reviewed graph containing the supported assertions. Review
+which conclusions that subset permits before relying on it. A changed catalog
+version requires a new review. For example, a synthetic data graph may state
+`<urn:shipment:1> rdf:type <urn:local:DelayedShipment>`, with a reviewed schema
+asserting `urn:local:DelayedShipment owl:equivalentClass
+urn:partner:ShipmentException` and `urn:partner:ShipmentException
+rdfs:subClassOf urn:partner:OperationalException` (all terms are IRIs).
+The profile returns the three named types; it does not infer that every
+operational exception is a delayed shipment.
 
 This is a scoped read-only named-class profile, not an OWL reasoner or
 an extension of the other three membership profiles. Two registered

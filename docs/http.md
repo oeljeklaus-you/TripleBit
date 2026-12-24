@@ -1118,7 +1118,9 @@ uses the same operator-only access, two named graph/version parameters,
 cancellation, no-store and result/resource limits. It derives explicit
 IRI type membership through directed subclass and bidirectional
 named-class OWL equivalence edges. It rejects non-IRI endpoints on
-either relation. It does not apply domain/range or subproperty rules,
+either relation across the entire selected schema, even if the unsupported edge
+is unrelated to the queried data. See the [version-pinned schema preflight](query-language.md#explicit-named-equivalent-class-membership) before using external OWL vocabularies.
+It does not apply domain/range or subproperty rules,
 `owl:sameAs`, anonymous class expressions, materialization or general
 OWL entailment.
 

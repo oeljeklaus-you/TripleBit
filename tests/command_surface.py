@@ -1756,6 +1756,36 @@ def checked(binary, root):
     assert json.loads(run("dataset-equivalent-class-membership", *equal_args)) == equal
     run("dataset-equivalent-class-membership", *args, code=4, error="dataset version changed")
 
+    # The documented scoped ASK sees only the selected schema; an unrelated
+    # anonymous expression in another graph must not taint the reviewed one.
+    schema_preflight = """ASK {
+        VALUES ?rule {
+            <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+            <http://www.w3.org/2002/07/owl#equivalentClass>
+        }
+        ?a ?rule ?b . FILTER(!isIRI(?a) || !isIRI(?b))
+    }"""
+    def preflight(graph, token, result):
+        assert run("dataset-query", "membership", "-", "--graph", graph,
+                   "--graph-memory-mib", "2", "--timeout-ms", "5000",
+                   "--expect-version", token, data=schema_preflight) == result + "\n"
+    preflight("<urn:rules>", newest, "false")
+    run("dataset-update", "membership", "-", data="""PREFIX owl: <http://www.w3.org/2002/07/owl#>
+        INSERT DATA { GRAPH <urn:external-schema> { <urn:Unrelated> owl:equivalentClass
+            [ a owl:Restriction ] . } }""")
+    external_version = json.loads(run("dataset-list", "membership", "--json"))["version"]
+    head_before = (root / "membership" / "HEAD").read_bytes()
+    preflight("<urn:rules>", external_version, "false")
+    preflight("<urn:external-schema>", external_version, "true")
+    run("dataset-query", "membership", "-", "--graph", "<urn:rules>",
+        "--graph-memory-mib", "2", "--timeout-ms", "5000", "--expect-version", newest,
+        code=4, error="dataset version changed", data=schema_preflight)
+    assert json.loads(run("dataset-equivalent-class-membership", *args[:-1], external_version)) == {
+        **equal, "version": external_version}
+    run("dataset-equivalent-class-membership", "membership", "<urn:members>", "<urn:external-schema>",
+        *args[3:-1], external_version, code=1, error="schema contains a non-IRI edge")
+    assert (root / "membership" / "HEAD").read_bytes() == head_before
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,
