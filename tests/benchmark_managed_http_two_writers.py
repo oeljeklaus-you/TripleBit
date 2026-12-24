@@ -8,11 +8,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import hashlib
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import platform
 import os
 import secrets
+import shutil
 from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
 from time import perf_counter_ns, sleep
@@ -42,6 +44,10 @@ def traced_endpoint(binary, dataset, options, spans, *, updates=True, policy=Non
                         dataset_bounded_data_writes=updates, memory_mib=64,
                         dataset_coordinate_writes=updates and options.coordinate_writes,
                         dataset_write_receipts=updates and options.recorded, auth_policy=policy,
+                        dataset_auto_wal_compact_segments=options.auto_wal_segments if updates else None,
+                        dataset_auto_wal_compact_interval_ms=1000 if updates and options.auto_wal_segments else None,
+                        dataset_auto_wal_compact_timeout_ms=5000 if updates and options.auto_wal_segments else None,
+                        dataset_auto_wal_publication_retry_ms=options.publication_retry_ms if updates else None,
                         workers=options.workers, queue_size=options.queue,
                         timeout_ms=15000) as endpoint:
         class QuietHandler(endpoint.RequestHandlerClass):
@@ -121,18 +127,42 @@ def init(binary, db, items):
     return before
 
 
-def exercise(binary, root, mode, o):
+def maintenance_metrics(port, token):
+    connection = HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        connection.request("GET", "/v1/metrics", headers={"Authorization": "Bearer " + token})
+        reply = connection.getresponse()
+        assert reply.status == 200
+        prefix = "triplebit_managed_wal_maintenance_runs_total"
+        return {line.rsplit(" ", 1)[0]: int(float(line.rsplit(" ", 1)[1]))
+                for line in reply.read().decode().splitlines() if line.startswith(prefix)}
+    finally:
+        connection.close()
+
+
+def exercise(binary, root, mode, o, seed=None):
     db=root/mode
-    before=init(binary,db,o.items)
+    if seed is None:
+        before=init(binary,db,o.items)
+    else:
+        shutil.copytree(seed, db)
+        before=exports(binary,db)
+        assert before == exports(binary,seed)
+        assert json.loads(native(binary, "dataset-list", db, "--json")) == json.loads(native(binary, "dataset-list", seed, "--json"))
+    maint = None
     initial_version=json.loads(native(binary,"dataset-list",db,"--json"))["version"]
-    token=policy=None
+    token=policy=operator=None
     if o.recorded:
         from triplebit_http.auth import AuthPolicy
         token=secrets.token_urlsafe(32)
         cfg=root/(mode+"-auth.json")
         fd=os.open(cfg,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"w") as f:
-            json.dump({"version":1,"tokens":[{"role":"write","sha256":hashlib.sha256(token.encode()).hexdigest()}]},f)
+            credentials = [{"role":"write","sha256":hashlib.sha256(token.encode()).hexdigest()}]
+            if o.auto_wal_segments:
+                operator=secrets.token_urlsafe(32)
+                credentials.append({"role":"operator","sha256":hashlib.sha256(operator.encode()).hexdigest()})
+            json.dump({"version":1,"tokens":credentials},f)
         policy=AuthPolicy.load(cfg)
     def write_id(writer,slot):
         # Request IDs are deterministic per disposable catalog and unique even
@@ -147,6 +177,7 @@ def exercise(binary, root, mode, o):
             ports *= 2
         for k,g in enumerate(graphs):
             assert read(ports[k],g,k,0,token=token)==0
+        initial_metrics = maintenance_metrics(ports[0], operator) if operator else None
         start=perf_counter_ns() + NS//5
 
         def work(kind,w):
@@ -202,6 +233,10 @@ def exercise(binary, root, mode, o):
             tasks={(role,i):pool.submit(work,role,i) for role in ("read","write") for i in (0,1)}
             barrier.wait()
             by={f"{role}{i}":t.result() for (role,i),t in tasks.items()}
+        if operator:
+            end_metrics = maintenance_metrics(ports[0], operator)
+            maint = {k: v - initial_metrics.get(k, 0) for k, v in end_metrics.items()}
+            assert maint.get('triplebit_managed_wal_maintenance_runs_total{result="failed"}', 0) == 0
 
     accepted=[]; expected=set(before); pub=[]
     for i,g in enumerate(graphs):
@@ -241,27 +276,35 @@ def exercise(binary, root, mode, o):
                     absent+=1
         usage=json.loads(native(binary,"dataset-write-receipts",db))
         assert usage["used"]==len(committed_receipts) and usage["version"]==roster["version"]
-        # With maintenance disabled in this benchmark, every new catalog
-        # generation is one acknowledged edit. Prove one contiguous chain,
-        # not merely a count or a collection of independent receipt lookups.
+        # Every receipt defines a unique catalog edge. Without maintenance
+        # these edges must cover the complete chain. Maintenance can publish
+        # its own catalog versions between receipts; prove acyclic, disjoint
+        # chains plus exact RDF and all IDs, never claim continuous coverage.
         edges={r["previous_version"]:r["committed_version"] for r in committed_receipts}
         assert len(edges)==len(committed_receipts) and len(set(edges.values()))==len(edges)
-        previous=initial_version
+        heads=set(edges)-set(edges.values())
+        assert initial_version in heads and roster["version"] not in edges
         seen=set()
-        while previous in edges:
-            assert previous not in seen
-            seen.add(previous);previous=edges[previous]
-        assert len(seen)==len(edges) and previous==roster["version"]
+        for head in heads:
+            previous=head
+            while previous in edges:
+                assert previous not in seen
+                seen.add(previous);previous=edges[previous]
+        assert len(seen)==len(edges)
+        continuous=len(heads)==1 and roster["version"] in set(edges.values())
+        if not o.auto_wal_segments:
+            assert continuous
         receipt_proof={"committed":len(committed_receipts),"not_observed":absent,
-                       "initial_version":initial_version,"final_version":previous,
-                       "continuous_version_chain":True}
+                       "initial_version":initial_version,"final_version":roster["version"],
+                       "continuous_version_chain":continuous,"receipt_chain_fragments":len(heads)}
     with loopback(binary,db,False,o,updates=False) as port:
         assert [read(port,g,i,0) for i,g in enumerate(graphs)]==[r[-1] for r in accepted]
     def summary(kind):
         events=by[kind+"0"]+by[kind+"1"]
         return {"offered":len(events),**{status:sum(e["status"]==status for e in events)
                                        for status in ("ok","conflict","busy","missed","read_transport_loss")},
-                "wall_from_due":measure_ms([e["due_latency_ns"] for e in events if e["status"]=="ok"],fixed=True)}
+                "wall_from_due":measure_ms([e["due_latency_ns"] for e in events if e["status"]=="ok"],fixed=True),
+                "service":measure_ms([e["service_ns"] for e in events if e["status"]=="ok"],fixed=True)}
     a={v["slot"]:v for v in by["write0"] if "start_ns" in v}
     b={v["slot"]:v for v in by["write1"] if "start_ns" in v}
     overlaps=sum(max(a[k]["start_ns"],b[k]["start_ns"])<min(a[k]["end_ns"],b[k]["end_ns"]) for k in a.keys()&b.keys())
@@ -294,7 +337,7 @@ def exercise(binary, root, mode, o):
             "write_round_trip_slot_overlaps":overlaps,"read":summary("read"),"write":summary("write"),
             "reopened_exact_quads":len(actual),"reopened_sha256":digest_quads(actual),
             "reopened_wal_segments":json.loads(native(binary,"dataset-health",db))["wal_segments"],
-            "receipts":receipt_proof,"events":by}
+            "receipts":receipt_proof,"maintenance":maint,"publication_retry_ms":o.publication_retry_ms,"events":by}
 
 
 def main():
@@ -311,24 +354,55 @@ def main():
     p.add_argument("--coordinate-writes", action="store_true",
                    help="use the existing shared native writer coordinator on all endpoints")
     p.add_argument("--recorded",action="store_true",help="use authenticated durable recorded writes and verify every offered ID")
+    p.add_argument("--compare-maintenance-retry-ms", type=int,
+                   help="same-seed ABBA comparison of immediate deferral and bounded publication retry")
+    p.add_argument("--auto-wal-segments", type=int, help="threshold used only with --compare-maintenance-retry-ms")
+    p.add_argument("--layout", choices=("shared","disjoint"), help="graph layout for the maintenance experiment")
     o=p.parse_args()
+    o.publication_retry_ms=None
+    if o.compare_maintenance_retry_ms is not None:
+        if not (1 <= o.compare_maintenance_retry_ms <= 1000 and o.auto_wal_segments is not None
+                and 2 <= o.auto_wal_segments <= 4096 and o.layout and o.endpoints==1
+                and o.recorded and o.coordinate_writes and not o.reverse
+                and 64 <= o.items <= 65536 and 5 <= o.seconds <= 120
+                and 1 <= o.reads <= 20 and 1 <= o.writes <= 20
+                and o.seconds*o.writes*2 <= 4096):
+            p.error("maintenance experiment requires bounded single-endpoint recorded comparison and layout")
+    elif o.auto_wal_segments is not None or o.layout:
+        p.error("maintenance threshold and layout require --compare-maintenance-retry-ms")
     if o.recorded and not o.coordinate_writes:
         p.error("recorded writes require --coordinate-writes")
-    if o.recorded and o.seconds*o.writes*2 > 512:
+    if o.recorded and o.compare_maintenance_retry_ms is None and o.seconds*o.writes*2 > 512:
         p.error("bounded recorded fixture: at most 512 offered writes")
     if min(o.seconds, o.items, o.reads, o.writes, o.workers) < 1 or o.queue < 0:
         p.error("positive seconds/items/rates/workers and a nonnegative queue are required")
     binary=o.binary.resolve(strict=True)
     order=("disjoint","shared") if o.reverse else ("shared","disjoint")
     with TemporaryDirectory(prefix="triplebit-dual-writers-") as tmp:
-        result=[exercise(binary,Path(tmp),kind,o) for kind in order]
-    assert result[0]["start_rdf_sha256"]==result[1]["start_rdf_sha256"]
+        root=Path(tmp)
+        if o.compare_maintenance_retry_ms is None:
+            result=[exercise(binary,root,kind,o) for kind in order]
+        else:
+            seed=root/"seed"
+            init(binary,seed,o.items)
+            native(binary,"dataset-write-receipt-limit",seed,"4096")
+            result=[]
+            for trial, configs in enumerate(((None,o.compare_maintenance_retry_ms),
+                                             (o.compare_maintenance_retry_ms,None))):
+                for index, config in enumerate(configs):
+                    o.publication_retry_ms=config
+                    arm=root/f"{trial}-{index}"
+                    arm.mkdir()
+                    result.append({"trial":trial,**exercise(binary,arm,o.layout,o,seed)})
+                    shutil.rmtree(arm)
+    assert len({q["start_rdf_sha256"] for q in result})==1
     assert len({(q["read"]["offered"],q["write"]["offered"]) for q in result})==1
     print(json.dumps({"binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),
          "platform":platform.platform(),"cpu_affinity":sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
          "settings":{"loopback_endpoint_instances":o.endpoints,"seconds":o.seconds,"items_per_graph":o.items,"readers":2,"writers":2,"reads_per_reader_per_second":o.reads,
                      "writes_per_writer_per_second":o.writes,"workers":o.workers,"server_queue":o.queue,"bounded_opt_in":True,
-                     "coordinate_writes":o.coordinate_writes,"recorded":o.recorded},
+                     "coordinate_writes":o.coordinate_writes,"recorded":o.recorded,
+                     "auto_wal_segments":o.auto_wal_segments,"compare_maintenance_retry_ms":o.compare_maintenance_retry_ms},
          "profiles":result},sort_keys=True))
 
 if __name__=="__main__":
