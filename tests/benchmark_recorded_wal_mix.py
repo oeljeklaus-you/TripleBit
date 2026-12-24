@@ -176,6 +176,8 @@ def run(binary, launcher, root, args):
         maintenance = ("--dataset-auto-wal-compact-segments", str(threshold),
                        "--dataset-auto-wal-compact-interval-ms", "1000",
                        "--dataset-auto-wal-compact-timeout-ms", "5000") if enabled else ()
+        if mode == "publication-retry":
+            maintenance += ("--dataset-auto-wal-publication-retry-ms", str(args.compare_publication_retry_ms))
         with service(launcher, binary, db, auth, True, extra_flags=common + maintenance) as (_, port):
             assert query(port, 0) == 0 and usage(port) == 0
             depth_before, counts_before = depth(binary, db), metrics(port)
@@ -305,7 +307,10 @@ def run(binary, launcher, root, args):
                 "host_start": before_host, "host_end": after_host, "maintenance_observation": observation}
 
     baseline, candidate = args.baseline_threshold, args.threshold
-    if args.compare_named_reuse:
+    if args.compare_publication_retry_ms:
+        baseline = candidate
+        variants = ((binary, baseline, "immediate-defer"), (binary, candidate, "publication-retry"))
+    elif args.compare_named_reuse:
         baseline = candidate
         variants = ((binary, baseline, "unscoped"), (binary, candidate, "named-reuse"))
     elif args.compare_named_scope:
@@ -339,6 +344,7 @@ def run(binary, launcher, root, args):
                       "baseline_threshold": baseline, "threshold": candidate,
                       "compare_named_reuse": args.compare_named_reuse,
                       "compare_named_scope": args.compare_named_scope,
+                      "compare_publication_retry_ms": args.compare_publication_retry_ms,
                       "reuse_both_binaries": args.reuse_both_binaries,
                       "baseline_binary_sha256": hashlib.sha256(variants[0][0].read_bytes()).hexdigest()}, sort_keys=True), flush=True)
 
@@ -356,6 +362,8 @@ if __name__ == "__main__":
     p.add_argument("--threshold", type=int, default=8, help="candidate automatic-compaction WAL threshold")
     p.add_argument("--baseline-threshold", type=int, help="compare two enabled thresholds instead of off/on")
     p.add_argument("--baseline-binary", type=Path, help="compare an older native binary at the candidate threshold")
+    p.add_argument("--compare-publication-retry-ms", type=int,
+                   help="compare immediate maintenance deferral against bounded retry at the same WAL threshold")
     p.add_argument("--compare-named-reuse", action="store_true",
                    help="compare unscoped reads vs opt-in scoped named replay reuse at the same WAL threshold")
     p.add_argument("--compare-named-scope", action="store_true",
@@ -368,6 +376,10 @@ if __name__ == "__main__":
     a = p.parse_args()
     if not 0 <= a.compound_unrelated <= 64 or not 1 <= a.noise_size <= 1024:
         p.error("bounded unrelated graph fixture: 0..64 graphs, 1..1024 triples")
+    if a.compare_publication_retry_ms is not None and (
+            not 1 <= a.compare_publication_retry_ms <= 1000 or a.compare_named_reuse or a.compare_named_scope or
+            a.baseline_binary is not None or a.baseline_threshold is not None or a.reuse_both_binaries):
+        p.error("publication retry comparison requires 1..1000 ms and no other comparison mode")
     if a.compound_unrelated and not (a.compare_named_scope or a.compare_named_reuse):
         p.error("compound workload requires a named scope/reuse comparison")
     if a.compare_named_reuse and a.compare_named_scope:
