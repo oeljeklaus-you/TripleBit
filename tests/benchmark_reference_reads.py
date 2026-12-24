@@ -2,6 +2,7 @@
 """Fixed synthetic single-node read comparison, not an official BSBM score."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,7 +58,7 @@ def data_file(path, items):
     return triples
 
 
-def compare(work, cli, ox, jena, items, samples):
+def compare(work, cli, ox, jena, items, samples, interleaved=False):
     source = work / "data.nt"
     expected_count = data_file(source, items)
     initial_hash = digest(source)
@@ -98,13 +99,36 @@ def compare(work, cli, ox, jena, items, samples):
 
     batches = []
     for order in [("triplebit", "oxigraph"), ("oxigraph", "triplebit")]:
-        timings = {name: measure(name) for name in order}
+        if interleaved:
+            # Both read-only servers stay alive, but every HTTP request is
+            # serialized. Reverse startup order and alternate call order
+            # per repetition to reduce shared-host temporal drift.
+            timings = {engine: {name: [] for name in CASES} for engine in order}
+            with ExitStack() as stack:
+                urls = {engine: stack.enter_context(server(engine, stores[engine],
+                    cli if engine == "triplebit" else ox, opener)) for engine in order}
+                for engine in order:
+                    checked_count(fetch(opener, urls[engine], COUNT_QUERY)[0], expected_count, engine)
+                    for name, query in CASES.items():
+                        if result(fetch(opener, urls[engine], query.encode())[0]) != truth[name]:
+                            raise AssertionError(f"{engine} warmup mismatch: {items}, {name}")
+                for i in range(samples):
+                    sequence = order if i % 2 == 0 else tuple(reversed(order))
+                    for name, query in CASES.items():
+                        for engine in sequence:
+                            value, ns = fetch(opener, urls[engine], query.encode())
+                            if result(value) != truth[name]:
+                                raise AssertionError(f"{engine} result mismatch: {items}, {name}")
+                            timings[engine][name].append(ns)
+        else:
+            timings = {name: measure(name) for name in order}
         batches.append({"order": order, "latency_ns": timings,
                         "percentiles_ns": {name: {k: percentiles(v) for k, v in r.items()}
                                            for name, r in timings.items()}})
     if digest(source) != initial_hash or digest(stores["triplebit"]) != snapshot_hash:
         raise AssertionError("read-only benchmark changed input or snapshot")
     return {"items": items, "triples": expected_count, "input_sha256": initial_hash,
+            "interleaved": interleaved,
             "cases": {name: {"query": query, "rows": sum(truth[name][1].values())}
                       for name, query in CASES.items()}, "runs": batches}
 
@@ -116,6 +140,8 @@ def main():
     parser.add_argument("jena_bin", type=Path)
     parser.add_argument("--items", nargs="+", type=int, default=[8192, 65536])
     parser.add_argument("--samples", type=int, default=100)
+    parser.add_argument("--interleaved", action="store_true",
+                        help="alternate strictly serial calls to both live read-only servers")
     args = parser.parse_args()
     if min(args.items) < 1024 or not 1 <= args.samples <= 100:
         parser.error("requires at least 1024 items and 1–100 samples")
@@ -125,7 +151,7 @@ def main():
         raise ValueError("unexpected reference versions")
     for items in args.items:
         with TemporaryDirectory(prefix="triplebit-reference-read-") as tmp:
-            report = compare(Path(tmp), cli, ox, jena, items, args.samples)
+            report = compare(Path(tmp), cli, ox, jena, items, args.samples, args.interleaved)
         print(json.dumps({"dataset": "synthetic fixed reference reads",
                           "oracle": "Jena TDB2 5.4.0", "samples": args.samples,
                           "binary_sha256": digest(cli), **report}), flush=True)
