@@ -154,6 +154,9 @@ import type {PersonalizedRankResult} from '../sdk/javascript/client.mjs';
 const personalized: PersonalizedRankResult = await authenticated.personalizedRank('urn:a',
   {predicates:['urn:p'],graph:'urn:g',version:authenticatedPage.version,queryId:'rank-1'});
 void personalized;
+const secureRank: PersonalizedRankResult = await secureAuthenticated.personalizedRank('urn:a',
+  {predicates:['urn:p'],version:authenticatedPage.version,queryId:'rank-tls'});
+void secureRank;
 // @ts-expect-error Predicate list is required.
 await authenticated.personalizedRank('urn:a',{graph:'urn:g'});
 // @ts-expect-error The model only ranks one graph.

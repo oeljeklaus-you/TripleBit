@@ -179,3 +179,10 @@ no ranks. The SDK does not silently retry or fall back to an unpinned read.
 It verifies the returned scope, limits, version, result bounds and consistent
 ranking metadata. This local subset is not a general PageRank service and
 does not support weighted paths, global ranking or scoped tokens.
+
+
+Node's `TripleBitAuthenticatedReader.personalizedRank` exposes the same
+bounded local subset. Both Python and Node use their existing explicit
+verified numeric-loopback HTTPS profile when selected; no public binding,
+proxy, redirect or insecure certificate override is added. See the
+[Node SDK usage and options](../sdk/javascript/README.md#optional-authenticated-local-personalized-rank).

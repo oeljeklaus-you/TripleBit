@@ -1459,7 +1459,6 @@ export class TripleBitAuthenticatedReader {
 
   async personalizedRank(seed, options) {
     if (arguments.length !== 2) throw new TypeError('Expected a seed and rank options');
-    if (this.#address.tls) throw new TypeError('Personalized rank is qualified only over local HTTP');
     const scope = rankParameters(seed, options);
     const text = await requestFixedReadDocument(this.#address, this.#token, {
       path: '/v1/personalized-rank?' + scope.query, method: 'GET', mediaType: JSON_MEDIA,

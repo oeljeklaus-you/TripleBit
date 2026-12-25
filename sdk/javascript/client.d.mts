@@ -330,7 +330,7 @@ export class TripleBitAuthenticatedReader {
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
   neighborhood(node: string, options?: NeighborhoodOptions): Promise<NeighborhoodResult>;
   shortestPath(source: string, target: string, options?: ShortestPathOptions): Promise<ShortestPathResult>;
-  /** Opt-in authenticated loopback HTTP, one graph and selected predicates only. */
+  /** Opt-in authenticated loopback HTTP or verified HTTPS, one graph and selected predicates only. */
   personalizedRank(seed: string, options: PersonalizedRankOptions): Promise<PersonalizedRankResult>;
 }
 

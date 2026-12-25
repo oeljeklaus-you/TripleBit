@@ -1017,7 +1017,7 @@ Use `operator.equivalentClassMembership({dataGraph:"urn:orders", schemaGraph:"ur
 
 When the managed disk-read service explicitly enables
 `--dataset-personalized-rank`, use the broad authenticated reader with a
-read or operator credential on numeric loopback HTTP:
+read or operator credential on numeric loopback HTTP or verified local HTTPS:
 
 ```javascript
 const local = new TripleBitAuthenticatedReader({port: 7878, token: readToken});
@@ -1036,5 +1036,8 @@ The one-graph, one-to-eight predicate subset matches Python's HTTP bounds:
 8 hops, 1024 discovered nodes, 1000 examined edges, 32 iterations and top-k,
 1 MiB response, and no partial scores on limit. This method is deliberately
 not offered on anonymous, graph-scoped, write or receipt reader classes;
-TLS rank is not yet independently qualified by this SDK and fails closed.
+Use constructor options `tls: true, ca: readFileSync(caPath, 'utf8')`
+for the existing explicitly trusted local HTTPS profile (the certificate
+must identify 127.0.0.1). The SDK does not fall back to HTTP, honor proxy
+settings, disable verification, or retry redirects/lost replies.
 See [the local model and service limits](../../docs/personalized-rank.md).

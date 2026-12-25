@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {TripleBitAuthenticatedReader,TripleBitReader,TripleBitReadError} from '../sdk/javascript/client.mjs';
-const [mode,portText,version]=process.argv.slice(2), port=Number(portText);
+import {createServer as createTlsServer} from 'node:https';
+import {readFileSync} from 'node:fs';
+import {inspect} from 'node:util';
+import {TripleBitAuthenticatedReader,TripleBitReader,TripleBitReadError,TripleBitOperator} from '../sdk/javascript/client.mjs';
+const [mode,portText,version,caPath,keyPath,trapPort]=process.argv.slice(2), port=Number(portText);
+const tls=caPath!==undefined;
+const address={port,timeoutMs:6000,...(tls?{tls:true,...(caPath==='-'?{}:{ca:readFileSync(caPath,'utf8')})}:{})};
 const token=process.env.TB_RANK_READ;
 const options={predicates:['urn:q','urn:p'],maxHops:1,iterations:1};
 const request=(reader,extra={})=>reader.personalizedRank('urn:A',{...options,...extra});
-const issue=(code,status)=>e=>e instanceof TripleBitReadError&&e.status===status&&e.code===code&&!e.message.includes(token);
-const reader=new TripleBitAuthenticatedReader({port,token});
+const issue=(code,status)=>e=>e instanceof TripleBitReadError&&e.status===status&&e.code===code&&!inspect(e).includes(token);
+const reader=new TripleBitAuthenticatedReader({...address,token});
 assert.equal(typeof TripleBitReader.prototype.personalizedRank,'undefined');
 if(mode==='live'){
   const actual=await request(reader), named=await request(reader,{graph:'urn:named',version:actual.version});
@@ -21,29 +26,48 @@ if(mode==='live'){
     assert.equal(capped.status,status);assert.deepEqual(capped.ranks,[]);assert.equal(capped.totalMass,0);
   }
   for(const key of ['WRITE','RECEIPT_MONITOR','INVALID']){
-    const denied=new TripleBitAuthenticatedReader({port,token:process.env['TB_RANK_'+key]});
+    const denied=new TripleBitAuthenticatedReader({...address,token:process.env['TB_RANK_'+key]});
     await assert.rejects(request(denied),issue(key==='INVALID'?'unauthenticated':'forbidden',key==='INVALID'?401:403));
   }
-  const op=new TripleBitAuthenticatedReader({port,token:process.env.TB_RANK_OPERATOR});
+  const op=new TripleBitAuthenticatedReader({...address,token:process.env.TB_RANK_OPERATOR});
   assert.deepEqual(await request(op),actual);
   console.log(JSON.stringify({actual,named}));
 }else if(mode==='scoped'){
-  await assert.rejects(request(new TripleBitAuthenticatedReader({port,token:process.env.TB_RANK_SCOPED})),issue('forbidden',403));
+  await assert.rejects(request(new TripleBitAuthenticatedReader({...address,token:process.env.TB_RANK_SCOPED})),issue('forbidden',403));
 }else if(mode==='disabled'){
   await assert.rejects(request(reader),issue('not_found',404));
 }else if(mode==='stale'){
   await assert.rejects(request(reader,{version}),issue('stale_dataset',409));
   const fresh=await request(reader); assert.notEqual(fresh.version,version);assert.equal(fresh.discoveredNodes,4);
+}else if(mode==='untrusted'||mode==='wrong'){
+  await assert.rejects(request(reader),issue('transport',null));
+  assert(!inspect(reader).includes(token));
+}else if(mode==='control'){
+  const operator=new TripleBitOperator({...address,token:process.env.TB_RANK_OPERATOR});
+  const pending=request(reader,{queryId:'rank-tls-live'}).then(
+    ()=>{throw new Error('blocked native rank unexpectedly completed');},
+    error=>error);
+  const deadline=Date.now()+3000;
+  while(!(await operator.listQueries()).some(q=>q.id==='rank-tls-live'&&q.state==='running')){
+    assert(Date.now()<deadline,'native rank process never entered running');
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  await assert.rejects(request(reader,{queryId:'rank-tls-live'}),issue('duplicate_query',409));
+  await operator.cancelQuery('rank-tls-live');
+  assert(issue('query_cancelled',409)(await pending));
+  assert.deepEqual(await operator.listQueries(),[]);
 }else if(mode==='fake'){
   let reply, seen=[];
-  const server=createServer((req,res)=>{
+  const handler=(req,res)=>{
     req.on('end',()=>{
       seen.push([req.method,req.url,req.headers.authorization,req.headers['x-triplebit-query-id']]);
+      if(reply===null){req.socket.destroy();return;}
       req.socket.end(Buffer.concat([Buffer.from(['HTTP/1.1 '+reply.status+' Test','Connection: close',...reply.headers,'',''].join('\r\n')),reply.body]));
     });req.resume();
-  });
+  };
+  const server=tls?createTlsServer({cert:readFileSync(caPath),key:readFileSync(keyPath)},handler):createServer(handler);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const local=new TripleBitAuthenticatedReader({port:server.address().port,token});
+  const local=new TripleBitAuthenticatedReader({...address,port:server.address().port,token});
   const valid={status:'complete',seed:'<urn:A>',graph:null,predicates:['<urn:p>','<urn:q>'],
     max_hops:1,max_nodes:512,max_edges:1000,top_k:20,requested_iterations:1,damping:.85,
     examined_edges:5,transition_edges:4,discovered_nodes:3,expanded_nodes:1,iterations:1,total_mass:1,
@@ -76,8 +100,15 @@ if(mode==='live'){
       {iterations:33},{topK:33},{maxHops:9},{allGraphs:true},{graph:'DEFAULT'},{version:'1-2\n'},{queryId:'abc\n'},
       {predicates:Array.from({length:8},(_,i)=>'urn:'+i+'x'.repeat(1800))}])
       await assert.rejects(request(local,bad),e=>e instanceof TypeError||e instanceof RangeError);
-    await assert.rejects(request(new TripleBitAuthenticatedReader({port:server.address().port,token,tls:true})),TypeError);
     assert.equal(seen.length,before);
+    if(tls){
+      await run('',issue('http_status',307),{status:307,headers:['X-TripleBit-API-Version: 1','Content-Length: 0',
+        'Location: http://127.0.0.1:'+trapPort+'/rank-token-trap']});
+      const visits=seen.length;
+      reply=null;
+      await assert.rejects(request(local),issue('transport',null));
+      assert.equal(seen.length,visits+1); // no retry after TLS lost reply
+    }
   }finally{server.closeAllConnections(); await new Promise(resolve=>server.close(resolve));}
   console.log('Node rank: strict fake-peer framing, scope/version, refusal and parameter guards');
 }
