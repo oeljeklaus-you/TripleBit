@@ -1,0 +1,87 @@
+# Private application pilot input format v1 / 私有应用试点输入
+
+This is the **offline input preflight only**, before any real representative application qualification. No application data has been supplied or used to create this tool. Existing fixed synthetic workloads remain synthetic. A passing preflight means that the declared input bundle is complete within the v1 envelope, local file hashes and counts agree, and required targets are explicitly supplied. It does **not** mean the application passed, the data is de-identified or the oracle independently correct, the native parser accepts every request, the target host matches the declaration, or the artifact/metric/recovery objective has been verified. There is no pilot runner, live endpoint, network operation, loader process, fault injection or write to a database in this tool.
+
+## Prepare a private bundle
+
+Copy the [incomplete metadata template](../examples/private-pilot/input-template.json) into an owner-only directory outside the repository; it intentionally fails preflight with null/missing inputs. Do not commit private datasets, materialized queries or expected result files. Supply only fictional data or an explicitly approved, de-identified application slice and independent expected results. No credentials, production endpoint, actual personal data or confidential identifiers in the bundle. Keep all data local until the application owner expressly approves a distinct disposable-catalog test.
+
+```sh
+mkdir -m 700 "$HOME/triplebit-private-pilot"
+cp examples/private-pilot/input-template.json "$HOME/triplebit-private-pilot/pilot.json"
+# Fill all required fields with approved local inputs and explicit targets.
+python3 tools/pilot_input.py "$HOME/triplebit-private-pilot/pilot.json"
+```
+
+Success exits 0 and prints a JSON summary with `status: "preflight_valid_only"`, manifest SHA, classification and resource/count summaries; failure exits 1 and prints a field-specific reason, not query bodies or data values. Python 3.10+ standard library on POSIX (descriptor-relative local reads). Unit test: `python3 tests/pilot_input_test.py` and `python3 -O tests/pilot_input_test.py`. Tests use tiny fabricated private files and do not run the database.
+
+Use a canonical local directory path with no symbolic-link ancestor (for example, macOS may expose `/var` via `/private/var`). The private root must be owned by the caller and have no group/other access (0700 or stricter). The manifest and every referenced file must be regular, single-hard-link files; no symlink root/ancestor, parent component or final file, path traversal, absolute reference paths, shell expansions, URI references, self-reference or conflicting repeated file declarations. Relative path components are 1–128 ASCII letters/digits/period/underscore/hyphen, distinct from `.` and `..`; maximum relative length 512. The validator opens referenced components relative to a pinned directory descriptor with no symlink following, prechecks regular type, checks opened device/inode/type/link count/size, computes SHA from the same descriptor and checks size/timestamps again. This is not a filesystem confinement or concurrent attacker security proof. During validation no input is modified or executable launched. Recheck the bundle and exact artifact before a future test: preflight hashes identify bytes actually observed, not an immutable seal across later changes.
+
+## Manifest objects (all keys required; no unknown fields)
+
+The template is authoritative for the nested keys and the validator rejects duplicate JSON keys, bad UTF-8, unsupported types, booleans used as integers, nonfinite numbers and incompatible values.
+
+| Field | Meaning |
+|---|---|
+| `format` | Exactly `triplebit-private-pilot-v1`. |
+| `metadata` | Classification `synthetic` or `sanitized`; non-secret owner-reference label and dataset description including selection/cardinality/degree skew provenance; description of independent oracle generation and explicit `oracle_independent: true` attestation. A declaration does not establish user authorization, data privacy or reference correctness. |
+| `artifact` | Exact lowercase 40-hex source revision, lowercase 64-hex native SHA-256, declared distribution source/archive/wheel/container. Artifact bytes are not opened or verified in preflight. |
+| `host` | Target Linux/macOS and x86_64/arm64, CPU count, RAM and initial free disk MiB, filesystem label and actual intended interface http/python/java/javascript. These are target declarations, not system inspection. |
+| `targets` | Every numeric goal explicit; no defaults, unknown targets or null values. Units and proposed measurement boundaries below. |
+| `execution` | Worker count, queue slots, per-graph workspace MiB, response cap bytes, request timeout ms, maximum scheduled business operation count. Read concurrency must fit worker+queue capacity and repetition count. |
+| `initial` | Complete default and named graph roster, including empty. Each nonempty graph references its independent sorted ground N-Triples file; each empty graph lists zero triples and null file. Full independent initial sorted ground N-Quads oracle with count/hash. |
+| `epochs` | Fixed ordered state schedule. Optional single ground DATA write followed by concurrent read-only groups and a mandatory full expected N-Quads state and graph counts for that epoch. At least one read group and one write overall. |
+| `recovery` | Backup after named epoch or literal `initial` (before first write); restore after final named epoch. At least one later write after backup, so recovery objectives are meaningful. |
+
+A file reference has exactly `{"path":"relative/file.nt","bytes":123,"sha256":"<64 lowercase hex>"}`; 123 and placeholder hash are illustrative only. Compute actual length and digest locally (e.g. `wc -c` and `sha256sum` or `shasum -a 256`). Use fully materialized queries, not interpolation, executable hooks or network fetches. Referencing the same path repeatedly requires exactly the same declared digest, size and artifact role; it is read and verified on each reference. Unreferenced files are neither traversed nor read.
+
+### Initial catalog and per-epoch state
+
+Use graph `null` for the default graph and absolute IRIs for named graphs without angle brackets in JSON. Default appears exactly once. Graph names and empty roster persist throughout v1; graph creation/drop and blank-node identity are outside this preflight envelope. Per-graph counts must sum to expected full N-Quads row count, and the checked lexical N-Quads graph labels and per-graph record counts must match the roster. Each DATA insertion/deletion's declared exact inserted/deleted count must agree with the previous/next total and monotonic per-graph count direction. No-write/no-op epochs must have the same complete state digest/roster as their predecessor. Expected RDF files should be independently derived, not exported from a candidate under test.
+
+N-Triples/N-Quads files are strict UTF-8 ground records: one complete LF-terminated record per line, canonical ASCII-space termination (` .\n`), sorted unique by byte order, absolute IRI subject/predicate and IRI or ordinary double-quoted literal object with optional lowercase language tag or datatype IRI, optional named graph IRI only in N-Quads. Empty full oracle is zero bytes. An empty graph is represented by the roster, not an RDF quad. The bounded lexical envelope verifies record count/ordering and obvious term forms, **not complete RDF grammar, lexical normalization, distinct semantic identity, exact input-to-initial-oracle equivalence or native import behavior**. The later disposable engine test must establish those invariants. Reject/prepare separately if blank nodes, complex syntax or unsupported imported formats are needed.
+
+### Reads and writes
+
+An epoch's write, if present, is a fully materialized **single** `INSERT DATA` or `DELETE DATA`, with unique logical label (not an actual write ID) and independent exact inserted/deleted receipt deltas. A future runner must allocate a fresh request ID, persist original body/fence and independently verify the committed receipt chain; never blindly resend. A write and its state oracle precede that epoch's reads. Read groups have unique IDs, `SELECT` or `ASK`, query file hash, expected SPARQL Results JSON file hash, warmup count, total measured repetitions and client concurrency. A future run must compare full exact typed bindings with multiplicities and unbound variables; `mode: "bag"` disregards sequence, `"ordered"` requires outer ORDER BY and retains sequences, `"boolean"` is only ASK. SELECT oracle declares exact row count; ASK uses null rows, `{"head":{},"boolean":true}` or false. Expected SELECT JSON is exactly head.vars plus results.bindings, variables distinct and binding keys a subset of columns; unbound cells omitted, URI terms absolute, literals retain exact lexical string and optional datatype or lowercase language tag, no projected blank nodes or unchecked unknown metadata. Ordering ties still need independent deterministic keys.
+
+The lexical query envelope permits absolute IRI syntax and ordinary double-quoted literals; excludes comments, PREFIX/BASE prologues, single/triple quotes, obvious blank labels, non-SELECT/ASK reads, dataset clauses and network SERVICE/LOAD, multiple or variable DATA operations, and write shorthand lists/semicolon. This conservative check is intentionally not a general SPARQL parser or authorization barrier. Some malformed queries can pass lexical checks; some valid SPARQL outside this narrow v1 envelope is intentionally rejected. Syntax, actual terms, update scope, unsupported functions, blank-node effects and operation safety must be verified by the native engine in a newly isolated disposable catalog in a separate approved runner phase. There is no concurrent read/write overlap, remote endpoint, state-changing operation or actual execution here. Repetitions describe business calls (warmups, reads and planned writes), not future maintenance/receipt/metadata requests.
+
+### Target units and intended future measurement
+
+| Target key | Unit & proposed acceptance boundary |
+|---|---|
+| `read_p95_max_ms`, `write_p95_max_ms` | Milliseconds, measured successful business reads/writes on the selected installed interface, by group, with all refusal/error counts and sample size disclosed; exact mismatches never count as candidate success. |
+| `unexpected_error_max_ppm` | Parts per million of attempted measured operations; 0 means no unexpected errors. This does not permit silent omission of unsuccessful calls. |
+| `sampled_rss_max_mib` | MiB of sampled process-tree RSS, not a hard instantaneous service memory cap. |
+| `private_disk_max_mib` | MiB of private fixture/catalog/scratch/backup observed usage. |
+| `rpo_max_acknowledged_receipts_lost` | Maximum acknowledged receipts not present in restored chosen backup relative to the later cut; no invisible loss within the selected backup. |
+| `rpo_max_age_ms` | Maximum elapsed milliseconds between chosen backup cut and later recovery cut. This planned backup age is not a measured physical disaster/power-loss guarantee. |
+| `rto_max_ms` | Milliseconds from separate restore start to verified full RDF, receipt/graph roster checks and service ready on the restored catalog. |
+| `wall_max_ms` | Maximum total end-to-end pilot wall time including setup, checks and recovery; not a query SLA. |
+
+A future qualification must report all targets and actual observations on the selected system, including failed/unknown operations, maintenance, version and recovery evidence. Those checks and a representative simultaneous read/write or crash-load workload remain separate gates.
+
+### Validation bounds
+
+Manifest ≤1 MiB, materialized query/write files ≤64 KiB, RDF file ≤64 MiB and record ≤64 KiB, result oracle file ≤declared response cap (≤16 MiB); ≤1,024 distinct file paths and 2,048 total references, ≤256 MiB total referenced bytes including repeats, ≤64 graphs, ≤128 epochs, ≤32 read groups per epoch, ≤100,000 scheduled business operations. These are offline acceptance-input bounds, not native database size/throughput limits. Larger pilots, blank-node graph identity, complete grammar checking, updates beyond one ground DATA operation, concurrent write overlap, arbitrary service targets and recovery fault injection are deliberately not included. The preflight uses bounded file sizes rather than a whole-process RSS guarantee.
+
+## Remaining step
+
+A future, separately reviewed manifest runner can reuse the existing bounded disposable-catalog helpers in the fixed synthetic managed HTTP pilot, independent typed result comparison and versioned receipt/backup verification. No such runner or real application acceptance is supplied by this input validator.
+
+中文：本工具仅离线校验私有试点输入（哈希、文件类型、明确目标、脱敏及独立预期结果声明、图清单和写入前后预期状态），不会启动数据库或连接网络，也不会执行查询、写入或恢复。模板空值故意无法通过，须由应用所有者明确填写。通过预检不代表实际数据正确、性能达标、RPO/RTO 达标或生产认证。实际业务数据未提供，不使用虚构业务结果冒充真实试点。
+
+## Validator qualification
+
+The offline synthetic unit suite is run in both ordinary and optimized
+Python modes (so safety checks cannot be disabled with `-O`). Nine grouped
+tests check strict schema and numeric targets, missing/duplicate fields,
+nonfinite values, relative path and file-type constraints, bounded reference
+counts, integrity failures, same-descriptor file changes, RDF/result
+envelopes, request restrictions, receipt/state counts, and no subprocess,
+network or input mutation. The intentionally incomplete template exits 1
+without emitting a success summary. These checks are validation-tool
+qualification only; they do not execute an application workload. The same
+two bounded unit-test commands are included in the Linux/macOS CI source
+matrix; local success does not mean a new hosted pipeline has passed.

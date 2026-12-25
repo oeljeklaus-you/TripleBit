@@ -1,0 +1,107 @@
+{
+  "format": "triplebit-private-pilot-v1",
+  "metadata": {
+    "classification": null,
+    "owner_reference": null,
+    "dataset_description": null,
+    "oracle_provenance": null,
+    "oracle_independent": false
+  },
+  "artifact": {
+    "source_revision": null,
+    "native_sha256": null,
+    "distribution": null
+  },
+  "host": {
+    "os": null,
+    "architecture": null,
+    "cpu_count": null,
+    "ram_mib": null,
+    "disk_free_mib": null,
+    "filesystem": null,
+    "sdk": null
+  },
+  "targets": {
+    "read_p95_max_ms": null,
+    "write_p95_max_ms": null,
+    "unexpected_error_max_ppm": null,
+    "sampled_rss_max_mib": null,
+    "private_disk_max_mib": null,
+    "rpo_max_acknowledged_receipts_lost": null,
+    "rpo_max_age_ms": null,
+    "rto_max_ms": null,
+    "wall_max_ms": null
+  },
+  "execution": {
+    "workers": null,
+    "queue": null,
+    "graph_memory_mib": null,
+    "response_max_bytes": null,
+    "request_timeout_ms": null,
+    "request_max_count": null
+  },
+  "initial": {
+    "graphs": [
+      {"graph": null, "triples": null, "file": null}
+    ],
+    "nquads": {
+      "file": {"path": null, "bytes": null, "sha256": null},
+      "rows": null
+    }
+  },
+  "epochs": [
+    {
+      "id": "before",
+      "write": null,
+      "state": {
+        "graphs": [],
+        "nquads": {"file": {"path": null, "bytes": null, "sha256": null}, "rows": null}
+      },
+      "reads": [
+        {
+          "id": "lookup-before",
+          "form": "SELECT",
+          "query": {"path": null, "bytes": null, "sha256": null},
+          "oracle": {
+            "file": {"path": null, "bytes": null, "sha256": null},
+            "mode": "bag",
+            "rows": null
+          },
+          "warmups": null,
+          "repetitions": null,
+          "concurrency": null
+        }
+      ]
+    },
+    {
+      "id": "after",
+      "write": {
+        "id": "write-one",
+        "form": "INSERT",
+        "request": {"path": null, "bytes": null, "sha256": null},
+        "expected_inserted": null,
+        "expected_deleted": null
+      },
+      "state": {
+        "graphs": [],
+        "nquads": {"file": {"path": null, "bytes": null, "sha256": null}, "rows": null}
+      },
+      "reads": [
+        {
+          "id": "lookup-after",
+          "form": "ASK",
+          "query": {"path": null, "bytes": null, "sha256": null},
+          "oracle": {
+            "file": {"path": null, "bytes": null, "sha256": null},
+            "mode": "boolean",
+            "rows": null
+          },
+          "warmups": null,
+          "repetitions": null,
+          "concurrency": null
+        }
+      ]
+    }
+  ],
+  "recovery": {"backup_after_epoch": "before", "restore_after_epoch": "after"}
+}

@@ -93,6 +93,12 @@ exact result bags against an independent oracle, real frequency/size distributio
 resource observations and all failures; do not substitute a synthetic point or
 COUNT benchmark for this gate.
 
+Prepare the [private pilot input manifest and offline preflight](private-pilot-input.md)
+to collect hashed sanitized input, independent exact oracles, workload and
+explicit target declarations. Passing that offline check is not application
+acceptance and does not execute the engine. No representative inputs are
+included with the incomplete template.
+
 A pilot passes only when the application owner has set acceptable latency,
 error-rate, resource and recovery targets, and recorded the actual results.
 Retain sanitized input/query hashes, command/configuration, backup and
