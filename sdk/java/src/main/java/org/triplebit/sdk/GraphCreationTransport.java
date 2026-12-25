@@ -324,9 +324,9 @@ final class GraphCreationTransport {
             "422:memory_budget", "500:engine_error", "503:busy", "503:audit_unavailable", "504:timeout");
     private static final Set<Integer> RANK_STATUSES = Set.of(200, 400, 401, 403, 404, 409, 413, 422, 500, 503, 504);
 
-    /** One direct HTTP GET; no JVM retry policy, redirects, proxies or TLS widening. */
+    /** One direct local HTTP or explicitly verified HTTPS GET; no retry, redirect, proxy or downgrade. */
     static PersonalizedRankResult rank(int port, Duration timeout, String bearer, String seed,
-                                       PersonalizedRankOptions options) throws IOException, InterruptedException {
+                                       PersonalizedRankOptions options, SSLContext tls) throws IOException, InterruptedException {
         // Construct and bound the encoded query before opening a socket.
         String query = options.query(seed);
         long nanos;
@@ -341,6 +341,7 @@ final class GraphCreationTransport {
             if (!channel.connect(address)) {
                 while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
             }
+            if (tls != null) exchange.enableTls(tls, port);
             String headers = "GET " + Mode.RANK.path + "?" + query + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
                     + "\r\nAccept: application/json\r\nCache-Control: no-cache\r\nConnection: close\r\nAuthorization: Bearer "
                     + bearer + "\r\n" + (options.queryId() == null ? "" :

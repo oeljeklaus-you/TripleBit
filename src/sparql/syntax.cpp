@@ -1108,14 +1108,14 @@ private:
         if (is("SELECT")) {
             auto outer_names = std::exchange(names_, {});
             auto outer_seen = std::exchange(seen_, {});
-            const auto outer_filter = std::exchange(filter_depth_, std::nullopt);
+            const auto outer_exists = std::exchange(exists_depth_, std::nullopt);
             Query::Step step;
             step.kind = Query::Step::Kind::Subquery;
             step.subquery = std::make_shared<Query>(query_body(depth + 1));
             expect("}");
             names_ = std::move(outer_names);
             seen_ = std::move(outer_seen);
-            filter_depth_ = outer_filter;
+            exists_depth_ = outer_exists;
             for (const auto& column : step.subquery->projection) {
                 if (enclosing) enclosing->insert(column);
                 if (visible) note(column);
@@ -1129,9 +1129,9 @@ private:
             active_bgp_ = bgp;
             Query::Step step;
             if (take("FILTER")) {
-                const auto outer = std::exchange(filter_depth_, depth + 1);
+                const auto outer = std::exchange(exists_depth_, depth + 1);
                 result->filters.push_back(expression());
-                filter_depth_ = outer;
+                exists_depth_ = outer;
             } else if (take("OPTIONAL")) {
                 step.kind = Query::Step::Kind::Optional;
                 step.group = group(depth + 1, visible, &scope);
@@ -1148,7 +1148,9 @@ private:
             } else if (take("BIND")) {
                 step.kind = Query::Step::Kind::Bind;
                 expect("(");
+                const auto outer = std::exchange(exists_depth_, depth + 1);
                 step.assignment = expression();
+                exists_depth_ = outer;
                 expect("AS");
                 step.target = variable();
                 expect(")");
@@ -1243,12 +1245,12 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!filter_depth_) lexer_.fail("EXISTS is currently supported in FILTER");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER and BIND");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
-            const auto graph_depth = std::exchange(filter_depth_, std::nullopt);
+            const auto graph_depth = std::exchange(exists_depth_, std::nullopt);
             auto pattern = group(*graph_depth, false);
-            filter_depth_ = graph_depth;
+            exists_depth_ = graph_depth;
             return {op, {}, {}, std::move(pattern)};
         }
         if (take("(")) {
@@ -1380,7 +1382,7 @@ private:
     std::unordered_map<std::string, std::pair<std::size_t, std::size_t>> pattern_labels_;
     bool default_update_graph_ = false;
     bool saw_graph_ = false;
-    std::optional<std::size_t> filter_depth_;
+    std::optional<std::size_t> exists_depth_;
     Lexer lexer_;
     std::string current_;
     std::string base_;

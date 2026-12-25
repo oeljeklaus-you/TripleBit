@@ -25,9 +25,10 @@ The earlier single-node assessment was pinned to
 [`5bce0ed`](https://github.com/oeljeklaus-you/TripleBit/tree/5bce0ed52876e76b49e1fd055b50fdcf6043b7b2).
 The prior checklist incorporated source evidence through
 [`fd1f560`](https://github.com/oeljeklaus-you/TripleBit/tree/fd1f5601a428d6aed5b1f2350ee480b843568136).
-The updates below cover the unpublished v0.14.0 source candidate through
-[`c7c7573`](https://github.com/oeljeklaus-you/TripleBit/tree/c7c7573de3e527b91fe2a1d9327c63d57c972778);
-each linked report retains its own tested revision and operating envelope.
+The updates below describe the unpublished v0.14.0 source candidate through
+[`d88db11`](https://github.com/oeljeklaus-you/TripleBit/tree/d88db118b085bfdc11f6aadf1c602a37d1805873).
+Each linked report retains its own tested revision and operating envelope;
+individual feature qualification does not certify a new combined hosted CI.
 Neither the earlier reports nor this source assessment certify an installed
 release or production deployment. See the
 [full capability evidence](capability-evidence.md). Record the exact
@@ -52,10 +53,14 @@ Additional current-source qualification and operational gates:
   Rehearse the original ID/version/hash recovery on the actual selected
   transport. There is no staged read-your-writes or durable session.
 - Test the opted-in [personalized rank](http.md#optional-authenticated-personalized-rank)
-  using the qualified authenticated local HTTP SDK, selected predicates,
+  using the qualified authenticated numeric-loopback HTTP or explicitly
+  verified HTTPS SDK (Python, Node.js or Java), selected predicates,
   exact version, cancellation and node/edge bounds. Its scoped result is
   not general graph analytics; limits expose no scores. Verify date/time
   business rules against the [bounded SHACL calendar profile](shacl.md#numeric-and-calendar-ranges).
+  For [correlated BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments),
+  test exact boolean bags, active graph, update graph fences and unbound cases
+  in group assignments; projection/modifier EXISTS remains unsupported.
 - After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
   closes admission and drains existing work. Verify the supervisor grace
   and explicit replay after an unanswered write. No hard stop deadline.

@@ -1,5 +1,6 @@
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +26,12 @@ class InstalledPersonalizedRank {
     static void error(Action fn,int status,String code) throws Exception {
         try { fn.run(); throw new AssertionError("Expected rank refusal"); }
         catch (ServiceException e) {
-            check(e.status()==status && code.equals(e.code()));
+            if(e.status()!=status || !code.equals(e.code())) {
+                String observed=List.of("response_format","transport_error","version_mismatch","http_status",
+                        "response_too_large","timeout","busy","rank_parameters","unauthenticated","forbidden",
+                        "stale_dataset","duplicate_query","query_cancelled").contains(e.code()) ? e.code() : "[unexpected]";
+                throw new AssertionError("Expected "+status+":"+code+" got "+e.status()+":"+observed);
+            }
             for (String role : List.of("READ","WRITE","OPERATOR","RECEIPT_MONITOR","INVALID","SCOPED")) {
                 String token=System.getenv("TB_RANK_"+role);
                 check(token==null || !e.getMessage().contains(token) && !e.code().contains(token));
@@ -36,8 +42,11 @@ class InstalledPersonalizedRank {
     static PersonalizedRankOptions options(String graph,String version,String id,int nodes,int edges) {
         return new PersonalizedRankOptions(List.of("urn:q","urn:p"),graph,1,nodes,edges,1,20,version,id);
     }
-    static TripleBitClient client(URI base,String role) {
-        return TripleBitClient.withToken(base,Duration.ofSeconds(25),System.getenv("TB_RANK_"+role));
+    static TripleBitClient client(URI base,String role) throws Exception {
+        String token=System.getenv("TB_RANK_"+role);
+        if ("https".equals(base.getScheme()))
+            return TripleBitClient.withTlsToken(base,Duration.ofSeconds(25),token,Path.of(System.getenv("TB_RANK_CA")));
+        return TripleBitClient.withToken(base,Duration.ofSeconds(25),token);
     }
     static PersonalizedRankResult read(TripleBitClient c,PersonalizedRankOptions o) throws Exception {
         return c.personalizedRank("urn:A",o);
@@ -78,6 +87,8 @@ class InstalledPersonalizedRank {
                 check(read(client(base,"OPERATOR"),opts).equals(actual));
                 System.out.println(new ObjectMapper().writeValueAsString(Map.of("actual",actual,"named",named)));
             }
+            case "untrusted" -> error(()->read(reader,opts),0,"transport_error");
+            case "redirect" -> error(()->read(reader,opts),307,"http_status");
             case "disabled" -> error(()->read(reader,opts),404,"not_found");
             case "scoped" -> error(()->read(client(base,"SCOPED"),opts),403,"forbidden");
             case "stale" -> {
@@ -99,8 +110,7 @@ class InstalledPersonalizedRank {
                 }
                 // All must fail locally without dispatch.
                 invalid(()->read(new TripleBitClient(base),fixed));
-                invalid(()->read(TripleBitClient.withTlsToken(URI.create(base.toString().replace("http:","https:")),
-                        System.getenv("TB_RANK_READ")),fixed));
+                invalid(()->read(new TripleBitClient(URI.create("http://localhost:1")),fixed));
                 invalid(()->reader.personalizedRank("_:b",fixed));
                 invalid(()->reader.personalizedRank("urn:bad%ZZ",fixed));
                 invalid(()->reader.personalizedRank("urn:x\u0085",fixed));

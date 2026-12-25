@@ -91,8 +91,10 @@ or start with the [no-compiler supply-chain walkthrough](examples/supply-chain/R
 Current source candidate (not part of the published v0.13.0 packages):
 [explicit staged writes](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
 with no read-your-writes, [bounded personalized rank](docs/http.md#optional-authenticated-personalized-rank)
-on authenticated local HTTP with Python, Node.js and Java, and
-[calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges).
+on authenticated numeric-loopback HTTP or explicitly verified HTTPS with
+Python, Node.js and Java, [calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges),
+and [correlated BIND EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)
+in group assignments (not SELECT projection or modifiers).
 Verified local TLS paths, graceful stop and bounded audit rollover are
 opt-in or scoped operational features; they do not add remote tenancy.
 

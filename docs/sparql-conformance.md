@@ -19,7 +19,10 @@ C++ engine test binary and reopen the published dataset before comparing it.
 | Graph management | `drop`, `copy`, `move`, `add` | CLEAR preserves graph membership. CREATE and CREATE SILENT have catalog, crash and vacuum regressions. All four W3C DROP cases compare the complete reopened dataset. Regressions also cover crash boundaries, drop/recreate isolation, vacuum and portable backups. All 20 W3C ADD, COPY and MOVE entries compare reopened graphs and graph names. Regression tests cover repeated transfers, cross-graph deletion and preservation of shared blanks through checkpoint and restore. |
 
 All ten bind and seven project-expression entries compare their bindings in
-both readers. Grouping covers four result sets and two negative syntax cases.
+both readers. Additional BIND(EXISTS/NOT EXISTS) group-expression fixtures
+compare explicit typed boolean bags with Jena and both native readers;
+managed HTTP covers graph selection and graph-bound credential isolation.
+Projection/modifier EXISTS expressions remain unsupported. Grouping covers four result sets and two negative syntax cases.
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative
 binding must occur as a subject or object to yield a zero-length match.

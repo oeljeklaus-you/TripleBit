@@ -6,8 +6,9 @@
 
 **Unpublished source candidate.** The latest published distribution at this
 assessment is [v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
-The entries below describe matching source builds through `c7c7573`, not
-downloadable v0.14.0 assets or production acceptance. Publication is a separate
+The entries below describe source capabilities through `d88db11`, with
+individual focused qualification, not downloadable v0.14.0 assets, a combined
+hosted CI verdict or production acceptance. Publication is a separate
 gate after exact-revision installation, upgrade and artifact verification.
 
 ### Storage, integrity and recovery
@@ -63,6 +64,10 @@ gate after exact-revision installation, upgrade and artifact verification.
   The later [synthetic concurrent workload](docs/benchmarks/p3-business-mixed-constant-range.md)
   verified 4,800 reads and 480 fenced transactions, including the adverse
   first candidate arm; no reproducible mixed-workload speedup was found.
+- Correlated [BIND EXISTS and NOT EXISTS](docs/query-language.md#minus-and-assignments)
+  in group assignments preserve input multiplicity, expose typed booleans
+  without leaking inner variables, and retain active-graph scope and update
+  restrictions. EXISTS in SELECT projection or modifiers remains unsupported.
 - Bounded personalized PageRank reads one pinned graph over explicit predicates;
   capped results never return partial scores. The local HTTP route is opt-in
   and requires a broad read or operator credential.
@@ -84,7 +89,8 @@ gate after exact-revision installation, upgrade and artifact verification.
 - Explicit verified numeric-loopback HTTPS is available on individually qualified
   local HTTP/SDK paths; not an expansion to remote serving. The Python,
   Node.js and Java clients expose bounded [personalized rank](docs/http.md#optional-authenticated-personalized-rank)
-  over the qualified authenticated local HTTP route.
+  over the authenticated numeric-loopback HTTP or explicitly verified HTTPS
+  route, with the same opt-in, roles, version and bounds.
 - After readiness, [POSIX SIGTERM](docs/http.md#graceful-service-stop-posix)
   closes the listener and drains admitted work; it does not promise a hard
   stop deadline or rollback of an unacknowledged write. Opt-in
@@ -109,7 +115,9 @@ gate after exact-revision installation, upgrade and artifact verification.
 Python 与 Node.js 新增 EXPLAIN 估算计划。优化部分磁盘及驻留内存查询，扩展
 写入预览及 SHACL 1.0 子集，支持日期时间范围（`xsd:date` 为限定扩展）。Python、Node.js 与
 Java 新增显式暂存事务计划，不支持暂存查询或自动重试；本机认证 HTTP 支持有界个性化
-PageRank，超限不返回部分分数。新增经单独验证的本机 HTTPS 路径、POSIX SIGTERM 有序
+PageRank（Python、Node.js、Java 均支持数字回环 HTTP 或显式验证的 HTTPS），超限不返回部分分数。
+关联 BIND EXISTS/NOT EXISTS 支持组内布尔赋值，不扩展至 SELECT 投影或修饰子句。
+新增经单独验证的本机 HTTPS 路径、POSIX SIGTERM 有序
 关闭及可选有界审计分段。4,800 次合成混合读取和 480 笔固定版本事务全部通过精确校验，
 但未发现可复现的混合负载提速，保留不利实验结果。实测增益仅适用于指定工作负载。
 计划提供 Linux x86-64 预编译 CLI、独立可选驻留内存预览、

@@ -94,11 +94,11 @@
 
 | 工作流 | 目前可用 | 部分支持、计划或不在范围 |
 | --- | --- | --- |
-| 图管理和增删改查 | CLI、C++ 和 HTTP/SDK 可执行 SELECT/ASK/CONSTRUCT/出边 DESCRIBE。托管图 CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD 及 INSERT/DELETE/MODIFY 用 `dataset-update` 或 C++ `DatasetStore::Transaction::apply_sparql()`。用 `dataset-list` 列图，`dataset-info` 查看计数，`dataset-verify` 校验已提交图。 | LOAD 通过解析器映射，CLI 须显式绑定本地来源，不任意下载远端内容；已测范围见 [SPARQL 一致性](sparql-conformance.md)。 |
+| 图管理和增删改查 | CLI、C++ 和 HTTP/SDK 可执行 SELECT/ASK/CONSTRUCT/出边 DESCRIBE。托管图 CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD 及 INSERT/DELETE/MODIFY 用 `dataset-update` 或 C++ `DatasetStore::Transaction::apply_sparql()`。用 `dataset-list` 列图，`dataset-info` 查看计数，`dataset-verify` 校验已提交图。当前源码新增[关联 BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)组内赋值。 | 不支持 SELECT 投影或修饰子句中的 EXISTS。LOAD 通过解析器映射，CLI 须显式绑定本地来源，不任意下载远端内容；已测范围见 [SPARQL 一致性](sparql-conformance.md)。 |
 | 事务与运维 | C++ 的 `Store::begin()`、`DatasetStore::begin()` 可查看暂存数据并提交或回滚。普通 HTTP 更新请求对应一笔事务。当前源码新增可选[跨请求暂存 SPARQL Update](http.md#staged-sparql-update-sessions-opt-in-loopback)、Python/Node/Java 显式计划，以及限定运维就绪与完整性检查。 | 托管 CLI 事务脚本支持暂存查询；HTTP 暂存不支持读取暂存数据、持久会话、自动重试或隐式提交。备份恢复仍是运维 CLI 工作流。托管 CLI 的计划和剖析命令不能混用单快照参数。 |
 | 导入导出 | 原生 N-Triples 建库；托管 CLI 导出 Turtle/N-Quads/TriG；安装 RDF 扩展后可导入本地 TriG/N-Quads 数据集或 N-Triples/Turtle/RDF/XML/JSON-LD 图。见[导入说明](query-language.md#import-rdf-documents)。托管 Graph Store 提供 HTTP 图读写。 | HTTP SELECT 默认 TSV，也可通过 Accept 请求标准 JSON、XML 或有损 CSV；ASK 支持 JSON/XML，图查询返回 N-Triples。Graph Store 上传支持 N-Triples 和若干扩展解析格式，不等同完整协议一致性或原生批量 RDF 导入。 |
 | 查询控制 | 快照 CLI 有 `explain`/`profile`，托管 CLI 有 `dataset-explain`/`dataset-profile`，C++ 有 `Dataset::explain()`/`profile()`。本地 HTTP 可查看、取消在途 SPARQL 读及获取指标，Python 用 `client.list_queries()` 和 `client.cancel("my_query")`。 | 不支持撤销已提交的写。托管内存 PROFILE 为图模式节点提供访问路径、实际行数和耗时，并为已执行的单三元组索引扫描提供候选行上界；不估算 JOIN、投影或聚合。HTTP 提供状态和稳定编码，如 403 `read_only`、415 `content_type`、409 `query_cancelled`。 |
-| 图质量与 AI | CLI 和 C++ 已有全文、向量、混合检索，以及限定的 [SHACL 与守护写入](shacl.md)、[有界最短路径](graph-exploration.md)、本机工作台与[版本化证据检索](http.md#read-only-evidence-retrieval)。当前源码新增可选[有界个性化 PageRank](http.md#optional-authenticated-personalized-rank)，支持 CLI 和认证本机 HTTP、Python/Node/Java。 | 均为有界、限定范围能力，不宣称完整 SHACL、通用图算法或远程共享服务。此关卡不做 Cypher、集群和通用 OWL 推理。 |
+| 图质量与 AI | CLI 和 C++ 已有全文、向量、混合检索，以及限定的 [SHACL 与守护写入](shacl.md)、[有界最短路径](graph-exploration.md)、本机工作台与[版本化证据检索](http.md#read-only-evidence-retrieval)。当前源码新增可选[有界个性化 PageRank](http.md#optional-authenticated-personalized-rank)，支持 CLI 和认证数字回环 HTTP 或显式验证的 HTTPS、Python/Node/Java。 | 均为有界、限定范围能力，不宣称完整 SHACL、通用图算法或远程共享服务。此关卡不做 Cypher、集群和通用 OWL 推理。 |
 
 运行 `python3 tests/command_surface.py build/triplebit`。有 Python 3 时 CTest
 也会注册它。现有 CI 另外运行引擎、HTTP/SDK 和 RDF 格式往返回归。

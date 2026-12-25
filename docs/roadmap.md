@@ -189,10 +189,14 @@ graph payloads. This does not enable general SHACL or inference.
 
 ### Current source progress (unpublished candidate)
 
-At source `c7c7573`, bounded staged writes with explicit Python/Node/Java
-plans, scoped verified loopback HTTPS, local authenticated rank, graceful
-SIGTERM stop and bounded audit rollover are implemented in documented
-profiles. See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
+At source `d88db11`, bounded staged writes with explicit Python/Node/Java
+plans, scoped verified loopback HTTPS, local authenticated rank over HTTP
+or verified HTTPS in all three SDKs, graceful SIGTERM stop and bounded
+audit rollover are implemented in documented profiles. Correlated
+[BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments) supports
+group assignments, not SELECT projection or modifiers. These are individual
+source qualification results, not a new combined hosted CI or release claim.
+See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
 The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)
 has exact read/write results but does not establish a reproducible mixed-load
 speedup. The next gate remains exact installed artifacts and a representative

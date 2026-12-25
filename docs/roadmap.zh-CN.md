@@ -91,8 +91,10 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
 
 ### 当前源码进展（尚未发布的候选版）
 
-源码 `c7c7573` 已在文档限定范围内实现 Python/Node/Java 显式暂存计划、经验证的本机 HTTPS 路径、
-认证本机个性化 PageRank、SIGTERM 有序关闭和有界审计分段。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
+源码 `d88db11` 已在文档限定范围内实现 Python/Node/Java 显式暂存计划、经验证的本机 HTTPS 路径、
+三个 SDK 的认证本机 HTTP/显式验证 HTTPS 个性化 PageRank、SIGTERM 有序关闭和有界审计分段。
+[关联 BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)支持组内赋值，不支持 SELECT 投影或修饰子句中的 EXISTS。
+这些是各项源码功能的限定验证，不代表新的合并版本已通过托管 CI 或已发布。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
 [合成混合负载](benchmarks/p3-business-mixed-constant-range.md)读写结果均经精确核对，但未发现可复现的并发提速。
 下一阶段仍须核验准确版本的安装包及有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。
 

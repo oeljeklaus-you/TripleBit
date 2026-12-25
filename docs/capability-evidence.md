@@ -51,10 +51,15 @@ the public command inventory where relevant, and this index.
 ## Later source evidence (unpublished v0.14.0 candidate)
 
 The baseline table above retains its historical meaning. At source
-[`c7c7573`](https://github.com/oeljeklaus-you/TripleBit/tree/c7c7573de3e527b91fe2a1d9327c63d57c972778),
-the following additions are qualified only within their linked test scopes;
-they are not part of the latest published v0.13.0 packages.
+[`d88db11`](https://github.com/oeljeklaus-you/TripleBit/tree/d88db118b085bfdc11f6aadf1c602a37d1805873),
+the following additions are individually qualified only within their linked
+test scopes; they are not a new combined hosted CI verdict or part of the
+latest published v0.13.0 packages.
 
+- P1: [correlated BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)
+  group assignments preserve boolean bags, active graph and update
+  restrictions; projection/modifier EXISTS is unsupported. See the
+  [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)
   preserve exact results and fallback. The [later mixed experiment](benchmarks/p3-business-mixed-constant-range.md)
@@ -71,8 +76,9 @@ they are not part of the latest published v0.13.0 packages.
   a hard deadline, automatic audit retention or a production perimeter.
 - P4: [calendar SHACL checks](shacl.md#numeric-and-calendar-ranges) retain
   exact supported lexical bounds and guarded rollback; [personalized rank](personalized-rank.md)
-  exposes a bounded one-graph result in the CLI and authenticated local HTTP
-  (Python/Node/Java), with no partial scores on limit results.
+  exposes a bounded one-graph result in the CLI and authenticated
+  numeric-loopback HTTP or explicitly verified HTTPS (Python/Node/Java),
+  with no partial scores on limit results.
 
 For deployment and release readiness, use the
 [current operations checklist](operations.md#qualify-a-single-node-deployment).

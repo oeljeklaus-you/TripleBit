@@ -19,7 +19,8 @@ catalog `version`. It does not open every other graph. Pass
 `--expect-version <token>` to reject a stale catalog before ranking
 (exit 4, no JSON). The native CLI and embedded
 `Dataset::personalized_rank()` use the same local model. An optional authenticated
-loopback HTTP route and Python SDK expose a narrower subset (see below).
+loopback HTTP or explicitly verified HTTPS route and Python, Node.js and
+Java SDKs expose a narrower subset (see below).
 
 ## Exact local model
 
@@ -156,7 +157,7 @@ HTTP and verified HTTPS results, tests trust and scope refusal, stale
 pins, cancellation/duplicate identifiers, timeouts and strict response
 framing on Linux. No server listener or query engine behavior is added.
 
-**中文说明：** Python SDK 的 PageRank 沿用已有本地 HTTPS 认证和证书
+**中文说明：** Python、Node.js、Java SDK 的 PageRank 沿用已有本地 HTTPS 认证和证书
 校验；必须显式开启 TLS，并使用原始 127.0.0.1 地址及读权限或 operator
 权限。图范围、版本、查询限制、取消与超时规则不变，不会新增公网服务，
 不会忽略证书错误或自动重试。
@@ -181,8 +182,10 @@ ranking metadata. This local subset is not a general PageRank service and
 does not support weighted paths, global ranking or scoped tokens.
 
 
-Node's `TripleBitAuthenticatedReader.personalizedRank` exposes the same
-bounded local subset. Both Python and Node use their existing explicit
+Node's `TripleBitAuthenticatedReader.personalizedRank` and Java's
+`TripleBitClient.personalizedRank` expose the same bounded local subset. All
+three SDKs use their existing explicit
 verified numeric-loopback HTTPS profile when selected; no public binding,
 proxy, redirect or insecure certificate override is added. See the
-[Node SDK usage and options](../sdk/javascript/README.md#optional-authenticated-local-personalized-rank).
+[Node SDK usage and options](../sdk/javascript/README.md#optional-authenticated-local-personalized-rank)
+and [Java SDK usage and options](../sdk/java/README.md#read-bounded-personalized-pagerank).

@@ -202,7 +202,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         return value ? Value{Text(*value, memory)} : std::nullopt;
     }
     if (expr.op == Op::Exists || expr.op == Op::NotExists) {
-        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER graph pattern");
+        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER or BIND graph pattern");
         const bool matched = context.exists(*expr.pattern, row);
         return boolean(matched == (expr.op == Op::Exists), memory);
     }
@@ -627,19 +627,24 @@ public:
     }
 
 private:
+    bool exists(Source source, const Query::Group& inner, const Binding& outer) {
+        // Keep substituted bindings outside the inner solution's domain.
+        // MINUS and joins inside the pattern see only their own bindings.
+        check();
+        const Correlation correlation{outer, source.correlation};
+        Binding seed(memory_);
+        if (profile_) ++profile_->algebra.exists_checks;
+        const bool matched = group({source.graph, source.scope, &correlation}, inner, seed,
+                                   [](const Binding&) { return true; });
+        if (profile_) profile_->algebra.exists_matches += matched;
+        return matched;
+    }
+
     bool passes(Source source, const Query::Group& pattern, const Binding& row) {
         if (pattern.filters.empty()) return true;
         auto work = clock_.measure(Phase::Filter);
         const ExpressionContext context{source.correlation, [&](const Query::Group& inner, const Binding& outer) {
-            // Keep substituted bindings outside the inner solution's domain.
-            // MINUS and joins inside the pattern see only their own bindings.
-            const Correlation correlation{outer, source.correlation};
-            Binding seed(memory_);
-            if (profile_) ++profile_->algebra.exists_checks;
-            const bool matched = group({source.graph, source.scope, &correlation}, inner, seed,
-                                       [](const Binding&) { return true; });
-            if (profile_) profile_->algebra.exists_matches += matched;
-            return matched;
+            return exists(source, inner, outer);
         }};
         return std::all_of(pattern.filters.begin(), pattern.filters.end(), [&](const auto& filter) {
             check();
@@ -1618,7 +1623,10 @@ private:
         if (step.kind == Query::Step::Kind::Values) return values(*step.values, row, proceed, source.correlation);
         if (step.kind == Query::Step::Kind::Bind) {
             auto work = clock_.measure(Phase::Bind);
-            auto value = expression(step.assignment, row, memory_, {source.correlation, {}});
+            const ExpressionContext context{source.correlation, [&](const Query::Group& inner, const Binding& outer) {
+                return exists(source, inner, outer);
+            }};
+            auto value = expression(step.assignment, row, memory_, context);
             if (!value) {
                 if (profile_) ++profile_->algebra.bind_errors;
                 return proceed(row);
@@ -2178,7 +2186,10 @@ void describe(const Query::Group& group, QueryPlan& plan) {
             if (step.subquery->group) describe(*step.subquery->group, plan);
         }
         else if (step.kind == Query::Step::Kind::Values) plan.operators.emplace_back("values");
-        else if (step.kind == Query::Step::Kind::Bind) plan.operators.emplace_back("bind");
+        else if (step.kind == Query::Step::Kind::Bind) {
+            plan.operators.emplace_back("bind");
+            describe_filter(step.assignment, plan);
+        }
         else if (step.has_path()) plan.operators.emplace_back("property-path");
         else if (step.kind == Query::Step::Kind::Triple) {
             const auto first = i;
@@ -2197,7 +2208,15 @@ constexpr std::size_t cursor_reserve = 16384;
 
 std::size_t scan_count(const Query::Group& group) {
     std::size_t result = group.steps.size();
+    const auto expression_peak = [&](auto&& self, const Query::Expression& value) -> std::size_t {
+        std::size_t peak = value.pattern ? scan_count(*value.pattern) : 0;
+        for (const auto& child : value.args) peak = std::max(peak, self(self, child));
+        return peak;
+    };
+    std::size_t peak = 0;
     for (const auto& step : group.steps) {
+        if (step.kind == Query::Step::Kind::Bind)
+            peak = std::max(peak, expression_peak(expression_peak, step.assignment));
         if (step.group) result += scan_count(*step.group);
         if (step.subquery) {
             const auto& inner = *step.subquery;
@@ -2209,13 +2228,7 @@ std::size_t scan_count(const Query::Group& group) {
         result += branch_peak;
         result += step.path_expression ? path_cursors(*step.path_expression) : step.path.size();
     }
-    const auto filter_peak = [&](auto&& self, const Query::Expression& filter) -> std::size_t {
-        std::size_t peak = filter.pattern ? scan_count(*filter.pattern) : 0;
-        for (const auto& child : filter.args) peak = std::max(peak, self(self, child));
-        return peak;
-    };
-    std::size_t peak = 0;
-    for (const auto& filter : group.filters) peak = std::max(peak, filter_peak(filter_peak, filter));
+    for (const auto& filter : group.filters) peak = std::max(peak, expression_peak(expression_peak, filter));
     return result + peak;
 }
 

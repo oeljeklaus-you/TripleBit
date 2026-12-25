@@ -1,5 +1,7 @@
 """Packaged Java rank: native/Python parity, one-shot wire checks and owner-visible query control."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import ssl
 from dataclasses import asdict
 import hashlib
 import json
@@ -13,13 +15,29 @@ import tempfile
 from threading import Thread
 import time
 from urllib.parse import parse_qs, urlsplit
-from http_service import serving
+from http_service import serving as plain_serving
+from http_tls import generate_certificate
+from sdk_https import synthetic_peer, wrong_hostname_certificate
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(binary, classpath):
+    # Existing verified HTTPS fixture requires the local OpenSSL tool on Linux.
+    # Keep HTTP coverage portable, and explicitly qualify HTTPS on Linux.
+    with tempfile.TemporaryDirectory(prefix="tb-java-rank-trust-") as directory, synthetic_peer() as (trap, visits):
+        _check(binary, classpath, trap)
+        if sys.platform.startswith("linux"):
+            root=Path(directory)
+            cert,key=generate_certificate(root,"rank")
+            wrong_cert,wrong_key=wrong_hostname_certificate(root)
+            _check(binary,classpath,trap,cert,key,wrong_cert,wrong_key)
+        assert not visits, "rank sent a request to proxy or redirect trap"
+
+
+def _check(binary, classpath, trap, cert=None, key=None, wrong_cert=None, wrong_key=None):
     from triplebit_http import Client
+    from triplebit_http.transport_tls import local_tls_context
     from triplebit_http.auth import AuthPolicy, Credential
     from triplebit_http.auth_audit import AuthorizationAudit
 
@@ -27,10 +45,24 @@ def check(binary, classpath):
     tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write", "operator", "receipt_monitor", "invalid", "scoped")}
     env = dict(os.environ, **{"TB_RANK_"+role.upper(): token for role, token in tokens.items()})
 
-    def java(mode, url, version="", *args):
-        return subprocess.check_output(["java", "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", classpath,
+    tls = cert is not None
+    flags=["-Djdk.httpclient.enableAllMethodRetry=true","-Djdk.internal.httpclient.disableHostnameVerification=true",
+           "-Dhttp.nonProxyHosts=","-Dhttps.nonProxyHosts=","-Dhttp.proxyHost=127.0.0.1",
+           f"-Dhttp.proxyPort={trap}","-Dhttps.proxyHost=127.0.0.1",f"-Dhttps.proxyPort={trap}"]
+    def java(mode, url, version="", *args, ca=cert):
+        actual_env=env if ca is None else dict(env, TB_RANK_CA=str(ca))
+        return subprocess.check_output(["java", *flags, "-cp", classpath,
             ROOT/"sdk/java/src/test/fixtures/InstalledPersonalizedRank.java", mode, url, version, *args],
-            env=env, timeout=60).decode().strip()
+            env=actual_env, timeout=60).decode().strip()
+
+    @contextmanager
+    def serving(*args, **options):
+        if tls: options["tls_context"]=local_tls_context(cert,key,authenticated=True)
+        with plain_serving(*args,**options) as url:
+            yield url.replace("http:","https:",1) if tls else url
+
+    def client(url, role):
+        return Client(url, token=tokens[role], **({"tls":True,"ca_file":cert} if tls else {}))
 
     def cli(*args, data=None):
         return subprocess.check_output([binary, *args], input=data, timeout=30)
@@ -45,7 +77,20 @@ def check(binary, classpath):
             return first+"".join(word.title() for word in rest)
         return {camel(k): v for k, v in asdict(report).items()}
 
-    fake_peer(java, tokens["read"])
+    fake_peer(java,tokens["read"],cert,key)
+    if tls:
+        with synthetic_peer(wrong_cert,wrong_key) as (port,visits):
+            java("untrusted",f"https://127.0.0.1:{port}",ca=wrong_cert)
+            assert not visits, "wrong numeric IP SAN accepted"
+        with synthetic_peer(cert,key) as (port,visits):
+            java("untrusted",f"https://127.0.0.1:{port}",ca=wrong_cert)
+            assert not visits, "untrusted certificate accepted"
+        with synthetic_peer(cert,key,redirect=f"http://127.0.0.1:{trap}/plaintext") as (port,visits):
+            java("redirect",f"https://127.0.0.1:{port}")
+            assert len(visits)==1 and visits[0][1]=="GET"
+        with synthetic_peer() as (port,visits):
+            java("untrusted",f"https://127.0.0.1:{port}")
+            assert not visits, "HTTPS fell back to plaintext HTTP"
     with tempfile.TemporaryDirectory(prefix="tb-java-rank-") as directory:
         db = Path(directory)/"data"
         cli("dataset-create", db)
@@ -68,7 +113,7 @@ def check(binary, classpath):
         with serving(binary, db, False, **opts) as url:
             java("disabled", url)
         with serving(binary, db, False, **opts, dataset_personalized_rank=True) as url:
-            read = Client(url, token=tokens["read"])
+            read = client(url,"read")
             py = read.personalized_rank("urn:A", **rank_opts)
             named = read.personalized_rank("urn:A", graph="urn:named", version=py.version, **rank_opts)
             actual = json.loads(java("live", url, py.version))
@@ -78,7 +123,7 @@ def check(binary, classpath):
                 # Hold actual native reader admission and use caller-owned ID.
                 # Only the operator can observe/cancel the pending read.
                 import fcntl
-                op = Client(url, token=tokens["operator"])
+                op = client(url,"operator")
                 with (db/"READERS").open("rb") as pin, ThreadPoolExecutor(max_workers=1) as pool:
                     fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     pending = pool.submit(java, "cancel", url, py.version)
@@ -102,10 +147,10 @@ def check(binary, classpath):
         cli("dataset-update", db, "-", data=b"INSERT DATA { <urn:A> <urn:p> <urn:new> . }")
         with serving(binary,db,False,**opts,dataset_personalized_rank=True) as url:
             java("stale",url,py.version)
-    print("Java personalized rank: exact Python/native parity, strict wire/roles/version, no mutation")
+    print(f"Java personalized rank {'HTTPS' if tls else 'HTTP'}: exact Python/native parity, strict wire/roles/version, no mutation")
 
 
-def fake_peer(java, token):
+def fake_peer(java, token, cert=None, key=None):
     valid=dict(status="complete",seed="<urn:A>",graph=None,predicates=["<urn:p>","<urn:q>"],
                max_hops=1,max_nodes=512,max_edges=1000,top_k=20,requested_iterations=1,damping=.85,
                examined_edges=5,transition_edges=4,discovered_nodes=3,expanded_nodes=1,iterations=1,total_mass=1,
@@ -157,8 +202,12 @@ def fake_peer(java, token):
     add({"code":token,"message":token},"http_status",503)
     add({"code":"busy","message":"service queue is full","write_outcome":"not_committed"},"response_format",503)
     # Missing/truncated body must not be mistaken for a valid rank.
-    add(raw[:-1],headers=base+[("Cache-Control","no-store")])
-    cases.append((b"", "0:response_format"))
+    # Abrupt TLS EOF fails at the transport layer (before HTTP can finish
+    # framing), whereas cleartext EOF reaches the HTTP framing parser.
+    # Both are explicit refusals with exactly one dispatched request.
+    eof_code="transport_error" if cert is not None else "response_format"
+    add(raw[:-1],eof_code,headers=base+[("Cache-Control","no-store")])
+    cases.append((b"", "0:"+eof_code))
     seen=[]
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
@@ -178,10 +227,14 @@ def fake_peer(java, token):
             self.wfile.write(cases[ix][0])
 
     with socketserver.TCPServer(("127.0.0.1",0),Handler) as server:
+        if cert is not None:
+            context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert,key)
+            server.socket=context.wrap_socket(server.socket,server_side=True)
         thread=Thread(target=server.serve_forever,kwargs={"poll_interval":.01})
         thread.start()
-        try:java("fake",f"http://127.0.0.1:{server.server_address[1]}","",*(case[1] for case in cases))
-        finally:server.shutdown();thread.join()
+        try:java("fake",f"{'https' if cert else 'http'}://127.0.0.1:{server.server_address[1]}","",*(case[1] for case in cases))
+        finally:server.shutdown();thread.join();print(f"Rank fake-peer dispatches: {len(seen)}/{len(cases)}")
     assert len(seen)==len(cases)
     print("Java rank: strict malformed peer refusals and exactly one dispatch per valid request")
 

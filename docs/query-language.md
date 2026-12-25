@@ -282,7 +282,18 @@ workspace budget with its subqueries.
 Its target must be new within the preceding elements of the same group.
 On an expression error, the result row survives and the target remains
 unbound at that point. `BIND` also works in SPARQL Update `WHERE`
-groups.
+groups. A BIND assignment may use correlated `EXISTS { … }` or
+`NOT EXISTS { … }` to retain every input solution and assign a typed
+boolean rather than remove rows. The inner pattern uses the active
+graph, stops at its first match, and introduces no variables into the
+outer projection. Explicit and variable GRAPH inside the expression
+respect the visible dataset and existing update graph restrictions.
+Short-circuiting and bounded workspace/cancellation apply as in FILTER.
+For example, `BIND(EXISTS { ?order <urn:shipment> ?local } AS ?shipped)`
+does not project `?local`, even with SELECT *. EXISTS expressions in
+SELECT projection, HAVING, ORDER BY and grouping remain outside this
+supported scope. The managed disk graph-selection optimizer conservatively
+falls back for BIND rather than inferring an expression's graph scope.
 
 `MINUS { … }` removes a left-side solution only when a right-side
 solution has at least one shared bound variable and agrees on every

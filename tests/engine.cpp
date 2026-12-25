@@ -1100,6 +1100,132 @@ void exists_filters() {
             "bounded SPARQL Update supports correlated filters");
 }
 
+void bind_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "bind-exists.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:o> .\n<urn:b> <urn:p> <urn:o> .\n"
+                             "<urn:a> <urn:q> <urn:x> .\n<urn:a> <urn:q> <urn:y> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const std::string yes = "\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const std::string no = "\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const auto check = [&](const char* text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        require(run(eager, query) == expected && run(disk, query) == expected, text);
+    };
+    const auto exact = parse("SELECT * { VALUES ?s { <urn:a> <urn:a> <urn:b> UNDEF } "
+                             "BIND (EXISTS { ?s <urn:q> ?local } AS ?has) }");
+    require(exact.projection == std::vector<std::string>{"s", "has"}, "EXISTS local names never become SELECT * columns");
+    const Rows expected{{"",yes},{"<urn:a>",yes},{"<urn:a>",yes},{"<urn:b>",no}};
+    require(run(eager, exact) == expected && run(disk, exact) == expected,
+            "BIND EXISTS keeps left duplicates and unbound outer variables, with typed booleans");
+    check("SELECT ?s ?has { ?s <urn:p> ?o BIND (NOT EXISTS { ?s <urn:q> ?local } AS ?has) } ORDER BY ?s",
+          {{"<urn:a>",no},{"<urn:b>",yes}});
+    check("SELECT ?a ?b ?c { BIND(EXISTS {} AS ?a) BIND(NOT EXISTS {} AS ?b) "
+          "BIND(NOT EXISTS { ?s <urn:missing> ?v } AS ?c) }", {{yes,no,yes}});
+    check("SELECT ?s ?flag { ?s <urn:p> ?o BIND(EXISTS { ?s <urn:q> ?local "
+          "FILTER EXISTS { ?s <urn:p> ?o } } AS ?flag) } ORDER BY ?s",
+          {{"<urn:a>",yes},{"<urn:b>",no}});
+    check("SELECT ?flag { BIND(EXISTS { BIND(EXISTS {} AS ?inner) FILTER(?inner) } AS ?flag) }", {{yes}});
+    check("SELECT ?flag { BIND(IF(false, EXISTS { ?x ?y ?z }, true) AS ?flag) }", {{yes}});
+    check("SELECT ?flag { BIND(IF(true, ?missing, EXISTS {}) AS ?flag) }", {{""}});
+    const auto profile = disk.profile(exact, [](const auto&) {});
+    require(profile.algebra.exists_checks == 4 && profile.algebra.exists_matches == 3 &&
+            profile.algebra.bind_rows == 4 &&
+            std::find(profile.plan.operators.begin(),profile.plan.operators.end(),"exists") != profile.plan.operators.end(),
+            "BIND existence appears in EXPLAIN and PROFILE, one check per left solution");
+    const auto skipped = disk.profile(parse("SELECT ?flag { BIND(true || EXISTS { ?x ?y ?z } AS ?flag) }"),
+                                      [](const auto&) {});
+    require(skipped.algebra.exists_checks == 0 && skipped.output_rows == 1, "BIND short circuit does not open inner scan");
+    const auto named_path = temp.path / "named.tb";
+    const auto named = build("<urn:a> <urn:p> <urn:o> .\n<urn:b> <urn:p> <urn:o> .\n"
+                             "<urn:b> <urn:q> <urn:tag> .\n");
+    named.save(named_path);
+    Dataset ds(disk);
+    ds.add_graph("<urn:g>", Store::open_disk(named_path, 1024 * 1024));
+    const auto scoped = [&](const char* q, const Rows& truth) {
+        Rows rows;
+        ds.select(parse(q), [&](const auto& row) { rows.emplace_back(row.begin(),row.end()); });
+        require(rows == truth,q);
+    };
+    scoped("SELECT ?s ?has { GRAPH <urn:g> { ?s <urn:p> ?o BIND(EXISTS { ?s <urn:q> ?tag } AS ?has) } } ORDER BY ?s",
+           {{"<urn:a>",no},{"<urn:b>",yes}});
+    scoped("SELECT ?g ?s ?has { GRAPH ?g { ?s <urn:p> ?o BIND(EXISTS { ?s <urn:q> ?tag } AS ?has) } } ORDER BY ?s",
+           {{"<urn:g>","<urn:a>",no},{"<urn:g>","<urn:b>",yes}});
+    scoped("SELECT ?s ?has { ?s <urn:p> ?o BIND(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?tag } } AS ?has) } ORDER BY ?s",
+           {{"<urn:a>",no},{"<urn:b>",yes}});
+    scoped("SELECT ?has { BIND(EXISTS { GRAPH <urn:missing> {} } AS ?has) }", {{no}});
+    for (const auto text : {"SELECT (EXISTS {} AS ?f) {}",
+                            "SELECT ?s { ?s <urn:p> ?o } ORDER BY (EXISTS {})",
+                            "SELECT (COUNT(*) AS ?n) {} HAVING (EXISTS {})",
+                            "SELECT ?s { ?s <urn:p> ?o BIND(EXISTS {} AS ?s) }"}) {
+        require_error([&] { parse(text); }, "unimplemented expression context or reused BIND alias stays rejected");
+    }
+    std::stop_source stop;
+    std::size_t emitted = 0;
+    bool cancelled = false;
+    try {
+        disk.select_parallel(exact, [&](const auto&) { ++emitted; stop.request_stop(); }, 1, stop.get_token());
+    } catch (const std::runtime_error& error) { cancelled = std::string_view(error.what()) == "query cancelled"; }
+    require(cancelled && emitted == 1, "BIND EXISTS cancellation stops subsequent rows");
+    // Deliberately constrain a deeply nested assignment's cursor reservation.
+    const auto small = Store::open_disk(path, 64 * 1024);
+    const auto deep = parse("SELECT ?f { BIND(EXISTS { ?a <urn:p> ?b . ?b <urn:p> ?c . ?c <urn:p> ?d . "
+                            "?d <urn:p> ?e . ?e <urn:p> ?g . ?g <urn:p> ?h } AS ?f) }");
+    require_error([&] { run(small, deep); }, "BIND EXISTS includes inner cursor reservation in disk workspace");
+    const auto corrupted_path = temp.path / "bind-exists-corrupt.tb";
+    build("<urn:a> <urn:q> \"unique-corrupt-existence-object-marker\" .").save(corrupted_path);
+    auto raw = read(corrupted_path);
+    const auto at = raw.find("unique-corrupt-existence-object-marker");
+    require(at != std::string::npos && raw.find("unique-corrupt-existence-object-marker",at+1)==std::string::npos,
+            "unique inner dictionary marker");
+    raw[at] ^= 1;
+    write(corrupted_path,raw);
+    const auto damaged = Store::open_disk(corrupted_path,1024*1024);
+    require_error([&] { run(damaged,parse("SELECT ?f { BIND(EXISTS { <urn:a> <urn:q> ?v } AS ?f) }")); },
+                  "BIND EXISTS rejects touched corrupt dictionary record");
+    require(run(damaged,parse("SELECT ?f { BIND(true || EXISTS { <urn:a> <urn:q> ?v } AS ?f) }")) == Rows{{yes}},
+            "short-circuit does not access corrupt inner dictionary data");
+    const auto root = temp.path / "bind-exists-managed";
+    Dataset initial(eager);
+    initial.add_graph("<urn:g>",named);
+    DatasetStore::create(root,initial);
+    const auto old = DatasetStore::open(root);
+    const auto head = read(root / "HEAD");
+    const auto update = "INSERT { ?s <urn:flag> ?has } WHERE { ?s <urn:p> ?o "
+                        "BIND(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?tag } } AS ?has) }";
+    const auto verify = parse("SELECT ?s ?has { ?s <urn:flag> ?has } ORDER BY ?s");
+    {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream bad(std::string(update) + "; CLEAR GRAPH <urn:missing>");
+        require_error<std::exception>([&]{tx.apply_sparql(bad);},"failed later update aborts BIND result");
+        require_error<std::logic_error>([&]{tx.commit();},"failed BIND update cannot publish");
+        require(read(root/"HEAD")==head,"failed BIND update leaves HEAD unchanged");
+    }
+    {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream request(update);
+        require(tx.apply_sparql(request).inserted == 2 && tx.commit().inserted == 2,"managed BIND EXISTS commits exactly two flags");
+    }
+    Rows current,previous;
+    DatasetStore::open(root).select(verify,[&](const auto& r){current.emplace_back(r.begin(),r.end());});
+    old.select(verify,[&](const auto& r){previous.emplace_back(r.begin(),r.end());});
+    require(previous.empty() && current==Rows{{"<urn:a>",no},{"<urn:b>",yes}},
+            "reopened dataset has exact flags and old reader unchanged");
+    std::istringstream forbidden(update);
+    require_error([&]{Store::sparql_update(path,forbidden);},"single-graph write rejects unavailable GRAPH inside BIND");
+    require(run(Store::open(path),verify).empty(),"rejected single-graph update never publishes");
+    std::istringstream allowed("INSERT { ?s <urn:flag> ?has } WHERE { ?s <urn:p> ?o "
+                               "BIND(EXISTS { ?s <urn:q> ?tag } AS ?has) }");
+    require(Store::sparql_update(path,allowed,1024*1024).inserted == 2 &&
+            run(Store::open_disk(path,1024*1024),verify)==Rows{{"<urn:a>",yes},{"<urn:b>",no}},
+            "bounded single-graph update persists exact local BIND EXISTS");
+    std::cout << "BIND EXISTS and NOT EXISTS preserve typed bags, active graphs, limits, cancellation, CRC and update atomicity\n";
+}
+
 void construct_queries() {
     using triplebit::Dataset;
     using triplebit::Store;
@@ -10053,6 +10179,7 @@ int main(int argc, char** argv) {
         minus_and_values();
         bind_and_membership();
         exists_filters();
+        bind_exists_expressions();
         construct_queries();
         describe_queries();
         numeric_expressions();

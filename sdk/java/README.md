@@ -323,9 +323,10 @@ discovery.
 
 Run the opt-in authenticated local rank service with managed disk reads
 (see [rank model and HTTP limits](../../docs/personalized-rank.md#optional-authenticated-httppython-preview)).
-Use a broad read or operator token and an explicit numeric loopback HTTP
-origin. TLS, anonymous, write-only and graph-bound readers do not gain this
-feature.
+Use a broad read or operator token and the original explicit numeric loopback
+HTTP or verified HTTPS origin. For HTTPS use `TripleBitClient.withTlsToken`
+with the existing certificate trust configuration. Anonymous, write-only and
+graph-bound readers do not gain this feature.
 
 ```java
 var db = TripleBitClient.withToken(URI.create("http://127.0.0.1:7878"), readToken);
@@ -347,12 +348,14 @@ read. Counters, echoed scope and bounds, ranking order and mass, version,
 and the 1 MiB response are checked before returning immutable records.
 Noncomplete limit and unknown-seed results have no scores or partial mass.
 Returned lexical RDF IRI tokens are data, not URLs to fetch. The query
-uses one direct, deadline-bound HTTP GET, never redirects or retries
+uses one direct, deadline-bound HTTP or verified HTTPS GET, never redirects or retries
 automatically, and typed errors retain documented status/code but no
 untrusted response message. A stale version or duplicate/cancelled query
 must be handled explicitly. Existing operator query cancellation can
-cancel a caller-supplied active query ID; no TLS qualification is claimed
-for this endpoint.
+cancel a caller-supplied active query ID. HTTPS uses the same strict numeric IP
+SAN and chain verification as existing Java local TLS methods; no plaintext
+fallback, proxy or remote binding. The native-backed HTTP and HTTPS fixtures
+check exact parity, limits, scoped role refusals, and query control.
 
 ## Integration test
 

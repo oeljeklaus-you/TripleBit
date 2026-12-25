@@ -1091,16 +1091,16 @@ public final class TripleBitClient {
 
     /**
      * Read bounded personalized PageRank scores from one graph. Requires the
-     * opt-in authenticated numeric-loopback HTTP service; no partial ranks,
-     * automatic retry, remote transport or TLS qualification.
+     * opt-in authenticated numeric-loopback HTTP or explicitly verified HTTPS
+     * service; no partial ranks, automatic retry, remote transport or downgrade.
      */
     public PersonalizedRankResult personalizedRank(String seed, PersonalizedRankOptions options)
             throws IOException, InterruptedException {
-        if (token == null || tlsContext != null || !validLocalOrigin())
-            throw new IllegalArgumentException("Personalized rank requires authenticated local HTTP");
+        if (token == null || !validLocalOrigin())
+            throw new IllegalArgumentException("Personalized rank requires the original authenticated local HTTP or HTTPS API");
         if (options == null) throw new IllegalArgumentException("Expected personalized rank options");
         return GraphCreationTransport.rank(base.getPort(), timeout, token,
-                PersonalizedRankOptions.iri(seed), options);
+                PersonalizedRankOptions.iri(seed), options, tlsContext);
     }
 
     /** Read ranked evidence via an explicitly enabled, unauthenticated numeric-loopback service. */

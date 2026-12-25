@@ -2046,6 +2046,12 @@ def scoped_exists_reads(binary,directory,reuse=False):
     construct=named_not.replace("SELECT ?s","CONSTRUCT { ?s <urn:missing-delivery> <urn:o> } WHERE")
     blank="ASK { GRAPH <urn:first> { ?b <urn:kind> <urn:y> } FILTER EXISTS { GRAPH <urn:second> { ?b <urn:tag> <urn:z> } } }"
     queries=(local,local_not,named,named_not,mixed,mixed_second,missing,two,ask,construct,blank)
+    bind_named="SELECT ?s ?has { GRAPH <urn:first> { ?s <urn:p> <urn:o> } BIND(EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } AS ?has) }"
+    bind_default="SELECT ?s ?has { ?s <urn:p> <urn:o> BIND(NOT EXISTS { ?s <urn:q> <urn:x> } AS ?has) }"
+    boolean_true='"true"^^<http://www.w3.org/2001/XMLSchema#boolean>'
+    boolean_false='"false"^^<http://www.w3.org/2001/XMLSchema#boolean>'
+    bind_truth=(("s","has"),Counter({("<urn:a>",boolean_true):1,("<urn:b>",boolean_false):1}))
+    default_truth=(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_true):1}))
     fallback=(named.replace("GRAPH <urn:second>","GRAPH ?g"),
               named.replace("?s <urn:q> <urn:x> }","?s <urn:q> <urn:x> FILTER(BOUND(?s)) }"),
               named+" ORDER BY ?s")
@@ -2066,6 +2072,7 @@ def scoped_exists_reads(binary,directory,reuse=False):
     with serving(binary,db,False,**opts) as url:
         c=Client(url);expected={q:normal(c.query(q)) for q in queries}
         for q in fallback:assert isinstance(c.query(q),Table)
+        assert normal(c.query(bind_named))==bind_truth and normal(c.query(bind_default))==default_truth
     assert expected[local]==expected[named]==expected[mixed]==(("s",),Counter({("<urn:a>",):1}))
     assert expected[local_not]==expected[named_not]==expected[mixed_second]==(("s",),Counter({("<urn:b>",):1}))
     assert expected[missing]==expected[two]==(("s",),Counter({("<urn:a>",):1,("<urn:b>",):1}))
@@ -2076,9 +2083,15 @@ def scoped_exists_reads(binary,directory,reuse=False):
     def check(c,q):assert normal(c.query(q))==expected[q],q
     with serving(binary,db,False,**opts) as url:
         c=Client(url)
+        assert normal(c.query(bind_named))==bind_truth and normal(c.query(bind_default))==default_truth
         with hidden(noise):
             for q in queries:check(c,q)
-            for q in fallback:expect_error(lambda:c.query(q),500,"engine_error")
+            # BIND graph expressions deliberately stay outside the existing
+            # optimizer's conservative unpinned scope classifier.
+            for q in (*fallback,bind_named,bind_default):expect_error(lambda:c.query(q),500,"engine_error")
+            assert normal(c.query(bind_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
+            # Explicit selection of first alone must not expose second.
+            assert normal(c.query(bind_named,named_graph_uris=("urn:first",)))==(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_false):1}))
         with hidden(default,noise):
             for q in (named,named_not,missing,two,ask,construct,blank):check(c,q)
             for q in (local,local_not,mixed,mixed_second):expect_error(lambda:c.query(q),500,"engine_error")
@@ -2095,7 +2108,19 @@ def scoped_exists_reads(binary,directory,reuse=False):
         with hidden(noise):check(c,named);check(c,local)
         cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:p> <urn:o> } }")
         for q in (named,local,ask):expect_error(lambda:c.query(q),409,"stale_dataset")
-    print("Scoped existence filters preserve correlated bindings, missing names, source blanks and version fences",reuse)
+    update="INSERT { ?s <urn:has-shipment> ?has } WHERE { GRAPH <urn:first> { ?s <urn:p> <urn:o> } BIND(EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } AS ?has) }"
+    verify="SELECT ?s ?has { ?s <urn:has-shipment> ?has }"
+    before_update=(db/"HEAD").read_bytes()
+    with serving(binary,db,True,**opts) as url:
+        c=Client(url)
+        expect_error(lambda:c.update(update+"; INSERT DATA {"),400,"invalid_sparql")
+        assert (db/"HEAD").read_bytes()==before_update and not c.query(verify).rows
+        c.update(update)
+        assert normal(c.query(verify))==bind_truth
+    # A new native worker sees the atomic published flags, not prior staging.
+    with serving(binary,db,False,**opts) as url:
+        assert normal(Client(url).query(verify))==bind_truth
+    print("Scoped existence expressions preserve correlated bindings, graph isolation, update rollback/reopen and version fences",reuse)
 
 
 def scoped_textual_dataset_reads(binary, directory, reuse=False):
@@ -7905,6 +7930,12 @@ def api_bound_graph_query(binary, root):
                 media, data = request(url, 200, key="alpha", body=query)
                 assert media == "application/sparql-results+json; charset=utf-8"
                 assert json.loads(data)["boolean"] is False
+            for query,truth in (
+                (f'ASK {{ BIND(EXISTS {{ GRAPH <{names["beta"]}> {{ ?s ?p ?o }} }} AS ?has) FILTER(?has) }}', False),
+                (f'ASK {{ BIND(NOT EXISTS {{ ?s <urn:p> "{markers["beta"]}" }} AS ?missing) FILTER(?missing) }}', True),
+                (f'ASK {{ BIND(EXISTS {{ ?s <urn:p> "{markers["alpha"]}" }} AS ?has) FILTER(?has) }}', True),
+            ):
+                assert json.loads(request(url,200,key="alpha",body=query)[1])["boolean"] is truth
             assert json.loads(request(url, 200, key="alpha", body=ask)[1])["boolean"] is True
             assert json.loads(request(url, 200, key="empty", body=ask)[1])["boolean"] is False
             request(url, 503, key="absent", error_code="graph_unavailable")

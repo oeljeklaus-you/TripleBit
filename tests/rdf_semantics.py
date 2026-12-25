@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -50,6 +51,22 @@ def w3c_syntax(cli, db, fixtures):
         print(f"W3C {name}: passed")
 
 
+def jena_boolean_bag(output):
+    """Strict independent typed boolean/IRI/unbound fixture parser."""
+    result = json.loads(output)
+    columns = result["head"]["vars"]
+    assert len(columns) == len(set(columns))
+    def rdf(term):
+        if term is None:
+            return ""
+        if term["type"] == "uri":
+            return f"<{term['value']}>"
+        assert term["type"] in ("literal", "typed-literal") and term["datatype"] == "http://www.w3.org/2001/XMLSchema#boolean"
+        assert term["value"] in ("true", "false")
+        return f'"{term["value"]}"^^<{term["datatype"]}>'
+    return Counter(tuple(rdf(row.get(col)) for col in columns) for row in result["results"]["bindings"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("triplebit", type=Path)
@@ -73,7 +90,8 @@ def main():
             ask = text.startswith("ASK")
             if jena:
                 reference = run(jena / "tdb2.tdbquery", "--loc", tdb, "--query", query_path, "--results=JSON")
-                check("Jena " + label, jena_result(reference.stdout, ask), expected)
+                actual = jena_boolean_bag(reference.stdout) if label.startswith(("bind-exists-", "bind-not-exists")) else jena_result(reference.stdout, ask)
+                check("Jena " + label, actual, expected)
             for mode in ((), ("--memory-mib", "1")):
                 result = run(cli, "query", db, query_path, *mode)
                 check(label, triplebit_result(result.stdout, ask), expected)
@@ -91,6 +109,20 @@ def main():
               Counter({("<urn:a>",): 1}))
         query("correlated-not-exists", 'SELECT ?s { ?s ex:p ?o FILTER NOT EXISTS { ?o ex:label ?label } }',
               Counter({("<urn:b>",): 1}))
+        boolean_true = '"true"^^<http://www.w3.org/2001/XMLSchema#boolean>'
+        boolean_false = '"false"^^<http://www.w3.org/2001/XMLSchema#boolean>'
+        query("bind-exists-typed-bag",
+              'SELECT * { VALUES ?s { ex:a ex:a ex:b UNDEF } BIND(EXISTS { ?s ex:p ex:b } AS ?has) }',
+              Counter({("<urn:a>", boolean_true): 2, ("<urn:b>", boolean_false): 1, ("", boolean_true): 1}))
+        query("bind-not-exists",
+              'SELECT ?s ?has { ?s ex:p ?o BIND(NOT EXISTS { ?o ex:label ?local } AS ?has) }',
+              Counter({("<urn:a>", boolean_false): 1, ("<urn:b>", boolean_true): 1}))
+        query("bind-exists-nested",
+              'SELECT ?s ?has { ?s ex:p ?o BIND(EXISTS { ?o ex:label ?local FILTER EXISTS { ?s ex:p ?o } } AS ?has) }',
+              Counter({("<urn:a>", boolean_true): 1, ("<urn:b>", boolean_false): 1}))
+        query("bind-exists-short-circuit",
+              'SELECT ?has { BIND(IF(false, EXISTS { ?x ?y ?z }, true) AS ?has) }',
+              Counter({(boolean_true,): 1}))
         query("union-bag",
               'SELECT ?s { { ?s ex:p ?o } UNION { ?s ex:p ?o } }',
               Counter({("<urn:a>",): 2, ("<urn:b>",): 2}))
@@ -108,6 +140,39 @@ def main():
             run(jena / "tdb2.tdbupdate", "--loc", tdb, f"--update={request}")
         query("update-deleted-alias", 'ASK { ex:a ex:label "hello" }', False)
         query("update-installed-new-term", 'ASK { ex:a ex:label "bye"^^xsd:string }', True)
+        # Same default/named assertions in two readers and Jena. The
+        # earlier standalone default fixture already includes the p triples.
+        named_nt, named_tb = work / "named.nt", work / "named.tb"
+        named_nt.write_text('<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> .\n<urn:b> <urn:q> <urn:tag> .\n')
+        run(cli, "build", named_nt, named_tb)
+        if jena:
+            dataset = work / "named.trig"
+            dataset.write_text('{ <urn:a> <urn:p> <urn:b> . <urn:b> <urn:p> <urn:c> . }\n'
+                               '<urn:g> { ' + named_nt.read_text() + ' }')
+            tdb_named = work / "tdb-named"
+            tdb_named.mkdir()
+            run(jena / "tdb2.tdbloader", "--loc", tdb_named, dataset)
+        for label,text,truth in (
+            ("bind-exists-named-active",
+             "SELECT ?s ?has { GRAPH ex:g { ?s ex:p ?o BIND(EXISTS { ?s ex:q ?local } AS ?has) } }",
+             Counter({("<urn:a>", boolean_false):1, ("<urn:b>", boolean_true):1})),
+            ("bind-exists-explicit-graph",
+             "SELECT ?s ?has { ?s ex:p ?o BIND(EXISTS { GRAPH ex:g { ?s ex:q ?local } } AS ?has) }",
+             Counter({("<urn:a>", boolean_false):1, ("<urn:b>", boolean_true):1})),
+            ("bind-exists-variable-active",
+             "SELECT ?g ?s ?has { GRAPH ?g { ?s ex:p ?o BIND(EXISTS { ?s ex:q ?local } AS ?has) } }",
+             Counter({("<urn:g>", "<urn:a>", boolean_false):1, ("<urn:g>", "<urn:b>", boolean_true):1})),
+        ):
+            query_path=work/"named-query.rq"
+            query_path.write_text(PREFIX+text)
+            if jena:
+                reference=run(jena/"tdb2.tdbquery","--loc",tdb_named,"--query",query_path,"--results=JSON")
+                check("Jena "+label,jena_boolean_bag(reference.stdout),truth)
+            for mode in ((),("--memory-mib","1")):
+                actual=run(cli,"query",db,query_path,"--named-graph","<urn:g>",named_tb,*mode)
+                check(label,triplebit_result(actual.stdout,False),truth)
+            print(label+": passed")
+
 
 
 if __name__ == "__main__":
