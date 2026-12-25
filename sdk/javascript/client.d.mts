@@ -517,3 +517,69 @@ export class TripleBitRecordedWriter {
   updateRecordedAt(sparql: string, options: FencedRecordedWriteOptions): Promise<void>;
   updateRecordedValidatedAt(sparql: string, options: GuardedRecordedWriteOptions): Promise<GuardedWriteResult>;
 }
+
+/** Exact immutable byte plan. The getter returns defensive copies, not internal bytes. */
+export class StagedUpdatePlan {
+  constructor(requestId: string, expectedVersion: string, fragments: readonly (string | Uint8Array)[]);
+  readonly requestId: string;
+  readonly expectedVersion: string;
+  readonly scriptSha256: string;
+  readonly byteCount: number;
+  readonly fragmentCount: number;
+  readonly fragments: readonly Uint8Array[];
+}
+export type StagedPhase = 'begin' | 'append' | 'status' | 'commit' | 'rollback';
+/** Volatile staging metadata, not a durable commit receipt. */
+export type StagedTransactionStatus = Readonly<{
+  requestId: string;
+  expectedVersion: string;
+  operations: number;
+  scriptSha256: string;
+  bytes: number;
+  state: 'staging' | 'frozen' | 'committing';
+  everSubmitted: boolean;
+  expiresInMs: number;
+}>;
+declare class StagedTransactionError extends Error {
+  readonly status: number | null;
+  readonly code: string;
+  readonly requestId: string;
+  readonly expectedVersion: string;
+  readonly scriptSha256: string;
+  readonly phase: StagedPhase;
+  readonly sequence: number | null;
+  readonly writeOutcome: 'not_committed' | 'unknown' | null;
+}
+/** A recognized refusal of this attempt only, not a prior ambiguous submission. */
+export class StagedTransactionRejected extends StagedTransactionError {
+  readonly writeOutcome: 'not_committed' | null;
+}
+export class StagedTransactionStateUnknown extends StagedTransactionError {
+  readonly code: 'transaction_state_unknown';
+  readonly causeCode: string;
+  readonly writeOutcome: null;
+}
+export class StagedTransactionOutcomeUnknown extends StagedTransactionError {
+  readonly code: 'transaction_outcome_unknown';
+  readonly phase: 'commit';
+  readonly causeCode: string;
+  readonly writeOutcome: 'unknown';
+}
+export interface StagedWriterOptions extends LocalConnection, VerifiedLocalTlsOptions {
+  token: string;
+}
+/** Opaque session, created only by beginStagedTransaction. Use sequentially. */
+export class StagedTransaction {
+  #private;
+  private constructor();
+  readonly plan: StagedUpdatePlan;
+  append(sequence: number): Promise<StagedTransactionStatus>;
+  status(): Promise<StagedTransactionStatus>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+export class TripleBitStagedWriter {
+  #private;
+  constructor(options: StagedWriterOptions);
+  beginStagedTransaction(plan: StagedUpdatePlan, options?: {reconcile?: boolean}): Promise<StagedTransaction>;
+}

@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-business-workload/tests/business_named_optional_diagnostic.py", line 206, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-business-workload/tests/business_named_optional_diagnostic.py", line 200, in main
+    try:d.execute(jena)
+        ^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-business-workload/tests/business_named_optional_diagnostic.py", line 140, in execute
+    self.run("sort","-S","16M","-T",self.work,"-o",expected,source)
+  File "/workspace/scratch/9738645c5be5/tb-business-workload/tests/managed_http_pilot.py", line 179, in run
+    raise RuntimeError(("bounded CLI failed",str(cmd[1]),proc.stderr.decode("utf-8","replace")[-1500:]))
+RuntimeError: ('bounded CLI failed', '-S', 'sort: cannot read: /workspace/scratch/9738645c5be5/triplebit-recovery-build/p3-business-optional-diagnostic/tb-business-optional-khhoso9l/seed.nq: No such file or directory\n')
+initial exit=1

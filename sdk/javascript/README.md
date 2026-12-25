@@ -756,6 +756,71 @@ An unavailable or malformed response is never treated as a successful
 commit. This method does not grant write permission to an operator
 preview token.
 
+## Stage one atomic recorded update across requests
+
+With the service's [opt-in staged transaction profile](../../docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
+and a named version-2 write credential, build an exact original update plan
+before transmitting any fragment:
+
+```js
+import {randomBytes} from 'node:crypto';
+import {StagedUpdatePlan, TripleBitStagedWriter, TripleBitReceiptMonitor}
+  from './sdk/javascript/client.mjs';
+
+const connection = {port: 7878, token: writeToken};
+// For the verified HTTPS service use the same options plus tls: true and,
+// when required, ca: trustedCaPem.
+const monitor = new TripleBitReceiptMonitor(connection);
+const staged = new TripleBitStagedWriter(connection);
+const original = await monitor.writeReceiptUsage();
+const plan = new StagedUpdatePlan(randomBytes(16).toString('hex'), original.version, [
+  'INSERT DATA { <urn:a> <urn:p> <urn:b> };\n',
+  'INSERT DATA { GRAPH <urn:g> { <urn:b> <urn:p> <urn:c> } }'
+]);
+// Persist plan.requestId, plan.expectedVersion and exact plan.fragments
+// before dispatch. Fragments are defensive copies, not live plan state.
+const tx = await staged.beginStagedTransaction(plan);
+await tx.append(0);
+await tx.append(1);
+const status = await tx.status();
+if (status.scriptSha256 !== plan.scriptSha256) throw Error('Unexpected staged prefix');
+await tx.commit();
+```
+
+The SDK copies the input into immutable private bytes and hashes their
+exact concatenation, inserting no separators or whitespace. A fragment
+repeat is explicit and uses precisely the same bytes. Every returned
+manifest must match the original plan and the exact prefix hash and byte
+count. The session token is private; normal plan/handle representations
+and peer-controlled error messages do not expose credentials or fragment
+content. Use one handle action at a time; a concurrent action is rejected
+before network dispatch. `status()` reports only volatile staging metadata
+and `rollback()` can discard unsubmitted staging, not a native commit.
+No read-your-writes or interactive snapshot capability is implied.
+
+A `StagedTransactionRejected` identifies a specific recognized request
+refusal; `StagedTransactionStateUnknown` means a staging response could
+not be verified. A `StagedTransactionOutcomeUnknown` identifies an
+ambiguous commit with original request ID, version and script hash.
+Preserve the exact plan, inspect or repeat an uncertain staging action
+explicitly, and never substitute a refreshed catalog version or new ID.
+If a commit acknowledgement was lost and the service restarted, restage
+under the same named owner and original plan:
+
+```js
+const resumed = await staged.beginStagedTransaction(plan, {reconcile: true});
+for (let index = 0; index < plan.fragmentCount; index++) await resumed.append(index);
+await resumed.commit();
+```
+
+When a prior submission is uncertain, even a later definite refusal
+cannot resolve it; rollback is not offered locally until exact commit or
+digest-verified replay succeeds. The SDK never retries, refreshes the
+fence, stages or commits automatically, redirects, downgrades HTTPS, or
+performs a separate digestless receipt query. The optional verified local
+TLS profile uses the same credential and CA options as the recorded
+writer; no public host or insecure override is accepted.
+
 ## Inspect and cancel active reads
 
 An operator credential can list admitted SPARQL reads and request

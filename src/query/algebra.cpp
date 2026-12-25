@@ -1587,7 +1587,36 @@ private:
             !step.group->has_anonymous && step.group->filters.empty() &&
             step.group->steps.size() == 1 &&
             step.group->steps.front().kind == Query::Step::Kind::Subquery;
-        const auto& seed = (flat || union_seed || subquery_seed) ? row : empty;
+        // A sole constant GRAPH wrapping a nonempty plain BGP is also a
+        // transparent OPTIONAL right-hand wrapper. Pass the left binding
+        // through to the existing GRAPH operator, which seeds only its
+        // shared terms and retains ordinary graph scope/compatibility.
+        // Restrict this shortcut to disk views and IRI-valued shared
+        // bindings: literals and graph-scoped blanks retain independent
+        // evaluation, as do variable graphs, filters, paths and nesting.
+        const bool graph_seed = optional && source.graph.on_disk() && !source.correlation &&
+            !step.group->has_anonymous && step.group->filters.empty() && step.group->steps.size() == 1 &&
+            [&] {
+                const auto& graph_step = step.group->steps.front();
+                if (graph_step.kind != Query::Step::Kind::Graph || graph_step.graph.variable ||
+                    !graph_step.group || graph_step.group->has_anonymous || !graph_step.group->filters.empty() ||
+                    graph_step.group->steps.empty() || !plain_triples(*graph_step.group) ||
+                    std::none_of(named_.begin(), named_.end(), [&](const auto& named) {
+                        return named.name == graph_step.graph.text && named.graph->on_disk();
+                    })) return false;
+                bool shared = false;
+                for (const auto& triple : graph_step.group->steps) {
+                    for (const auto* term : {&triple.pattern.subject, &triple.pattern.predicate, &triple.pattern.object}) {
+                        if (!term->variable) continue;
+                        if (const auto value = bound(row, term->text)) {
+                            if (!value->starts_with("<")) return false;
+                            shared = true;
+                        }
+                    }
+                }
+                return shared;
+            }();
+        const auto& seed = (flat || union_seed || subquery_seed || graph_seed) ? row : empty;
         if (group(source, *step.group, seed, [&](const Binding& right) {
             auto match = clock_.measure(phase);
             if (reuse_seeded) {

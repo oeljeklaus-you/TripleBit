@@ -16,6 +16,8 @@ from .auth import valid_api_token, valid_export_graph_iri
 from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 from .shortest_path import ShortestPathResult, decode_shortest_path
+from .personalized_rank import (PersonalizedRankResult, RANK_ROUTE, RANK_MAX_RESULT_BYTES,
+                                rank_request, decode_rank)
 from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .update_preview import UpdatePreview, UpdatePreviewRejection, decode_preview_response
 from .verification import DatasetVerification, parse_verification_receipt
@@ -892,6 +894,38 @@ class Client:
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
 
+    def personalized_rank(self, seed: str, *, predicates: Sequence[str], graph: str | None = None,
+                          max_hops: int = 3, max_nodes: int = 512, max_edges: int = 1000,
+                          iterations: int = 20, top_k: int = 20, version: str | None = None,
+                          query_id: str | None = None) -> PersonalizedRankResult:
+        """Read bounded local IRI scores on an opted-in authenticated service.
+
+        One graph and explicit predicates only; a limit response has no ranks.
+        The original numeric-loopback credential origin is mandatory; stale,
+        cancelled or duplicate query IDs are never retried automatically.
+        """
+        if self._auth_origin is None or self._token is None:
+            raise ValueError("personalized rank requires a broad local read or operator credential")
+        if self.endpoint != self._auth_origin + "/v1/sparql":
+            raise ValueError("personalized rank must stay on the original authenticated local API")
+        if query_id is not None and (type(query_id) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", query_id)):
+            raise ValueError("expected a valid rank query identifier")
+        rank = rank_request(seed, graph=graph, predicates=predicates, max_hops=max_hops, max_nodes=max_nodes,
+                            max_edges=max_edges, iterations=iterations, top_k=top_k, version=version)
+        headers = {"Accept": "application/json"}
+        if query_id is not None:
+            headers["X-TripleBit-Query-ID"] = query_id
+        url = self._auth_origin + RANK_ROUTE + "?" + rank.query()
+        try:
+            media, content = self._request(Request(url, headers=headers, method="GET"),
+                                           maximum=RANK_MAX_RESULT_BYTES, response_kind="personalized rank",
+                                           local_read=True, strict_document=True, expected_status=200)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            return decode_rank(content, rank)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead):
+            raise ServiceError(200, "response_format", "invalid personalized rank response") from None
+
     def verify_dataset(self, *, version: str, graph: str | None = None,
                        query_id: str | None = None, with_triple_count: bool = False) -> DatasetVerification:
         """Verify a pinned catalog via the opt-in Linux operator endpoint.
@@ -1441,16 +1475,30 @@ class Client:
                                 return result
                             error = json.loads(body.decode("utf-8"), object_pairs_hook=unique_error_fields)
                             code, message = error["code"], error["message"]
+                            if response_kind == "personalized rank":
+                                # The existing connection-refusal drain's busy
+                                # response precedes route authorization.
+                                cache = exc.headers.get_all("Cache-Control")
+                                length = exc.headers.get_all("Content-Length")
+                                if (set(error) != {"code", "message"}
+                                        or exc.headers.get_all("X-TripleBit-API-Version") != ["1"]
+                                        or exc.headers.get_all("Content-Type") != ["application/json"]
+                                        or length != [str(len(body))]
+                                        or exc.headers.get_all("Transfer-Encoding")
+                                        or (cache != ["no-store"] and not (exc.code == 503 and code == "busy" and cache is None))):
+                                    raise ValueError("invalid rank problem framing")
                             if not isinstance(code, str) or not isinstance(message, str):
                                 raise ValueError("invalid error fields")
-                            if local_read and (exc.code == 409) != (code == "stale_dataset"):
+                            conflict_codes = ({"stale_dataset", "query_cancelled", "duplicate_query"}
+                                              if response_kind == "personalized rank" else {"stale_dataset"})
+                            if local_read and (exc.code == 409) != (code in conflict_codes):
                                 raise ValueError("unexpected error status/code")
                         except (ValueError, KeyError, TypeError, RecursionError):
                             raise ServiceError(exc.code, "response_format", "invalid local API error") from None
                         if self._token is not None:
-                            if local_read and response_kind == "shortest path":
+                            if local_read and response_kind in ("shortest path", "personalized rank"):
                                 if "write_outcome" in error:
-                                    raise ServiceError(exc.code, "response_format", "invalid shortest path problem") from None
+                                    raise ServiceError(exc.code, "response_format", f"invalid {response_kind} problem") from None
                                 known = {
                                     400: {"exploration_parameters", "query_id"},
                                     401: {"unauthenticated"},
@@ -1463,9 +1511,12 @@ class Client:
                                     503: {"busy", "audit_unavailable"},
                                     504: {"timeout"},
                                 }
+                                if response_kind == "personalized rank":
+                                    known[400] = {"rank_parameters", "query_id"}
+                                    known[409] = {"stale_dataset", "query_cancelled", "duplicate_query"}
                                 if code not in known.get(exc.code, ()):
                                     raise ServiceError(exc.code, "http_error", f"HTTP {exc.code}") from None
-                                message = f"Shortest path failed: {code}"
+                                message = f"{response_kind.capitalize()} failed: {code}"
                             else:
                                 code = code.replace(self._token, "[redacted]")
                                 message = message.replace(self._token, "[redacted]")
@@ -1508,6 +1559,13 @@ class Client:
                 declared = response.headers["Content-Length"]
                 if not re.fullmatch(r"[0-9]{1,20}", declared) or int(declared) != len(content):
                     raise ServiceError(response.status, "response_format", f"truncated or invalid {response_kind} response")
+            if response_kind == "personalized rank" and (
+                    response.headers.get_all("X-TripleBit-API-Version") != ["1"]
+                    or response.headers.get_all("Content-Type") != ["application/json"]
+                    or response.headers.get_all("Content-Length") != [str(len(content))]
+                    or response.headers.get_all("Transfer-Encoding")
+                    or response.headers.get_all("Cache-Control") != ["no-store"]):
+                raise ServiceError(response.status, "response_format", "invalid personalized rank response framing")
             decoded = response.headers.get_content_type(), content.decode("utf-8")
             return (response.status, *decoded) if readiness_probe else decoded
 

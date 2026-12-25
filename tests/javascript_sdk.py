@@ -631,6 +631,8 @@ if __name__ == "__main__":
         sdk_https(binary, node=True)
         from javascript_writer_https import check as javascript_writer_https
         javascript_writer_https(binary)
+        from javascript_staged_sdk import check as javascript_staged_sdk
+        javascript_staged_sdk(binary)
     from javascript_authenticated_catalog import check_authenticated_catalog
     check_authenticated_catalog(binary)
     from authenticated_paths_sdk import check_authenticated_paths

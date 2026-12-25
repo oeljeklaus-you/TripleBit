@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {Agent, request} from 'node:http';
 import {Agent as HttpsAgent, request as httpsRequest} from 'node:https';
 import {checkServerIdentity} from 'node:tls';
@@ -2331,5 +2332,339 @@ export class TripleBitRecordedWriter {
       throw new RangeError('Recorded update must be 1–1048576 UTF-8 bytes');
     }
     return requestRecordedWrite(this.#address,this.#token,id,version,Buffer.from(sparql,'utf8'));
+  }
+}
+
+// Explicit immutable multi-request write staging. A staging session is
+// volatile metadata, never a native read/write transaction or receipt proof.
+const STAGED_ROUTE = '/v1/transactions';
+const STAGED_MAX_FRAGMENTS = 32;
+const STAGED_CHUNK_BYTES = 64 * 1024;
+const STAGED_SCRIPT_BYTES = 1024 * 1024;
+const STAGED_REPLY_LIMIT = 8192;
+const STAGED_EXPIRY_MS = 300000;
+const stagedPlans = new WeakMap();
+const stagedHandleKey = Symbol('private staged handle');
+
+function canonicalStagedVersion(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(0|[1-9][0-9]{0,19})-(0|[1-9][0-9]{0,19})$/u.exec(value);
+  if (!match || match[0] !== value) return false;
+  const high = BigInt(match[1]), low = BigInt(match[2]), limit = 1n << 64n;
+  return (high !== 0n || low !== 0n) && high < limit && low < limit;
+}
+
+export class StagedUpdatePlan {
+  constructor(requestId, expectedVersion, fragments) {
+    if (typeof requestId !== 'string' || requestId.length !== 32 || !/^[0-9a-f]{32}$/u.test(requestId))
+      throw new TypeError('Expected a lowercase 32-hex transaction ID');
+    if (!canonicalStagedVersion(expectedVersion))
+      throw new TypeError('Expected the original canonical catalog version');
+    if (!Array.isArray(fragments)) throw new TypeError('Expected 1..32 UTF-8 update fragments');
+    const count=fragments.length;
+    if(!Number.isInteger(count)||count<1||count>STAGED_MAX_FRAGMENTS)
+      throw new TypeError('Expected 1..32 UTF-8 update fragments');
+    const digest = createHash('sha256'), bytes = [], prefixes = [{bytes:0,hash:digest.copy().digest('hex')}];
+    let byteCount = 0;
+    // Index only the original bounded array length, not a caller-supplied
+    // iterator which could yield additional fragments.
+    for (let index=0;index<count;index++) {
+      const fragment=fragments[index];
+      let copy;
+      if (typeof fragment === 'string' && fragment.length >= 1 && fragment.length <= STAGED_CHUNK_BYTES &&
+          fragment.isWellFormed() && Buffer.byteLength(fragment,'utf8') <= STAGED_CHUNK_BYTES) {
+        copy = Buffer.from(fragment,'utf8');
+      } else if (fragment instanceof Uint8Array && fragment.byteLength >= 1 && fragment.byteLength <= STAGED_CHUNK_BYTES) {
+        copy = Buffer.from(fragment);
+        try { new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(copy); }
+        catch { throw new TypeError('Each fragment must be 1..65536 valid UTF-8 bytes'); }
+      } else throw new TypeError('Each fragment must be 1..65536 valid UTF-8 bytes');
+      byteCount += copy.length;
+      if (byteCount > STAGED_SCRIPT_BYTES) throw new RangeError('Complete transaction script exceeds 1 MiB');
+      digest.update(copy);
+      bytes.push(copy);
+      prefixes.push({bytes:byteCount,hash:digest.copy().digest('hex')});
+    }
+    Object.defineProperties(this,{
+      requestId:{value:requestId,enumerable:true},
+      expectedVersion:{value:expectedVersion,enumerable:true},
+      scriptSha256:{value:digest.digest('hex'),enumerable:true},
+      byteCount:{value:byteCount,enumerable:true},
+      fragmentCount:{value:bytes.length,enumerable:true},
+    });
+    stagedPlans.set(this,{bytes,prefixes});
+    Object.freeze(this);
+  }
+
+  // A caller can persist these bytes, but changes to the returned copies
+  // cannot affect the originally pinned script or its prefix hashes.
+  get fragments() {
+    const plan = stagedPlans.get(this);
+    if (!plan) throw new TypeError('Expected a StagedUpdatePlan');
+    return Object.freeze(plan.bytes.map(fragment=>new Uint8Array(fragment)));
+  }
+}
+
+class StagedTransactionError extends Error {
+  constructor(plan, phase, status, code, message, writeOutcome, sequence = null) {
+    super(message);
+    this.name = this.constructor.name;
+    this.status = status;
+    this.code = code;
+    this.requestId = plan.requestId;
+    this.expectedVersion = plan.expectedVersion;
+    this.scriptSha256 = plan.scriptSha256;
+    this.phase = phase;
+    this.sequence = sequence;
+    this.writeOutcome = writeOutcome;
+  }
+}
+
+export class StagedTransactionRejected extends StagedTransactionError {
+  constructor(plan, phase, status, code, sequence = null) {
+    super(plan,phase,status,code,'Staged transaction request refused',
+      phase === 'commit' ? 'not_committed' : null,sequence);
+  }
+}
+export class StagedTransactionStateUnknown extends StagedTransactionError {
+  constructor(plan, phase, status = null, causeCode = 'transport_error', sequence = null) {
+    super(plan,phase,status,'transaction_state_unknown',
+      'Staging state unknown; preserve the exact plan and inspect or repeat that action',null,sequence);
+    this.causeCode = causeCode;
+  }
+}
+export class StagedTransactionOutcomeUnknown extends StagedTransactionError {
+  constructor(plan, status = null, causeCode = 'transport_error') {
+    super(plan,'commit',status,'transaction_outcome_unknown',
+      'Transaction outcome unknown; explicitly replay only the original ID, version and exact fragments','unknown');
+    this.causeCode = causeCode;
+  }
+}
+
+const STAGED_PRE_DISPATCH = new Set([
+  '400:transaction_parameters','400:transaction_sequence','400:encoding','400:truncated',
+  '400:write_request_id','401:unauthenticated','403:forbidden','403:host','403:origin','403:read_only',
+  '404:not_found','409:transaction_conflict','409:transaction_manifest',
+  '411:length_required','413:request_too_large','413:transaction_capacity','415:content_type',
+  '503:transaction_capacity','503:audit_unavailable','503:busy','504:timeout',
+]);
+const STAGED_NATIVE_REFUSALS = new Set([
+  '400:invalid_sparql','409:write_request_mismatch','409:stale_write_catalog','409:conflict',
+  '409:fenced_receipts_required','409:graph_exists','503:storage_probe_unavailable',
+  '504:write_admission_timeout','507:storage_reserve','507:write_receipt_capacity',
+]);
+const STAGED_FIELDS = ['request_id','expected_version','operations','script_sha256','bytes','state','ever_submitted','expires_in_ms'];
+
+function exactStagedFields(value, fields) {
+  return isRecord(value) && Object.keys(value).length === fields.length && fields.every(key=>own(value,key));
+}
+
+function stagedManifest(plan, value, phase, status, sequence) {
+  if (!exactStagedFields(value,phase === 'begin' ? [...STAGED_FIELDS,'token'] : STAGED_FIELDS)) throw invalidResponse();
+  const {request_id,expected_version,operations,script_sha256,bytes,state,ever_submitted,expires_in_ms} = value;
+  // parseOperatorJson preserved exact unsigned integer syntax and rejects
+  // decimal/exponent spelling for manifest counters, as well as duplicates.
+  if (request_id !== plan.requestId || expected_version !== plan.expectedVersion ||
+      typeof operations !== 'bigint' || operations < 0n || operations > BigInt(plan.fragmentCount) ||
+      typeof bytes !== 'bigint' || typeof script_sha256 !== 'string' ||
+      !['staging','frozen','committing'].includes(state) || typeof ever_submitted !== 'boolean' ||
+      typeof expires_in_ms !== 'bigint' || expires_in_ms < 0n || expires_in_ms > BigInt(STAGED_EXPIRY_MS)) throw invalidResponse();
+  const count = Number(operations), prefix = stagedPlans.get(plan).prefixes[count];
+  if (bytes !== BigInt(prefix.bytes) || script_sha256 !== prefix.hash ||
+      state === 'staging' && ever_submitted ||
+      (state === 'frozen' || state === 'committing') && count !== plan.fragmentCount ||
+      phase === 'begin' && status === 201 && (count !== 0 || state !== 'staging') ||
+      phase === 'append' && count <= sequence) throw invalidResponse();
+  const token = phase === 'begin' ? value.token : undefined;
+  if (phase === 'begin' && (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/u.test(token)))
+    throw invalidResponse();
+  return {token,snapshot:Object.freeze({requestId:request_id,expectedVersion:expected_version,operations:count,
+    scriptSha256:script_sha256,bytes:Number(bytes),state,everSubmitted:ever_submitted,expiresInMs:Number(expires_in_ms)})};
+}
+
+function stagedExchange(address, bearer, session, plan, phase, uncertain, sequence = null) {
+  return new Promise((resolve,reject)=>{
+    const {port,timeoutMs,tls,ca} = address;
+    const agent=localTransportAgent(tls,ca);
+    const signal=AbortSignal.timeout(timeoutMs);
+    let settled=false, status=null;
+    const finish=(error,result)=>{
+      if(settled) return;
+      settled=true;
+      agent.destroy();
+      if(error) reject(error); else resolve(result);
+    };
+    const unknown=cause=>phase==='commit'
+      ? new StagedTransactionOutcomeUnknown(plan,status,cause)
+      : new StagedTransactionStateUnknown(plan,phase,status,cause,sequence);
+    const transport=()=>finish(unknown(signal.aborted?'timeout':'transport_error'));
+    const refuse=cause=>finish(unknown(cause));
+    const headers={Authorization:'Bearer '+bearer,Accept:JSON_MEDIA,Connection:'close','Cache-Control':'no-cache'};
+    let method='POST', path=STAGED_ROUTE, body;
+    if(phase==='begin') {
+      headers['Content-Type']=JSON_MEDIA;
+      body=Buffer.from(JSON.stringify({request_id:plan.requestId,expected_version:plan.expectedVersion}),'ascii');
+    } else {
+      path+='/'+plan.requestId;
+      headers['X-TripleBit-Transaction-Token']=session;
+      if(phase==='append') {
+        path+='/operations';
+        headers['X-TripleBit-Transaction-Sequence']=String(sequence);
+        headers['Content-Type']='application/sparql-update';
+        body=stagedPlans.get(plan).bytes[sequence];
+      } else if(phase==='commit') {
+        path+='/commit';
+        headers['Content-Type']=JSON_MEDIA;
+        body=Buffer.from(JSON.stringify({operations:plan.fragmentCount,script_sha256:plan.scriptSha256}),'ascii');
+      } else method=phase==='status'?'GET':'DELETE';
+    }
+    if(body!==undefined)headers['Content-Length']=body.length;
+    const expected=phase==='begin'?[200,201]:phase==='commit'||phase==='rollback'?[204]:[200];
+    let req;
+    try { req=(tls?httpsRequest:request)({hostname:'127.0.0.1',port,path,method,agent,signal,headers},res=>{
+      status=res.statusCode??null;
+      const fields=res.headersDistinct;
+      const one=key=>fields[key]?.length===1?fields[key][0]:undefined;
+      res.on('error',transport);
+      res.on('close',()=>{if(!res.complete)transport();});
+      if(one('x-triplebit-api-version')!=='1')return refuse('version_mismatch');
+      if(status>=300&&status<400)return refuse('redirect_refused');
+      if(fields['transfer-encoding']||fields['content-encoding']||fields.location)return refuse('response_format');
+      const length=one('content-length'), noStore=one('cache-control')==='no-store';
+      let size;
+      if(status===204&&expected.includes(status)) {
+        if(!noStore||(fields['content-length']&&length!=='0')||fields['content-type'])return refuse('response_format');
+        size=0;
+      } else {
+        if(!expected.includes(status)&&status<400)return refuse('unexpected_status');
+        if(length===undefined||!/^(0|[1-9][0-9]{0,9})$/u.test(length)||Number(length)<1||
+            Number(length)>STAGED_REPLY_LIMIT||one('content-type')!==JSON_MEDIA)return refuse('response_format');
+        size=Number(length);
+      }
+      let received=0; const parts=[];
+      res.on('data',chunk=>{
+        received+=chunk.length;
+        if(received>size)return refuse('response_format');
+        parts.push(chunk);
+      });
+      res.on('end',()=>{
+        if(settled)return;
+        if(!res.complete||received!==size)return refuse('response_format');
+        if(status===204&&expected.includes(status))return finish();
+        try {
+          const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(parts));
+          const value=parseOperatorJson(text);
+          if(!noStore&&!(status===503&&!fields['cache-control']&&one('retry-after')==='1'&&
+              exactStagedFields(value,['code','message'])&&value.code==='busy'&&value.message==='service queue is full'))
+            return refuse('response_format');
+          if(status>=400) {
+            if(!(exactStagedFields(value,['code','message'])||exactStagedFields(value,['code','message','write_outcome']))||
+                typeof value.code!=='string'||typeof value.message!=='string'||
+                own(value,'write_outcome')&&!['not_committed','unknown'].includes(value.write_outcome))
+              return refuse('response_format');
+            const key=status+':'+value.code, outcome=value.write_outcome;
+            let known=(STAGED_PRE_DISPATCH.has(key)&&(outcome===undefined||outcome==='not_committed'))||
+              (phase==='commit'&&STAGED_NATIVE_REFUSALS.has(key)&&outcome==='not_committed');
+            if(key==='503:busy'&&one('retry-after')!=='1')known=false;
+            if(known) {
+              if(phase==='commit'&&(uncertain||key==='503:busy'&&value.message==='transaction commit already in flight'))
+                return refuse(value.code);
+              return finish(new StagedTransactionRejected(plan,phase,status,value.code,sequence));
+            }
+            return refuse(key==='503:transaction_outcome_unknown'?'transaction_outcome_unknown':
+              STAGED_NATIVE_REFUSALS.has(key)&&outcome==='unknown'?value.code:'unconfirmed_rejection');
+          }
+          const result=stagedManifest(plan,value,phase,status,sequence);
+          if(phase==='begin'&&result.token===bearer)return refuse('response_format');
+          return finish(null,result);
+        } catch { return refuse('response_format'); }
+      });
+    }); } catch { transport(); return; }
+    req.on('error',transport);
+    req.on('close',()=>{if(!settled)transport();});
+    req.on('upgrade',(res,socket)=>{status=res.statusCode??null;socket.destroy();refuse('unexpected_status');});
+    try { req.end(body); } catch { req.destroy(); transport(); }
+  });
+}
+
+export class StagedTransaction {
+  #address;
+  #bearer;
+  #session;
+  #plan;
+  #uncertain;
+  #acknowledged=false;
+  #pending=false;
+
+  constructor(key,address,bearer,plan,token,snapshot,reconcile) {
+    if(key!==stagedHandleKey)throw new TypeError('Begin a staged transaction using TripleBitStagedWriter');
+    this.#address=address;
+    this.#bearer=bearer;
+    this.#session=token;
+    this.#plan=plan;
+    this.#uncertain=reconcile;
+    this.#observe(snapshot);
+    Object.freeze(this);
+  }
+
+  get plan() { return this.#plan; }
+
+  #observe(snapshot) {
+    if(!this.#acknowledged&&(snapshot.everSubmitted||snapshot.state==='committing'))this.#uncertain=true;
+  }
+
+  async #perform(phase,sequence=null) {
+    if(this.#pending)throw new TypeError('Staged transaction actions must be sequential');
+    this.#pending=true;
+    try {
+      const result=await stagedExchange(this.#address,this.#bearer,this.#session,this.#plan,phase,this.#uncertain,sequence);
+      if(phase==='commit') {
+        this.#uncertain=false;
+        this.#acknowledged=true; // never used as proof to skip future requests
+      } else if(result) {
+        this.#observe(result.snapshot);
+        return result.snapshot;
+      }
+    } catch(error) {
+      if(phase==='commit'&&error instanceof StagedTransactionOutcomeUnknown)this.#uncertain=true;
+      throw error;
+    } finally { this.#pending=false; }
+  }
+
+  async append(sequence) {
+    if(!Number.isInteger(sequence)||sequence<0||sequence>=this.#plan.fragmentCount)
+      throw new TypeError('Operation sequence must index the pinned plan');
+    return this.#perform('append',sequence);
+  }
+  async status() { return this.#perform('status'); }
+  async commit() { return this.#perform('commit'); }
+  async rollback() {
+    if(this.#uncertain)throw new StagedTransactionOutcomeUnknown(this.#plan,null,'reconciliation_required');
+    return this.#perform('rollback');
+  }
+}
+
+export class TripleBitStagedWriter {
+  #address;
+  #bearer;
+
+  constructor(options) {
+    if(!isRecord(options)||Reflect.ownKeys(options).some(key=>!['port','timeoutMs','token','tls','ca'].includes(key)))
+      throw new TypeError('Expected authenticated local staged writer options');
+    const {port=7878,timeoutMs=10000,token,tls=false,ca}=options;
+    if(typeof token!=='string'||token.length!==43||/[^A-Za-z0-9_-]/u.test(token))
+      throw new TypeError('Expected a 43-character base64url write token');
+    this.#address=Object.freeze(verifiedLocalAddress(port,timeoutMs,token,tls,ca));
+    this.#bearer=token;
+  }
+
+  async beginStagedTransaction(plan,options={}) {
+    if(!stagedPlans.has(plan))throw new TypeError('Expected a StagedUpdatePlan');
+    if(!isRecord(options)||Reflect.ownKeys(options).some(key=>key!=='reconcile')||
+        (own(options,'reconcile')&&typeof options.reconcile!=='boolean'))
+      throw new TypeError('Expected a boolean reconcile option');
+    const reconcile=options.reconcile??false;
+    const result=await stagedExchange(this.#address,this.#bearer,null,plan,'begin',reconcile);
+    return new StagedTransaction(stagedHandleKey,this.#address,this.#bearer,plan,result.token,result.snapshot,reconcile);
   }
 }

@@ -38,6 +38,7 @@ from .metrics import Metrics
 from .refusal_drain import RefusalDrain, BUSY_RESPONSE
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
+from .personalized_rank import RANK_ROUTE, RANK_MAX_TIMEOUT_MS, RANK_MAX_RESULT_BYTES, parse_rank_query, decode_rank
 from . import multipart_graph, staged_transactions
 from .direct_graph import DIRECT_GRAPH_PREFIX, valid_direct_path
 from .rdf_export import GRAPH_SYNTAX
@@ -700,7 +701,7 @@ class Endpoint(HTTPServer):
                  recorded_cold_warning_segments=None, dataset_recorded_append_address_space_mib=None,
                  recorded_append_min_free_bytes=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False,
-                 tls_context=None, dataset_staged_transactions=False):
+                 tls_context=None, dataset_staged_transactions=False, dataset_personalized_rank=False):
         if tls_context is not None and (auth_policy is None or dataset_direct_graph_store
                                         or not isinstance(tls_context, ssl.SSLContext)
                                         or tls_context.protocol != ssl.PROTOCOL_TLS_SERVER
@@ -713,6 +714,27 @@ class Endpoint(HTTPServer):
         self.updates = updates
         self.auth_policy = auth_policy
         self.fixed_catalog_version = fixed_catalog_version
+        if type(dataset_personalized_rank) is not bool:
+            raise ValueError("personalized rank requires an explicit boolean opt-in")
+        if dataset_personalized_rank:
+            if (not (dataset and dataset_disk_reads) or auth_policy is None
+                    or auth_policy.version not in (1, 2) or auth_policy.graph_scoped
+                    or fixed_catalog_version is not None
+                    or not any(credential.role in ("read", "operator") for _, credential in auth_policy.credentials)):
+                raise ValueError("personalized rank requires authenticated unrestricted managed disk reads "
+                                 "and a broad read or operator credential")
+            try:
+                native_help = subprocess.run([self.binary, "--help"], stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             timeout=READINESS_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ValueError("native personalized rank support is unavailable") from None
+            if native_help.returncode or not any(
+                    line.startswith(b"  triplebit dataset-personalized-rank ") and b"--expect-version" in line
+                    and b"--timeout-ms" in line and b"--max-nodes" in line
+                    for line in native_help.stdout.splitlines()):
+                raise ValueError("native personalized rank support is unavailable")
+        self.dataset_personalized_rank = dataset_personalized_rank
         if dataset_verify_address_space_mib is not None:
             if not sys.platform.startswith("linux"):
                 raise ValueError("bounded dataset verification requires Linux")
@@ -1355,7 +1377,8 @@ class Endpoint(HTTPServer):
         return self._managed_read("dataset-retrieve", args, started, query_id=query_id)
 
     def _managed_read(self, command, args, started, body=None, query_id=None, report_backend=False, *, graph_store=False):
-        deadline = started + self.timeout_ms / 1000
+        timeout = min(self.timeout_ms, RANK_MAX_TIMEOUT_MS) if command == "dataset-personalized-rank" else self.timeout_ms
+        deadline = started + timeout / 1000
         control = None
         if query_id is not None:
             if not QUERY_ID.fullmatch(query_id):
@@ -1376,6 +1399,7 @@ class Endpoint(HTTPServer):
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
     def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False, graph_store=False):
+        personalized_rank = command == "dataset-personalized-rank"
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
         checkpoint_plan = command == "dataset-checkpoint"
@@ -1392,7 +1416,8 @@ class Endpoint(HTTPServer):
         wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
-        operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
+        operation = {"dataset-personalized-rank": "personalized rank",
+                     "dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-checkpoint": "checkpoint preview",
                      "dataset-validate": "SHACL validation",
@@ -1411,7 +1436,7 @@ class Endpoint(HTTPServer):
             operation = "WAL inventory"
         maximum = (GRAPH_STORE_MAX_BYTES if graph_store else ACTIVE_RECEIPT_PAGE_MAX_BYTES if active_receipts else 8192 if verification or graph_info or receipt_preflight or receipt_segment_status else SHACL_REPORT_MAX_BYTES if validation else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
-                   else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
+                   else EVIDENCE_MAX_RESULT_BYTES if evidence else RANK_MAX_RESULT_BYTES if personalized_rank else EXPLORATION_MAX_BYTES)
 
         def remaining():
             budget = deadline - time.monotonic()
@@ -1435,6 +1460,10 @@ class Endpoint(HTTPServer):
                     self.metrics.memory_decision(result)
                     if fast is not None:
                         return (fast, "memory") if report_backend else fast
+            if personalized_rank:
+                # Recalculate after queueing. The parent deadline still
+                # kills/reaps a child blocked in native filesystem I/O.
+                args = [*args, "--timeout-ms", str(max(1, int(remaining() * 1000)))]
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
             # A restricted read must not preserve or expose native diagnostics,
             # which may include graph identifiers or filesystem information.
@@ -1566,6 +1595,8 @@ class Endpoint(HTTPServer):
                             if error in (b"triplebit: subclass membership exceeds 10000 pairs",
                                          b"triplebit: subclass membership exceeds 1 MiB output"):
                                 raise Problem(413,"result_too_large","subclass membership exceeded its result budget")
+                        if personalized_rank and code == 1 and error == b"triplebit: personalized rank timed out":
+                            raise Problem(504, "timeout", "personalized rank exceeded its time budget")
                         if code == 1 and active_receipts and error == b"triplebit: active receipt listing timed out":
                             raise Problem(504, "timeout", "active receipt listing exceeded its time budget")
                         if code == 1 and graph_info and error == b"triplebit: dataset info timed out":
@@ -1876,7 +1907,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
                 return False
-        if self.path.partition("?")[0] in (WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE) and self.command != "GET":
+        if self.path.partition("?")[0] in (RANK_ROUTE, WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE) and self.command != "GET":
             self.close_connection = True
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
             return False
@@ -1941,6 +1972,17 @@ class Handler(BaseHTTPRequestHandler):
                 path = urlsplit(self.path).path
             except ValueError:
                 raise Problem(400, "request_target", "invalid request target") from None
+            if path == RANK_ROUTE:
+                if (not self.server.dataset_personalized_rank or self.server.fixed_catalog_version is not None
+                        or self.command != "GET" or self.path.partition("?")[0] != RANK_ROUTE
+                        or self.requestline.split()[1] != self.path):
+                    self.audit_authorization("authenticate", "deny", "route_disabled")
+                    raise Problem(404, "not_found", "unknown endpoint")
+                if self.role not in ("read", "operator"):
+                    self.audit_authorization("read", "deny", "rank_read_required")
+                    raise Problem(403, "forbidden", "a broad read or operator credential is required")
+                self.audit_authorization("read", "allow", "authorized")
+                return True
             # No browser token handling in this API-only profile.
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
@@ -1970,7 +2012,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (GUARDED_WRITE_ROUTE, RECORDED_APPEND_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
+                                        or self.path.partition("?")[0] in (RANK_ROUTE, GUARDED_WRITE_ROUTE, RECORDED_APPEND_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2464,6 +2506,51 @@ class Handler(BaseHTTPRequestHandler):
             output.seek(0)
             shutil.copyfileobj(output, self.wfile)
             return status
+
+    def personalized_rank_get(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            policy = self.server.auth_policy
+            if (not self.server.dataset_personalized_rank or not self.server.dataset
+                    or not self.server.dataset_disk_reads or policy is None or policy.graph_scoped
+                    or self.server.fixed_catalog_version is not None):
+                raise Problem(404, "not_found", "unknown endpoint")
+            if self.role not in ("read", "operator"):
+                raise Problem(403, "forbidden", "a broad read or operator credential is required")
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
+                self.close_connection = True
+                raise Problem(400, "rank_parameters", "expected a bodyless personalized rank GET")
+            try:
+                rank = parse_rank_query(parsed.query)
+            except (ValueError, TypeError, UnicodeError):
+                raise Problem(400, "rank_parameters", "invalid personalized rank parameters") from None
+            identifiers = self.headers.get_all("X-TripleBit-Query-ID") or []
+            if len(identifiers) > 1 or identifiers and not QUERY_ID.fullmatch(identifiers[0]):
+                raise Problem(400, "query_id", "expected a valid query identifier")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            output = self.server._managed_read("dataset-personalized-rank", rank.native_args(), started,
+                                               query_id=identifiers[0] if identifiers else None)
+            try:
+                decode_rank(output, rank)
+            except (ValueError, TypeError, UnicodeError, KeyError, OverflowError, RecursionError):
+                raise Problem(500, "engine_error", "invalid native personalized rank result") from None
+            if time.monotonic() >= started + min(self.server.timeout_ms, RANK_MAX_TIMEOUT_MS) / 1000:
+                raise Problem(504, "timeout", "personalized rank exceeded its time budget")
+            status = 200
+            self.reply(status, "application/json", len(output), no_store=True)
+            self.wfile.write(output)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
 
     def managed_graph_get(self, parsed):
         started, status, admitted = time.monotonic(), 500, False
@@ -2983,6 +3070,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE):
             self.maintenance_get(parsed)
+            return
+        if parsed.path == RANK_ROUTE:
+            self.personalized_rank_get(parsed)
             return
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
             self.managed_graph_get(parsed)
@@ -3646,6 +3736,8 @@ def main():
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--fixed-catalog-readiness", action="store_true",
                         help="enable an exact-version /v1/ready in fixed-catalog mode")
+    parser.add_argument("--dataset-personalized-rank", action="store_true",
+                        help="opt in to authenticated bounded local IRI ranking on managed disk reads")
     parser.add_argument("--dataset-bounded-data-writes", action="store_true",
                         help="opt in to bounded disk views for simple single-graph DATA writes")
     parser.add_argument("--dataset-coordinate-writes", action="store_true",
@@ -3797,13 +3889,14 @@ def main():
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
                                 recorded_cold_warning_segments=args.recorded_cold_warning_segments,
+                                dataset_personalized_rank=args.dataset_personalized_rank,
                                 tls_context=tls_context)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
                     and args.dataset_verify_address_space_mib is None and args.dataset_update_preview_address_space_mib is None
                     and args.dataset_guarded_write_address_space_mib is None
                     and args.dataset_recorded_append_address_space_mib is None
-                    and not args.dataset_staged_transactions
+                    and not args.dataset_staged_transactions and not args.dataset_personalized_rank
                     and args.recorded_append_min_free_bytes is None
                     and args.recorded_min_free_bytes is None
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):

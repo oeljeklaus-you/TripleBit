@@ -1699,6 +1699,15 @@ neighborhood endpoint; it does not fall back to a one-hop read.
 For Java 17+, the [source SDK](../sdk/java/README.md#multi-hop-neighborhood-discovery)
 also exposes a typed, bounded neighborhood read.
 
+### Optional authenticated personalized rank
+
+The opt-in `--dataset-personalized-rank` route provides a bounded one-graph
+personalized PageRank primitive over explicit predicates. It requires a
+broad read or operator credential and managed disk reads. It is disabled
+by default, shares the existing local read admission/deadline/cancellation,
+and rejects graph-scoped and write-only credentials. See
+[the local ranking model, HTTP limits and Python SDK example](personalized-rank.md#optional-authenticated-httppython-preview).
+
 ### Local graph workbench
 
 Open `http://127.0.0.1:8080/workbench` while the loopback service is
@@ -1939,6 +1948,30 @@ in-flight submission that this handle has not acknowledged. Rollback
 is not offered on that uncertain handle. Only a confirmed native commit or
 digest-verified exact replay resolves it. Handle actions are intended for
 sequential use.
+
+### Node SDK: explicit staged plans
+
+The source Node SDK offers the same caller-owned immutable plan and explicit
+stage/commit sequence through
+[`TripleBitStagedWriter`](../sdk/javascript/README.md#stage-one-atomic-recorded-update-across-requests).
+It uses the existing verified numeric-loopback HTTP/HTTPS transport with a
+named write credential and exactly one network attempt per action. Input
+fragments are copied to private UTF-8 bytes; each returned manifest must
+match the original version and exact prefix count, byte count and SHA-256.
+The fragment getter returns defensive copies for persistence. Neither the
+plan's normal object representation nor the opaque handle exposes its
+private fragment storage or session token.
+
+The Node session rejects overlapping handle actions locally rather than
+dispatching them concurrently. Its typed rejection/state-unknown/outcome-
+unknown errors have the same distinction as the Python client: a recognized
+refusal proves at most this attempt, and an earlier unresolved commit
+remains unknown until exact native replay succeeds. No automatic restage,
+version refresh, commit, retry or separate receipt lookup is performed.
+The native-backed [Node staged fixture](../tests/javascript_staged_sdk.py)
+qualifies strict wire parsing, owner/token isolation, actual lost append and
+commit acknowledgements and exact replay after restart on HTTP and verified
+HTTPS, with no duplicate data.
 
 ## Service metrics
 

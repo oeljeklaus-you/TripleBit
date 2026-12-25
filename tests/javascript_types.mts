@@ -537,3 +537,48 @@ if(guarded.status==='committed') {
 }
 // @ts-expect-error guarded write requires scopes
 await recordedWriter.updateRecordedValidatedAt('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
+
+
+import {StagedUpdatePlan, TripleBitStagedWriter, StagedTransaction,
+  StagedTransactionRejected, StagedTransactionStateUnknown, StagedTransactionOutcomeUnknown} from '../sdk/javascript/client.mjs';
+import type {StagedTransactionStatus} from '../sdk/javascript/client.mjs';
+const stagedPlan = new StagedUpdatePlan('a'.repeat(32),'1-2',['INSERT DATA {};',new Uint8Array([32])]);
+const pinnedHashes: string = stagedPlan.scriptSha256;
+const pinnedFragments: readonly Uint8Array[] = stagedPlan.fragments;
+void pinnedHashes; void pinnedFragments;
+const stagedWriter = new TripleBitStagedWriter({token:'synthetic',tls:true,ca:'PEM'});
+const transaction: StagedTransaction = await stagedWriter.beginStagedTransaction(stagedPlan,{reconcile:true});
+const stagedStatus: StagedTransactionStatus = await transaction.append(0);
+const phaseCount: number = stagedStatus.operations;
+void phaseCount;
+await transaction.status();
+await transaction.commit();
+await transaction.rollback();
+// @ts-expect-error exact pinned plan required
+await stagedWriter.beginStagedTransaction({requestId:'a',expectedVersion:'1-2'});
+// @ts-expect-error immutable metadata
+stagedPlan.requestId='different';
+// @ts-expect-error opaque session cannot be constructed or read from the SDK
+new StagedTransaction();
+// @ts-expect-error no token exposure
+transaction.token;
+// @ts-expect-error no digestless receipt lookup
+await transaction.writeReceipt();
+// @ts-expect-error sequence is numeric
+await transaction.append('0');
+// @ts-expect-error no anonymous transaction session
+new TripleBitStagedWriter({port:7878});
+try { await transaction.commit(); }
+catch(e) {
+  if(e instanceof StagedTransactionOutcomeUnknown) {
+    const value: 'unknown'=e.writeOutcome;
+    const fence: string=e.expectedVersion;
+    void value; void fence;
+  } else if(e instanceof StagedTransactionRejected) {
+    const value: 'not_committed'|null=e.writeOutcome;
+    void value;
+  } else if(e instanceof StagedTransactionStateUnknown) {
+    const sequence: number|null=e.sequence;
+    void sequence;
+  }
+}

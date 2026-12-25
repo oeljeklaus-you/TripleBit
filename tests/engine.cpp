@@ -1604,6 +1604,26 @@ void paths_and_named_graphs() {
     rows.clear();
     dataset.select(scoped_path, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
     require(rows == Rows{{"<urn:g3>"}}, "compound paths use only the active named graph");
+
+    const auto default_path = temp.path / "default.tb";
+    store.save(default_path);
+    triplebit::Dataset disk_dataset(triplebit::Store::open_disk(default_path, 1024 * 1024));
+    disk_dataset.add_graph("<urn:g3>", triplebit::Store::open_disk(path, 1024 * 1024));
+    const auto optional_named = parse("SELECT ?s ?v { VALUES ?s { <urn:a> <urn:a> <urn:c> } "
+        "OPTIONAL { GRAPH <urn:g3> { ?s <urn:p> ?x . ?x <urn:q> ?v } } }");
+    rows.clear();
+    disk_dataset.select(optional_named, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    require(rows == Rows{{"<urn:a>", "<urn:b>"}, {"<urn:a>", "<urn:b>"}, {"<urn:c>", ""}},
+            "constant named OPTIONAL retains repeated left rows and unbound fallback");
+    std::stop_source stop;
+    std::size_t emitted = 0;
+    bool cancelled = false;
+    try {
+        disk_dataset.select(optional_named, [&](const auto&) { ++emitted; stop.request_stop(); }, 1, stop.get_token());
+    } catch (const std::runtime_error& error) {
+        cancelled = std::string_view(error.what()) == "query cancelled";
+    }
+    require(cancelled && emitted == 1, "seeded named OPTIONAL preserves cooperative cancellation");
 }
 
 void property_path_expressions() {

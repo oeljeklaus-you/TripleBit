@@ -1,4 +1,4 @@
-# Bounded personalized PageRank (native preview)
+# Bounded personalized PageRank (local preview)
 
 Rank related IRIs around a seed using a small explicitly scoped RDF graph.
 For example, rank connected inventory/product nodes by following only
@@ -17,8 +17,9 @@ CLI reads only the selected committed default graph (or an explicit
 `--graph '<iri>'`) through the version-pinned disk reader, returning the
 catalog `version`. It does not open every other graph. Pass
 `--expect-version <token>` to reject a stale catalog before ranking
-(exit 4, no JSON). This version works through the native CLI and embedded
-`Dataset::personalized_rank()` only; there is no new HTTP or SDK endpoint.
+(exit 4, no JSON). The native CLI and embedded
+`Dataset::personalized_rank()` use the same local model. An optional authenticated
+loopback HTTP route and Python SDK expose a narrower subset (see below).
 
 ## Exact local model
 
@@ -108,3 +109,45 @@ views and checkpoint. `tests/personalized_rank_cli.py` checks JSON scores,
 scope, version/stale rejection, malformed flags and explicit empty-limit
 responses. These gates do not establish commercial recommendation quality or
 large-scale ranking throughput.
+
+
+## Optional authenticated HTTP/Python preview
+
+Start the existing numeric-loopback service in managed disk-read mode with an
+owner-only broad API credential file and explicitly opt in with
+`--dataset-personalized-rank` (disabled by default). The route requires a
+broad `read` or `operator` credential under authentication profile 1 or 2.
+Write-only, receipt-monitor and graph-scoped credentials cannot use it.
+Fixed-catalog query-worker and snapshot modes do not enable this route.
+The option fails closed if the native CLI lacks the expected rank command.
+
+```python
+from triplebit_http import Client
+
+client = Client("http://127.0.0.1:8080", token=read_token)
+result = client.personalized_rank(
+    "urn:part:42", predicates=("urn:compatibleWith", "urn:belongsTo"),
+    graph="urn:inventory", max_hops=3, max_nodes=512, max_edges=1000,
+)
+for row in result.ranks:
+    print(row.iri, row.hop, row.score)
+```
+
+The bodyless `GET /v1/personalized-rank` takes one seed, one to eight
+repeated `predicate` parameters, optional named `graph` (otherwise default),
+and optional `version` to pin the catalog. It caps the encoded query to 8192
+bytes, input IRIs to 2048 bytes each, discovered nodes to 1024, examined edges
+to 1000, iterations and top-k to 32, hops to 8, response to 1 MiB, and
+deadline to the smaller of 30 seconds and the service read timeout. The
+remaining native bounds also apply. The route shares existing bounded read
+admission and native subprocess cancellation; it has no new listener or
+executor. Application responses and errors use `Cache-Control: no-store`.
+
+Pass the returned version to later rank reads to detect stale data (HTTP 409).
+The optional existing query identifier supports operator cancellation;
+duplicate identifiers and completed cancellation return typed HTTP 409,
+overload 503, timeout 504. These errors and invalid native output return
+no ranks. The SDK does not silently retry or fall back to an unpinned read.
+It verifies the returned scope, limits, version, result bounds and consistent
+ranking metadata. This local subset is not a general PageRank service and
+does not support weighted paths, global ranking or scoped tokens.

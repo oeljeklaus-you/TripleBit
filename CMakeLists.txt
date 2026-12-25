@@ -210,6 +210,11 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/personalized_rank_cli.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(personalized_rank_cli PROPERTIES TIMEOUT 90)
+        add_test(NAME personalized_rank_http
+                 COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/personalized_rank_http.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(personalized_rank_http PROPERTIES TIMEOUT 120)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
