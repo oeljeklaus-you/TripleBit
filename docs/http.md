@@ -997,7 +997,8 @@ exactly is allowed. Restore service by restarting with a new owner-only
 file and enough capacity; preserve prior logs. Size checks detect
 unexpected byte-count changes but are not cryptographic tamper detection
 or a defense against a malicious storage administrator. Sync adds latency;
-there is no automatic rotation or transaction audit guarantee.
+there is no transaction audit guarantee. By default there is no automatic
+rotation. An explicit bounded rollover profile is described below.
 
 Authenticated operator scrapes of `/v1/metrics` expose
 `triplebit_authorization_audit_enabled` and, when auditing is enabled,
@@ -1016,6 +1017,57 @@ remain fail-closed at the same authorization gate when a record cannot
 be persisted. Anonymous liveness is unchanged and is not an audit
 health check.
 
+
+#### Optional bounded rollover
+
+For a longer trusted local service run, add both
+`--auth-audit-max-bytes N` and `--auth-audit-max-segments S`. The latter
+requires 2–64 segments and a cumulative cap `N * S <= 9223372036854775807`
+bytes. Without it the original single-file behavior and metrics are unchanged.
+
+For example:
+
+```sh
+triplebit-serve data --dataset --auth-config /private/roles.json \
+  --auth-audit-log /private/run-002.jsonl \
+  --auth-audit-max-bytes 1048576 --auth-audit-max-segments 8
+```
+
+The base name is the first segment. New exclusive owner-only files are
+`run-002.jsonl.000002`, `.000003`, and so on. Each segment has its own
+sequence beginning at 1, and an exactly fitting complete record is accepted.
+Only when the next valid record cannot fit the current segment but can fit
+a fresh one does the service seal the previous segment to owner-read-only
+(0400), sync it, create a fresh 0600 file without following symlinks or
+replacing any existing name, sync its file and directory, and switch.
+All transitions happen under the same audit lock. Files are never
+overwritten, reused, deleted, or reopened for append by this rollover mode.
+Verify each closed segment separately with the existing verifier.
+
+If a record cannot fit an empty segment, the count is exhausted, a target
+name already exists, or a write/short write, stat, permission, directory
+identity or sync check fails, protected operations fail closed until restart
+with an entirely fresh base name. Retain every existing segment, including
+an empty or partially written file from a failed transition, for operator
+investigation. There is no automatic replay or deletion. The service checks
+the active and at most 63 sealed file names against observed inode, size,
+ownership, mode and timestamp metadata. This is neither cryptographic
+tamper detection nor protection against a malicious owner or storage/root
+administrator; the service requires a trusted local directory and normal
+POSIX filesystem semantics. Sync adds latency.
+
+In rollover mode existing record/byte counters are cumulative synced
+records/bytes across the run. The existing limit is the cumulative upper
+bound `N * S`; remaining bytes is the *usable upper bound* across current
+and not-yet-created segments, excluding unused space in sealed segments.
+Individual complete records must still fit one segment; unused bytes in
+a closed segment are never reclaimed. Four additional operator-only gauges
+report `triplebit_authorization_audit_segments` (active inclusive),
+`triplebit_authorization_audit_segment_limit`,
+`triplebit_authorization_audit_segment_bytes` (active bytes),
+and `triplebit_authorization_audit_segment_byte_limit`. No path, record body
+or principal identifier is included. A scrape itself consumes an audit
+record and cannot bypass an unavailable journal.
 
 On the service host, verify a **closed** journal from the same OS account:
 

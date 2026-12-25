@@ -215,6 +215,11 @@ if(BUILD_TESTING)
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/personalized_rank_http.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(personalized_rank_http PROPERTIES TIMEOUT 120)
+        add_test(NAME audit_rollover
+                 COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/audit_rollover.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(audit_rollover PROPERTIES TIMEOUT 120)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")

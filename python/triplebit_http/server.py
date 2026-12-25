@@ -3754,6 +3754,8 @@ def main():
                         help="sync authorization decisions to a new owner-only local file; requires --auth-config")
     parser.add_argument("--auth-audit-max-bytes", type=int, metavar="N",
                         help="fail closed before the audit would exceed N bytes; requires --auth-audit-log")
+    parser.add_argument("--auth-audit-max-segments", type=int, metavar="N",
+                        help="opt in to bounded audit rollover (2..64 segments); requires --auth-audit-max-bytes")
     parser.add_argument("--service-base", metavar="IRI",
                         help="optional HTTP(S) base for relative SPARQL IRIs; never fetched")
     parser.add_argument("--memory-mib", type=int, default=64)
@@ -3863,6 +3865,10 @@ def main():
             parser.error("--auth-audit-max-bytes requires --auth-audit-log")
         if not 1 <= args.auth_audit_max_bytes <= 2**63 - 1:
             parser.error("--auth-audit-max-bytes must be in 1..9223372036854775807")
+    if args.auth_audit_max_segments is not None:
+        if (args.auth_audit_max_bytes is None or not 2 <= args.auth_audit_max_segments <= 64
+                or args.auth_audit_max_segments * args.auth_audit_max_bytes > 2**63 - 1):
+            parser.error("--auth-audit-max-segments requires a byte cap and 2..64 segments within the cumulative limit")
     with ExitStack() as resources:
         try:
             service_base_prologue(args.service_base)
@@ -3905,7 +3911,8 @@ def main():
                 require_receipt_headroom(args.binary, args.snapshot, args.require_receipt_headroom,
                                          args.expect_startup_version)
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version,
-                                                                  max_bytes=args.auth_audit_max_bytes))
+                                                                  max_bytes=args.auth_audit_max_bytes,
+                                                                  max_segments=args.auth_audit_max_segments))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:
             parser.error(str(error))

@@ -292,7 +292,14 @@ class Metrics:
             if audit["limit"] is not None:
                 metrics.extend([
                     ("authorization_audit_limit_bytes", "gauge", audit["limit"]),
-                    ("authorization_audit_remaining_bytes", "gauge", audit["limit"] - audit["bytes"]),
+                    ("authorization_audit_remaining_bytes", "gauge", audit.get("remaining", audit["limit"] - audit["bytes"])),
+                ])
+            if "segments" in audit:
+                metrics.extend([
+                    ("authorization_audit_segments", "gauge", audit["segments"]),
+                    ("authorization_audit_segment_limit", "gauge", audit["segment_limit"]),
+                    ("authorization_audit_segment_bytes", "gauge", audit["segment_bytes"]),
+                    ("authorization_audit_segment_byte_limit", "gauge", audit["segment_byte_limit"]),
                 ])
         lines = []
         for name, kind, value in metrics:
