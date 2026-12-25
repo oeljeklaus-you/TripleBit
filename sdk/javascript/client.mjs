@@ -133,7 +133,7 @@ function query({port, timeoutMs, path, media, token, dataset, queryOptions}, spa
     path, method: 'POST', mediaType: RESULTS, name: 'Authenticated query', problems: GRAPH_QUERY_PROBLEMS,
     body: Buffer.from(body, 'utf8'), contentType: headers['Content-Type'], queryId, nonempty: true,
   }).then(text => {
-    try { return parseOperatorJson(text); }
+    try { return parseDistinctJson(text); }
     catch { throw new TripleBitReadError('response_format', 'Invalid SPARQL Results JSON', 200); }
   });
   return requestRead({port, timeoutMs, path, media, headers, queryId}, body);
@@ -470,6 +470,22 @@ function decodeEvidence(result, {graph, limit, candidates, text: query, vector},
 const catalogVersion = v => typeof v === 'string' &&
   /^[0-9]{1,20}-[0-9]{1,20}$/u.test(v) && !/[^0-9-]/u.test(v);
 
+function graphReadParameters(iri, options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(key => key !== 'version')) {
+    throw new TypeError('Expected graph read options with an optional version');
+  }
+  const version = own(options, 'version') ? options.version : undefined;
+  if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid dataset version');
+  if (iri !== null && (typeof iri !== 'string' || iri.length > IRI_LIMIT ||
+      Buffer.byteLength(iri, 'utf8') > IRI_LIMIT || !iri.isWellFormed() ||
+      !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(iri) ||
+      /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(iri))) {
+    throw new TypeError('Expected a raw absolute graph IRI up to 2048 UTF-8 bytes');
+  }
+  const selector = iri === null ? 'default' : new URLSearchParams({graph: iri});
+  return {selector, version};
+}
+
 function catalogParameters(options) {
   if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['limit', 'cursor'].includes(key))) {
     throw new TypeError('Expected graph catalog options with a limit and/or cursor');
@@ -517,8 +533,13 @@ function decodeCatalog(result, {limit, cursor}) {
 // unsigned counters exactly. Inspect keys after JSON validation since a
 // duplicate key otherwise silently replaces an earlier field.
 function parseOperatorJson(text) {
-  const decoded = JSON.parse(text, (key, value, context) =>
-    typeof value === 'number' && /^(0|[1-9][0-9]{0,19})$/u.test(context.source) ? BigInt(context.source) : value);
+  return parseDistinctJson(text, true);
+}
+
+function parseDistinctJson(text, preserveUnsigned = false) {
+  const decoded = preserveUnsigned ? JSON.parse(text, (key, value, context) =>
+    typeof value === 'number' && /^(0|[1-9][0-9]{0,19})$/u.test(context.source) ? BigInt(context.source) : value)
+    : JSON.parse(text);
   const stack = [];
   for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/gsu)) {
     const token = match[0];
@@ -527,7 +548,7 @@ function parseOperatorJson(text) {
     else if (token === '}' || token === ']') stack.pop();
     else if (stack.at(-1) && /^\s*:/u.test(text.slice(match.index + token.length))) {
       const key = JSON.parse(token), keys = stack.at(-1);
-      if (keys.has(key)) throw new Error('Duplicate operator response field');
+      if (keys.has(key)) throw new Error('Duplicate JSON response field');
       keys.add(key);
     }
   }
@@ -1130,18 +1151,7 @@ export class TripleBitReader {
   }
 
   async getGraph(iri = null, options = {}) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => key !== 'version')) {
-      throw new TypeError('Expected graph read options with an optional version');
-    }
-    const version = own(options, 'version') ? options.version : undefined;
-    if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid dataset version');
-    if (iri !== null && (typeof iri !== 'string' || iri.length > IRI_LIMIT ||
-        Buffer.byteLength(iri, 'utf8') > IRI_LIMIT || !iri.isWellFormed() ||
-        !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(iri) ||
-        /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(iri))) {
-      throw new TypeError('Expected a raw absolute graph IRI up to 2048 UTF-8 bytes');
-    }
-    const selector = iri === null ? 'default' : new URLSearchParams({graph: iri});
+    const {selector, version} = graphReadParameters(iri, options);
     const headers = {'Accept': NTRIPLES};
     if (version !== undefined) headers['X-TripleBit-Expect-Version'] = version;
     return requestRead({...this.#address, path: '/v1/data?' + selector,
@@ -1226,6 +1236,32 @@ export class TripleBitAuthenticatedReader {
   async explain(sparql) {
     if (arguments.length !== 1) throw new TypeError('Expected only the SPARQL query');
     return requestExplain(this.#address, this.#token, sparql);
+  }
+
+  async getGraph(iri = null, options = {}) {
+    if (arguments.length > 2) throw new TypeError('Expected a graph and optional version');
+    const {selector, version} = graphReadParameters(iri, options);
+    return requestFixedReadDocument(this.#address, this.#token, {
+      path: '/v1/data?' + selector, method: 'GET', mediaType: NTRIPLES,
+      name: 'Graph download', problems: AUTH_GRAPH_DOWNLOAD_PROBLEMS, graphVersion: version,
+    });
+  }
+
+  async listGraphs(options = {}) {
+    if (arguments.length > 1) throw new TypeError('Expected graph catalog options');
+    const catalog = catalogParameters(options);
+    const text = await requestFixedReadDocument(this.#address, this.#token, {
+      path: '/v1/graphs?' + catalog.params, method: 'GET', mediaType: JSON_MEDIA,
+      name: 'Graph catalog', problems: AUTH_GRAPH_CATALOG_PROBLEMS, nonempty: true,
+    });
+    try {
+      const result = parseDistinctJson(text);
+      if (!isRecord(result) || Object.keys(result).length !== 3 ||
+          !['version', 'graphs', 'next_offset'].every(key => own(result, key))) throw new Error('Invalid graph catalog');
+      return decodeCatalog(result, catalog);
+    } catch {
+      throw new TripleBitReadError('response_format', 'Invalid graph catalog page', 200);
+    }
   }
 
   #decode(decode, result) {
@@ -1520,6 +1556,23 @@ GRAPH_QUERY_PROBLEMS.set(400, new Set([
 GRAPH_QUERY_PROBLEMS.set(406, new Set(['not_acceptable']));
 GRAPH_QUERY_PROBLEMS.set(409, new Set(['query_cancelled', 'duplicate_query', 'stale_dataset']));
 
+const AUTH_GRAPH_DOWNLOAD_PROBLEMS = new Map([
+  [400, new Set(['graph_target', 'graph_version', 'request_target'])],
+  [401, new Set(['unauthenticated'])],
+  [403, new Set(['forbidden', 'host', 'origin'])],
+  [404, new Set(['not_found', 'graph_not_found'])],
+  [406, new Set(['not_acceptable'])],
+  [409, new Set(['stale_dataset'])],
+  [413, new Set(['result_too_large'])],
+  [422, new Set(['memory_budget'])],
+  [500, new Set(['engine_error'])],
+  [503, new Set(['busy', 'graph_unavailable', 'audit_unavailable'])],
+  [504, new Set(['timeout'])],
+]);
+
+const AUTH_GRAPH_CATALOG_PROBLEMS = new Map(AUTH_GRAPH_DOWNLOAD_PROBLEMS);
+AUTH_GRAPH_CATALOG_PROBLEMS.set(400, new Set(['graph_catalog_parameters', 'request_target']));
+
 function requestExplain(address, token, sparql) {
   if (typeof sparql !== 'string' || !sparql.isWellFormed()) throw new TypeError('Expected valid UTF-8 SPARQL query');
   const size = Buffer.byteLength(sparql, 'utf8');
@@ -1531,7 +1584,7 @@ function requestExplain(address, token, sparql) {
 }
 
 function requestFixedReadDocument({port, timeoutMs}, token, {path, method, mediaType, name, problems,
-                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId}) {
+                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
@@ -1555,6 +1608,7 @@ function requestFixedReadDocument({port, timeoutMs}, token, {path, method, media
       headers['Content-Length'] = body.length;
     }
     if (queryId !== undefined) headers['X-TripleBit-Query-ID'] = queryId;
+    if (graphVersion !== undefined) headers['X-TripleBit-Expect-Version'] = graphVersion;
     const req = request({hostname: '127.0.0.1', port, path, method, agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
@@ -1566,6 +1620,7 @@ function requestFixedReadDocument({port, timeoutMs}, token, {path, method, media
       if (status !== 200 && !problems.has(status))
         return fail('http_status', 'Unexpected HTTP status ' + status);
       if (fields.location || fields['transfer-encoding'] || fields['content-encoding']) return format();
+      if (status === 200 && graphVersion !== undefined && only('x-triplebit-dataset-version') !== graphVersion) return format();
       const length = only('content-length'), media = only('content-type');
       const expectedMedia = status === 200 ? mediaType : JSON_MEDIA;
       if (!length || !/^[0-9]{1,10}$/u.test(length) ||

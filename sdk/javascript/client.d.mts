@@ -297,6 +297,10 @@ export class TripleBitAuthenticatedReader {
   ask(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<boolean>;
   graph(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<string>;
   explain(sparql: string): Promise<string>;
+  /** Graph Store download as N-Triples, optionally pinned to a catalog version. */
+  getGraph(iri?: string | null, options?: {version?: string}): Promise<string>;
+  /** Page only from the selected catalog version when a cursor is supplied. */
+  listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
 }
 
 export interface ActiveQuery {

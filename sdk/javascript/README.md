@@ -399,13 +399,30 @@ const graph = await reader.graph('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }');
 const plan = await reader.explain('SELECT * WHERE { ?s ?p ?o }');
 ```
 
-Only the fixed numeric-loopback SPARQL and EXPLAIN endpoints receive the
-bearer. Each call uses a bounded direct HTTP request with no proxy,
+Only the fixed numeric-loopback SPARQL, EXPLAIN, graph catalog and
+Graph Store read endpoints receive the bearer. Each call uses a bounded direct HTTP request with no proxy,
 redirect or automatic retry. SELECT/ASK use strict JSON framing and
 reject duplicate JSON fields; graph and plan results are UTF-8 text.
 Queries are bounded to 64 KiB and responses to 1 MiB; EXPLAIN input
 is bounded to 1 MiB. Read errors expose recognized status/code pairs,
 not server error messages or credential values.
+
+Read and pin a graph to a reviewed catalog version:
+
+```js
+const page = await reader.listGraphs({limit: 20});
+const graphName = page.graphs.find(name => name !== null);
+const snapshot = await reader.getGraph(graphName ?? null, {version: page.version});
+const next = page.nextCursor ? await reader.listGraphs({cursor: page.nextCursor}) : null;
+```
+
+The catalog follows the same cursor contract as the anonymous reader.
+A named IRI is an exact graph selector, not a remote URL to fetch.
+The GET-only graph download returns exact N-Triples (including an empty
+document) and verifies the response's dataset-version header when pinned.
+A changed catalog returns `stale_dataset` (409); a missing graph returns
+`graph_not_found` (404). It never retries without the supplied version.
+Each successful document or catalog response is bounded to 1 MiB.
 
 The explicit dataset and query ID options have the same semantics as on
 `TripleBitReader`. They do not grant graph-level authorization, but a

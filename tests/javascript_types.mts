@@ -133,6 +133,17 @@ const authExists: boolean = await authenticated.ask('ASK {}');
 const authGraph: string = await authenticated.graph('DESCRIBE <urn:part>',dataset);
 const authPlan: string = await authenticated.explain('SELECT * WHERE {}');
 void authRows; void authExists; void authGraph; void authPlan;
+const authenticatedPage: GraphCatalogPage = await authenticated.listGraphs({limit: 3});
+const pinnedAuthenticatedGraph: string = await authenticated.getGraph(null,{version:authenticatedPage.version});
+if (authenticatedPage.nextCursor !== null) await authenticated.listGraphs({cursor:authenticatedPage.nextCursor});
+void pinnedAuthenticatedGraph;
+// @ts-expect-error Graph version tokens are strings.
+await authenticated.getGraph(null,{version:1});
+// @ts-expect-error Numeric offsets must carry a version.
+await authenticated.listGraphs({cursor:{offset:1}});
+// @ts-expect-error Catalog is a read-only endpoint, no arbitrary route.
+await authenticated.listGraphs({path:'/v1/data'});
+
 // @ts-expect-error Broad authenticated reader requires a credential.
 new TripleBitAuthenticatedReader({port:7878});
 // @ts-expect-error No configurable external destination.

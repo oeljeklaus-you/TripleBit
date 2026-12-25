@@ -106,7 +106,7 @@ if(mode==='fake') {
     await assert.rejects(reader.ask(ask,scope,{queryId:'x'},'extra'),TypeError);
     await assert.rejects(reader.explain(select,scope),TypeError);
     assert.equal(visits.length,count);
-    for(const m of ['update','updateRecorded','createGraph','appendBoundGraph','getGraph','listGraphs','cancelQuery','listQueries','request','exportBoundGraph'])
+    for(const m of ['update','updateRecorded','createGraph','appendBoundGraph','cancelQuery','listQueries','request','exportBoundGraph'])
       assert.equal(reader[m],undefined);
   }finally{
     server.closeAllConnections();
@@ -143,7 +143,7 @@ if(mode==='fake') {
   console.log(JSON.stringify({rows,copied,plan}));
 }else if(mode==='scoped'){
   const reader=new TripleBitAuthenticatedReader({port,token:scoped});
-  for(const f of [r=>r.ask(ask),r=>r.select(select),r=>r.graph(construct),r=>r.explain(select)])
+  for(const f of [r=>r.ask(ask),r=>r.select(select),r=>r.graph(construct),r=>r.explain(select),r=>r.getGraph(),r=>r.listGraphs()])
     await assert.rejects(f(reader),issue('forbidden',403));
   const fixed=new TripleBitGraphReader({port,token:scoped});
   assert.equal(await fixed.ask(ask),true);

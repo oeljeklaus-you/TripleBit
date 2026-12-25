@@ -626,6 +626,8 @@ if __name__ == "__main__":
     check_graph_query(binary)
     from javascript_authenticated_reader import check_authenticated_reader
     check_authenticated_reader(binary)
+    from javascript_authenticated_catalog import check_authenticated_catalog
+    check_authenticated_catalog(binary)
     from javascript_recorded_bound_append import check_recorded_bound_append
     check_recorded_bound_append(binary)
     from javascript_recorded_writer import check_recorded_writer
