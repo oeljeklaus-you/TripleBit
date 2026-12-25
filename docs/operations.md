@@ -1018,9 +1018,11 @@ exact set insert/delete effects to the verified base, with a 32 MiB charged
 replay workspace. Redundant inserts and absent deletes preserve their existing
 set semantics. A genuinely exhausted replay workspace, legacy snapshot or
 exceptionally large base lexical value uses the eager compatibility path;
-corruption and cancellation never trigger a successful fallback. Backup creation,
-restore and materialized archive graph queries retain their eager path. Those paths may use
-substantially more memory than the encoded file size. No data is modified.
+corruption and cancellation never trigger a successful fallback. Eligible
+verified v5 backups and restores use the [bounded copy paths](#bounded-backup-and-restore-for-verified-v5-graphs).
+Materialized archive graph queries and eager copy compatibility paths can
+still use substantially more memory than the encoded file size. Verification
+does not modify data.
 On Linux, a separate optional trailing `--address-space-mib N` limits the
 **whole CLI process's virtual address space** with `RLIMIT_AS`, not its RSS
 or query workspace. It never raises an inherited limit. It can be combined
@@ -1343,6 +1345,8 @@ Backup and restore emit `started`, one `graph_copied` per privately staged graph
 `publishing`, and `complete` only after the destination rename and parent
 directory sync. Events carry graph counts, not RDF data. The input version
 guards and receipt output on stdout do not change.
+
+### Bounded backup and restore for verified v5 graphs
 
 For a WAL-free v5 graph that passes the complete bounded static proof,
 backup and restore stream its physical snapshot rather than materialize the

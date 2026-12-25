@@ -1,0 +1,27 @@
+0-1w-1c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 22.1 completed/s; RSS samples=101
+0-1w-4c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 18.4 completed/s; RSS samples=124
+0-1w-8c-q8: 478/480 exact OK, Counter({(200, 'ok'): 478, (503, 'busy'): 2}); 22.0 completed/s; RSS samples=106
+balanced mode had failures; recorded, no retries
+0-2w-1c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 37.7 completed/s; RSS samples=64
+0-2w-4c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 37.9 completed/s; RSS samples=63
+0-2w-8c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 22.9 completed/s; RSS samples=103
+0-4w-1c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 22.3 completed/s; RSS samples=105
+0-4w-4c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 13.4 completed/s; RSS samples=166
+0-4w-8c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 23.8 completed/s; RSS samples=99
+1-4w-8c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 20.5 completed/s; RSS samples=114
+1-4w-4c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 20.8 completed/s; RSS samples=112
+1-4w-1c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 21.8 completed/s; RSS samples=108
+1-2w-8c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 19.1 completed/s; RSS samples=122
+1-2w-4c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 23.9 completed/s; RSS samples=97
+1-2w-1c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 22.1 completed/s; RSS samples=106
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 322, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 314, in main
+    records.append(one(work,binary,snapshot,source,a.server_cpus,w,c,8,r,a.attempts,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 230, in one
+    assert all(x["status"]==200 for x in warm),("warm failure",label,Counter(x["code"] for x in warm))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('warm failure', '1-1w-8c-q8', Counter({'ok': 47, 'busy': 1}))

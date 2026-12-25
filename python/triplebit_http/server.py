@@ -33,6 +33,7 @@ from .receipt_segment_status import parse_receipt_segment_status
 from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
+from .refusal_drain import RefusalDrain, BUSY_RESPONSE
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
 from . import multipart_graph
@@ -921,7 +922,14 @@ class Endpoint(HTTPServer):
         self._write_slots = BoundedSemaphore(1 + queue_size) if split else None
         self._write_engine = ThreadPoolExecutor(max_workers=1, thread_name_prefix="triplebit-writer") if split else None
         self._engines = ThreadPoolExecutor(max_workers=workers - int(split), thread_name_prefix="triplebit-engine")
+        self._refusal_drain = None
         super().__init__(("127.0.0.1", port), Handler)
+        try:
+            self._refusal_drain = RefusalDrain()
+        except (OSError, RuntimeError):
+            # No optional drain resources: retain immediate bounded
+            # refusal behavior rather than failing service startup.
+            pass
         if memory_explorer:
             try:
                 self.memory_explorer = MemoryExplorer(memory_explorer, self.snapshot, memory_predicate,
@@ -945,11 +953,17 @@ class Endpoint(HTTPServer):
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
             self.metrics.reject_connection()
-            body = b'{"code":"busy","message":"service queue is full"}'
+            drain = self._refusal_drain
+            if drain is not None and drain.offer(request):
+                return
+            # Bounded drain unavailable/full: best effort nonblocking
+            # response and immediate resource release. No accept-thread
+            # wait, unbounded refusal queue or engine/handler admission.
             try:
-                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\n"
-                                b"Content-Type: application/json\r\nX-TripleBit-API-Version: 1\r\n"
-                                b"Retry-After: 1\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+                request.setblocking(False)
+                request.sendall(BUSY_RESPONSE)
+            except OSError:
+                pass
             finally:
                 self.shutdown_request(request)
             return
@@ -975,6 +989,9 @@ class Endpoint(HTTPServer):
             self.wal_maintenance.close()
             self.wal_maintenance = None
         super().server_close()
+        if self._refusal_drain is not None:
+            self._refusal_drain.close()
+            self._refusal_drain = None
         self._pool.shutdown(wait=True)
         self._engines.shutdown(wait=True)
         if self._write_engine is not None:

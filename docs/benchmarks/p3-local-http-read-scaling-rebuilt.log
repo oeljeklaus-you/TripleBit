@@ -1,0 +1,16 @@
+rebuilt full RDF export exact 999999 sorted triples, SHA256 89d4c7eb253ec0666794029e264d739d700ef5d8372a62936441ea55785f6662
+1-1w-8c-q8: 476/480 exact OK, Counter({(200, 'ok'): 476, (503, 'busy'): 4}); 20.1 completed/s; RSS samples=113
+balanced mode had failures; recorded, no retries
+1-1w-4c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 27.6 completed/s; RSS samples=85
+1-1w-1c-q8: 480/480 exact OK, Counter({(200, 'ok'): 480}); 29.4 completed/s; RSS samples=81
+2-1w-8c-q0: 10/240 exact OK, Counter({(503, 'busy'): 219, (0, 'URLError'): 11, (200, 'ok'): 10}); 7.9 completed/s; RSS samples=6
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 398, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 391, in main
+    one(work,binary,snapshot,source,a.server_cpus,1,8,0,2,240,raw,oracle,out,logdir,overload=True)
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 271, in one
+    assert successful>0 and successful<attempts and all(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Counter({(503, 'busy'): 219, (0, 'URLError'): 11, (200, 'ok'): 10})

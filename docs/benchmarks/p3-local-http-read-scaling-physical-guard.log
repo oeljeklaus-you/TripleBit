@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 363, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-scaling/tests/benchmark_http_scaling.py", line 326, in main
+    assert (source_sha,snap_sha)==(prior_setup["source_sha256"],prior_setup["snapshot_sha256"]),(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('continuation input/snapshot differs', '567656dd02ec2379b465b3595049e004a86e46269a9a06ae0031284d6641eef0', '6f50611deb635bd93ed8af9496f0e2db6fef5866693f352e1535b188b608405b')

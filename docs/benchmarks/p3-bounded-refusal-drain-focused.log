@@ -1,0 +1,10 @@
+stored 1 triples
+127.0.0.1 - - [25/Dec/2026 19:29:42] code 400, message Bad HTTP/0.9 request type ('POST')
+127.0.0.1 - - [25/Dec/2026 19:29:42] "POST /v1/sparql" 400 -
+127.0.0.1 - - [25/Dec/2026 19:29:42] code 400, message Bad HTTP/0.9 request type ('POST')
+127.0.0.1 - - [25/Dec/2026 19:29:42] "POST /v1/sparql" 400 -
+127.0.0.1 - - [25/Dec/2026 19:29:42] code 400, message Bad HTTP/0.9 request type ('POST')
+127.0.0.1 - - [25/Dec/2026 19:29:42] "POST /v1/sparql" 400 -
+127.0.0.1 - - [25/Dec/2026 19:29:42] "POST /v1/sparql HTTP/1.1" 200 -
+socketpair exact 503, late/truncated body, 64 KiB cap, 100ms deadline, capacity and shutdown
+real endpoint bounded early refusal: 20/20 complete burst 503; fresh read exact
