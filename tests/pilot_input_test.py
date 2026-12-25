@@ -19,49 +19,9 @@ class BundleTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve(strict=True) # canonical trusted test fixture; macOS /var may be a symlink
         self.path=self.root/"pilot.json"
-        self.default='<urn:a> <urn:p> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .\n'
-        self.named='<urn:n> <urn:q> "a"@en .\n'
-        self.addition='<urn:new> <urn:q> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .\n'
-        def ref(name, data):return self.file(name,data)
-        seed=ref("default.nt",self.default)
-        named=ref("named.nt",self.named)
-        initial=ref("initial.nq","".join(sorted((self.default,self.named[:-3]+" <urn:g> .\n"))))
-        final=ref("final.nq","".join(sorted((self.default,self.named[:-3]+" <urn:g> .\n",self.addition[:-3]+" <urn:g> .\n"))))
-        select=ref("query.rq","SELECT ?s ?v { VALUES ?s { <urn:a> <urn:a> <urn:b> } OPTIONAL { ?s <urn:p> ?v } } ORDER BY ?s ?v")
-        results=ref("results.srj",json.dumps({"head":{"vars":["s","v"]},"results":{"bindings":[
-            {"s":{"type":"uri","value":"urn:a"},"v":{"type":"literal","value":"2","datatype":"http://www.w3.org/2001/XMLSchema#integer"}},
-            {"s":{"type":"uri","value":"urn:a"},"v":{"type":"literal","value":"2","datatype":"http://www.w3.org/2001/XMLSchema#integer"}},
-            {"s":{"type":"uri","value":"urn:b"}}]}}))
-        ask=ref("ask.rq","ASK { GRAPH <urn:g> { <urn:new> <urn:q> ?v } }")
-        ask_yes=ref("ask.json",'{"head":{},"boolean":true}')
-        update=ref("write.ru","INSERT DATA { GRAPH <urn:g> { "+self.addition+" } }")
-        roster=[{"graph":None,"triples":1},{"graph":"urn:g","triples":1},{"graph":"urn:empty","triples":0}]
-        final_roster=copy.deepcopy(roster);final_roster[1]["triples"]=2
-        self.doc={
-            "format":FORMAT,
-            "metadata":{"classification":"synthetic","owner_reference":"local validator fixture (not approval)",
-                        "dataset_description":"fabricated three RDF rows","oracle_provenance":"independent explicit unit fixture","oracle_independent":True},
-            "artifact":{"source_revision":"0"*40,"native_sha256":"0"*64,"distribution":"archive"},
-            "host":{"os":"linux","architecture":"x86_64","cpu_count":4,"ram_mib":1024,"disk_free_mib":4096,
-                    "filesystem":"ext4","sdk":"http"},
-            "targets":{"read_p95_max_ms":100,"write_p95_max_ms":1000,"unexpected_error_max_ppm":0,
-                       "sampled_rss_max_mib":512,"private_disk_max_mib":1024,"rpo_max_acknowledged_receipts_lost":1,
-                       "rpo_max_age_ms":60000,"rto_max_ms":60000,"wall_max_ms":300000},
-            "execution":{"workers":2,"queue":1,"graph_memory_mib":8,"response_max_bytes":65536,"request_timeout_ms":10000,
-                         "request_max_count":1000},
-            "initial":{"graphs":[{"graph":None,"triples":1,"file":seed},{"graph":"urn:g","triples":1,"file":named},
-                                 {"graph":"urn:empty","triples":0,"file":None}],"nquads":{"file":initial,"rows":2}},
-            "epochs":[
-                {"id":"before","write":None,"state":{"graphs":roster,"nquads":{"file":initial,"rows":2}},
-                 "reads":[{"id":"ordered","form":"SELECT","query":select,"oracle":{"file":results,"mode":"ordered","rows":3},
-                           "warmups":1,"repetitions":4,"concurrency":2}]},
-                {"id":"after","write":{"id":"write-one","form":"INSERT","request":update,"expected_inserted":1,"expected_deleted":0},
-                 "state":{"graphs":final_roster,"nquads":{"file":final,"rows":3}},
-                 "reads":[{"id":"ask-after","form":"ASK","query":ask,"oracle":{"file":ask_yes,"mode":"boolean","rows":None},
-                           "warmups":0,"repetitions":2,"concurrency":1}]}
-            ],
-            "recovery":{"backup_after_epoch":"before","restore_after_epoch":"after"}
-        }
+        from pilot_input_fixture import DEFAULT,NAMED,ADDITION,create_fixture
+        self.default,self.named,self.addition=DEFAULT,NAMED,ADDITION
+        self.doc=create_fixture(self.root)
         self.save()
 
     def file(self,name,data):

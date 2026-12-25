@@ -1,6 +1,6 @@
 # Private application pilot input format v1 / 私有应用试点输入
 
-This is the **offline input preflight only**, before any real representative application qualification. No application data has been supplied or used to create this tool. Existing fixed synthetic workloads remain synthetic. A passing preflight means that the declared input bundle is complete within the v1 envelope, local file hashes and counts agree, and required targets are explicitly supplied. It does **not** mean the application passed, the data is de-identified or the oracle independently correct, the native parser accepts every request, the target host matches the declaration, or the artifact/metric/recovery objective has been verified. There is no pilot runner, live endpoint, network operation, loader process, fault injection or write to a database in this tool.
+This is the **offline input preflight only**, before any real representative application qualification. No application data has been supplied or used to create this tool. Existing fixed synthetic workloads remain synthetic. A passing preflight means that the declared input bundle is complete within the v1 envelope, local file hashes and counts agree, and required targets are explicitly supplied. It does **not** mean the application passed, the data is de-identified or the oracle independently correct, the native parser accepts every request, the target host matches the declaration, or the artifact/metric/recovery objective has been verified. This offline preflight does not run an engine, service, loader, database write or fault injection. A separately bounded [built-in synthetic execution smoke](benchmarks/p3-private-pilot-smoke.md) tests the input-to-disposable-catalog process, but deliberately accepts no arbitrary manifest or application data.
 
 ## Prepare a private bundle
 
@@ -68,7 +68,7 @@ Manifest ≤1 MiB, materialized query/write files ≤64 KiB, RDF file ≤64 MiB 
 
 ## Remaining step
 
-A future, separately reviewed manifest runner can reuse the existing bounded disposable-catalog helpers in the fixed synthetic managed HTTP pilot, independent typed result comparison and versioned receipt/backup verification. No such runner or real application acceptance is supplied by this input validator.
+A future, separately reviewed manifest runner can reuse the existing bounded disposable-catalog helpers in the fixed synthetic managed HTTP pilot, independent typed result comparison and versioned receipt/backup verification. No configurable application runner or real application acceptance is supplied by this input validator. The [separate fixed synthetic smoke](benchmarks/p3-private-pilot-smoke.md) verifies only the shared tiny fixture, exact receipt chain and selected-backup restore process.
 
 中文：本工具仅离线校验私有试点输入（哈希、文件类型、明确目标、脱敏及独立预期结果声明、图清单和写入前后预期状态），不会启动数据库或连接网络，也不会执行查询、写入或恢复。模板空值故意无法通过，须由应用所有者明确填写。通过预检不代表实际数据正确、性能达标、RPO/RTO 达标或生产认证。实际业务数据未提供，不使用虚构业务结果冒充真实试点。
 

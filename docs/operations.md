@@ -97,7 +97,10 @@ Prepare the [private pilot input manifest and offline preflight](private-pilot-i
 to collect hashed sanitized input, independent exact oracles, workload and
 explicit target declarations. Passing that offline check is not application
 acceptance and does not execute the engine. No representative inputs are
-included with the incomplete template.
+included with the incomplete template. The [separate built-in synthetic smoke](benchmarks/p3-private-pilot-smoke.md)
+verifies that fixed tiny fixture from preflight through disposable local
+recorded write and selected backup/restore. It is not an executor for private
+application bundles or a representative application RPO/RTO measurement.
 
 A pilot passes only when the application owner has set acceptable latency,
 error-rate, resource and recovery targets, and recorded the actual results.
