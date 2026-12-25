@@ -57,6 +57,14 @@ _WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version"
 _GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version"
 _GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 _BOUND_GRAPH_MAX_BYTES = 1024 * 1024
+_BOUND_QUERY_MAX_REQUEST_BYTES = 64 * 1024
+_BOUND_QUERY_PROBLEMS = frozenset({
+    (400, "scoped_query"), (400, "encoding"), (400, "truncated"),
+    (401, "unauthenticated"), (403, "forbidden"), (403, "host"), (403, "origin"),
+    (404, "not_found"), (411, "length_required"), (413, "request_too_large"),
+    (413, "result_too_large"), (415, "content_type"), (503, "busy"),
+    (503, "graph_unavailable"), (503, "audit_unavailable"), (504, "timeout"),
+})
 _EXPLAIN_MAX_BYTES = 1024 * 1024
 _EXPLAIN_PROBLEMS = frozenset({
     (400, "invalid_sparql"), (400, "encoding"), (400, "truncated"),
@@ -379,6 +387,15 @@ class ActiveReceiptPage:
     next_after: str | None
 
 
+def _bound_query_unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate bound graph response field")
+        result[key] = value
+    return result
+
+
 def _validate_write_id(request_id: str):
     if not isinstance(request_id, str) or not _WRITE_ID.fullmatch(request_id):
         raise ValueError("write request ID must have 32 lowercase hex characters")
@@ -691,6 +708,114 @@ class Client:
                 return _recorded_bound_append_reply(response, request_id, expected_version)
         except (OSError, HTTPException, UnicodeError):
             raise RecordedGraphAppendOutcomeUnknown(request_id, expected_version) from None
+        finally:
+            connection.close()
+
+    def ask_bound_graph(self, sparql: str) -> bool:
+        """Run ASK on the named graph chosen by a v4 read-only credential.
+
+        The credential fixes the graph. Use the original authenticated
+        numeric-loopback origin (HTTP or explicitly verified HTTPS).
+        No graph selector, redirect, fallback or automatic retry is used.
+        """
+        text = self._query_bound_graph(sparql, "application/sparql-results+json")
+        try:
+            obj = json.loads(text, object_pairs_hook=_bound_query_unique_object)
+            if (type(obj) is not dict or set(obj) != {"head", "boolean"}
+                    or type(obj["head"]) is not dict or type(obj["boolean"]) is not bool):
+                raise ValueError("invalid ASK result")
+            return obj["boolean"]
+        except (ValueError, TypeError, KeyError, RecursionError):
+            raise ServiceError(200, "response_format", "invalid bound graph ASK response") from None
+
+    def select_bound_graph_tsv(self, sparql: str) -> str:
+        """Return SELECT TSV for the single named graph chosen by a v4 credential.
+
+        Preserves escaped RDF terms, row multiplicity and unbound cells.
+        The result is the server's TSV, not JSON or a graph export.
+        """
+        text = self._query_bound_graph(sparql, "text/tab-separated-values")
+        if not text.endswith("\n") or "\r" in text or "\x00" in text:
+            raise ServiceError(200, "response_format", "invalid bound graph TSV response")
+        lines = text[:-1].split("\n")
+        columns = lines[0].split("\t") if lines[0] else []
+        if (any(not re.fullmatch(r"\?[^\s?]+", name) for name in columns)
+                or any((len(line.split("\t")) != len(columns) if columns else bool(line))
+                       for line in lines[1:])):
+            raise ServiceError(200, "response_format", "invalid bound graph TSV response")
+        return text
+
+    def _query_bound_graph(self, sparql: str, media: str) -> str:
+        if not isinstance(sparql, str):
+            raise TypeError("expected a SPARQL query string")
+        if not 1 <= len(sparql) <= _BOUND_QUERY_MAX_REQUEST_BYTES:
+            raise ValueError("bound graph query must be 1..65536 UTF-8 bytes")
+        try:
+            body = sparql.encode("utf-8")
+        except UnicodeError:
+            raise ValueError("expected valid UTF-8 SPARQL query") from None
+        if len(body) > _BOUND_QUERY_MAX_REQUEST_BYTES:
+            raise ValueError("bound graph query must be 1..65536 UTF-8 bytes")
+        origin = self._auth_origin
+        if origin is None or self.endpoint != origin + "/v1/sparql":
+            raise ValueError("bound graph query requires the original local API credential")
+        match = self._local_origin_match(origin)
+        if not match or match[1] != origin or int(match[2]) > 65535:
+            raise ValueError("bound graph query requires the original numeric loopback origin")
+        headers = {"Accept": media, "Content-Type": "application/sparql-query; charset=utf-8",
+                   "Content-Length": str(len(body)), "Connection": "close",
+                   "Authorization": "Bearer " + self._token}
+        # Same direct one-shot transport as bound writes: no caller URL,
+        # proxy discovery, redirect, negotiation, retry, or plaintext fallback.
+        connection = self._one_shot_connection(int(match[2]))
+        status = 0
+        try:
+            connection.request("POST", "/v1/query-graph", body=body, headers=headers)
+            with connection.getresponse() as response:
+                status, fields = response.status, response.headers
+                if fields.get_all("X-TripleBit-API-Version") != ["1"]:
+                    raise ServiceError(status, "version_mismatch", "expected TripleBit HTTP API v1")
+                if 300 <= status < 400:
+                    raise ServiceError(status, "redirect_refused", "bound graph query cannot follow redirects")
+                if status != 200 and not any(code == status for code, _ in _BOUND_QUERY_PROBLEMS):
+                    raise ServiceError(status, "http_status", f"unexpected HTTP status {status}")
+                lengths = fields.get_all("Content-Length") or []
+                expected = media + "; charset=utf-8" if status == 200 else "application/json"
+                cache = fields.get_all("Cache-Control")
+                if (fields.get_all("Location") or fields.get_all("Transfer-Encoding")
+                        or fields.get_all("Content-Encoding") or fields.get_all(_GRAPH_RESPONSE_VERSION)
+                        or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
+                        or fields.get_all("Content-Type") != [expected]
+                        or (cache != ["no-store"] and not (status == 503 and cache is None))):
+                    raise ServiceError(status, "response_format", "invalid bound graph query response")
+                length = int(lengths[0])
+                if length > (_BOUND_GRAPH_MAX_BYTES if status == 200 else 8192):
+                    raise ServiceError(status, "response_too_large", "bound graph query response exceeds its byte limit")
+                raw = response.read(length + 1)
+                if len(raw) != length:
+                    raise ServiceError(status, "response_format", "incomplete bound graph query response")
+                text = raw.decode("utf-8")
+                if status == 200:
+                    return text
+                try:
+                    problem = json.loads(text, object_pairs_hook=_bound_query_unique_object)
+                    if (type(problem) is not dict or set(problem) != {"code", "message"}
+                            or type(problem["code"]) is not str or type(problem["message"]) is not str):
+                        raise ValueError("invalid bound graph problem")
+                except (ValueError, TypeError, KeyError, RecursionError):
+                    raise ServiceError(status, "response_format", "invalid bound graph query problem") from None
+                code = problem["code"]
+                if cache is None and (status, code) != (503, "busy"):
+                    raise ServiceError(status, "response_format", "invalid bound graph query problem")
+                if (status, code) in _BOUND_QUERY_PROBLEMS:
+                    raise ServiceError(status, code, f"bound graph query failed: {code}")
+                raise ServiceError(status, "http_status", f"unexpected HTTP status {status}")
+        except TimeoutError:
+            raise ServiceError(status, "timeout", "bound graph query timed out") from None
+        except (UnicodeError, IncompleteRead):
+            raise ServiceError(status, "response_format", "incomplete or malformed bound graph query response") from None
+        except (OSError, HTTPException):
+            raise ServiceError(status, "transport", "bound graph query connection failed") from None
         finally:
             connection.close()
 

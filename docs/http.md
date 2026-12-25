@@ -807,8 +807,27 @@ This profile allows only the dedicated query route and existing anonymous
 liveness. It has no operator routes, general SPARQL or Graph Store access,
 shared tenancy or writes. If an audit log is enabled, it uses the same
 fields as version 2. Authorization does not mean the query returned results.
+The Python SDK can use the credential-bound profile over the original
+numeric loopback HTTP origin or explicitly verified HTTPS, with no graph
+argument, proxy, redirect, fallback, or automatic retry:
+
+```python
+from triplebit_http import Client
+
+reader = Client("http://127.0.0.1:7878", token=query_token)
+exists = reader.ask_bound_graph("ASK { ?s <urn:part> ?p }")
+tsv = reader.select_bound_graph_tsv("SELECT ?s ?p WHERE { ?s <urn:part> ?p }")
+# For a TLS listener use https://127.0.0.1:PORT, tls=True, ca_file=trusted_ca.
+```
+
+ASK returns a strict boolean; SELECT returns the exact UTF-8 SPARQL TSV
+with lexical RDF terms, row multiplicity and unbound cells preserved.
+Both enforce the documented 64 KiB request / 1 MiB result limits, refuse
+malformed responses and sanitize typed errors. General SDK query and
+graph/export routes remain forbidden for v4 tokens. See the
+[native-backed Python HTTP/HTTPS qualification](../tests/python_bound_graph_query.py).
 For Node.js 24, the [source-preview graph reader](../sdk/javascript/README.md#query-one-credential-bound-graph)
-can use this dedicated profile without changes to the service.
+can also use this dedicated profile.
 
 ### Graph-append-only credentials
 

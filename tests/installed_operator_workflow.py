@@ -378,6 +378,9 @@ def workflow(binary, launcher, root):
                 assert response.read() == b'?v\n"ready"@en\n'
             with scoped_query('ASK { <urn:start> <urn:p> ?o }') as response:
                 assert json.load(response)["boolean"] is False
+            bound = Client(url, token=token)
+            assert bound.select_bound_graph_tsv('SELECT ?v { ?s <urn:label> ?v }') == '?v\n"ready"@en\n'
+            assert bound.ask_bound_graph('ASK { <urn:start> <urn:p> ?o }') is False
             for query, route, status in (
                 ('SELECT ?s FROM <urn:empty> { ?s ?p ?o }', "/v1/query-graph", 400),
                 ('ASK { ?s ?p ?o }', "/v1/sparql", 403),
@@ -394,7 +397,8 @@ def workflow(binary, launcher, root):
             protected.wait(timeout=10)
     query_audit = query_log.read_text(encoding="ascii")
     assert [(r["version"], r["principal_id"], r["decision"]) for r in map(json.loads, query_audit.splitlines())] == [
-        (2, principal, "allow"), (2, principal, "allow"), (2, principal, "allow"), (2, principal, "deny")]
+        (2, principal, "allow"), (2, principal, "allow"), (2, principal, "allow"), (2, principal, "allow"),
+        (2, principal, "allow"), (2, principal, "deny")]
     assert all(fragment not in query_audit for fragment in ("urn:links", "urn:start", "SELECT", token))
     print("Installed bound-query credentials read one graph without granting other query routes")
 
