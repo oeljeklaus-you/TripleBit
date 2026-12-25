@@ -13,12 +13,17 @@
   requests keep their previous wire shape. Invalid or incomplete proofs
   fail without returning success; exceptionally large terms and other
   unsupported cases retain the documented limits or compatibility path.
+- Live catalog and archive identity parsing rejects structurally invalid IDs
+  even when their CRC is correct. Bounded Linux verification uses a small
+  deadline-watcher stack and classifies typed allocation refusals without
+  treating corruption or I/O errors as resource refusals.
 - Operators can inspect receipt headroom, WAL inventory, readiness and
   version-pinned maintenance information. Expanded receipt capacity and
   archived receipt recovery have explicit compatibility boundaries.
 - Opt-in recorded and guarded writes can retain a durable outcome receipt;
   read-only update previews do not publish changes. The authenticated
-  graph-bound recorded append route and Python client distinguish confirmed
+  graph-bound recorded append route and Python, Node.js and Java clients
+  distinguish confirmed
   rejection from an unknown outcome and allow recovery of the original
   receipt. Use the original request identity when recovering an ambiguous
   write; do not automatically replay an ordinary unrecorded update.
@@ -32,6 +37,11 @@
   measured read calls. These are exact-result, same-host measurements for
   a specific query shape. End-to-end HTTP tails were mixed; no general
   throughput improvement or competitor-wide ranking is claimed.
+- Resident compressed-index seeks use restart anchors and bounded within-block
+  decoding. In paired exact-result million-triple resident experiments,
+  multi-pattern p95 fell 18.1% and 35.7%; exact bound-pair p95 fell 12.4%
+  and 20.0%. All 128,000 timed results matched. Disk and p99 tails were
+  mixed, so these are workload-specific native resident improvements.
 - The managed SHACL 1.0 subset adds explicit messages, severities,
   deactivation, bounded direct class targets and nested property shapes.
   Validation and guarded rollback remain scoped, not complete SHACL,
@@ -41,7 +51,8 @@
 
 - The Java 17+ client adds typed operator, graph creation, preview,
   guarded write and receipt operations. Python adds recorded graph-bound
-  append and the new verification count. The Node.js/TypeScript SDK remains
+  append and the new verification count; Node.js also adds the fixed-credential
+  Turtle exporter with bounded, strict response handling. The Node.js/TypeScript SDK remains
   source-only; it is not part of the binary downloads or an npm publication.
 - Download the native **Linux x86-64** CLI archive, optional separate
   Linux resident-preview archive (off by default), Python wheel, Java
@@ -55,7 +66,9 @@
   and single-node, trusted-loopback deployment boundaries remain.
 
 中文：新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
-图三元组数；扩展了可选持久写入回执、写入预览及 SHACL 1.0 子集，优化了部分磁盘查询。
+图三元组数；拒绝损坏的目录标识并修复内存预算错误分类；Python、Node.js 与 Java
+均支持可靠绑定图追加，Node.js 新增固定凭证图导出。优化部分磁盘及驻留内存查询，扩展
+写入预览及 SHACL 1.0 子集。
 实测增益仅适用于指定工作负载。发布 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
 Python wheel、Java JAR/POM 以及 SHA256 校验文件；macOS 需源码编译，不提供 Windows 二进制。
 升级前保留经核验的原始备份，不保证新版本写入后的就地降级；仍面向单机可信本机部署。
