@@ -7935,6 +7935,64 @@ void archived_query_open_cancels_during_index_check() {
             "cancelled verification leaves the archive unchanged and queryable");
 }
 
+void static_verification_prefix_and_oversized_term() {
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "prefix-verify";
+    const std::string prefix = "https://example.test/" + std::string(6000, 'p') + "/";
+    const auto store = build("<" + prefix + "a> <urn:p> <" + prefix + "b> .\n<" +
+                             prefix + "c> <urn:p> \"" + std::string(12500, 'x') + "\" .\n");
+    DatasetStore::create(root, triplebit::Dataset(store));
+    std::filesystem::path base;
+    for (const auto& entry : std::filesystem::directory_iterator(root))
+        if (entry.path().extension() == ".tb") base = entry.path();
+    require(!base.empty(), "compressed prefix fixture has a snapshot");
+    const auto raw = read(base);
+    const auto field = [&](std::size_t offset, std::size_t bytes) {
+        std::uint64_t value = 0;
+        for (std::size_t i = 0; i < bytes; ++i)
+            value |= std::uint64_t{static_cast<unsigned char>(raw.at(offset + i))} << (8 * i);
+        return value;
+    };
+    require(raw.starts_with("TRIPLEBIT\x05") && field(46, 4) > 0,
+            "v5 fixture actually stores shared prefix records");
+    const auto version = DatasetStore::verify_versioned(root).version;
+    require(DatasetStore::verify_graph(root, "", version) == version,
+            "static verifier handles shared prefixes and terms spanning many pages");
+    const auto terms = field(raw.size() - 124 + 16, 8);
+    const auto nterms = field(raw.size() - 124 + 24, 8);
+    std::size_t prefixed = 0;
+    for (std::size_t i = 0; i < nterms; ++i) {
+        if (field(terms + i * 44 + 8, 8) > 4096) {
+            prefixed = terms + i * 44;
+            break;
+        }
+    }
+    require(prefixed != 0, "term descriptor contains large shared prefix");
+    auto damage = raw;
+    damage.at(prefixed + 8) ^= 1;
+    triplebit::detail::Checksum crc;
+    crc.update(damage.data() + prefixed, 40);
+    for (std::size_t i = 0; i < 4; ++i)
+        damage[prefixed + 40 + i] = static_cast<char>(crc.value() >> (8 * i));
+    write(base, damage);
+    require_error([&] { (void)DatasetStore::verify_graph(root, "", version); },
+                  "resigned wrong prefix extent fails verification");
+    write(base, raw);
+    require(DatasetStore::verify_versioned(root, version).version == version && read(base) == raw,
+            "prefix failure and retry preserve the checked generation");
+
+    // Long lexical values beyond this optimization's fixed lexical workspace
+    // retain the eager verifier rather than changing existing input support.
+    const auto big = temp.path / "oversized-verify";
+    const auto long_store = build("<urn:s> <urn:p> \"" + std::string(1024*1024 + 100, 'x') + "\" .\n");
+    DatasetStore::create(big, triplebit::Dataset(long_store));
+    const auto big_version = DatasetStore::verify_versioned(big).version;
+    require(DatasetStore::verify_graph(big, "", big_version) == big_version,
+            "oversized lexical value uses the exact compatibility path");
+    std::cout << "Static verification preserves long shared prefixes and oversized lexical compatibility\n";
+}
+
 void live_verification_cancels_during_index_check() {
     using triplebit::DatasetStore;
     using Stage = triplebit::detail::RecoveryStage;
@@ -9251,6 +9309,7 @@ int main(int argc, char** argv) {
         dataset_shacl_read_cancellation();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
+        static_verification_prefix_and_oversized_term();
         graph_analysis_yields_to_concurrent_publication();
         graph_analysis_yields_to_concurrent_publication(true);
         scoped_statistics_analysis_cancels_without_publication();

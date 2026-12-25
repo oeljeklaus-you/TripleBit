@@ -948,8 +948,15 @@ bin/triplebit dataset-verify data/managed --expect-version "$version" --timeout-
 bin/triplebit dataset-verify data/managed --graph '<urn:orders>' --expect-version "$version" --timeout-ms 30000
 ```
 
-Full verification loads one graph at a time, including its dictionary and
-indexes, and may use substantially more memory than its encoded file size.
+Full verification checks one graph at a time. For a checkpointed v5 managed
+graph without a live WAL, the verifier streams the sequential snapshot,
+checks every index record and checksum against it, and compares both Triple
+Matrix directions and every posting exactly using bounded sort/bitmap
+workspace. Wide predicates can spill to anonymous scratch files; insufficient
+scratch space fails the check. Legacy snapshots, active WAL and exceptionally
+large lexical values still use the eager compatibility path; backup and
+restore verification also retain their eager path. Those paths may use
+substantially more memory than the encoded file size. No data is modified.
 On Linux, a separate optional trailing `--address-space-mib N` limits the
 **whole CLI process's virtual address space** with `RLIMIT_AS`, not its RSS
 or query workspace. It never raises an inherited limit. It can be combined
