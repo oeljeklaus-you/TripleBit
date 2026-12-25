@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import selectors
 import signal
+import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -62,6 +63,78 @@ def read_receipt_with_busy_retry(call, pause=sleep, note=None):
         pause(1)
 
 
+def replay_confirmed_with_busy_retry(send, key, payload, acknowledged, observed, pause=sleep, note=None):
+    """Retry an already acknowledged, independently reobserved exact replay only.
+
+    Connection and writer admission both refuse before native dispatch.
+    Do not treat an arbitrary 503, a lost reply, or a changed payload as busy.
+    """
+    assert key in acknowledged and acknowledged[key] == payload, "expected the exact acknowledged payload"
+    assert observed.get("request_id") == key and observed.get("status") == "committed", "expected a committed receipt"
+    for attempt in range(4):
+        result = send(key, payload)
+        status, body, retry_after, api_version = result
+        if (status != 503 or not isinstance(body, dict) or set(body) != {"code", "message"}
+                or body["code"] != "busy" or body["message"] not in ("service queue is full", "write queue is full")
+                or retry_after != ("1",) or api_version != ("1",) or attempt == 3):
+            return result
+        if note is not None:
+            note(attempt + 1, result)
+        pause(1)
+
+
+def verify_confirmed_replay_retry_policy():
+    key, payload = "a" * 32, b"original"
+    acknowledged = {key: payload}
+    observed = {"request_id": key, "status": "committed"}
+    busy = (503, {"code": "busy", "message": "service queue is full"}, ("1",), ("1",))
+    writer_busy = (503, {"code": "busy", "message": "write queue is full"}, ("1",), ("1",))
+    success = (204, None, (), ("1",))
+    failures = (
+        (503, {"code": "engine_unavailable"}, ("1",), ("1",)),
+        (503, {**busy[1], "write_outcome": "unknown"}, ("1",), ("1",)),
+        (503, busy[1], (), ("1",)), (503, busy[1], ("1", "1"), ("1",)),
+        (503, busy[1], ("120",), ("1",)), (503, busy[1], ("1",), ("2",)),
+        (503, {"code": "busy", "message": "unexpected refusal"}, ("1",), ("1",)),
+        (409, {"code": "write_request_mismatch"}, (), ("1",)),
+        (504, {"code": "timeout"}, (), ("1",)),
+        (500, {"code": "engine_error"}, (), ("1",)),
+    )
+    def replay(responses):
+        replies, waits, sends = iter(responses), [], []
+        def send(actual_key, actual_payload):
+            sends.append((actual_key, actual_payload))
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        result = replay_confirmed_with_busy_retry(send, key, payload, acknowledged, observed, waits.append)
+        assert sends == [(key, payload)] * (1 + len(waits)), sends
+        return result, waits
+    assert replay((busy, writer_busy, success)) == (success, [1, 1])
+    assert replay((busy,) * 4) == (busy, [1, 1, 1])
+    for failure in failures:
+        assert replay((failure,)) == (failure, [])
+        assert replay((busy, failure)) == (failure, [1])
+    try:
+        replay((busy, ConnectionError("transport lost")))
+        raise AssertionError("transport loss was swallowed")
+    except ConnectionError:
+        pass
+    def unexpected_send(*_):
+        raise RuntimeError("unconfirmed or changed write attempted")
+    for k, p, known, receipt in (
+        (key, payload, {}, observed), (key, payload + b" ", acknowledged, observed),
+        (key, payload, acknowledged, {**observed, "status": "not_observed"}),
+        (key, payload, acknowledged, {**observed, "request_id": "b" * 32}),
+    ):
+        try:
+            replay_confirmed_with_busy_retry(unexpected_send, k, p, known, receipt)
+        except AssertionError:
+            continue
+        raise AssertionError("unconfirmed or changed write accepted")
+
+
 def verify_receipt_retry_policy():
     busy = (503, {"code": "busy", "message": "service queue is full"})
     committed = (200, {"status": "committed"})
@@ -103,7 +176,7 @@ def rehearse(binary, launcher, root, items, bounded):
     with os.fdopen(fd, "w") as fh:
         json.dump({"version": 1, "tokens": [{"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}, fh)
 
-    def call(port, method, path, data=None, key=None):
+    def call(port, method, path, data=None, key=None, *, tagged=False):
         headers = {"Authorization": f"Bearer {token}"}
         if key is not None:
             headers.update({"Content-Type": "application/sparql-update", "X-TripleBit-Write-ID": key})
@@ -112,7 +185,11 @@ def rehearse(binary, launcher, root, items, bounded):
             conn.request(method, path, body=data, headers=headers)
             reply = conn.getresponse()
             body = reply.read()
-            return reply.status, json.loads(body) if body else None
+            result = reply.status, json.loads(body) if body else None
+            if tagged:
+                return (*result, tuple(reply.headers.get_all("Retry-After") or ()),
+                        tuple(reply.headers.get_all("X-TripleBit-API-Version") or ()))
+            return result
         finally:
             conn.close()
 
@@ -130,7 +207,8 @@ def rehearse(binary, launcher, root, items, bounded):
                               + " . ".join(edits(8, batch) + [ledger_entry(batch)])
                               + " . } } WHERE {}")
                 payload, key = update.encode("ascii"), f"{batch:032x}"
-                assert call(port, "POST", "/v1/sparql", payload, key) == (204, None), batch
+                result = call(port, "POST", "/v1/sparql", payload, key)
+                assert result == (204, None), ("fresh write", round_id, batch, result)
                 receipts[key] = payload
             os.killpg(child.pid, signal.SIGKILL)
             assert child.wait(timeout=10) == -signal.SIGKILL
@@ -161,9 +239,16 @@ def rehearse(binary, launcher, root, items, bounded):
                 assert status == 200, (rid, status, receipt)
                 assert (receipt["status"], receipt["inserted"], receipt["deleted"]) == ("committed", 9, 8), receipt
                 assert receipt == listed[rid], (receipt, listed[rid])
-            assert call(port, "POST", "/v1/sparql", payload, key) == (204, None)
+            assert rid == key  # Last acknowledged request is independently reobserved above.
+            result = replay_confirmed_with_busy_retry(
+                lambda rid, original: call(port, "POST", "/v1/sparql", original, rid, tagged=True),
+                key, payload, receipts, receipt,
+                note=lambda attempt, reply: print(
+                    f"Confirmed replay {key} refused before dispatch; retry {attempt}: {reply}",
+                    file=sys.stderr, flush=True))
+            assert result == (204, None, (), ("1",)), ("confirmed replay", round_id, key, result)
             status, error = call(port, "POST", "/v1/sparql", payload + b" ", key)
-            assert status == 409 and error["code"] == "write_request_mismatch", error
+            assert status == 409 and error["code"] == "write_request_mismatch", (status, error)
             status, usage = read_receipt_with_busy_retry(
                 lambda: call(port, "GET", route),
                 note=lambda attempt: print(
@@ -171,6 +256,38 @@ def rehearse(binary, launcher, root, items, bounded):
             assert status == 200 and usage["used"] == batch and usage["version"] == version, usage
         assert inventory(binary, dataset) == version
         print(json.dumps({"crash_round": round_id, "acknowledged_batches": batch, "version": version, **proof}), flush=True)
+
+    # Exercise an actual admission refusal, not just fake response objects.
+    # A fresh installed listener with one worker, no queue and two control
+    # slots admits three incomplete, harmless GET headers. The exact, already
+    # confirmed replay must be refused before dispatch, then succeed unchanged.
+    head = (dataset / "HEAD").read_bytes()
+    refused = []
+    with service(launcher, binary, dataset, auth, bounded,
+                 extra_flags=("--workers", "1", "--queue-size", "0", "--request-header-timeout-ms", "5000")) as (_, port):
+        held = []
+        def release(delay):
+            while held:
+                held.pop().close()
+            sleep(delay)
+        try:
+            for _ in range(3):
+                connection = socket.create_connection(("127.0.0.1", port), timeout=3)
+                held.append(connection)
+                connection.sendall(b"GET /v1/live HTTP/1.1\r\n")
+            result = replay_confirmed_with_busy_retry(
+                lambda rid, original: call(port, "POST", "/v1/sparql", original, rid, tagged=True),
+                key, payload, receipts, receipt, pause=release,
+                note=lambda _, reply: refused.append(reply))
+            assert refused and refused[0] == (503, {"code": "busy", "message": "service queue is full"}, ("1",), ("1",)), refused
+            assert result == (204, None, (), ("1",)), ("saturated confirmed replay", result)
+        finally:
+            while held:
+                held.pop().close()
+    assert (dataset / "HEAD").read_bytes() == head and inventory(binary, dataset) == version
+    assert json.loads(native(binary, "dataset-write-receipt", dataset, key)) == listed[key]
+    assert exact_quads(binary, dataset, points + edits(8, batch) + [ledger_entry(i) for i in range(1, batch + 1)]) == proof
+    print("Confirmed replay survived a real pre-dispatch 503; exact catalog, receipt and RDF unchanged", flush=True)
 
 
 if __name__ == "__main__":
@@ -181,6 +298,7 @@ if __name__ == "__main__":
     parser.add_argument("--bounded", action="store_true", help="also enable bounded DATA writes")
     args = parser.parse_args()
     verify_receipt_retry_policy()
+    verify_confirmed_replay_retry_policy()
     if not 64 <= args.items <= 500000:
         parser.error("items must be 64..500000")
     with TemporaryDirectory(prefix="triplebit-installed-crash-") as directory:
