@@ -272,6 +272,8 @@ export class TripleBitReader {
   constructor(options?: ReaderOptions);
   select(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<SelectResult>;
   ask(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<boolean>;
+  /** Return a CONSTRUCT or DESCRIBE query's exact UTF-8 N-Triples graph. */
+  graph(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<string>;
   /** Estimated query plan as UTF-8 plain text; does not execute the query. */
   explain(sparql: string): Promise<string>;
   /** Return one graph as N-Triples, optionally at an exact catalog version. */

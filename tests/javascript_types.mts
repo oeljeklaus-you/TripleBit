@@ -113,6 +113,19 @@ await exporter.appendBoundGraph('');
 // @ts-expect-error Uncredentialed reader cannot export a bound graph.
 await db.exportBoundGraph();
 
+const constructed: string = await db.graph('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }',
+  {defaultGraphUris: ['urn:orders']}, {queryId:'materialize-view'});
+const described: string = await db.graph('DESCRIBE <urn:part>');
+void constructed; void described;
+// @ts-expect-error Query IDs must be strings.
+await db.graph('DESCRIBE <urn:part>',undefined,{queryId:42});
+// @ts-expect-error Explicit protocol dataset cannot omit selectors.
+await db.graph('DESCRIBE <urn:part>',{});
+// @ts-expect-error Bound graph reader is constrained to SELECT and ASK.
+await graphReader.graph('DESCRIBE <urn:part>');
+// @ts-expect-error Export-only credential cannot materialize a query.
+await exporter.graph('DESCRIBE <urn:part>');
+
 const queryPlan: string = await db.explain('SELECT * WHERE { ?s ?p ?o }');
 void queryPlan;
 // @ts-expect-error EXPLAIN does not take graph selectors or arbitrary options.

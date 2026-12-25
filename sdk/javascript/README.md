@@ -29,6 +29,29 @@ caps, respectively; use `timeoutMs` to set the total deadline. A server
 response rejected by the reader raises `TripleBitReadError` with a code and,
 when available, the HTTP status.
 
+## Materialize or describe a graph with a read query
+
+```js
+const rdf = await db.graph(
+  'CONSTRUCT { ?part <urn:supplier> ?factory } WHERE { ?part <urn:madeBy> ?factory }',
+  {defaultGraphUris: ['urn:orders']},
+  {queryId: 'supplier-view'}
+);
+console.log(rdf);
+const description = await db.graph('DESCRIBE <urn:part>');
+```
+
+`graph(sparql, dataset?, options?)` reads the query-produced N-Triples
+document, rather than copying an entire stored graph. The optional protocol
+dataset and query ID are the same as in SELECT and ASK; the selected graph
+IRIs are local names, not URLs to fetch. An operator may cancel an active
+identified graph read. Empty graph results are empty strings. A mismatch
+such as ASK passed to `graph()` is a typed `not_acceptable` response, not
+a fabricated RDF result. The normal 64 KiB query and 1 MiB response caps
+apply; malformed framing, UTF-8 and redirects are rejected, and environment
+proxies are bypassed. Uses
+one read-only SPARQL POST; no write or graph-copy side effect occurs.
+
 ## Create a new managed named graph
 
 The separate `TripleBitGraphWriter` supports the non-idempotent

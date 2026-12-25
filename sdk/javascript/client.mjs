@@ -105,7 +105,8 @@ function scopedForm(sparql, dataset) {
 }
 
 function query({port, timeoutMs, path, media, token, dataset, queryOptions}, sparql) {
-  if (typeof sparql !== 'string') throw new TypeError('Expected a SPARQL query string');
+  if (typeof sparql !== 'string' || (media === NTRIPLES && !sparql.isWellFormed()))
+    throw new TypeError('Expected a SPARQL query string');
   const size = Buffer.byteLength(sparql, 'utf8');
   if (size === 0 || size > QUERY_LIMIT) throw new RangeError('Query must be 1–65536 UTF-8 bytes');
 
@@ -120,6 +121,13 @@ function query({port, timeoutMs, path, media, token, dataset, queryOptions}, spa
     headers['X-TripleBit-Query-ID']=queryId;
   }
   if (token !== undefined) headers.Authorization = 'Bearer ' + token;
+  // Graph materialization uses the same read-only query/form builder as
+  // SELECT/ASK, but verifies the N-Triples document and the problem framing
+  // strictly. It never substitutes the whole-graph download route.
+  if (media === NTRIPLES) return requestFixedReadDocument({port, timeoutMs}, token, {
+    path, method: 'POST', mediaType: NTRIPLES, name: 'Graph query', problems: GRAPH_QUERY_PROBLEMS,
+    body: Buffer.from(body, 'utf8'), contentType: headers['Content-Type'], queryId,
+  });
   return requestRead({port, timeoutMs, path, media, headers, queryId}, body);
 }
 
@@ -1103,6 +1111,11 @@ export class TripleBitReader {
     return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset, queryOptions}, sparql));
   }
 
+  async graph(sparql, dataset, queryOptions) {
+    if (arguments.length > 3) throw new TypeError('Expected a query and optional dataset and query ID options');
+    return query({...this.#address, path: '/v1/sparql', media: NTRIPLES, dataset, queryOptions}, sparql);
+  }
+
   async explain(sparql) {
     if (arguments.length !== 1) throw new TypeError('Expected only the SPARQL query');
     return requestExplain(this.#address, undefined, sparql);
@@ -1439,6 +1452,17 @@ const EXPLAIN_PROBLEMS = new Map([
   [504, new Set(['timeout'])],
 ]);
 
+// These additional problems are emitted by the SPARQL protocol and the
+// managed native query path, not by EXPLAIN. Unknown status/code pairs never
+// leak a peer-controlled message or masquerade as a structured cancellation.
+const GRAPH_QUERY_PROBLEMS = new Map(EXPLAIN_PROBLEMS);
+GRAPH_QUERY_PROBLEMS.set(400, new Set([
+  ...EXPLAIN_PROBLEMS.get(400), 'dataset_parameters', 'unsupported_dataset',
+  'unregistered_dataset_graph', 'query_id', 'query_form',
+]));
+GRAPH_QUERY_PROBLEMS.set(406, new Set(['not_acceptable']));
+GRAPH_QUERY_PROBLEMS.set(409, new Set(['query_cancelled', 'duplicate_query', 'stale_dataset']));
+
 function requestExplain(address, token, sparql) {
   if (typeof sparql !== 'string' || !sparql.isWellFormed()) throw new TypeError('Expected valid UTF-8 SPARQL query');
   const size = Buffer.byteLength(sparql, 'utf8');
@@ -1449,7 +1473,8 @@ function requestExplain(address, token, sparql) {
   });
 }
 
-function requestFixedReadDocument({port, timeoutMs}, token, {path, method, mediaType, name, problems, body, nonempty = false}) {
+function requestFixedReadDocument({port, timeoutMs}, token, {path, method, mediaType, name, problems,
+                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
@@ -1469,9 +1494,10 @@ function requestFixedReadDocument({port, timeoutMs}, token, {path, method, media
     const headers = {Accept: mediaType, Connection: 'close', 'Cache-Control': 'no-cache'};
     if (token !== undefined) headers.Authorization = 'Bearer ' + token;
     if (body !== undefined) {
-      headers['Content-Type'] = QUERY_MEDIA;
+      headers['Content-Type'] = contentType;
       headers['Content-Length'] = body.length;
     }
+    if (queryId !== undefined) headers['X-TripleBit-Query-ID'] = queryId;
     const req = request({hostname: '127.0.0.1', port, path, method, agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
