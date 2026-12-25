@@ -385,12 +385,15 @@ try {
 }
 ```
 
-The SDK makes one POST call and does not automatically retry it. Leave the JVM's
-non-idempotent method retries disabled (the default). Interruption still throws `InterruptedException`; it can occur after commit. Check the
-original ID from an appropriate non-interrupted context. Do not use a new ID to
+The current source SDK uses one direct numeric-loopback socket for each
+recorded update and does not retry it, even when JVM-wide non-idempotent
+method retries are enabled. Interruption still throws `InterruptedException`;
+it can occur after commit. Check the original ID from an appropriate non-interrupted context. Do not use a new ID to
 retry an uncertain write. An explicit replay with identical data and the same ID
 does not commit twice; a changed payload returns `write_request_mismatch`.
-Receipt slots are finite and never silently evicted.
+Receipt slots are finite and never silently evicted. A generic conflict
+without explicit precommit proof is not a confirmed refusal; inspect the
+original request ID before deciding whether to replay.
 
 For restore-safe retry, read the original catalog version before your
 first attempt, then persist it with the ID and exact update. Use
@@ -409,8 +412,8 @@ receipt can be replayed even if the catalog has advanced. A verified
 `409/stale_write_catalog` rejects a fresh attempt against a different
 catalog; it does not establish whether that ID committed before a restore.
 Do not refresh the version or use a new ID just because a prior receipt
-is absent. This helper uses the same local-only transport, one POST and
-typed error handling; it does not change the server's persisted fence
+is absent. This helper uses the same one-shot local-only transport and typed
+error handling; it does not change the server's persisted fence
 policy or add automatic retries.
 
 
@@ -438,8 +441,8 @@ try {
 ```
 
 The sealed result distinguishes committed receipts from SHACL rejections;
-counts are exact `BigInteger` values. Unlike the ordinary recorded
-`HttpClient` method, this guarded method uses one direct numeric-loopback
+counts are exact `BigInteger` values. Like the ordinary source recorded
+write helper, this guarded method uses one direct numeric-loopback
 socket and one POST, bypassing JVM proxy/redirect/retry properties. An
 interruption after dispatch, malformed reply, timeout or unverified
 failure is an unknown outcome, not a confirmed rejected write. A

@@ -150,7 +150,7 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
     release = Event()
 
     def run_fixture(direct, other):
-        subprocess.run(["java", "-cp", classpath,
+        subprocess.run(["java", "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", classpath,
                         str(sdk / "src/test/fixtures/InstalledWriteReceipts.java"), direct, other],
                        env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
                             "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=45)
@@ -211,7 +211,13 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
                     conn.close()
                 if key == "a" * 32:
                     release.wait(12)
-                # Upstream has committed; send no response headers to the Java client.
+                # Upstream committed. An illicit hidden retry would receive an ACK
+                # here, whereas one call must surface the initial lost response.
+                if counts[key] > 1:
+                    self.send_response(204)
+                    self.send_header("X-TripleBit-API-Version", "1")
+                    self.end_headers()
+                    return
                 self.connection.shutdown(socket.SHUT_RDWR)
 
         with ThreadingHTTPServer(("127.0.0.1", 0), LosingReply) as proxy:
@@ -299,7 +305,8 @@ def fenced_recorded_writes(binary, work, classpath, sdk, policy, tokens):
     profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
                    auth_policy=policy, timeout_ms=5000)
     def run_fixture(url, mode, proxy=None):
-        args = ["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledFencedWrite.java"),
+        args = ["java", "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", classpath,
+                str(sdk / "src/test/fixtures/InstalledFencedWrite.java"),
                 url, mode, original]
         if proxy is not None:
             args.append(proxy)
@@ -329,6 +336,11 @@ def fenced_recorded_writes(binary, work, classpath, sdk, policy, tokens):
                         assert response.status == 204 and not response.read()
                 finally:
                     conn.close()
+                if len(seen) > 1:
+                    self.send_response(204)
+                    self.send_header("X-TripleBit-API-Version", "1")
+                    self.end_headers()
+                    return
                 self.connection.shutdown(socket.SHUT_RDWR)
         with ThreadingHTTPServer(("127.0.0.1", 0), LosingFencedReply) as proxy:
             thread = Thread(target=proxy.serve_forever, daemon=True)

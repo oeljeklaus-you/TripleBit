@@ -29,7 +29,6 @@ public final class TripleBitClient {
     private static final int GRAPH_EXPORT_MAX_BYTES = 1024 * 1024;
     private static final int GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024;
     private static final String GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version";
-    private static final String WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version";
     private static final String GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
@@ -374,37 +373,18 @@ public final class TripleBitClient {
     private void sendRecordedUpdate(String sparql, String requestId, String expectedVersion)
             throws IOException, InterruptedException {
         validateReceiptTarget(requestId);
-        byte[] payload = Objects.requireNonNull(sparql, "sparql").getBytes(StandardCharsets.UTF_8);
+        if (sparql == null || sparql.length() > 1024 * 1024 ||
+                !StandardCharsets.UTF_8.newEncoder().canEncode(sparql)) {
+            throw new IllegalArgumentException("Recorded update must contain valid UTF-8");
+        }
+        byte[] payload = sparql.getBytes(StandardCharsets.UTF_8);
         if (payload.length == 0 || payload.length > 1024 * 1024) {
             throw new IllegalArgumentException("Recorded update must contain 1 to 1048576 UTF-8 bytes");
         }
-        var builder = request(expectedVersion == null ? "sparql" : "recorded-sparql")
-                .header("Content-Type", "application/sparql-update")
-                .header("X-TripleBit-Write-ID", requestId);
-        if (expectedVersion != null) builder.header(WRITE_EXPECT_VERSION, expectedVersion);
-        var req = builder.POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
-        try {
-            receiptBody(req, 204);
-        } catch (ServiceException error) {
-            int status = error.status();
-            String code = error.code();
-            if (status == 409 && "conflict".equals(code) && error.confirmedPrecommitConflict()) {
-                throw new RecordedWriteConflictException(requestId, error.getMessage());
-            }
-            if ((expectedVersion != null && status == 409 && "stale_write_catalog".equals(code)
-                        && !error.confirmedPrecommitRefusal())
-                    || "http_error".equals(code) || "redirect_refused".equals(code)
-                    || "response_format".equals(code) || "response_too_large".equals(code)
-                    || (status >= 500 && !(status == 503 && "busy".equals(code))
-                        && !(status == 504 && "write_admission_timeout".equals(code))
-                        && !(status == 507 && "write_receipt_capacity".equals(code))
-                        && !error.confirmedPrecommitRefusal())) {
-                throw new WriteOutcomeUnknownException(requestId, error);
-            }
-            throw error;
-        } catch (IOException error) {
-            throw new WriteOutcomeUnknownException(requestId, error);
-        }
+        // Use the same one-shot numeric-loopback socket as other recorded
+        // writers, not the JVM's configurable HttpClient POST retry policy.
+        GraphCreationTransport.recordedUpdate(base.getPort(), timeout, token, payload,
+                requestId, expectedVersion);
     }
 
     /**

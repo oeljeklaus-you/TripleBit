@@ -65,6 +65,14 @@ final class GraphCreationTransport {
             "413:request_too_large", "415:content_type", "503:busy", "503:storage_probe_unavailable",
             "504:timeout", "504:write_admission_timeout", "507:storage_reserve", "507:receipt_capacity");
 
+    private static final Set<String> RECORDED_UPDATE_REJECTIONS = Set.of(
+            "400:invalid_sparql", "400:encoding", "400:truncated", "400:write_receipts_disabled",
+            "400:write_request_id", "400:fenced_write_target", "400:write_catalog_version",
+            "400:unsupported_dataset", "401:unauthenticated", "403:forbidden", "403:read_only",
+            "403:host", "403:origin", "404:not_found", "411:length_required", "413:request_too_large",
+            "415:content_type", "422:memory_budget", "503:busy", "504:write_admission_timeout",
+            "507:write_receipt_capacity", "409:write_request_mismatch");
+
     private static final Set<String> GUARDED_REJECTIONS = Set.of(
             "400:write_request_id","400:write_catalog_version","400:guarded_write_target",
             "400:guarded_write_parameters","400:shacl_parameters","400:encoding",
@@ -75,9 +83,11 @@ final class GraphCreationTransport {
     private record Guard(String id, String version, String dataGraph, String shapesGraph) {}
     private enum Mode {
         CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql"),
-        RECORDED_APPEND("/v1/recorded-append-graph");
+        RECORDED_APPEND("/v1/recorded-append-graph"), RECORDED_UPDATE("/v1/sparql"),
+        FENCED_UPDATE("/v1/recorded-sparql");
         final String path;
         Mode(String path) { this.path = path; }
+        boolean recordedUpdate() { return this == RECORDED_UPDATE || this == FENCED_UPDATE; }
         IOException unknown(int status, String cause, Guard guard) {
             return switch (this) {
                 case CREATE -> new GraphCreationOutcomeUnknownException(status, cause);
@@ -86,6 +96,8 @@ final class GraphCreationTransport {
                         guard.id(), guard.version(), status, cause);
                 case GUARDED -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Guarded recorded write outcome unknown"));
+                case RECORDED_UPDATE, FENCED_UPDATE -> new WriteOutcomeUnknownException(guard.id(),
+                        new ServiceException(status, cause, "Recorded write outcome unknown"));
             };
         }
     }
@@ -167,6 +179,13 @@ final class GraphCreationTransport {
                 new Guard(requestId, version, null, null)).recorded();
     }
 
+    static void recordedUpdate(int port, Duration timeout, String token, byte[] body, String id,
+                               String version) throws IOException, InterruptedException {
+        exchange(port, timeout, token, "application/sparql-update", body,
+                version == null ? Mode.RECORDED_UPDATE : Mode.FENCED_UPDATE,
+                new Guard(id, version, null, null));
+    }
+
     static GuardedWriteResult guarded(int port, Duration timeout, String token, byte[] body, String id,
                                      String version, String dataGraph, String shapesGraph)
             throws IOException, InterruptedException {
@@ -198,8 +217,11 @@ final class GraphCreationTransport {
                     path += "?data=" + URLEncoder.encode(guard.dataGraph(), StandardCharsets.UTF_8)
                             + "&shapes=" + URLEncoder.encode(guard.shapesGraph(), StandardCharsets.UTF_8);
                 }
-                guardedHeaders = "X-TripleBit-Write-ID: " + guard.id() + "\r\nX-TripleBit-Write-Expect-Version: "
-                        + guard.version() + "\r\nAccept: application/json\r\n";
+                guardedHeaders = "X-TripleBit-Write-ID: " + guard.id() + "\r\n";
+                if (guard.version() != null) {
+                    guardedHeaders += "X-TripleBit-Write-Expect-Version: " + guard.version() + "\r\n";
+                }
+                guardedHeaders += "Accept: application/json\r\n";
             }
             String headers = "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
                     + "\r\nContent-Type: " + media + "\r\nContent-Length: " + body.length
@@ -212,8 +234,13 @@ final class GraphCreationTransport {
             throw known;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            // Ordinary recorded writes have always exposed InterruptedException.
+            // Its caller must still inspect the original ID before replay.
+            if (mode.recordedUpdate()) throw interrupted;
             throw mode.unknown(exchange == null ? 0 : exchange.status, "interrupted", guard);
         } catch (IOException failed) {
+            if (mode.recordedUpdate() && Thread.currentThread().isInterrupted())
+                throw new InterruptedException("Recorded write interrupted; inspect the original ID");
             throw mode.unknown(exchange == null ? 0 : exchange.status,
                     exchange != null && exchange.expired() ? "timeout" : "transport_error", guard);
         }
@@ -339,6 +366,13 @@ final class GraphCreationTransport {
                 // Content-Length frames the response. Never use this socket again.
                 return new Reply(location, null, null, null);
             }
+            if (mode.recordedUpdate() && status == 204) {
+                // HTTP 204 is bodyless; the service may omit Content-Length.
+                if (headers.containsKey("location") ||
+                        (headers.containsKey("content-length") && !"0".equals(length)) ||
+                        input.hasRemaining()) throw unknown("response_format");
+                return new Reply(null, null, null, null);
+            }
             if (status < 400 && !((mode == Mode.APPEND || mode == Mode.GUARDED || mode == Mode.RECORDED_APPEND) && status == 200)) throw unknown("unexpected_status");
             String media = only(headers, "content-type");
             if (headers.containsKey("location") || length == null || !length.matches("[0-9]{1,10}")
@@ -400,6 +434,23 @@ final class GraphCreationTransport {
                 outcome = result == null || result.isNull() ? null : result.textValue();
             } catch (IOException | RuntimeException invalid) {
                 throw unknown("response_format");
+            }
+            if (mode.recordedUpdate()) {
+                String key = status + ":" + code;
+                boolean proved = "not_committed".equals(outcome);
+                if (status == 409 && "conflict".equals(code) && proved)
+                    throw new RecordedWriteConflictException(guard.id(), "Recorded write attempt rejected by the service");
+                if (RECORDED_UPDATE_REJECTIONS.contains(key) && (outcome == null || proved)
+                        || proved && (status == 409 && Set.of("stale_write_catalog", "fenced_receipts_required").contains(code)
+                        || status == 507 && "storage_reserve".equals(code)
+                        || status == 503 && "storage_probe_unavailable".equals(code))) {
+                    throw new ServiceException(status, code, "Recorded write attempt rejected by the service", proved);
+                }
+                // Preserve the legacy generic (unconfirmed) conflict signal.
+                // It never becomes a RecordedWriteConflictException without proof.
+                if (status == 409 && "conflict".equals(code) && outcome == null)
+                    throw new ServiceException(status, code, "Unconfirmed recorded write conflict");
+                throw unknown(status >= 500 ? "server_error" : "unconfirmed_rejection");
             }
             if (mode == Mode.GUARDED) {
                 if (GUARDED_REJECTIONS.contains(status + ":" + code)
