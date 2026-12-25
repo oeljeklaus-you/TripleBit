@@ -83,6 +83,14 @@ def main():
                     target = sum((n + 63) // 64 for n in sizes) if mode == "disk" else (args.rows + 63) // 64
                     if args.expression and kernel == "batched" and f"integer_expression_rows={args.rows} " not in profile.replace("\n", " "):
                         raise AssertionError(profile)
+                    # The eager metadata index reads exact existing counts
+                    # without decoding triple batches. Keep the original
+                    # expectation for all other aggregate and disk paths.
+                    metadata = "operator=eager-index-count" in profile
+                    if metadata:
+                        if mode != "eager" or args.grouped or args.numeric or args.terms:
+                            raise AssertionError(profile)
+                        target = 0
                     if batches != (target if kernel == "batched" else 0):
                         raise AssertionError(profile)
                     times.append(ns)

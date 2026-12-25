@@ -1,0 +1,856 @@
+{
+  "provenance": {
+    "scope": "Warm native eager SELECT only; one worker; fixture construction excluded from query timing and included in peak process RSS.",
+    "baseline_source": "576cef6b1d060fb585fc1ff80b8dcf764ba14e8f",
+    "candidate_source": "a3823c4714c8660ec1153e05397aa2ecccbca4dc",
+    "engine_change": "ff45f0cdd125f776861bce1ceb123d80ca0a6231",
+    "native_regression_test_only_fix": "32a21fd43cc2f22ae8206f98e199d814c79f5c06",
+    "benchmark_source_sha256": "e1d4f52c7449a283e7b52d0375bff8d9df31ae715d21878ac494b217e30ffb95",
+    "baseline_binary_sha256": "ecbbfaf4457d1b61f398faa1c6d792930f4c450d865b108920b2a6aa30bf9f9d",
+    "candidate_binary_sha256": "19377be70c52c13a8d4cad7c98a2d87e0d3bfacc260b1aa38e76f746cb9007f1",
+    "host": "Linux 6.18.64 x86_64",
+    "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "build_flags": "-O2 -std=c++20 -Wall -Wextra -Wpedantic, pthread, OpenSSL and PCRE2",
+    "date_utc": "2026-12-25",
+    "method": "Each process builds identical synthetic fixture; qualify all seven exact ordered results independently before timing, then 3 warmups and 80 measured SELECTs per case. ABBA (baseline candidate candidate baseline), CPU affinity [0], median of each version's two nearest-rank per-run p50/p95 values; not pooled. wait4 ru_maxrss is KiB and includes fixture construction. All accepted run exits 0.",
+    "native_regression_exit": 0,
+    "control": "Repeated-variable COUNT uses identical ID-scan fallback. Latency varies; not a claim of control acceleration or a universal no-regression guarantee.",
+    "rejected_evidence": "Initial test rejected malformed trailing VALUES alias; fixed test fixture only (32a21fd). Initial ABBA aborted during baseline due to benchmark oracle sorting rendered IRI brackets instead of IRI contents; harness-only fix and preflight added. No rejected timings included."
+  },
+  "datasets": [
+    {
+      "triples": 262144,
+      "run_order": "ABBA",
+      "run_count": 4,
+      "repetitions_per_case_per_run": 80,
+      "runs": [
+        {
+          "lane": "baseline",
+          "index": 1,
+          "size": 262144,
+          "repetitions": 80,
+          "max_rss_kib": 92972,
+          "elapsed_seconds": 22.249540407996392,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "7733917",
+              "p95_ns": "29924976",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            },
+            {
+              "query": "predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "104095",
+              "p95_ns": "285105",
+              "metadata_count": "0",
+              "decoded_rows": "8192"
+            },
+            {
+              "query": "subject",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "73110996",
+              "p95_ns": "249296701",
+              "metadata_count": "0",
+              "decoded_rows": "131072"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "661702",
+              "p95_ns": "1588942",
+              "metadata_count": "0",
+              "decoded_rows": "4096"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "4114724",
+              "p95_ns": "6879233",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "101984714",
+              "p95_ns": "263309455",
+              "metadata_count": "0",
+              "decoded_rows": "131072"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "6389661",
+              "p95_ns": "10721670",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        },
+        {
+          "lane": "candidate",
+          "index": 2,
+          "size": 262144,
+          "repetitions": 80,
+          "max_rss_kib": 93060,
+          "elapsed_seconds": 2.087389144995541,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1172",
+              "p95_ns": "2896",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1243",
+              "p95_ns": "2745",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1202",
+              "p95_ns": "1223",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1233",
+              "p95_ns": "1633",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "42259",
+              "p95_ns": "226725",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "43482",
+              "p95_ns": "518884",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "5490435",
+              "p95_ns": "10794303",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        },
+        {
+          "lane": "candidate",
+          "index": 3,
+          "size": 262144,
+          "repetitions": 80,
+          "max_rss_kib": 93084,
+          "elapsed_seconds": 1.776066124002682,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1142",
+              "p95_ns": "1212",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1182",
+              "p95_ns": "1213",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1182",
+              "p95_ns": "1212",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "1222",
+              "p95_ns": "4047",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "43171",
+              "p95_ns": "1517288",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "41568",
+              "p95_ns": "198563",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "5506105",
+              "p95_ns": "20337420",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        },
+        {
+          "lane": "baseline",
+          "index": 4,
+          "size": 262144,
+          "repetitions": 80,
+          "max_rss_kib": 92952,
+          "elapsed_seconds": 25.30844380200142,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "6476006",
+              "p95_ns": "19444585",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            },
+            {
+              "query": "predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "140534",
+              "p95_ns": "1186467",
+              "metadata_count": "0",
+              "decoded_rows": "8192"
+            },
+            {
+              "query": "subject",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "101029382",
+              "p95_ns": "192703915",
+              "metadata_count": "0",
+              "decoded_rows": "131072"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "546025",
+              "p95_ns": "3018434",
+              "metadata_count": "0",
+              "decoded_rows": "4096"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "5995994",
+              "p95_ns": "9630395",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "121919541",
+              "p95_ns": "226449583",
+              "metadata_count": "0",
+              "decoded_rows": "131072"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "262144",
+              "repetitions": "80",
+              "p50_ns": "8208495",
+              "p95_ns": "45229105",
+              "metadata_count": "0",
+              "decoded_rows": "262144"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        }
+      ],
+      "median_of_run_quantiles": [
+        {
+          "query": "global",
+          "baseline": {
+            "p50_ns": 7104961.5,
+            "p95_ns": 24684780.5,
+            "decoded_rows": 262144.0
+          },
+          "candidate": {
+            "p50_ns": 1157.0,
+            "p95_ns": 2054.0,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "predicate",
+          "baseline": {
+            "p50_ns": 122314.5,
+            "p95_ns": 735786.0,
+            "decoded_rows": 8192.0
+          },
+          "candidate": {
+            "p50_ns": 1212.5,
+            "p95_ns": 1979.0,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "subject",
+          "baseline": {
+            "p50_ns": 87070189.0,
+            "p95_ns": 221000308.0,
+            "decoded_rows": 131072.0
+          },
+          "candidate": {
+            "p50_ns": 1192.0,
+            "p95_ns": 1217.5,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "object-predicate",
+          "baseline": {
+            "p50_ns": 603863.5,
+            "p95_ns": 2303688.0,
+            "decoded_rows": 4096.0
+          },
+          "candidate": {
+            "p50_ns": 1227.5,
+            "p95_ns": 2840.0,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "predicate-group",
+          "baseline": {
+            "p50_ns": 5055359.0,
+            "p95_ns": 8254814.0,
+            "decoded_rows": 262144.0
+          },
+          "candidate": {
+            "p50_ns": 42715.0,
+            "p95_ns": 872006.5,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "subject-predicate-group",
+          "baseline": {
+            "p50_ns": 111952127.5,
+            "p95_ns": 244879519.0,
+            "decoded_rows": 131072.0
+          },
+          "candidate": {
+            "p50_ns": 42525.0,
+            "p95_ns": 358723.5,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "repeated-control",
+          "baseline": {
+            "p50_ns": 7299078.0,
+            "p95_ns": 27975387.5,
+            "decoded_rows": 262144.0
+          },
+          "candidate": {
+            "p50_ns": 5498270.0,
+            "p95_ns": 15565861.5,
+            "decoded_rows": 262144.0
+          }
+        }
+      ],
+      "max_rss_kib": {
+        "baseline": 92972,
+        "candidate": 93084
+      }
+    },
+    {
+      "triples": 1048576,
+      "run_order": "ABBA",
+      "run_count": 4,
+      "repetitions_per_case_per_run": 80,
+      "runs": [
+        {
+          "lane": "baseline",
+          "index": 1,
+          "size": 1048576,
+          "repetitions": 80,
+          "max_rss_kib": 361400,
+          "elapsed_seconds": 73.43946226599655,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "18795845",
+              "p95_ns": "25720911",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            },
+            {
+              "query": "predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "518874",
+              "p95_ns": "969129",
+              "metadata_count": "0",
+              "decoded_rows": "32768"
+            },
+            {
+              "query": "subject",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "273326302",
+              "p95_ns": "423009389",
+              "metadata_count": "0",
+              "decoded_rows": "524288"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "3101301",
+              "p95_ns": "7021257",
+              "metadata_count": "0",
+              "decoded_rows": "16384"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "18053893",
+              "p95_ns": "31816801",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "419641587",
+              "p95_ns": "590392712",
+              "metadata_count": "0",
+              "decoded_rows": "524288"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "19990178",
+              "p95_ns": "29488017",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        },
+        {
+          "lane": "candidate",
+          "index": 2,
+          "size": 1048576,
+          "repetitions": 80,
+          "max_rss_kib": 361408,
+          "elapsed_seconds": 6.923398259998066,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1172",
+              "p95_ns": "1262",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1212",
+              "p95_ns": "1243",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1202",
+              "p95_ns": "1232",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1253",
+              "p95_ns": "1272",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "43241",
+              "p95_ns": "72426",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "43001",
+              "p95_ns": "72355",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "22280123",
+              "p95_ns": "33492303",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        },
+        {
+          "lane": "candidate",
+          "index": 3,
+          "size": 1048576,
+          "repetitions": 80,
+          "max_rss_kib": 361352,
+          "elapsed_seconds": 7.379122471000301,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1142",
+              "p95_ns": "1352",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1193",
+              "p95_ns": "5260",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1182",
+              "p95_ns": "1203",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "1232",
+              "p95_ns": "1252",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "43000",
+              "p95_ns": "126668",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "42620",
+              "p95_ns": "182252",
+              "metadata_count": "1",
+              "decoded_rows": "0"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "19679585",
+              "p95_ns": "36854763",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        },
+        {
+          "lane": "baseline",
+          "index": 4,
+          "size": 1048576,
+          "repetitions": 80,
+          "max_rss_kib": 361404,
+          "elapsed_seconds": 79.4067438380007,
+          "affinity": [
+            0
+          ],
+          "queries": [
+            {
+              "query": "global",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "21549792",
+              "p95_ns": "40755632",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            },
+            {
+              "query": "predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "447841",
+              "p95_ns": "877927",
+              "metadata_count": "0",
+              "decoded_rows": "32768"
+            },
+            {
+              "query": "subject",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "250805724",
+              "p95_ns": "417492062",
+              "metadata_count": "0",
+              "decoded_rows": "524288"
+            },
+            {
+              "query": "object-predicate",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "3053138",
+              "p95_ns": "6090862",
+              "metadata_count": "0",
+              "decoded_rows": "16384"
+            },
+            {
+              "query": "predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "19145180",
+              "p95_ns": "30348370",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            },
+            {
+              "query": "subject-predicate-group",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "496957823",
+              "p95_ns": "758325250",
+              "metadata_count": "0",
+              "decoded_rows": "524288"
+            },
+            {
+              "query": "repeated-control",
+              "rows": "1048576",
+              "repetitions": "80",
+              "p50_ns": "31982590",
+              "p95_ns": "65486720",
+              "metadata_count": "0",
+              "decoded_rows": "1048576"
+            }
+          ],
+          "preflight": "All 7 ordered preflight results match analytic expectations",
+          "timed_results_exact": true
+        }
+      ],
+      "median_of_run_quantiles": [
+        {
+          "query": "global",
+          "baseline": {
+            "p50_ns": 20172818.5,
+            "p95_ns": 33238271.5,
+            "decoded_rows": 1048576.0
+          },
+          "candidate": {
+            "p50_ns": 1157.0,
+            "p95_ns": 1307.0,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "predicate",
+          "baseline": {
+            "p50_ns": 483357.5,
+            "p95_ns": 923528.0,
+            "decoded_rows": 32768.0
+          },
+          "candidate": {
+            "p50_ns": 1202.5,
+            "p95_ns": 3251.5,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "subject",
+          "baseline": {
+            "p50_ns": 262066013.0,
+            "p95_ns": 420250725.5,
+            "decoded_rows": 524288.0
+          },
+          "candidate": {
+            "p50_ns": 1192.0,
+            "p95_ns": 1217.5,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "object-predicate",
+          "baseline": {
+            "p50_ns": 3077219.5,
+            "p95_ns": 6556059.5,
+            "decoded_rows": 16384.0
+          },
+          "candidate": {
+            "p50_ns": 1242.5,
+            "p95_ns": 1262.0,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "predicate-group",
+          "baseline": {
+            "p50_ns": 18599536.5,
+            "p95_ns": 31082585.5,
+            "decoded_rows": 1048576.0
+          },
+          "candidate": {
+            "p50_ns": 43120.5,
+            "p95_ns": 99547.0,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "subject-predicate-group",
+          "baseline": {
+            "p50_ns": 458299705.0,
+            "p95_ns": 674358981.0,
+            "decoded_rows": 524288.0
+          },
+          "candidate": {
+            "p50_ns": 42810.5,
+            "p95_ns": 127303.5,
+            "decoded_rows": 0.0
+          }
+        },
+        {
+          "query": "repeated-control",
+          "baseline": {
+            "p50_ns": 25986384.0,
+            "p95_ns": 47487368.5,
+            "decoded_rows": 1048576.0
+          },
+          "candidate": {
+            "p50_ns": 20979854.0,
+            "p95_ns": 35173533.0,
+            "decoded_rows": 1048576.0
+          }
+        }
+      ],
+      "max_rss_kib": {
+        "baseline": 361404,
+        "candidate": 361408
+      }
+    }
+  ]
+}

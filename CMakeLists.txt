@@ -311,3 +311,7 @@ target_link_libraries(triplebit_vector_bench PRIVATE triplebit_core)
 
 add_executable(triplebit_retrieval_bench EXCLUDE_FROM_ALL tests/benchmark_retrieval.cpp)
 target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
+
+# Opt-in warm eager count benchmark; not part of release or correctness gates.
+add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
+target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)

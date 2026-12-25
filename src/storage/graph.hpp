@@ -74,6 +74,12 @@ public:
     std::uint64_t estimate(Id subject, Id predicate, Id object,
                            std::optional<std::uint64_t> base_predicate_rows,
                            DegreeCache* degrees) const;
+    // Exact only for immutable eager graphs and at most one fixed endpoint.
+    // This is never an approximate disk/WAL planner estimate.
+    std::uint64_t eager_count(Id subject, Id predicate, Id object) const;
+    std::size_t eager_predicate_count_bound(Id subject, Id object) const;
+    std::vector<std::pair<Id, std::uint64_t>> eager_predicate_counts(
+        Id subject, Id object, std::size_t max_groups, std::stop_token stop) const;
     std::uint64_t disk_base_predicate_rows(Id predicate) const;
     struct EndpointStats {
         Id distinct = 0;

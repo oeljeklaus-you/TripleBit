@@ -28,63 +28,98 @@ std::optional<CountScan> plan_count_scan(const Graph& graph, const Query::Group&
         root.steps.size() != 1) return {};
     const auto& step = root.steps.front();
     const auto& [s, p, o] = step.pattern;
-    if (step.kind != Query::Step::Kind::Triple || step.has_path() || !s.variable || !o.variable) return {};
+    if (step.kind != Query::Step::Kind::Triple || step.has_path()) return {};
     CountScan plan;
-    if (!p.variable) {
-        plan.predicate = graph.lookup(p.text);
-        if (!plan.predicate) return {};
-    }
     plan.per_predicate = !query.group_by.empty();
     if (plan.per_predicate && (!p.variable || query.group_by.front() != p.text)) return {};
-    plan.equal = {p.variable && s.text == p.text, s.text == o.text, p.variable && p.text == o.text};
-    const std::array<const Query::Term*, 3> fields{&s, &p, &o};
-    const auto position = [&](const Query::Term& term) {
-        for (std::size_t i = 0; i < fields.size(); ++i)
-            if (term.variable && fields[i]->variable && fields[i]->text == term.text) return i;
-        return fields.size();
+    const auto repeated = [](const Query::Term& a, const Query::Term& b) {
+        return a.variable && b.variable && a.text == b.text;
     };
-    for (const auto& filter : root.filters) {
-        using Op = Query::Expression::Op;
-        if (filter.op != Op::SameTerm || filter.args.size() != 2 ||
-            filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) return {};
-        auto a = position(filter.args[0].term), b = position(filter.args[1].term);
-        if (a == fields.size() && b == fields.size()) return {};
-        if (a == fields.size() || b == fields.size()) {
-            const auto& term = filter.args[a == fields.size() ? 0 : 1].term;
-            if (term.variable) return {};
+    const bool metadata = query.form == Query::Form::Select && !query.trailing_values &&
+        root.filters.empty() && !root.has_anonymous && (s.variable || o.variable) &&
+        !repeated(s, p) && !repeated(s, o) && !repeated(p, o);
+    if (metadata) {
+        const auto lookup = [&](const Query::Term& term) {
+            if (term.variable) return Id{0};
             const auto id = graph.lookup(term.text);
-            if (!id) return {};
-            const auto col = std::min(a, b);
-            auto& required = col == 0 ? plan.equal.subject : col == 1 ? plan.predicate : plan.equal.object;
-            if (required && required != id) return {};
-            required = id;
-        } else {
-            if (a > b) std::swap(a, b);
-            if (a == 0 && b == 1) plan.equal.subject_predicate = true;
-            if (a == 0 && b == 2) plan.equal.subject_object = true;
-            if (a == 1 && b == 2) plan.equal.predicate_object = true;
+            if (!id) plan.empty = true;
+            return id;
+        };
+        plan.equal.subject = lookup(s);
+        plan.predicate = lookup(p);
+        plan.equal.object = lookup(o);
+        if (!plan.per_predicate || plan.empty ||
+            graph.eager_predicate_count_bound(plan.equal.subject, plan.equal.object) <= CountScan::max_metadata_groups) {
+            plan.metadata = true;
+        } else return {}; // keep the ordinary evaluator for very wide grouped results
+    } else if (!s.variable || !o.variable) return {};
+    if (!plan.metadata) {
+        if (!p.variable) {
+            plan.predicate = graph.lookup(p.text);
+            if (!plan.predicate) return {};
         }
+        plan.equal = {p.variable && s.text == p.text, s.text == o.text, p.variable && p.text == o.text};
+        const std::array<const Query::Term*, 3> fields{&s, &p, &o};
+        const auto position = [&](const Query::Term& term) {
+            for (std::size_t i = 0; i < fields.size(); ++i)
+                if (term.variable && fields[i]->variable && fields[i]->text == term.text) return i;
+            return fields.size();
+        };
+        for (const auto& filter : root.filters) {
+            using Op = Query::Expression::Op;
+            if (filter.op != Op::SameTerm || filter.args.size() != 2 ||
+                filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) return {};
+            auto a = position(filter.args[0].term), b = position(filter.args[1].term);
+            if (a == fields.size() && b == fields.size()) return {};
+            if (a == fields.size() || b == fields.size()) {
+                const auto& term = filter.args[a == fields.size() ? 0 : 1].term;
+                if (term.variable) return {};
+                const auto id = graph.lookup(term.text);
+                if (!id) return {};
+                const auto col = std::min(a, b);
+                auto& required = col == 0 ? plan.equal.subject : col == 1 ? plan.predicate : plan.equal.object;
+                if (required && required != id) return {};
+                required = id;
+            } else {
+                if (a > b) std::swap(a, b);
+                if (a == 0 && b == 1) plan.equal.subject_predicate = true;
+                if (a == 0 && b == 2) plan.equal.subject_object = true;
+                if (a == 1 && b == 2) plan.equal.predicate_object = true;
+            }
+        }
+        constexpr std::size_t descriptor_budget = 2 * 1024 * 1024;
+        const auto bytes_per_chunk = sizeof(Graph::ScanChunk) + (plan.per_predicate ? sizeof(std::uint64_t) : 0);
+        const auto input_rows = graph.estimate(0, plan.predicate, 0);
+        if ((plan.equal.subject || plan.equal.object) &&
+            graph.estimate(plan.equal.subject, plan.predicate, plan.equal.object) < input_rows / 8) return {};
+        if (input_rows < 8192 ||
+            graph.scan_chunk_count(plan.predicate) > descriptor_budget / bytes_per_chunk) return {};
     }
-    constexpr std::size_t descriptor_budget = 2 * 1024 * 1024;
-    const auto bytes_per_chunk = sizeof(Graph::ScanChunk) + (plan.per_predicate ? sizeof(std::uint64_t) : 0);
-    const auto input_rows = graph.estimate(0, plan.predicate, 0);
-    if ((plan.equal.subject || plan.equal.object) &&
-        graph.estimate(plan.equal.subject, plan.predicate, plan.equal.object) < input_rows / 8) return {};
-    if (input_rows < 8192 ||
-        graph.scan_chunk_count(plan.predicate) > descriptor_budget / bytes_per_chunk) return {};
     for (const auto& spec : query.aggregates) {
         if (spec.kind != Query::Aggregate::Kind::Count || spec.distinct ||
             (!spec.star && spec.expression.op != Query::Expression::Op::Term)) return {};
         const auto& term = spec.expression.term;
-        plan.bound.push_back(spec.star || !term.variable || term.text == s.text || term.text == o.text ||
+        plan.bound.push_back(spec.star || !term.variable || (s.variable && term.text == s.text) || (o.variable && term.text == o.text) ||
                              (p.variable && term.text == p.text));
     }
-    plan.workers = scan_worker_count(graph, plan.predicate, std::min(workers, query_worker_limit()));
+    if (!plan.metadata) plan.workers = scan_worker_count(graph, plan.predicate, std::min(workers, query_worker_limit()));
     return plan;
 }
 
 CountScanResult run_count_scan(const Graph& graph, const CountScan& plan, QueryProfile* profile,
                              std::stop_token cancellation) {
+    if (plan.metadata) {
+        if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
+        CountScanResult result;
+        if (!plan.empty) {
+            result.matched = graph.eager_count(plan.equal.subject, plan.predicate, plan.equal.object);
+            if (plan.per_predicate)
+                result.predicates = graph.eager_predicate_counts(plan.equal.subject, plan.equal.object,
+                    CountScan::max_metadata_groups, cancellation);
+        }
+        if (profile) profile->workers = 1;
+        return result;
+    }
     const auto chunks = graph.scan_chunks(plan.predicate);
     QueryWorkers reservation(plan.workers);
     const auto workers = std::max(std::size_t{1}, reservation.size());

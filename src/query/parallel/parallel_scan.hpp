@@ -12,6 +12,8 @@ struct CountScan {
     Id predicate = 0;
     Graph::ScanChunk::Match equal{};
     bool per_predicate = false;
+    bool metadata = false, empty = false;
+    static constexpr std::size_t max_metadata_groups = 4096;
     std::size_t workers = 1;
     std::vector<bool> bound;
 };

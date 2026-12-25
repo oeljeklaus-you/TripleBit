@@ -5295,6 +5295,124 @@ void parallel_id_counts() {
 
 }
 
+void eager_metadata_counts() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "metadata-count.tb";
+    std::ostringstream nt;
+    // Many adjacent predicate IDs force compressed endpoint postings. The
+    // per-predicate counts vary so a wrong count/iterator order is visible.
+    for (unsigned p = 0; p < 200; ++p)
+        for (unsigned o = 0; o < p % 7 + 1; ++o) {
+            nt << "<urn:hub> <urn:p" << p << "> <urn:o" << o << "> .\n";
+            nt << "<urn:s" << o << "> <urn:p" << p << "> <urn:target> .\n";
+        }
+    nt << "<urn:self> <urn:self> <urn:self> .\n";
+    nt << "<urn:hub> <urn:p0> <urn:o0> .\n"; // duplicate must not count twice
+    auto store = build(nt.str());
+    store.save(path);
+    const auto pinned = Store::open(path);
+    std::istringstream deletion("<urn:hub> <urn:p0> <urn:o0> .");
+    Store::edit_snapshot(path, deletion, Store::Edit::Delete);
+    std::istringstream insertion("<urn:hub> <urn:new-p> <urn:o1> .");
+    Store::edit_snapshot(path, insertion, Store::Edit::Insert);
+    const auto integer = [](std::uint64_t n) {
+        return "\"" + std::to_string(n) + "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    };
+    const auto verify = [&](const Store& eager, const Store& disk) {
+        for (const auto* text : {
+            "SELECT (COUNT(*) AS ?n) (COUNT(?s) AS ?b) (COUNT(?absent) AS ?u) { ?s ?p ?o }",
+            "SELECT (COUNT(*) AS ?n) { ?s <urn:p1> ?o }",
+            "SELECT (COUNT(?o) AS ?n) { <urn:hub> <urn:p1> ?o }",
+            "SELECT (COUNT(?p) AS ?n) { <urn:hub> ?p ?o }",
+            "SELECT (COUNT(?s) AS ?n) { ?s <urn:p1> <urn:target> }",
+            "SELECT (COUNT(*) AS ?n) { ?s ?p <urn:target> }",
+            "SELECT (COUNT(*) AS ?n) { ?s <urn:absent> ?o }",
+            "SELECT (COUNT(*) AS ?n) { <urn:absent> ?p ?o }",
+            "SELECT ?p (COUNT(*) AS ?n) { ?s ?p ?o } GROUP BY ?p",
+            "SELECT ?p (COUNT(?o) AS ?n) (COUNT(?absent) AS ?u) { <urn:hub> ?p ?o } GROUP BY ?p",
+            "SELECT ?p (COUNT(?s) AS ?n) { ?s ?p <urn:target> } GROUP BY ?p HAVING (COUNT(*) > 1) ORDER BY DESC(?n) ?p LIMIT 5 OFFSET 2",
+            "SELECT ?p (COUNT(*) AS ?n) { <urn:absent> ?p ?o } GROUP BY ?p",
+            "SELECT ?p (COUNT(*) AS ?n) { ?s ?p ?o } GROUP BY ?p LIMIT 2 OFFSET 1",
+            "SELECT (COUNT(*) AS ?n) { ?s ?p ?o } HAVING (COUNT(*) > 500000)",
+        }) {
+            const auto query = parse(text);
+            Rows result, expected;
+            const auto profile = eager.profile(query, [&](const auto& row) { result.emplace_back(row.begin(), row.end()); }, 8);
+            disk.select(query, [&](const auto& row) { expected.emplace_back(row.begin(), row.end()); });
+            // Compare order too: implicit group ordering controls LIMIT.
+            require(result == expected &&
+                    std::find(profile.plan.operators.begin(), profile.plan.operators.end(), "eager-index-count") !=
+                        profile.plan.operators.end() &&
+                    profile.algebra.scans.rows == 0 && profile.algebra.count_batches == 0 && profile.workers == 1,
+                    (std::string("exact eager metadata count: ") + text).c_str());
+        }
+        for (const auto* text : {
+            "SELECT (COUNT(DISTINCT ?o) AS ?n) { ?s ?p ?o }",
+            "SELECT (COUNT(*) AS ?n) { ?s ?p ?s }",
+            "SELECT (COUNT(*) AS ?n) { ?s <urn:p1> <urn:target> FILTER(sameTerm(?s,<urn:s0>)) }",
+            "SELECT (COUNT(*) AS ?n) { <urn:hub> ?p <urn:o0> }",
+            "SELECT (COUNT(*) AS ?n) { ?s ?p ?o OPTIONAL { ?o <urn:next> ?x } }",
+            "SELECT (COUNT(*) AS ?n) { ?s <urn:p1> ?o } VALUES ?unused { 2 }",
+            "SELECT (COUNT(*) AS ?n) { ?s ?p ?o } GROUP BY ?s",
+        }) {
+            const auto query = parse(text);
+            const auto profile = eager.profile(query, [](const auto&) {});
+            require(std::find(profile.plan.operators.begin(), profile.plan.operators.end(), "eager-index-count") ==
+                        profile.plan.operators.end() && run(eager, query) == run(disk, query),
+                    (std::string("unsupported count retains fallback: ") + text).c_str());
+        }
+    };
+    verify(Store::open(path), Store::open_disk(path, 1024 * 1024));
+    require(run(pinned, parse("SELECT (COUNT(*) AS ?n) { <urn:hub> <urn:p0> ?o }")) == Rows{{integer(1)}} &&
+            run(Store::open(path), parse("SELECT (COUNT(*) AS ?n) { <urn:hub> <urn:p0> ?o }")) == Rows{{integer(0)}},
+            "eager counts remain isolated to the pinned generation across WAL delete/insert");
+    Store::checkpoint(path);
+    verify(Store::open(path), Store::open_disk(path, 1024 * 1024));
+    const Store empty;
+    require(run(empty, parse("SELECT (COUNT(*) AS ?n) (COUNT(?v) AS ?vcount) { ?s ?p ?o }")) ==
+                Rows{{integer(0), integer(0)}} &&
+            run(empty, parse("SELECT ?p (COUNT(*) AS ?n) { ?s ?p ?o } GROUP BY ?p")).empty(),
+            "empty global count has one zero row; explicit group has none");
+    std::stop_source stopped;
+    stopped.request_stop();
+    require_error([&] { store.profile(parse("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }"), [](const auto&) {},
+                                      1, stopped.get_token()); }, "metadata count honors cancellation");
+    std::ostringstream wide;
+    for (unsigned p = 0; p < 4097; ++p) wide << "<urn:hub> <urn:wide" << p << "> <urn:o> .\n";
+    auto wide_store = build(wide.str());
+    const auto wide_query = parse("SELECT ?p (COUNT(*) AS ?n) { <urn:hub> ?p ?o } GROUP BY ?p");
+    const auto wide_profile = wide_store.profile(wide_query, [](const auto&) {});
+    require(wide_profile.output_rows == 4097 &&
+            std::find(wide_profile.plan.operators.begin(), wide_profile.plan.operators.end(), "eager-index-count") ==
+                wide_profile.plan.operators.end(), "wide grouping falls back rather than exceeding metadata cap");
+
+    const auto dataset_path = temp.path / "dataset-count";
+    Dataset initial(build("<urn:d> <urn:p> <urn:o> ."));
+    initial.add_graph("<urn:g>", build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> ."));
+    DatasetStore::create(dataset_path, initial);
+    const auto old = DatasetStore::open(dataset_path);
+    auto tx = DatasetStore::begin(dataset_path);
+    std::istringstream add("<urn:c> <urn:p> <urn:d> .");
+    tx.apply("<urn:g>", add, Store::Edit::Insert);
+    tx.commit();
+    const auto rows = [&](const Dataset& view, const char* query) {
+        Rows result;
+        view.select(parse(query), [&](const auto& row) { result.emplace_back(row.begin(), row.end()); });
+        return result;
+    };
+    const auto current = DatasetStore::open(dataset_path);
+    require(rows(old, "SELECT (COUNT(*) AS ?n) { GRAPH <urn:g> { ?s ?p ?o } }") == Rows{{integer(2)}} &&
+            rows(current, "SELECT (COUNT(*) AS ?n) { GRAPH <urn:g> { ?s ?p ?o } }") == Rows{{integer(3)}} &&
+            rows(current, "SELECT (COUNT(*) AS ?n) { ?s ?p ?o }") == Rows{{integer(1)}} &&
+            rows(current, "SELECT (COUNT(*) AS ?n) FROM <urn:g> WHERE { ?s ?p ?o }") == Rows{{integer(3)}} &&
+            rows(current, "SELECT ?g (COUNT(*) AS ?n) { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g") ==
+                Rows{{"<urn:g>", integer(3)}},
+            "metadata and fallback retain default, FROM and GRAPH scope on pinned managed catalogs");
+}
+
 void resident_reader_snapshot() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -9764,6 +9882,7 @@ int main(int argc, char** argv) {
         high_degree_star();
         parallel_scan();
         parallel_id_counts();
+        eager_metadata_counts();
         vector_retrieval();
         resident_reader_snapshot();
         text_retrieval();

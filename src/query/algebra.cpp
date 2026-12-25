@@ -2180,7 +2180,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = count_scan ? count_scan->workers : 1;
-        if (count_scan) plan->operators.emplace_back("count-id-scan");
+        if (count_scan) plan->operators.emplace_back(count_scan->metadata ? "eager-index-count" : "count-id-scan");
         if (id_group_candidate) plan->operators.emplace_back("bounded-group-id-count");
         if (!skip_solutions) {
             if (const auto probe = filter_probe(source.graph, root))

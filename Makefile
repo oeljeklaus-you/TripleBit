@@ -104,3 +104,8 @@ $(BUILD)/triplebit_managed_backup_soak: $(OBJECTS) $(LIVE_SOAK)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 -include $(LIVE_SOAK:.o=.d)
 endif
+
+$(BUILD)/triplebit_eager_count_bench: $(OBJECTS) $(BUILD)/tests/benchmark_eager_metadata_counts.o
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+-include $(BUILD)/tests/benchmark_eager_metadata_counts.d

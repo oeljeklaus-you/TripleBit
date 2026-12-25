@@ -600,6 +600,54 @@ std::uint64_t Graph::checked_disk_degree(bool incoming, Id endpoint, Id predicat
     return rows;
 }
 
+std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
+    if (disk_ || (subject && object)) throw std::logic_error("invalid eager metadata count scope");
+    if (subject || object) {
+        const auto* entry = subject ? posting(outgoing_, subject) : posting(incoming_, object);
+        if (!entry) return 0;
+        return predicate ? entry->degree(predicate) : entry->total;
+    }
+    if (!predicate) return triple_count_;
+    const auto entry = buckets_.find(predicate);
+    return entry == buckets_.end() ? 0 : entry->second.size;
+}
+
+std::size_t Graph::eager_predicate_count_bound(Id subject, Id object) const {
+    if (disk_ || (subject && object)) throw std::logic_error("invalid eager metadata group scope");
+    if (!subject && !object) return buckets_.size();
+    const auto* entry = subject ? posting(outgoing_, subject) : posting(incoming_, object);
+    return entry ? entry->size() : 0;
+}
+
+std::vector<std::pair<Id, std::uint64_t>> Graph::eager_predicate_counts(
+    Id subject, Id object, std::size_t max_groups, std::stop_token stop) const {
+    const auto groups = eager_predicate_count_bound(subject, object);
+    if (groups > max_groups) throw std::logic_error("eager metadata group limit exceeded");
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    std::vector<std::pair<Id, std::uint64_t>> result;
+    result.reserve(groups);
+    if (!subject && !object) {
+        for (const auto& [predicate, bucket] : buckets_) {
+            check();
+            if (bucket.size) result.emplace_back(predicate, bucket.size);
+        }
+    } else if (const auto* entries = subject ? posting(outgoing_, subject) : posting(incoming_, object)) {
+        // Posting::seal stores counts in the same ascending predicate order
+        // as Iterator::next, so compressed postings need just one pass.
+        Posting::Iterator iterator;
+        std::size_t index = 0;
+        for (Id predicate = iterator.next(*entries); predicate; predicate = iterator.next(*entries), ++index) {
+            check();
+            const auto rows = entries->bits.empty() ? entries->entries.at(index).second : entries->counts.at(index);
+            if (rows) result.emplace_back(predicate, rows);
+        }
+    }
+    return result;
+}
+
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
                               std::optional<std::uint64_t> base_predicate_rows) const {
     return estimate(subject, predicate, object, base_predicate_rows, nullptr);
