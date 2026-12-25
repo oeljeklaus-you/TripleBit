@@ -660,10 +660,12 @@ limits, role checks and unknown-write-outcome semantics are unchanged.
 It does not accept a caller-provided SSL context or disable validation.
 Ordinary client behavior without explicit HTTPS opt-in is unchanged.
 
-The Node source SDK supports this mode only on the
+The Node source SDK supports this mode on the
 [authenticated broad reader](../sdk/javascript/README.md#query-an-authenticated-local-database)
-with `tls: true` and optional `ca` PEM text. Other Node client classes
-reject these options rather than falling back to plaintext. The Java
+and the [recorded, guarded and bound-append writers and fixed receipt readers](../sdk/javascript/README.md#verified-https-for-recorded-writes)
+with `tls: true`, a credential and optional `ca` PEM text. The other Node
+client classes (including generated graph creation and general operator
+clients) reject these options rather than falling back to plaintext. The Java
 source SDK offers explicit [`withTlsToken`](../sdk/java/README.md#opt-in-verified-local-https)
 with runtime-default or explicit PEM CA trust, reads plus its one-shot
 graph/recorded write methods; unrecorded `update()` and `cancelQuery()`
@@ -676,6 +678,11 @@ IP SAN and untrusted certificates, redirect and proxy refusal, and Python
 one-shot recorded-write/graph-creation outcomes after a native commit
 whose acknowledgement is deliberately lost. It also checks the Python
 bound graph append/recorded append and export paths over HTTPS.
+The [Node writer fixture](../tests/javascript_writer_https.py) exercises
+the same fixed recorded/guarded/bound-append routes and receipt reads over
+verified TLS, including exact same-ID replay after a committed lost
+acknowledgement and the distinction between admitted HTTP busy and an
+unconfirmed transport loss.
 The [packaged Java SDK fixture](../tests/java_sdk_https.py) additionally
 exercises authenticated reads, actual native committed/uncertain writes,
 bounded handshake and response framing, interruption and encrypted busy

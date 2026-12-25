@@ -285,13 +285,17 @@ export class TripleBitReader {
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
 }
 
-/** Broad v1/v2 read credential for the configured local database, not a graph-scoped token. */
-export interface AuthenticatedReaderOptions extends LocalConnection {
-  token: string;
-  /** Explicit verified numeric-loopback HTTPS; defaults to false. */
+/** Explicit verified numeric-loopback HTTPS; never a public-host option. */
+export interface VerifiedLocalTlsOptions {
+  /** Defaults to false; a valid API credential is required for true. */
   tls?: boolean;
   /** Optional CA PEM text, accepted only with tls: true. */
   ca?: string;
+}
+
+/** Broad v1/v2 read credential for the configured local database, not a graph-scoped token. */
+export interface AuthenticatedReaderOptions extends LocalConnection, VerifiedLocalTlsOptions {
+  token: string;
 }
 
 export class TripleBitAuthenticatedReader {
@@ -340,7 +344,7 @@ export class TripleBitOperator {
 }
 
 /** Dedicated local monitor for committed recorded-write receipt capacity. */
-export interface ReceiptMonitorOptions extends LocalConnection {
+export interface ReceiptMonitorOptions extends LocalConnection, VerifiedLocalTlsOptions {
   token: string;
 }
 export interface WriteReceiptUsage {
@@ -363,7 +367,7 @@ export class TripleBitReceiptMonitor {
   writeReceiptUsage(): Promise<WriteReceiptUsage>;
 }
 
-export interface ReceiptReaderOptions extends LocalConnection {
+export interface ReceiptReaderOptions extends LocalConnection, VerifiedLocalTlsOptions {
   token: string;
 }
 export interface WriteReceipt {
@@ -436,7 +440,7 @@ export class TripleBitGraphWriter {
 }
 
 /** Dedicated fixed-graph write credential; no remote host or graph selector. */
-export interface BoundGraphWriterOptions extends LocalConnection {
+export interface BoundGraphWriterOptions extends LocalConnection, VerifiedLocalTlsOptions {
   token: string;
 }
 export class GraphAppendOutcomeUnknown extends TripleBitWriteError {
@@ -502,10 +506,13 @@ export class RecordedWriteRejected extends TripleBitWriteError {
   readonly requestId: string;
   readonly writeOutcome: 'not_committed';
 }
+/** HTTPS is opt-in and always requires a credential. Anonymous HTTP remains available. */
+export type RecordedWriterOptions = GraphWriterOptions &
+  ({tls?: false; ca?: never} | {tls: true; token: string; ca?: string});
 /** Explicit single-attempt recorded writes; never automatically retries. */
 export class TripleBitRecordedWriter {
   #private;
-  constructor(options?: GraphWriterOptions);
+  constructor(options?: RecordedWriterOptions);
   updateRecorded(sparql: string, options: RecordedWriteOptions): Promise<void>;
   updateRecordedAt(sparql: string, options: FencedRecordedWriteOptions): Promise<void>;
   updateRecordedValidatedAt(sparql: string, options: GuardedRecordedWriteOptions): Promise<GuardedWriteResult>;

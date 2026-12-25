@@ -629,6 +629,8 @@ if __name__ == "__main__":
     if sys.platform.startswith("linux"):
         from sdk_https import check as sdk_https
         sdk_https(binary, node=True)
+        from javascript_writer_https import check as javascript_writer_https
+        javascript_writer_https(binary)
     from javascript_authenticated_catalog import check_authenticated_catalog
     check_authenticated_catalog(binary)
     from authenticated_paths_sdk import check_authenticated_paths

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {TripleBitAuthenticatedReader, TripleBitReader, TripleBitOperator, TripleBitGraphReader,
-  TripleBitReceiptReader, TripleBitReceiptMonitor, TripleBitGraphExporter, TripleBitGraphWriter,
-  TripleBitBoundGraphWriter, TripleBitRecordedWriter, TripleBitReadError} from '../sdk/javascript/client.mjs';
+  TripleBitGraphExporter, TripleBitGraphWriter, TripleBitReadError} from '../sdk/javascript/client.mjs';
 
 const [mode, rawPort, path] = process.argv.slice(2);
 const port = Number(rawPort), token = process.env.TB_SYNTHETIC_TOKEN, ca = readFileSync(path, 'utf8');
@@ -11,8 +10,7 @@ const client = new TripleBitAuthenticatedReader(options);
 const failure = e => e instanceof TripleBitReadError && !e.message.includes(token);
 if (mode === 'live') {
   for (const Unsupported of [TripleBitReader, TripleBitOperator, TripleBitGraphReader,
-      TripleBitReceiptReader, TripleBitReceiptMonitor, TripleBitGraphExporter, TripleBitGraphWriter,
-      TripleBitBoundGraphWriter, TripleBitRecordedWriter]) {
+      TripleBitGraphExporter, TripleBitGraphWriter]) {
     assert.throws(() => new Unsupported(options), TypeError);
   }
   assert.throws(() => new TripleBitAuthenticatedReader({port, token, ca}), TypeError);

@@ -409,7 +409,7 @@ is bounded to 1 MiB. Read errors expose recognized status/code pairs,
 not server error messages or credential values.
 
 For the server's [opt-in local TLS profile](../../docs/http.md#optional-tls-for-the-authenticated-local-listener),
-explicitly select HTTPS on this reader only:
+explicitly select HTTPS on this reader:
 
 ```js
 import {readFileSync} from 'node:fs';
@@ -427,9 +427,11 @@ environment variables would otherwise disable certificate verification.
 The private agent does not use environment proxies, follow redirects,
 retry, or downgrade to plaintext. The optional `ca` is PEM text, not a
 filename or URL, and is rejected unless `tls: true`. No insecure bypass
-options or public host selection are offered. Other client classes
-(including operators, scoped readers and all writers) remain HTTP-only
-and reject TLS options; they do not silently send credentials over HTTP.
+options or public host selection are offered. The recorded/guarded and
+bound-append writers and fixed receipt readers also support this verified
+mode, described below. General operator, anonymous and scoped graph
+readers, and generated graph creation remain HTTP-only and reject TLS
+options; they do not silently send credentials over HTTP.
 
 Read and pin a graph to a reviewed catalog version:
 
@@ -681,6 +683,51 @@ inspect its receipt before deciding what to do. Never refresh an
 original fence or fall back to an unfenced request merely because the
 first outcome is unknown. The source SDK does not add permissions or
 change the server's receipt policy.
+
+### Verified HTTPS for recorded writes
+
+The source SDK's recorded and guarded write methods and dedicated bound
+append methods can use the same authenticated local HTTPS profile.
+The fixed receipt readers also support explicit TLS, so a caller can
+read the original catalog pin and reconcile an uncertain result without
+changing transport or credential scope:
+
+```js
+import {readFileSync} from 'node:fs';
+import {TripleBitRecordedWriter, TripleBitReceiptMonitor,
+  TripleBitReceiptReader} from './sdk/javascript/client.mjs';
+
+const connection = {
+  port: 7878, token: process.env.TRIPLEBIT_WRITE_TOKEN,
+  tls: true, ca: readFileSync('trusted-ca.pem', 'utf8')
+};
+const writer = new TripleBitRecordedWriter(connection);
+const monitor = new TripleBitReceiptMonitor(connection);
+const receipts = new TripleBitReceiptReader(connection);
+const original = await monitor.writeReceiptUsage();
+// Persist a caller-generated request ID, original.version and exact update
+// before sending. Keep those values for explicit reconciliation.
+await writer.updateRecordedAt(update, {requestId, expectedVersion: original.version});
+const receipt = await receipts.writeReceipt(requestId);
+```
+
+Omitting `ca` retains runtime-standard CA trust; a valid credential is
+mandatory when `tls: true`. No public host selection or certificate
+verification override is accepted. Every write uses one private
+numeric-loopback TLS connection with a bounded deadline and no proxy,
+redirect, downgrade or automatic retry. A complete, recognized encrypted
+503/busy is a rejection; a connection loss or incomplete acknowledgement
+is an unknown write outcome. Keep the original request ID and version for
+an explicit receipt check and same-input replay. Guarded rejection and
+bound append preserve their existing distinct result types and fixed
+server-authorized graph scope.
+
+The same TLS options apply to `TripleBitBoundGraphWriter` with the
+dedicated append credential; that credential cannot read dataset-wide
+receipts. Other Node writer/operator/graph-query classes remain HTTP-only;
+the generated graph-creation class does not silently switch transports.
+The `javascript_writer_https.py` integration fixture validates these
+scopes, transport failures and real native recorded replay.
 
 ## Guarded recorded writes (Linux)
 

@@ -68,6 +68,27 @@ function localAddress(port, timeoutMs) {
   return {port, timeoutMs};
 }
 
+// Only explicitly opting in with a credential can select the verified TLS
+// transport. The fixed numeric loopback destination is not caller-controlled.
+function verifiedLocalAddress(port, timeoutMs, token, tls = false, ca) {
+  if (typeof tls !== 'boolean' || (ca !== undefined && (!tls || typeof ca !== 'string' ||
+      !ca.length || Buffer.byteLength(ca, 'utf8') > REPLY_LIMIT))) {
+    throw new TypeError('Expected explicit TLS and optional CA PEM text');
+  }
+  if (tls && (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/u.test(token))) {
+    throw new TypeError('TLS requires a 43-character base64url API credential');
+  }
+  return {...localAddress(port, timeoutMs), tls, ca};
+}
+
+function localTransportAgent(tls, ca) {
+  return tls
+    ? new HttpsAgent({keepAlive: false, proxyEnv: {}, rejectUnauthorized: true,
+      checkServerIdentity: (_host, certificate) => checkServerIdentity('127.0.0.1', certificate),
+      minVersion: 'TLSv1.2', maxCachedSessions: 0, ...(ca === undefined ? {} : {ca})})
+    : new Agent({keepAlive: false, proxyEnv: {}});
+}
+
 function decodeAsk(data) {
   if (!isRecord(data) || !isRecord(data.head) ||
       typeof data.boolean !== 'boolean' || own(data, 'results')) throw invalidResponse();
@@ -203,7 +224,7 @@ const membershipProblems = new Map(graphInfoProblems);
 membershipProblems.set(400,new Set(['membership_parameters','invalid_subclass_schema','query_id']));
 
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence',
-                      graphVersion,queryId}, body) {
+                      graphVersion,queryId,tls = false,ca}, body) {
   const jsonService = media === JSON_MEDIA;
   const graphDocument = media === NTRIPLES;
   const formatMessage = jsonService ? localJson[jsonKind][0]
@@ -212,12 +233,13 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
   return new Promise((resolve, reject) => {
     // Do not inherit a process-wide proxy or reuse its sockets. node:http
     // exposes redirects as responses and never follows them automatically.
-    const agent = new Agent({keepAlive: false});
+    const agent = localTransportAgent(tls, ca);
     const signal = AbortSignal.timeout(timeoutMs);
     const connectionError = () => signal.aborted
       ? new TripleBitReadError('timeout', 'Query deadline exceeded')
       : new TripleBitReadError('transport', 'Query connection failed');
-    const req = request({
+    let req;
+    try { req = (tls ? httpsRequest : request)({
       hostname: '127.0.0.1', port, path, method, agent, signal, headers
     }, res => {
       res.on('error', () => reject(connectionError()));
@@ -339,10 +361,15 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
             jsonService || graphDocument || namedQueryProblem ? res.statusCode : null));
         }
       });
-    });
+    }); } catch {
+      agent.destroy();
+      reject(connectionError());
+      return;
+    }
     req.on('error', () => reject(connectionError()));
     req.on('close', () => agent.destroy());
-    req.end(body, 'utf8');
+    try { req.end(body, 'utf8'); }
+    catch { req.destroy(); agent.destroy(); reject(connectionError()); }
   });
 }
 
@@ -1216,11 +1243,7 @@ export class TripleBitAuthenticatedReader {
       throw new TypeError('Expected local authenticated reader options');
     }
     const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
-    if (typeof tls !== 'boolean' || (ca !== undefined && (!tls || typeof ca !== 'string' ||
-        !ca.length || Buffer.byteLength(ca, 'utf8') > REPLY_LIMIT))) {
-      throw new TypeError('Expected explicit TLS and optional CA PEM text');
-    }
-    this.#address = {...localAddress(port, timeoutMs), tls, ca};
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/u.test(token)) {
       throw new TypeError('Expected a 43-character base64url read token');
     }
@@ -1483,10 +1506,10 @@ export class TripleBitReceiptMonitor {
   #token;
 
   constructor(options = {}) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
-      throw new TypeError('Expected local HTTP-only client options');
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key)))
+      throw new TypeError('Expected local receipt client options');
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url receipt monitor token');
     }
@@ -1509,10 +1532,10 @@ export class TripleBitReceiptReader {
   #token;
 
   constructor(options = {}) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
-      throw new TypeError('Expected local HTTP-only client options');
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key)))
+      throw new TypeError('Expected local receipt client options');
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url write token');
     }
@@ -1633,11 +1656,7 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
-    const agent = tls
-      ? new HttpsAgent({keepAlive: false, proxyEnv: {}, rejectUnauthorized: true,
-        checkServerIdentity: (_host, certificate) => checkServerIdentity('127.0.0.1', certificate),
-        minVersion: 'TLSv1.2', maxCachedSessions: 0, ...(ca === undefined ? {} : {ca})})
-      : new Agent({keepAlive: false, proxyEnv: {}});
+    const agent = localTransportAgent(tls, ca);
     const signal = AbortSignal.timeout(timeoutMs);
     let settled = false, status = null;
     const finish = (error, value) => {
@@ -1898,10 +1917,10 @@ function decodeCreationProblem(bytes) {
   return fields;
 }
 
-function requestGraphCreation({port, timeoutMs}, token, contentType, body, append = false, recorded) {
+function requestGraphCreation({port, timeoutMs, tls = false, ca}, token, contentType, body, append = false, recorded) {
   return new Promise((resolve, reject) => {
     // No inherited agent, process proxy, redirect handler or retry.
-    const agent = new Agent({keepAlive: false, proxyEnv: {}});
+    const agent = localTransportAgent(tls, ca);
     const signal = AbortSignal.timeout(timeoutMs);
     let status = null;
     let settled = false;
@@ -1923,7 +1942,8 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body, appen
       headers['X-TripleBit-Write-Expect-Version'] = recorded.expectedVersion;
     }
     const path = recorded ? '/v1/recorded-append-graph' : append ? '/v1/append-graph' : '/v1/data';
-    const req = request({hostname: '127.0.0.1', port, path, method: 'POST',
+    let req;
+    try { req = (tls ? httpsRequest : request)({hostname: '127.0.0.1', port, path, method: 'POST',
       agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
@@ -2003,7 +2023,7 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body, appen
         }
         return refuse(status >= 500 ? 'server_error' : 'unconfirmed_rejection');
       });
-    });
+    }); } catch { finish(connectionError()); return; }
     req.on('error', () => finish(connectionError()));
     req.on('close', () => { if (!settled) finish(connectionError()); });
     req.on('upgrade', (res, socket) => {
@@ -2011,7 +2031,7 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body, appen
       socket.destroy();
       finish(unknown('unexpected_status'));
     });
-    req.end(body);
+    try { req.end(body); } catch { req.destroy(); finish(connectionError()); }
   });
 }
 
@@ -2065,11 +2085,11 @@ export class TripleBitBoundGraphWriter {
   #token;
 
   constructor(options) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key))) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key))) {
       throw new TypeError('Expected local bound graph writer options');
     }
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url append token');
     }
@@ -2173,9 +2193,9 @@ export class RecordedWriteRejected extends TripleBitWriteError {
   }
 }
 
-function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, body, guarded) {
+function requestRecordedWrite({port, timeoutMs, tls = false, ca}, token, id, expectedVersion, body, guarded) {
   return new Promise((resolve,reject) => {
-    const agent = new Agent({keepAlive:false,proxyEnv:{}});
+    const agent = localTransportAgent(tls, ca);
     const signal = AbortSignal.timeout(timeoutMs);
     let status=null, settled=false;
     const finish=(error,result)=>{
@@ -2193,7 +2213,8 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
     if(guarded) headers.Accept=JSON_MEDIA;
     const path=guarded?'/v1/guarded-recorded-sparql?'+guarded.params:
       expectedVersion===undefined?'/v1/sparql':'/v1/recorded-sparql';
-    const req=request({hostname:'127.0.0.1',port,path,method:'POST',agent,signal,headers},res=>{
+    let req;
+    try { req=(tls ? httpsRequest : request)({hostname:'127.0.0.1',port,path,method:'POST',agent,signal,headers},res=>{
       status=res.statusCode??null;
       const fields=res.headersDistinct;
       const one=key=>fields[key]?.length===1?fields[key][0]:undefined;
@@ -2249,11 +2270,11 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
         }
         return refuse(status>=500?'server_error':'unconfirmed_rejection');
       });
-    });
+    }); } catch { finish(connectionError()); return; }
     req.on('error',()=>finish(connectionError()));
     req.on('close',()=>{if(!settled)finish(connectionError());});
     req.on('upgrade',(res,socket)=>{status=res.statusCode??null;socket.destroy();finish(unknown('unexpected_status'));});
-    req.end(body);
+    try { req.end(body); } catch { req.destroy(); finish(connectionError()); }
   });
 }
 
@@ -2261,11 +2282,11 @@ export class TripleBitRecordedWriter {
   #address;
   #token;
   constructor(options={}) {
-    if(!isRecord(options)||Reflect.ownKeys(options).some(k=>!['port','timeoutMs','token'].includes(k))) {
+    if(!isRecord(options)||Reflect.ownKeys(options).some(k=>!['port','timeoutMs','token','tls','ca'].includes(k))) {
       throw new TypeError('Expected local recorded writer options');
     }
-    const {port=7878,timeoutMs=10000,token}=options;
-    this.#address=localAddress(port,timeoutMs);
+    const {port=7878,timeoutMs=10000,token,tls=false,ca}=options;
+    this.#address=verifiedLocalAddress(port,timeoutMs,token,tls,ca);
     if(token!==undefined&&(typeof token!=='string'||token.length!==43||/[^A-Za-z0-9_-]/.test(token))) {
       throw new TypeError('Expected a 43-character base64url write token');
     }

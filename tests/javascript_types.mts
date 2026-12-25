@@ -312,6 +312,8 @@ await operator.validateShacl({dataGraph:'DEFAULT', shapesGraph:'urn:rules', vers
 import {TripleBitReceiptMonitor} from '../sdk/javascript/client.mjs';
 import type {WriteReceiptUsage} from '../sdk/javascript/client.mjs';
 const receiptMonitor = new TripleBitReceiptMonitor({token: 'synthetic'});
+const secureUsage = await new TripleBitReceiptMonitor({token:'synthetic',tls:true,ca:'PEM'}).writeReceiptUsage();
+void secureUsage;
 const receiptUsage: WriteReceiptUsage = await receiptMonitor.writeReceiptUsage();
 const remainingReceiptSlots: bigint = receiptUsage.remaining;
 void remainingReceiptSlots;
@@ -324,6 +326,8 @@ void receiptCount;
 import {TripleBitReceiptReader} from '../sdk/javascript/client.mjs';
 import type {WriteReceipt} from '../sdk/javascript/client.mjs';
 const receiptReader = new TripleBitReceiptReader({token: 'synthetic'});
+const secureReceipt = await new TripleBitReceiptReader({token:'synthetic',tls:true}).writeReceipt('a'.repeat(32));
+void secureReceipt;
 const recordedReceipt: WriteReceipt | null = await receiptReader.writeReceipt('a'.repeat(32));
 if (recordedReceipt !== null) {
   const recordedCount: bigint = recordedReceipt.inserted;
@@ -336,6 +340,14 @@ await receiptReader.update('INSERT DATA {}');
 
 import {TripleBitRecordedWriter, RecordedWriteOutcomeUnknown, RecordedWriteRejected} from '../sdk/javascript/client.mjs';
 const recordedWriter = new TripleBitRecordedWriter({token:'synthetic'});
+const secureRecordedWriter = new TripleBitRecordedWriter({token:'synthetic',tls:true,ca:'PEM'});
+await secureRecordedWriter.updateRecordedAt('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
+// @ts-expect-error TLS writer requires a credential.
+new TripleBitRecordedWriter({tls:true});
+// @ts-expect-error CA cannot be supplied with an HTTP writer.
+new TripleBitRecordedWriter({token:'synthetic',tls:false,ca:'PEM'});
+// @ts-expect-error Generated graph writer remains HTTP-only.
+new TripleBitGraphWriter({token:'synthetic',tls:true});
 await recordedWriter.updateRecorded('INSERT DATA {}',{requestId:'a'.repeat(32)});
 await recordedWriter.updateRecordedAt('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
 // @ts-expect-error A fenced update requires an original version.
@@ -374,6 +386,9 @@ await operator.verifyDataset({version:'1-2',graph:'DEFAULT',withTripleCount:'tru
 import {TripleBitBoundGraphWriter, GraphAppendOutcomeUnknown, GraphAppendRejected,
   RecordedGraphAppendOutcomeUnknown, RecordedGraphAppendRejected} from '../sdk/javascript/client.mjs';
 const appender = new TripleBitBoundGraphWriter({port: 7878, token: 'compile-only'});
+const secureBound = new TripleBitBoundGraphWriter({token:'synthetic',tls:true,ca:'PEM'});
+const secureBoundCount: bigint = await secureBound.appendBoundGraph('<urn:a> <urn:p> <urn:b> .');
+void secureBoundCount;
 const inserted: bigint = await appender.appendBoundGraph(new Uint8Array());
 void inserted;
 try {
