@@ -38,7 +38,7 @@ from .metrics import Metrics
 from .refusal_drain import RefusalDrain, BUSY_RESPONSE
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
-from . import multipart_graph
+from . import multipart_graph, staged_transactions
 from .direct_graph import DIRECT_GRAPH_PREFIX, valid_direct_path
 from .rdf_export import GRAPH_SYNTAX
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
@@ -700,7 +700,7 @@ class Endpoint(HTTPServer):
                  recorded_cold_warning_segments=None, dataset_recorded_append_address_space_mib=None,
                  recorded_append_min_free_bytes=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False,
-                 tls_context=None):
+                 tls_context=None, dataset_staged_transactions=False):
         if tls_context is not None and (auth_policy is None or dataset_direct_graph_store
                                         or not isinstance(tls_context, ssl.SSLContext)
                                         or tls_context.protocol != ssl.PROTOCOL_TLS_SERVER
@@ -832,6 +832,14 @@ class Endpoint(HTTPServer):
         if dataset_write_receipts and (not dataset_coordinate_writes or fixed_catalog_version is not None):
             raise ValueError("write receipts require coordinated managed updates")
         self.dataset_write_receipts = dataset_write_receipts
+        if dataset_staged_transactions and (
+                not (dataset and updates and dataset_coordinate_writes and dataset_write_receipts)
+                or auth_policy is None or auth_policy.version != 2
+                or not any(credential.role == "write" for _, credential in auth_policy.credentials)
+                or fixed_catalog_version is not None or service_base is not None):
+            raise ValueError("staged transactions require named version-2 write credentials, "
+                             "coordinated managed recorded writes and no service base")
+        self.staged_transactions = staged_transactions.Registry() if dataset_staged_transactions else None
         if recorded_receipt_warning_slots is not None:
             if (type(recorded_receipt_warning_slots) is not int or not 1 <= recorded_receipt_warning_slots <= 4096
                     or not dataset_write_receipts or auth_policy is None
@@ -1853,6 +1861,21 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if not parsed:
             return False
+        stage_path = self.path.partition("?")[0]
+        stage_route = stage_path == staged_transactions.ROUTE or stage_path.startswith(staged_transactions.ROUTE + "/")
+        if not stage_route and (self.headers.get_all(staged_transactions.TOKEN_HEADER)
+                                or self.headers.get_all(staged_transactions.SEQUENCE_HEADER)):
+            # A misdirected staged operation must never become a direct
+            # SPARQL mutation just because those headers would be ignored.
+            self.close_connection = True
+            self.problem(Problem(400, "transaction_parameters", "transaction headers require a transaction route"),
+                         no_store=True)
+            return False
+        if stage_route:
+            if self.command not in ("GET", "POST", "DELETE"):
+                self.close_connection = True
+                self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
+                return False
         if self.path.partition("?")[0] in (WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE) and self.command != "GET":
             self.close_connection = True
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
@@ -2769,7 +2792,174 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def is_staged_transaction_route(self):
+        path = self.path.partition("?")[0]
+        return path == staged_transactions.ROUTE or path.startswith(staged_transactions.ROUTE + "/")
+
+    def staged_transaction_request(self):
+        started, status = time.monotonic(), 500
+        registry = self.server.staged_transactions
+        admitted = writer = False
+        lease = None
+        try:
+            if registry is None:
+                raise Problem(404, "not_found", "unknown endpoint")
+            self.check_origin()
+            self.require_write()
+            if self.path != self.requestline.split()[1]:
+                raise Problem(404, "not_found", "unknown endpoint")
+            request_id, action = staged_transactions.route(self.path)
+            if self.command not in (("GET", "DELETE") if action == "item" else ("POST",)):
+                raise Problem(404, "not_found", "unknown endpoint")
+            if any(self.headers.get_all(header) for header in (
+                    "Content-Encoding", "Transfer-Encoding", "Expect", WRITE_REQUEST_HEADER,
+                    WRITE_EXPECT_VERSION, "X-TripleBit-Query-ID")):
+                raise Problem(400, "transaction_parameters", "unexpected transaction request headers")
+            tokens = self.headers.get_all(staged_transactions.TOKEN_HEADER) or []
+            sequences = self.headers.get_all(staged_transactions.SEQUENCE_HEADER) or []
+            if action == "begin":
+                if tokens or sequences:
+                    raise Problem(400, "transaction_parameters", "unexpected transaction request headers")
+                token = None
+            else:
+                if len(tokens) != 1:
+                    raise Problem(404, "not_found", "unknown transaction")
+                token = tokens[0]
+                # Check ownership and expiry before processing an untrusted
+                # chunk or manifest; all operations recheck atomically.
+                registry.inspect(self.principal_id, request_id, token)
+                if action != "operations" and sequences:
+                    raise Problem(400, "transaction_parameters", "unexpected operation sequence")
+            if action == "item":
+                # Bodyless status/rollback are bounded registry-only control
+                # operations. The fixed HTTP connection slots still apply,
+                # including the two reserved control slots.
+                if (self.headers.get_all("Content-Length") or []) not in ([], ["0"]):
+                    raise Problem(400, "transaction_parameters", "expected a bodyless transaction request")
+                if self.command == "DELETE":
+                    registry.rollback(self.principal_id, request_id, token)
+                    status = 204
+                    self.reply(status, None, 0, no_store=True)
+                    return
+                response = registry.inspect(self.principal_id, request_id, token)
+                status = 200
+            else:
+                media = "application/sparql-update" if action == "operations" else "application/json"
+                types = self.headers.get_all("Content-Type") or []
+                if len(types) != 1 or self.headers.get_content_type() != media:
+                    raise Problem(415, "content_type", "unexpected transaction content type")
+                if self.headers.get_content_charset() not in (None, "utf-8", "utf8"):
+                    raise Problem(400, "encoding", "expected UTF-8")
+                # This private route has no content-type extensions or
+                # duplicate charset parameters to interpret differently.
+                if not re.fullmatch(re.escape(media) + r'(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|utf8|"utf-8"|"utf8"))?',
+                                    types[0], re.IGNORECASE):
+                    raise Problem(400, "transaction_parameters", "unexpected content-type parameters")
+                limit = (staged_transactions.MAX_CHUNK_BYTES if action == "operations"
+                         else staged_transactions.MAX_JSON_BYTES)
+                body = self.read_body(limit, deadline=started + self.server.timeout_ms / 1000,
+                                      operation="transaction request")
+                if action == "operations":
+                    if len(sequences) != 1:
+                        raise Problem(400, "transaction_sequence", "expected one operation sequence")
+                    sequence = staged_transactions.parse_sequence(sequences[0])
+                else:
+                    data = staged_transactions.parse_json(body, action)
+                # Staged request bodies have their own absolute deadline and
+                # already occupy one bounded HTTP connection. A dripping
+                # client must not hold scarce native/query admission while
+                # sending a bounded fragment or manifest.
+                if action != "commit":
+                    admitted = self.server.admission.acquire(blocking=False)
+                    if not admitted:
+                        self.server.metrics.reject_connection()
+                        raise Problem(503, "busy", "service queue is full")
+                if action == "operations":
+                    response = registry.append(self.principal_id, request_id, token, sequence, body)
+                    status = 200
+                elif action == "begin":
+                    created, response = registry.begin(self.principal_id, data["request_id"], data["expected_version"])
+                    status = 201 if created else 200
+                else:
+                    lease = registry.lease(self.principal_id, request_id, token, **data)
+                    # Freeze the exact manifest before native admission;
+                    # refusal here is safe to roll back or explicitly retry.
+                    writer = self.server.admit_writer()
+                    admitted = self.server.admission.acquire(blocking=False)
+                    if not admitted:
+                        self.server.metrics.reject_connection()
+                        raise Problem(503, "busy", "service queue is full")
+                    with tempfile.TemporaryFile() as output:
+                        frame = lease.frame()
+                        prior_submission = registry.submitted(lease)
+                        try:
+                            result = self.server.execute(True, frame, output, receipt_opcode=b"T")
+                            if result is not None or output.tell():
+                                raise Problem(500, "engine_error", "unexpected staged update response")
+                        except Problem as error:
+                            # Only the typed native refusal paths prove this
+                            # attempt did not publish. A previous uncertain
+                            # submission may still have committed. Never echo
+                            # parser diagnostics or a native ID.
+                            if (error.write_outcome == "not_committed"
+                                    or error.code in ("invalid_sparql", "write_receipt_capacity",
+                                                      "write_request_mismatch", "write_admission_timeout")):
+                                raise Problem(error.status, error.code, "staged transaction refused",
+                                              write_outcome="unknown" if prior_submission else "not_committed") from None
+                            raise Problem(503, "transaction_outcome_unknown",
+                                          "staged transaction outcome unknown; use the identical commit",
+                                          write_outcome="unknown") from None
+                        except Exception:
+                            raise Problem(503, "transaction_outcome_unknown",
+                                          "staged transaction outcome unknown; use the identical commit",
+                                          write_outcome="unknown") from None
+                    # Native T either committed or recovered a receipt with
+                    # the exact digest. No independent digestless lookup and
+                    # no cached HTTP success: explicit replay invokes T again.
+                    status = 204
+                    # Release completed execution before the acknowledgement
+                    # is visible; an exact replay may immediately acquire its lease.
+                    registry.release(lease)
+                    lease = None
+                    self.server.admission.release()
+                    admitted = False
+                    if writer:
+                        self.server.release_writer()
+                        writer = False
+                    self.reply(status, None, 0, no_store=True)
+                    return
+            data = json.dumps(response, separators=(",", ":")).encode("utf-8")
+            if admitted:
+                self.server.admission.release()
+                admitted = False
+            self.reply(status, "application/json", len(data), no_store=True)
+            self.wfile.write(data)
+        except (Problem, staged_transactions.SessionError) as error:
+            status = error.status
+            if admitted:
+                self.server.admission.release()
+                admitted = False
+            if writer:
+                self.server.release_writer()
+                writer = False
+            if lease is not None:
+                registry.release(lease)
+                lease = None
+            self.close_connection = True
+            self.problem(error, no_store=True)
+        finally:
+            if lease is not None:
+                registry.release(lease)
+            if admitted:
+                self.server.admission.release()
+            if writer:
+                self.server.release_writer()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def do_GET(self):
+        if self.is_staged_transaction_route():
+            self.staged_transaction_request()
+            return
         if self.export_graph_iri is not None:
             # Reaching this path requires a successful scoped authorization.
             # No other route can call the restricted export handler.
@@ -3001,6 +3191,9 @@ class Handler(BaseHTTPRequestHandler):
             self.problem(Problem(404, "not_found", "unknown endpoint"))
 
     def do_DELETE(self):
+        if self.is_staged_transaction_route():
+            self.staged_transaction_request()
+            return
         if self.graph_store_path(urlsplit(self.path).path):
             self.graph_request("delete")
             return
@@ -3224,6 +3417,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def do_POST(self):
+        if self.is_staged_transaction_route():
+            self.staged_transaction_request()
+            return
         if self.append_graph_iri is not None:
             if self.server.dataset_recorded_append_address_space_mib is not None:
                 self.serve_recorded_append()
@@ -3393,6 +3589,8 @@ def main():
     parser.add_argument("--allow-update", action="store_true")
     parser.add_argument("--dataset-write-receipts", action="store_true",
                         help="enable recorded SPARQL updates with --dataset-coordinate-writes")
+    parser.add_argument("--dataset-staged-transactions", action="store_true",
+                        help="opt in to bounded owner-scoped staged recorded SPARQL update sessions")
     parser.add_argument("--recorded-min-free-bytes", type=int, metavar="N",
                         help="refuse fresh recorded writes below N service-available bytes; exact receipt replay still works")
     parser.add_argument("--recorded-receipt-warning-slots", type=int, metavar="N",
@@ -3581,6 +3779,7 @@ def main():
                                 dataset_reuse_default_reads=args.dataset_reuse_default_reads,
                                 dataset_reuse_named_reads=args.dataset_reuse_named_reads,
                                 dataset_write_receipts=args.dataset_write_receipts,
+                                dataset_staged_transactions=args.dataset_staged_transactions,
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
                                 dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms,
@@ -3604,6 +3803,7 @@ def main():
                     and args.dataset_verify_address_space_mib is None and args.dataset_update_preview_address_space_mib is None
                     and args.dataset_guarded_write_address_space_mib is None
                     and args.dataset_recorded_append_address_space_mib is None
+                    and not args.dataset_staged_transactions
                     and args.recorded_append_min_free_bytes is None
                     and args.recorded_min_free_bytes is None
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):

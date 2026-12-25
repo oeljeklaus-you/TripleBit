@@ -1763,6 +1763,105 @@ before the subsequent DELETE. Use a distinct ID for every request to
 avoid targeting a newer request that recycled the same ID. Like
 cancellation, this endpoint is for trusted loopback users only.
 
+## Staged SPARQL Update sessions (opt-in, loopback)
+
+For clients that prepare one atomic update across several HTTP requests,
+`--dataset-staged-transactions` enables volatile, owner-scoped staging. It
+requires `--dataset --allow-update --dataset-coordinate-writes
+--dataset-write-receipts --auth-config FILE` with version-2 named write
+credentials. It is incompatible with a service base, a fixed-catalog view,
+unauthenticated service, and graph-scoped credentials. The listener and
+existing write authorization are unchanged; this is **not** a tenant-isolated
+database or a public transaction service. Audit configuration, if present,
+continues to gate every staged action.
+
+1. Begin with `POST /v1/transactions`, JSON:
+   `{"request_id":"0123456789abcdef0123456789abcdef","expected_version":"1-2"}`.
+   Supply the actual original catalog version (e.g. the version from the
+   authenticated write receipt usage endpoint). The ID is 32 lowercase
+   hexadecimal digits and the version is a canonical nonzero pair of uint64
+   decimal fields. The server returns 201 and a manifest with a random
+   transaction token. Repeating the same owner/ID/version returns 200 and
+   the same token without extending its expiry; a different version is 409.
+2. For all subsequent requests, provide the same write bearer credential
+   and `X-TripleBit-Transaction-Token: TOKEN`. Transaction headers on other
+   routes are rejected rather than interpreted as a direct update. Use
+   `POST /v1/transactions/ID/operations`, `Content-Type:
+   application/sparql-update`, and `X-TripleBit-Transaction-Sequence: 0`
+   (then 1, 2, ...). Every body is an exact nonempty UTF-8 byte fragment
+   of the final SPARQL Update script. The server does not add semicolons,
+   newlines, prefixes, or a service base, and does not parse fragments
+   independently. Include any required separators in your own bytes.
+   Retrying an existing sequence with identical bytes returns 200 without
+   appending or charging capacity again; changed bytes or a gap is 409.
+3. Inspect with bodyless `GET /v1/transactions/ID`. The manifest contains
+   request ID, original expected version, operation **fragment count**,
+   cumulative raw byte count, lowercase SHA-256 of the concatenated bytes,
+   state (`staging`, `frozen`, `committing`), whether a native submission
+   was attempted, and remaining milliseconds. It includes no script,
+   internal receipt ID, or token. An absent, expired, foreign-owner, or
+   incorrect-token session returns the same 404. Staging never opens an
+   engine transaction or acquires a native writer lock. Ordinary queries
+   do not see staged edits, and there are no session-scoped queries.
+4. Commit with `POST /v1/transactions/ID/commit`, JSON
+   `{"operations":2,"script_sha256":"<64 lowercase hex digits>"}`.
+   A mismatched fragment count/hash returns 409 without submitting and
+   does not freeze an open session. The matching manifest freezes the
+   script and allows only one in-flight commit lease per session. The
+   server sends one native fenced recorded Update; all operations execute
+   atomically at the original catalog version. A verified commit or exact
+   durable receipt replay returns 204 with no response body. No separate
+   writes are performed for individual fragments, no digestless receipt
+   lookup is used, and no HTTP success is cached.
+5. The bodyless `DELETE /v1/transactions/ID` discards an unsubmitted
+   session (204); it can also discard a frozen session refused before
+   native submission. Once submission has been attempted, or while a
+   commit is in flight, DELETE returns 409 and cannot claim rollback.
+   Discarding a newly re-staged session after restart does not undo an
+   earlier native submission.
+
+The absolute lifetime is 300 seconds from begin; retries do not extend it.
+Limits: 64 sessions per service, 8 per named principal, 8 MiB of retained
+fragment bytes in total, 1 MiB per complete script, at most 32 fragments of
+1..64 KiB, and 1 KiB per JSON manifest. These are staging quotas, not an
+overall native query or process RSS bound. Each in-flight lease has bounded
+script/frame copies. Incomplete staging bodies occupy bounded HTTP
+connection slots under an absolute body deadline, not native/query admission;
+bodyless status and rollback are registry-only control operations. Session
+bytes and tokens are held only in service memory; expired entries are
+reclaimed on staging operations and an
+in-flight entry is not evicted. No unbounded tombstone map is retained.
+Global/session exhaustion refuses new work rather than evicting another
+owner's session. Every transaction response is non-cacheable.
+
+**Uncertain outcomes and retries:** a connection failure is not proof of a
+rollback. If native dispatch may have started, keep the same named owner,
+original ID/version, and exact byte script/manifest; explicitly repeat the
+matching commit or, after expiration/restart, begin and re-stage the same
+bytes and commit again. The service never retries on your behalf. Native
+receipt ID and digest are domain-separated and bind the owner identity and
+client ID; the digest also binds the original version and exact script, so
+an unrelated receipt cannot be treated as a successful replay. A fresh
+original-version mismatch is rejected rather than rebasing. Definitive
+first-attempt pre-publication refusals can report `write_outcome:
+not_committed` for that attempt; if a preceding submission in the same
+resident session could have published, a later refusal reports `unknown`
+instead. After staging expiration or restart, no volatile history remains,
+so even a definitive refusal of the newly submitted attempt does not resolve
+an earlier ambiguous attempt. Missing/retired receipts, restore,
+changed owner identity or changed catalog may prevent recovery; do not
+silently create a new ID/version and repeat an ambiguous update. Session GET
+is only volatile staging status, not a durable receipt query. Use the
+existing recorded-write retention and recovery procedures with an operator
+when an outcome cannot be resolved.
+
+This provides multi-request **write staging** followed by one recorded
+atomic native update, not interactive read-your-writes, a long-lived ACID
+snapshot or arbitrary read/write database transactions. The existing native
+write admission, memory/storage limits, background maintenance and catalog
+fencing still apply; the staging TTL does not cancel or time-limit a
+native commit already admitted.
+
 ## Service metrics
 
 Scrape `GET /v1/metrics` in Prometheus text format. Counters and latency

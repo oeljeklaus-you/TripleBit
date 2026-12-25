@@ -136,6 +136,140 @@ def check_invalid(binary, database, root, config, cert, key, other_key):
     print("TLS invalid-pair/permission/compatibility startup refusals: PASS")
 
 
+def check_staged_tls(binary, root, cert, key, verified):
+    """Exercise real staged native T commit/replay through verified HTTPS."""
+    from triplebit_http import staged_transactions as stage
+
+    assert verified.check_hostname and verified.verify_mode == ssl.CERT_REQUIRED
+    writer, other_writer, reader = (secrets.token_urlsafe(32) for _ in range(3))
+    auth_config = root / "staged-tls-auth.json"
+    credentials(auth_config, [entry(role, token, principal) for role, token, principal in (
+        ("write", writer, "alpha"), ("write", other_writer, "beta"), ("read", reader, "reader"))])
+    database = root / "staged-tls-dataset"
+    subprocess.run([binary, "dataset-create", database], check=True, stdout=subprocess.DEVNULL, timeout=15)
+    head_path = database / "HEAD"
+
+    def usage():
+        return json.loads(subprocess.check_output([binary, "dataset-write-receipts", database], timeout=15))
+
+    original = usage()["version"]
+    assert usage()["used"] == 0
+    transaction_id = secrets.token_hex(16)
+    item = stage.ROUTE + "/" + transaction_id
+    chunks = [b'INSERT DATA { <urn:tls-stage-a> <urn:p> "verified" };\n',
+              b'INSERT DATA { GRAPH <urn:tls-stage-g> { <urn:tls-stage-b> <urn:p> "verified" } }']
+    manifest = json.dumps({"operations": len(chunks),
+                           "script_sha256": hashlib.sha256(b"".join(chunks)).hexdigest()}).encode("utf-8")
+    begin = json.dumps({"request_id": transaction_id, "expected_version": original}).encode("utf-8")
+    tls = ("--tls-certificate", cert, "--tls-private-key", key, "--auth-config", auth_config,
+           "--dataset", "--allow-update", "--dataset-coordinate-writes", "--dataset-write-receipts",
+           "--dataset-staged-transactions", "--workers", "2", "--queue-size", "2")
+
+    def transact(port, method, path, *, auth=writer, token=None, data=None, media=None,
+                 sequence=None, expected=200, context=verified, origin=None):
+        headers = {"Authorization": "Bearer " + auth, "Accept": "application/json",
+                   "Origin": origin or f"https://127.0.0.1:{port}"}
+        if token is not None:
+            headers[stage.TOKEN_HEADER] = token
+        if media is not None:
+            headers["Content-Type"] = media
+        if sequence is not None:
+            headers[stage.SEQUENCE_HEADER] = str(sequence)
+        conn = HTTPSConnection("127.0.0.1", port, timeout=5, context=context)
+        try:
+            # Verify peer and negotiated TLS before placing any credentials
+            # on the wire. HTTP/1.0 closes the server socket after each reply.
+            conn.connect()
+            assert isinstance(conn.sock, ssl.SSLSocket)
+            assert conn.sock.version() in ("TLSv1.2", "TLSv1.3") and conn.sock.getpeercert()
+            conn.request(method, path, body=data, headers=headers)
+            with conn.getresponse() as response:
+                assert response.status == expected, (response.status, expected)
+                assert response.getheader("Cache-Control") == "no-store"
+                raw = response.read()
+            assert all(secret.encode("ascii") not in raw for secret in (writer, other_writer, reader))
+            if token is not None:
+                assert token.encode("ascii") not in raw
+            if expected == 204:
+                assert not raw
+                return None
+            return json.loads(raw)
+        finally:
+            conn.close()
+
+    def stage_exact(port):
+        response = transact(port, "POST", stage.ROUTE, data=begin, media="application/json", expected=201)
+        assert response["request_id"] == transaction_id and response["expected_version"] == original
+        token = response["token"]
+        assert token not in (writer, other_writer, reader)
+        for sequence, chunk in enumerate(chunks):
+            status = transact(port, "POST", item + "/operations", token=token,
+                              data=chunk, media="application/sparql-update", sequence=sequence)
+            assert status["operations"] == sequence + 1
+        assert status["script_sha256"] == json.loads(manifest)["script_sha256"]
+        return token
+
+    def ask(port, query):
+        status, body, _ = request(port, verified, query=query, token=reader)
+        assert status == 200
+        return json.loads(body)["boolean"]
+
+    with serve(binary, database, *tls) as port:
+        # No plaintext HTTP response, and an untrusted certificate cannot
+        # start a transaction or transmit the authenticated request.
+        raw_no_http(port, b"POST /v1/transactions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n")
+        try:
+            transact(port, "POST", stage.ROUTE, data=begin, media="application/json",
+                     expected=201, context=ssl.create_default_context())
+        except ssl.SSLCertVerificationError:
+            pass
+        else:
+            raise AssertionError("untrusted staged TLS request reached the service")
+        transact(port, "POST", stage.ROUTE, data=begin, media="application/json",
+                 expected=403, origin=f"http://127.0.0.1:{port}")
+        transact(port, "POST", stage.ROUTE, auth=reader, data=begin,
+                 media="application/json", expected=403)
+        before = head_path.read_bytes()
+        token = stage_exact(port)
+        wrong_owner = transact(port, "GET", item, auth=other_writer, token=token, expected=404)
+        wrong_token = transact(port, "GET", item, token=secrets.token_urlsafe(32), expected=404)
+        absent = transact(port, "GET", stage.ROUTE + "/" + secrets.token_hex(16), token=token, expected=404)
+        assert wrong_owner == wrong_token == absent == {"code": "not_found", "message": "unknown transaction"}
+        transact(port, "POST", item + "/commit", auth=other_writer,
+                 token=token, data=manifest, media="application/json", expected=404)
+        transact(port, "GET", item, auth=reader, token=token, expected=403)
+        assert head_path.read_bytes() == before and usage()["used"] == 0
+        assert not ask(port, 'ASK { <urn:tls-stage-a> <urn:p> "verified" }')
+        assert not ask(port, 'ASK { GRAPH <urn:tls-stage-g> { <urn:tls-stage-b> <urn:p> "verified" } }')
+        transact(port, "POST", item + "/commit", token=token, data=manifest,
+                 media="application/json", expected=204)
+        committed = head_path.read_bytes()
+        assert committed != before and usage()["used"] == 1 and usage()["version"] != original
+        assert ask(port, 'ASK { <urn:tls-stage-a> <urn:p> "verified" }')
+        assert ask(port, 'ASK { GRAPH <urn:tls-stage-g> { <urn:tls-stage-b> <urn:p> "verified" } }')
+        # Repeat the exact manifest on the original session, rather than
+        # beginning a fresh update on its newly committed catalog version.
+        transact(port, "POST", item + "/commit", token=token, data=manifest,
+                 media="application/json", expected=204)
+        assert head_path.read_bytes() == committed and usage()["used"] == 1
+
+    # A new verified TLS process cannot reuse any volatile session or success
+    # cache. Restaging the same owner/ID/original version/exact script uses
+    # native digest-verified replay, not a separate receipt-status endpoint.
+    with serve(binary, database, *tls) as port:
+        transact(port, "GET", item, token=token, expected=404)
+        fresh_token = stage_exact(port)
+        assert fresh_token != token
+        transact(port, "POST", item + "/commit", token=fresh_token, data=manifest,
+                 media="application/json", expected=204)
+        assert head_path.read_bytes() == committed and usage()["used"] == 1
+        assert ask(port, 'ASK { <urn:tls-stage-a> <urn:p> "verified" }')
+        assert ask(port, 'ASK { GRAPH <urn:tls-stage-g> { <urn:tls-stage-b> <urn:p> "verified" } }')
+    subprocess.run([binary, "dataset-verify", database], check=True,
+                   stdout=subprocess.DEVNULL, timeout=15)
+    print("TLS staged native atomic commit, owner isolation, exact original-fence restart replay: PASS")
+
+
 def check(binary, directory):
     root = directory / "local-tls"
     root.mkdir(mode=0o700)
@@ -254,6 +388,7 @@ def check(binary, directory):
                        query="SELECT ?s FROM <urn:other> WHERE { ?s ?p ?o }")[0] in (400, 403)
     assert (database / "HEAD").read_bytes() == head
     print("TLS v4 graph confinement and unchanged HEAD: PASS")
+    check_staged_tls(binary, root, cert, key, verified)
 
 
 if __name__ == "__main__":
