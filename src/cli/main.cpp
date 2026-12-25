@@ -28,6 +28,9 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <sys/resource.h>
+#ifdef __linux__
+#include <pthread.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -1246,6 +1249,103 @@ void limit_verification_address_space(std::size_t mib) {
 #endif
 }
 
+// A read-only verification subprocess may have only 32 MiB of address
+// space. The default pthread stack (set by the inherited RLIMIT_STACK at
+// process startup) can alone exceed that budget on an otherwise healthy
+// graph. Use a dedicated small stack for its deadline watcher, without
+// changing process-wide thread defaults or weakening the RLIMIT_AS check.
+#ifdef __linux__
+class BoundedVerificationTimer {
+public:
+    explicit BoundedVerificationTimer(std::chrono::milliseconds timeout)
+        : until_(std::chrono::steady_clock::now() + timeout) {
+        pthread_attr_t attr;
+        int error = ::pthread_attr_init(&attr);
+        if (error != 0) throw std::system_error(error, std::generic_category(), "initialize verification timer");
+        const auto stack = std::max<std::size_t>(256 * 1024, PTHREAD_STACK_MIN);
+        error = ::pthread_attr_setstacksize(&attr, stack);
+        if (error == 0) error = ::pthread_create(&thread_, &attr, watch, this);
+        ::pthread_attr_destroy(&attr);
+        if (error != 0) throw std::system_error(error, std::generic_category(), "start bounded verification timer");
+        running_ = true;
+    }
+    BoundedVerificationTimer(const BoundedVerificationTimer&) = delete;
+    BoundedVerificationTimer& operator=(const BoundedVerificationTimer&) = delete;
+    ~BoundedVerificationTimer() { finish(); }
+    std::stop_token token() const noexcept { return source_.get_token(); }
+    void finish() {
+        if (!running_) return;
+        {
+            std::lock_guard lock(mutex_);
+            done_ = true;
+        }
+        wake_.notify_one();
+        ::pthread_join(thread_, nullptr);
+        running_ = false;
+    }
+    // Only read the timer's failure after joining it.
+    void rethrow_failure() const {
+        if (failure_) std::rethrow_exception(failure_);
+    }
+
+private:
+    static void* watch(void* self) noexcept {
+        auto& timer = *static_cast<BoundedVerificationTimer*>(self);
+        try {
+            std::unique_lock lock(timer.mutex_);
+            if (!timer.wake_.wait_until(lock, timer.until_, [&] { return timer.done_; })) {
+                lock.unlock();
+                timer.source_.request_stop();
+            }
+        } catch (...) {
+            timer.failure_ = std::current_exception();
+            timer.source_.request_stop();
+        }
+        return nullptr;
+    }
+
+    std::chrono::steady_clock::time_point until_;
+    std::stop_source source_;
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    bool done_ = false, running_ = false;
+    std::exception_ptr failure_;
+    pthread_t thread_{};
+};
+
+template<class Action>
+void with_bounded_verification_deadline(std::chrono::milliseconds timeout, Action action,
+                                        const char* timeout_error) {
+    if (timeout.count() == 0) {
+        action(std::stop_token{});
+        return;
+    }
+    BoundedVerificationTimer timer(timeout);
+    try {
+        action(timer.token());
+    } catch (const std::runtime_error& error) {
+        timer.finish();
+        if (timer.token().stop_requested() && std::string_view(error.what()) == "query cancelled") {
+            timer.rethrow_failure();
+            throw std::runtime_error(timeout_error);
+        }
+        throw;
+    }
+    timer.finish();
+    timer.rethrow_failure();
+}
+#endif
+
+// Do not allocate a second string while reporting an exhausted address
+// space. The diagnostics are static and used by the HTTP error contract.
+class VerificationMemoryError final : public std::exception {
+public:
+    explicit VerificationMemoryError(const char* message) noexcept : message_(message) {}
+    const char* what() const noexcept override { return message_; }
+private:
+    const char* message_;
+};
+
 // Resource flags follow the existing scope and receipt grammar, in either
 // order. Keep the untouched prefix for exact duplicate/unknown option checks.
 struct VerificationLimits {
@@ -1270,11 +1370,23 @@ struct VerificationLimits {
     template<class Action>
     void verify(Action action, const char* timeout_error, const char* allocation_error) const {
         try {
-            if (address_mib) limit_verification_address_space(address_mib);
+            if (address_mib) {
+                limit_verification_address_space(address_mib);
+#ifdef __linux__
+                with_bounded_verification_deadline(timeout, action, timeout_error);
+                return;
+#endif
+            }
             with_deadline(timeout, action, timeout_error);
         } catch (const std::bad_alloc&) {
             if (!address_mib) throw;
-            throw std::runtime_error(allocation_error);
+            throw VerificationMemoryError(allocation_error);
+        } catch (const std::system_error& error) {
+            // C library file/mapping allocation can report ENOMEM rather
+            // than throwing bad_alloc. Match the typed resource error only;
+            // I/O, checksum, malformed RDF and other failures stay errors.
+            if (!address_mib || error.code() != std::errc::not_enough_memory) throw;
+            throw VerificationMemoryError(allocation_error);
         }
     }
 };

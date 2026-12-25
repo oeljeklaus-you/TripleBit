@@ -4022,10 +4022,38 @@ def managed_verification_http(binary, directory):
         wal.write_bytes(large)
         with serving(binary, base, False, dataset_verify_address_space_mib=256, **opts) as url:
             assert request(url, target) == (200, "no-store", expected_graph)
-        with serving(binary, base, False, dataset_verify_address_space_mib=32, **opts) as url:
-            status, cache, problem = request(url, whole)
-            assert (status, cache, problem.get("code")) == (422, "no-store", "memory_budget"), (status,problem)
-            assert request(url, default)[0] == 200
+        def check_small_budget():
+            with serving(binary, base, False, dataset_verify_address_space_mib=32, **opts) as url:
+                status, cache, problem = request(url, whole)
+                if (status, cache, problem.get("code")) != (422, "no-store", "memory_budget"):
+                    # Keep native diagnostics off the HTTP response, but
+                    # preserve the exact failing synthetic CLI probe in CI.
+                    native = subprocess.run([binary, "dataset-verify", base, "--expect-version", version,
+                                             "--address-space-mib", "32", "--timeout-ms", "5000"],
+                                            capture_output=True, text=True, timeout=10)
+                    raise AssertionError((status, problem, native.returncode, native.stderr))
+                assert request(url, default)[0] == 200
+        check_small_budget()
+        # A subprocess's default pthread stack can depend on inherited
+        # RLIMIT_STACK. The same 32-MiB verification must not fail before
+        # opening a tiny unaffected graph merely because that default is
+        # larger than the cap. Raising it in this fixture affects only new
+        # child processes and is immediately reverted.
+        import resource
+        previous_stack = resource.getrlimit(resource.RLIMIT_STACK)
+        large_stack = 64 * 1024 * 1024
+        if previous_stack[1] == resource.RLIM_INFINITY or previous_stack[1] >= large_stack:
+            try:
+                resource.setrlimit(resource.RLIMIT_STACK, (large_stack, previous_stack[1]))
+                check_small_budget()
+                with serving(binary, base, False, dataset_verify_address_space_mib=32,
+                             timeout_ms=100, **opts) as url:
+                    with (base / "READERS").open("rb") as pin:
+                        fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        status, cache, problem = request(url, default)
+                        assert (status, cache, problem["code"]) == (504, "no-store", "timeout")
+            finally:
+                resource.setrlimit(resource.RLIMIT_STACK, previous_stack)
     finally:
         wal.write_bytes(original_wal)
     with serving(binary, base, False, dataset_verify_address_space_mib=256, timeout_ms=100, **opts) as url:
