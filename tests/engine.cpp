@@ -4781,6 +4781,101 @@ void fitted_chunks() {
     check(triplebit::Store::open(path));
 }
 
+void restart_anchor_range_seeks() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "restart-seeks.tb";
+    const std::string hub = "<urn:hub>", p = "<urn:p>", q = "<urn:q>", r = "<urn:r>";
+    const auto subject = [](unsigned i) { return "<urn:s:" + std::to_string(10000 + i) + ">"; };
+    const auto object = [](unsigned i) { return "<urn:o:" + std::to_string(10000 + i) + ">"; };
+    std::ostringstream data;
+    std::set<Triple> facts;
+    const auto add = [&](const std::string& s, const std::string& pred, const std::string& o) {
+        facts.insert({s,pred,o});
+        data << s << ' ' << pred << ' ' << o << " .\n";
+    };
+    for (unsigned i = 0; i < 1200; ++i) {
+        // Both SO and OS have repeated keys spanning complete blocks, as
+        // well as sparse keys and partially filled final restart intervals.
+        // All absent endpoint terms exist; missing exact pairs can still
+        // have nonzero per-predicate degrees on both sides.
+        add(subject(i),q,object(i));
+        if (i % 7 != 0) add(hub,p,object(i));
+        if (i % 9 != 0) add(subject(i),p,hub);
+        if (i % 7 == 0 || i % 9 == 0) add(subject(i),p,object(i));
+        if (i < 7) add(subject(i),r,object(i));
+    }
+    add(hub,p,object(8)); // duplicate input does not create a second pair
+    const auto eager = build(data.str());
+    eager.save(path);
+    const auto pinned = Store::open_disk(path, 1024 * 1024);
+    const auto select = [&](const std::string& text, const auto& view, const auto& expected) {
+        const auto query = parse(text);
+        require(run(view,query) == reference(expected,query),
+                "restart-anchor indexed SELECT agrees with exact triple-set reference");
+    };
+    const auto ask = [&](const std::string& s, const std::string& pred, const std::string& o,
+                         const auto& view, const auto& expected) {
+        const auto query = parse("ASK { " + s + ' ' + pred + ' ' + o + " }");
+        require(view.ask(query) == expected.contains(Triple{s,pred,o}),
+                "restart-anchor exact pair lookup agrees with triple-set membership");
+    };
+    for (const auto& view : {eager, Store::open(path), pinned}) {
+        select("SELECT ?o { " + hub + ' ' + p + " ?o }",view,facts);
+        select("SELECT ?s { ?s " + p + ' ' + hub + " }",view,facts);
+        for (const unsigned i : {0,1,6,7,8,9,15,16,17,63,64,65,1009,1010,1016,1023,1024,1025,1198,1199}) {
+            const auto s=subject(i), o=object(i);
+            select("SELECT ?o { " + s + ' ' + p + " ?o }",view,facts);
+            select("SELECT ?s { ?s " + p + ' ' + o + " }",view,facts);
+            select("SELECT ?p { " + s + " ?p " + o + " }",view,facts);
+            ask(s,p,hub,view,facts);
+            ask(hub,p,o,view,facts);
+            ask(s,p,o,view,facts);
+            ask(s,r,o,view,facts);
+            // Fully bound pattern probes also gate the result of a BGP.
+            select("SELECT ?x { " + s + ' ' + q + " ?x . " + hub + ' ' + p + ' ' + o +
+                   " . " + s + ' ' + p + ' ' + hub + " }",view,facts);
+            // Bind both endpoints while traversing overlapping predicates.
+            select("SELECT ?s { ?s " + q + ' ' + o + " . ?s " + p + ' ' + hub + " }",view,facts);
+        }
+    }
+    std::istringstream remove(hub + ' ' + p + ' ' + object(8) + " .\n");
+    std::istringstream append(hub + ' ' + p + ' ' + object(7) + " .\n");
+    require(Store::edit_snapshot(path, remove, Store::Edit::Delete) == 1 &&
+            Store::edit_snapshot(path, append, Store::Edit::Insert) == 1,
+            "restart-anchor fixture creates committed deletes and inserts");
+    auto next_facts = facts;
+    next_facts.erase({hub,p,object(8)});
+    next_facts.insert({hub,p,object(7)});
+    const auto current = Store::open_disk(path, 1024 * 1024);
+    Store::checkpoint(path);
+    const auto checkpointed = Store::open_disk(path, 1024 * 1024);
+    for (const auto& view : {current,checkpointed}) {
+        ask(hub,p,object(7),view,next_facts);
+        ask(hub,p,object(8),view,next_facts);
+        select("SELECT ?o { " + hub + ' ' + p + " ?o }",view,next_facts);
+    }
+    ask(hub,p,object(7),pinned,facts);
+    ask(hub,p,object(8),pinned,facts);
+    select("SELECT ?o { " + hub + ' ' + p + " ?o }",pinned,facts);
+
+    // A full resident block with 32x32 distinct pairs uses one encoded
+    // byte per key and one per delta (all IDs and zigzag deltas <128).
+    // One exact point seek needs at most eight anchor comparisons, eight
+    // finishing rows, eight rows to check equality and eight to emit it.
+    // This bound detects returning to binary searches at arbitrary rows.
+    std::ostringstream dense_data;
+    for (unsigned s = 0; s < 32; ++s)
+        for (unsigned o = 0; o < 32; ++o)
+            dense_data << "<urn:n:" << s << "> <urn:p> <urn:n:" << o << "> .\n";
+    const auto dense = build(dense_data.str());
+    const auto profile = dense.profile_runtime(parse("ASK { <urn:n:13> <urn:p> <urn:n:21> }"), {});
+    const auto& probe = profile.patterns.at(0).probe;
+    require(profile.output_rows == 1 && probe.rows == 1 && probe.chunks == 1 &&
+            probe.decoded_bytes <= 64, "restart-anchor exact seek bounds decoded prep work");
+    std::cout << "Restart-anchor SO/OS seeks preserve sparse, skewed and pinned WAL results\n";
+}
+
 void edits() {
     using Store = triplebit::Store;
     TempDirectory temp;
@@ -9359,6 +9454,7 @@ int main(int argc, char** argv) {
         bounded_builds();
         disk_distinct_aggregates();
         fitted_chunks();
+        restart_anchor_range_seeks();
         edits();
         orphan_wal_cleanup();
         transactions_and_recovery();

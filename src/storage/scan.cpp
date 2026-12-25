@@ -219,15 +219,43 @@ void Graph::Cursor::range(const Block& block) {
     row = 0;
     end = block.size;
     if (key_filter == 0) return;
+    // A probe at an arbitrary row decodes up to restart_interval pairs to
+    // reach that row. Binary-search just the restart anchors instead: each
+    // comparison decodes one pair, and at most one restart interval remains
+    // to scan. Restrict the finishing scan to [first,last), including when
+    // either bound falls inside a restart interval.
+    const auto seek = [&](std::size_t first, std::size_t last, auto before) {
+        if (first == last) return first;
+        constexpr auto interval = Block::restart_interval;
+        const auto first_anchor = (first + interval - 1) / interval;
+        const auto last_anchor = (last + interval - 1) / interval;
+        const auto anchor = partition_point(first_anchor, last_anchor, [&](auto i) {
+            return before(block.at(i * interval, stats_));
+        });
+        const auto finish = std::min(last, anchor * interval);
+        auto i = anchor == 0 ? first : std::max(first, (anchor - 1) * interval);
+        if (i == finish) return finish;
+        const auto start = block.restarts[i / interval];
+        std::size_t position = start;
+        for (std::size_t skip = 0; skip < i % interval; ++skip) block.decode(position);
+        for (; i < finish; ++i) if (!before(block.decode(position))) break;
+        if (stats_) stats_->decoded_bytes += position - start;
+        return i;
+    };
+    if (value_filter != 0) {
+        // Both endpoints are fixed. Pairs are unique and ordered in either
+        // direction, so one lexicographic seek can find the exact pair.
+        const Pair target{key_filter, value_filter};
+        row = seek(row, end, [&](Pair pair) { return pair < target; });
+        end = row < end && block.at(row, stats_) == target ? row + 1 : row;
+        return;
+    }
     if (block.min_key < key_filter) {
-        row = partition_point(row, end, [&](auto i) { return block.at(i, stats_).first < key_filter; });
+        row = seek(row, end, [&](Pair pair) { return pair.first < key_filter; });
     }
     if (block.max_key > key_filter) {
-        end = partition_point(row, end, [&](auto i) { return block.at(i, stats_).first <= key_filter; });
+        end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; });
     }
-    if (value_filter == 0) return;
-    row = partition_point(row, end, [&](auto i) { return block.at(i, stats_).second < value_filter; });
-    end = partition_point(row, end, [&](auto i) { return block.at(i, stats_).second <= value_filter; });
 }
 
 bool Graph::Cursor::next_bucket() {
