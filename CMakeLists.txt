@@ -125,6 +125,14 @@ if(BUILD_TESTING)
     add_test(NAME managed_recovery_rounds COMMAND triplebit_recovery_rounds)
     set_tests_properties(managed_recovery_rounds PROPERTIES TIMEOUT 120)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Explicit opt-in long resource/durability qualification. The
+        # Python wrapper owns the synthetic seed clone and fixed cap.
+        # Not part of default builds or CTest/CI.
+        add_executable(triplebit_managed_backup_soak EXCLUDE_FROM_ALL tests/managed_backup_soak.cpp)
+        target_include_directories(triplebit_managed_backup_soak PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_link_libraries(triplebit_managed_backup_soak PRIVATE triplebit_core OpenSSL::Crypto)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(triplebit_late_enospc tests/managed_wal_overlap_fault.cpp)
         target_include_directories(triplebit_late_enospc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
         target_link_libraries(triplebit_late_enospc PRIVATE triplebit_core)

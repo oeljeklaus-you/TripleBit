@@ -95,3 +95,12 @@ $(BUILD)/lubm_scale: $(OBJECTS) $(BUILD)/tests/lubm_scale.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 -include $(BUILD)/tests/lubm_scale.d
+
+# Explicit opt-in Linux resource/durability qualification, not part of all/test.
+ifeq ($(shell uname -s),Linux)
+LIVE_SOAK = $(BUILD)/tests/managed_backup_soak.o
+$(LIVE_SOAK): CPPFLAGS += -Isrc
+$(BUILD)/triplebit_managed_backup_soak: $(OBJECTS) $(LIVE_SOAK)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+-include $(LIVE_SOAK:.o=.d)
+endif

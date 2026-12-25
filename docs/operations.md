@@ -17,6 +17,42 @@ The ordinary Linux archive and standalone Python wheel do not install a
 memory-exploration worker. The [separate resident preview](#install-the-separate-linux-resident-preview)
 includes a matching worker for Linux x86-64, and must be enabled explicitly.
 
+## Qualify a single-node deployment
+
+Use this checklist before a self-managed application pilot, rather than
+treating a successful install or benchmark as production acceptance.
+The source assessment below is pinned to
+[`5bce0ed`](https://github.com/oeljeklaus-you/TripleBit/tree/5bce0ed52876e76b49e1fd055b50fdcf6043b7b2).
+It is not a new published release, nor a replacement for the
+[full capability evidence](capability-evidence.md). Record the exact
+artifact SHA-256, host OS/architecture, CPU/RAM, filesystem, dependency
+versions, service flags, dataset version and application workload for
+each pilot. Run on sanitized representative data and a disposable catalog
+first; do not perform fault injection against live data.
+
+| Acceptance area | Supported scope and test evidence | What the pilot must demonstrate |
+| --- | --- | --- |
+| Installation | Compatible Linux x86-64 release; [macOS source/independent candidate](macos-package.md), qualified on the actual native host. Python 3.10+, Java 17+ client; [Node.js 24 source preview](../sdk/javascript/README.md), not an npm release. No Windows support claim. | Verify all artifact hashes, start and reopen the exact installed version outside the source tree; test the language and platform actually deployed. |
+| Query and data model | Default/named RDF graphs, supported SPARQL Query/Update, bounded graph exploration and scoped SHACL; consult the [query language](query-language.md) and [conformance inventory](sparql-conformance.md). | Import real workload sizes and formats, including blank nodes and empty named graphs where relevant; verify exact result terms, multiplicity, graph scope and expected errors against an independent reference or expected results. |
+| Local HTTP and writes | Read-only loopback by default; opt-in [local credentials](http.md#local-api-credentials) and [graph export/query/append profiles](http.md#graph-export-only-credentials). Broad roles are database-wide, and scoped profiles do not grant general SPARQL permissions. | Use a dedicated service account and least-privilege credentials; test read, denied write, graph escape, stale version and cancellation where supported using the application's actual SDK. Enable writes only as needed. The service does not provide TLS or a multi-tenant security perimeter. |
+| Atomicity and recovery | Managed WAL, [recorded writes and fences](http.md#optional-recorded-writes-fenced-to-the-original-catalog), exact archive identity and [restore verification](#verify-the-restored-catalog-from-its-receipt). A [prior installed soak](benchmarks/p3-installed-mixed-crash-soak.md) recovered all 240 acknowledged and reconciled 3 unanswered writes across 3 deliberate process kills. Source `905bb4e` adds [post-publication fsync failure tests](../tests/post_publish_fsync.py); `5bce0ed` adds bounded portable active-WAL backup regression. | Persist exact request ID/body and original pin where supported, rehearse unknown replies and explicit receipt reconciliation without blindly resending non-idempotent writes. Take verified backups under normal writes, restore independently, verify exact content, receipts and graph roster, then restart. Measure observed data loss relative to selected backup and time to restore service against the application's recovery objectives. |
+| Resource limits | Eligible bounded execution and streaming v5 backup/restore, including a 1,000,003-triple active-WAL synthetic copy/restore qualification under a 128 MiB Linux virtual-address-space cap ([reproducer](../tests/benchmark_static_copy.py)). Compatibility paths may require more memory; cooperative deadlines do not interrupt blocking I/O. | Measure peak RSS independently of workspace/address-space limits, free disk and scratch growth, WAL backlog, checkpoint/backup duration and receipt capacity. Exercise budget exhaustion and failed verification; require explicit errors, no partial success or mutation on pre-publication failure. |
+| Performance | [Three-arm warm serial HTTP comparison](benchmarks/p2-reference-three-arm-905bb4e.md) at 999,999 triples: current source `905bb4e` numeric join median 2.23–3.10× faster than Oxigraph 0.5.4 for two queries; point, multiple-property and three-hop medians were slower. All 4,200 measured results matched independent oracles across both scales. | Measure representative concurrent reads/writes, realistic selectivity, result sizes, warm and cold runs, failure/timeout counts and p50/p95 under maintenance; compare against agreed application targets on the target filesystem. The reported benchmark used tmpfs, not physical-disk throughput or an SLA. |
+
+A pilot passes only when the application owner has set acceptable latency,
+error-rate, resource and recovery targets, and recorded the actual results.
+Retain sanitized input/query hashes, command/configuration, backup and
+restore receipts and resource reports; document every untested case.
+[Rehearse an upgrade](#managed-dataset-upgrade) into a separate restored
+catalog before cutover. Keep the old installation and original data until
+acceptance; a restore of an earlier backup cannot include later writes.
+
+Do not extrapolate these checks to public network exposure, distributed
+transactions, replication or automatic failover, arbitrary SPARQL/SHACL
+conformance, storage-device/power-loss recovery or a production SLA.
+Those require separate validation. The current objective is a bounded
+trusted-local single-node pilot, not production certification.
+
 ## Install and start
 
 Download the archive, wheel and SHA256SUMS from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0). The commands below preserve the verified historical example. For a newer
@@ -1339,6 +1375,12 @@ fixture setup only.
 ```sh
 python3 tests/benchmark_static_copy.py build/triplebit data/synthetic /tmp/copy-check --cap-mib 128
 ```
+
+A separate opt-in [bounded live-backup soak](benchmarks/p3-bounded-live-backup-soak.md)
+uses the same 128 MiB address-space limit, a known synthetic one-million
+checkpoint, recorded writes, cold/active receipts, a pinned backup with
+a concurrent writer/checkpoint/vacuum, exact full RDF models and
+cancellation/corruption refusals. It is not part of default CI.
 
 For managed backup and restore, `--timeout-ms N` sets a cooperative
 pre-publication budget. Expiry before the directory rename exits 1 and
