@@ -202,7 +202,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         return value ? Value{Text(*value, memory)} : std::nullopt;
     }
     if (expr.op == Op::Exists || expr.op == Op::NotExists) {
-        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER, BIND or supported SELECT projection graph pattern");
+        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER, BIND or supported SELECT projection or ordering graph pattern");
         const bool matched = context.exists(*expr.pattern, row);
         return boolean(matched == (expr.op == Op::Exists), memory);
     }
@@ -2194,6 +2194,7 @@ void describe(const Query::Group& group, QueryPlan& plan) {
             plan.operators.emplace_back("subquery");
             if (step.subquery->group) describe(*step.subquery->group, plan);
             for (const auto& item : step.subquery->select_expressions) describe_filter(item.expression, plan);
+            for (const auto& item : step.subquery->order) describe_filter(item.expression, plan);
         }
         else if (step.kind == Query::Step::Kind::Values) plan.operators.emplace_back("values");
         else if (step.kind == Query::Step::Kind::Bind) {
@@ -2224,9 +2225,12 @@ std::size_t expression_peak(const Query::Expression& value) {
     return peak;
 }
 
-std::size_t projection_peak(const Query& query) {
+std::size_t solution_expression_peak(const Query& query) {
     std::size_t peak = 0;
     for (const auto& item : query.select_expressions)
+        peak = std::max(peak, expression_peak(item.expression));
+    // Projection and order key graph probes run serially on one live row.
+    for (const auto& item : query.order)
         peak = std::max(peak, expression_peak(item.expression));
     return peak;
 }
@@ -2245,7 +2249,7 @@ std::size_t scan_count(const Query::Group& group) {
         if (step.subquery) {
             const auto& inner = *step.subquery;
             result += 1 + inner.projection.size() / (cursor_reserve / sizeof(std::string_view));
-            result += (inner.group ? scan_count(*inner.group) : inner.patterns.size()) + projection_peak(inner);
+            result += (inner.group ? scan_count(*inner.group) : inner.patterns.size()) + solution_expression_peak(inner);
         }
         std::size_t branch_peak = 0;
         for (const auto& branch : step.branches) branch_peak = std::max(branch_peak, scan_count(*branch));
@@ -2280,6 +2284,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         std::any_of(query.aggregates.begin(), query.aggregates.end(),
         [](const auto& aggregate) { return expression_has_pattern(aggregate.expression); }))
         throw std::invalid_argument("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
+    const bool order_exists = std::any_of(query.order.begin(), query.order.end(),
+        [](const auto& item) { return expression_has_pattern(item.expression); });
+    // Parsed solution expressions always retain their group, so the
+    // dataset never routes a cross-graph expression to a basic-only Store.
+    if (order_exists && (query.form != Query::Form::Select || grouped || !query.having.empty() || !query.group))
+        throw std::invalid_argument("EXISTS in ORDER BY requires non-grouped, non-aggregate SELECT with a group");
     std::size_t limit = graph.on_disk() ? graph.memory_budget() : std::numeric_limits<std::size_t>::max();
     if (workspace) limit = std::min(limit, workspace);
     for (const auto& source : named) {
@@ -2348,7 +2358,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             for (const auto& item : query.select_expressions) describe_filter(item.expression, *plan);
         }
         if (disk_distinct) plan->operators.emplace_back("external-distinct");
-        if (!query.order.empty()) plan->operators.emplace_back(keep ? "top-k-sort" : "sort");
+        if (!query.order.empty()) {
+            plan->operators.emplace_back(keep ? "top-k-sort" : "sort");
+            if (order_exists)
+                for (const auto& item : query.order) describe_filter(item.expression, *plan);
+        }
         if (query.offset) plan->operators.emplace_back("offset");
         if (construct) plan->operators.emplace_back(spillable ? "external-construct" : "construct");
         if (describe_query) plan->operators.emplace_back(spillable ? "external-describe" : "describe");
@@ -2358,7 +2372,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     }
     // Reserve space for live cursors, call frames and scratch file I/O buffers outside PMR.
     if (spillable && !parent_memory) {
-        const auto count = (skip_solutions ? 0 : scan_count(root) + projection_peak(query)) + (describe_query ? 1 : 0);
+        const auto count = (skip_solutions ? 0 : scan_count(root) + solution_expression_peak(query)) + (describe_query ? 1 : 0);
         if (count >= limit / cursor_reserve) throw std::runtime_error("query algebra memory budget exceeded by cursors");
         limit -= (count + 1) * cursor_reserve;
         if (query.projection.size() > limit / sizeof(std::string_view)) throw BudgetExceeded();
@@ -2623,7 +2637,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             ++stats->sort_input_rows;
         }
         for (const auto& order : query.order) {
-            const auto value = expression(order.expression, binding, &memory);
+            // The sort key is evaluated once while the full extended
+            // solution and its active graph are still available. The
+            // comparator consumes encoded RDF keys, never re-runs EXISTS.
+            const auto value = order_exists && expression_has_pattern(order.expression)
+                ? evaluator.project_expression(source, order.expression, binding)
+                : expression(order.expression, binding, &memory);
             key_part(row.data, value ? std::string_view(*value) : std::string_view{});
         }
         if (!collector.accepts(row)) return false;

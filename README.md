@@ -95,7 +95,7 @@ on authenticated numeric-loopback HTTP or explicitly verified HTTPS with
 Python, Node.js and Java, [calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges),
 and [correlated EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)
 in BIND group assignments and non-grouped, non-aggregate SELECT projections
-(not grouped/aggregate projections or direct modifier expressions).
+and direct ORDER BY expressions (not grouped/aggregate cases or GROUP/HAVING expressions).
 Verified local TLS paths, graceful stop and bounded audit rollover are
 opt-in or scoped operational features; they do not add remote tenancy.
 

@@ -1565,7 +1565,11 @@ def scoped_ordered_disk_reads(binary, directory, reuse=False):
     unbound = named.replace("ORDER BY DESC(?v) ?s", "ORDER BY ?missing ?s")
     values = named.replace("?s <urn:qty> ?v", "VALUES ?s { <urn:b> <urn:b> <urn:c> UNDEF } ?s <urn:qty> ?v")
     queries = (default, named, cross, mixed, duplicate, distinct, filtered, unbound, values)
-    invalid = named.replace("DESC(?v)", "DESC(EXISTS { GRAPH <urn:noise> { ?a ?b ?c } })")
+    exists_order = named.replace("DESC(?v)", "DESC(EXISTS { GRAPH <urn:noise> { ?a ?b ?c } })")
+    # Direct correlated ordering is now accepted for nonaggregate SELECT.
+    # The witness lives in the unrelated graph; the conservative reader
+    # must open it rather than silently treating the witness as absent.
+    invalid = exists_order.replace("SELECT ?s", "SELECT (COUNT(?s) AS ?n)")
     fallbacks = (
         named.replace("DESC(?v)", "DESC(STR(?v))"),
         named.replace("GRAPH <urn:target>", "GRAPH ?g"),
@@ -1583,9 +1587,11 @@ def scoped_ordered_disk_reads(binary, directory, reuse=False):
         assert expected[filtered].rows == (("<urn:b>",), ("<urn:c>",))
         for query in fallbacks:
             assert isinstance(client.query(query), Table)
+        assert client.query(exists_order) == Table(("s",), (("<urn:b>",), ("<urn:c>",), ("<urn:d>",)))
         expect_error(lambda: client.query(invalid), 400, "invalid_sparql")
         with withhold(noise):
             expect_error(lambda: client.query(named), 500, "engine_error")
+            expect_error(lambda: client.query(exists_order), 500, "engine_error")
     opts = dict(dataset=True, dataset_disk_reads=True, dataset_scope_default_reads=True,
                 dataset_scope_named_reads=True, dataset_reuse_default_reads=reuse,
                 dataset_reuse_named_reads=reuse, workers=1)
@@ -1596,6 +1602,7 @@ def scoped_ordered_disk_reads(binary, directory, reuse=False):
                 assert client.query(query) == expected[query], query
             for query in fallbacks:
                 expect_error(lambda: client.query(query), 500, "engine_error")
+            expect_error(lambda: client.query(exists_order), 500, "engine_error")
             expect_error(lambda: client.query(invalid), 400, "invalid_sparql")
             assert not client.dataset_readiness().ready
         with withhold(default_payload):
@@ -1615,7 +1622,7 @@ def scoped_ordered_disk_reads(binary, directory, reuse=False):
             for query in queries:
                 assert client.query(query) == expected[query], query
         cli("dataset-update", db, "-", data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:qty> 100 } }")
-        for query in queries:
+        for query in (*queries, exists_order):
             expect_error(lambda: client.query(query), 409, "stale_dataset")
     print("Scoped variable ORDER BY preserves exact ordered bags, page slices, distinct, fallback and version fences")
 
@@ -2054,6 +2061,10 @@ def scoped_exists_reads(binary,directory,reuse=False):
     default_truth=(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_true):1}))
     select_named="SELECT ?s (EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } AS ?has) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } }"
     select_root="SELECT ?s (NOT EXISTS { ?s <urn:q> <urn:x> } AS ?has) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } }"
+    order_named="SELECT ?s { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } ORDER BY DESC(EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } }) DESC(?s)"
+    order_root="SELECT ?s { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } ORDER BY DESC(EXISTS { ?s <urn:q> <urn:x> }) DESC(?s)"
+    order_truth=(("<urn:a>",),("<urn:b>",))
+    order_hidden=(("<urn:b>",),("<urn:a>",))
     fallback=(named.replace("GRAPH <urn:second>","GRAPH ?g"),
               named.replace("?s <urn:q> <urn:x> }","?s <urn:q> <urn:x> FILTER(BOUND(?s)) }"),
               named+" ORDER BY ?s")
@@ -2076,6 +2087,7 @@ def scoped_exists_reads(binary,directory,reuse=False):
         for q in fallback:assert isinstance(c.query(q),Table)
         assert normal(c.query(bind_named))==bind_truth and normal(c.query(bind_default))==default_truth
         assert normal(c.query(select_named))==bind_truth and normal(c.query(select_root))==default_truth
+        assert tuple(c.query(order_named).rows)==tuple(c.query(order_root).rows)==order_truth
     assert expected[local]==expected[named]==expected[mixed]==(("s",),Counter({("<urn:a>",):1}))
     assert expected[local_not]==expected[named_not]==expected[mixed_second]==(("s",),Counter({("<urn:b>",):1}))
     assert expected[missing]==expected[two]==(("s",),Counter({("<urn:a>",):1,("<urn:b>",):1}))
@@ -2088,11 +2100,15 @@ def scoped_exists_reads(binary,directory,reuse=False):
         c=Client(url)
         assert normal(c.query(bind_named))==bind_truth and normal(c.query(bind_default))==default_truth
         assert normal(c.query(select_named))==bind_truth and normal(c.query(select_root))==default_truth
+        assert tuple(c.query(order_named).rows)==tuple(c.query(order_root).rows)==order_truth
         with hidden(noise):
             for q in queries:check(c,q)
             # BIND graph expressions deliberately stay outside the existing
             # optimizer's conservative unpinned scope classifier.
-            for q in (*fallback,bind_named,bind_default,select_named,select_root):expect_error(lambda:c.query(q),500,"engine_error")
+            for q in (*fallback,bind_named,bind_default,select_named,select_root,order_named,order_root):expect_error(lambda:c.query(q),500,"engine_error")
+            assert tuple(c.query(order_named,named_graph_uris=("urn:first","urn:second")).rows)==order_truth
+            assert tuple(c.query(order_named,named_graph_uris=("urn:first",)).rows)==order_hidden
+            assert tuple(c.query(order_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)).rows)==order_truth
             assert normal(c.query(bind_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
             assert normal(c.query(select_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
             assert normal(c.query(select_named,named_graph_uris=("urn:first",)))==(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_false):1}))
@@ -7950,6 +7966,21 @@ def api_bound_graph_query(binary, root):
                 media,raw=request(url,200,key="alpha",body=query)
                 assert media=="text/tab-separated-values; charset=utf-8"
                 assert raw==f'?has\n"{truth}"^^<http://www.w3.org/2001/XMLSchema#boolean>\n'.encode()
+            # Project opaque labels, not the graph selectors or marker
+            # values supplied by the caller. A foreign match would reverse
+            # the expected ordering even without projecting the source.
+            q=(f'SELECT ?choice {{ VALUES (?choice ?g) {{ (<urn:zzzz-absent> <urn:zzzz-absent>) '
+               f'(<urn:present-check> <{names["beta"]}>) }} }} '
+               'ORDER BY DESC(EXISTS { GRAPH ?g { ?s ?p ?o } }) DESC(?choice)')
+            media,raw=request(url,200,key="alpha",body=q)
+            assert media=="text/tab-separated-values; charset=utf-8"
+            assert raw==b'?choice\n<urn:zzzz-absent>\n<urn:present-check>\n'
+            q=(f'SELECT ?choice {{ VALUES (?choice ?value) {{ (<urn:a> "{markers["alpha"]}") '
+               f'(<urn:b> "{markers["beta"]}") }} }} '
+               'ORDER BY DESC(EXISTS { ?s <urn:p> ?value }) DESC(?choice)')
+            media,raw=request(url,200,key="alpha",body=q)
+            assert media=="text/tab-separated-values; charset=utf-8"
+            assert raw==b'?choice\n<urn:a>\n<urn:b>\n'
             assert json.loads(request(url, 200, key="alpha", body=ask)[1])["boolean"] is True
             assert json.loads(request(url, 200, key="empty", body=ask)[1])["boolean"] is False
             request(url, 503, key="absent", error_code="graph_unavailable")

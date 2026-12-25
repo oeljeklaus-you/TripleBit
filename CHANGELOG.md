@@ -68,9 +68,13 @@ gate after exact-revision installation, upgrade and artifact verification.
   in group assignments preserve input multiplicity, expose typed booleans
   without leaking inner variables, and retain active-graph scope and update
   restrictions. Non-grouped, non-aggregate SELECT projections now support
-  the same correlation, including nested subqueries. Grouped/aggregate
-  projections, aggregate arguments and direct ORDER/GROUP/HAVING expressions
-  with EXISTS remain unsupported. In the [local qualification](docs/benchmarks/p1-select-exists-qualification.md),
+  the same correlation, including nested subqueries. Direct ORDER BY expressions
+  in non-grouped, non-aggregate SELECT now support correlated EXISTS/NOT EXISTS
+  using the same active graph, cursor budget and sorting. Grouped/aggregate
+  projections and ordering, aggregate arguments and GROUP/HAVING expressions
+  with EXISTS remain unsupported. The [ORDER qualification](docs/benchmarks/p1-order-exists-qualification.md)
+  compares 18 exact native ordered bags and 16 exact Jena cases; two named-active
+  subquery ORDER/LIMIT reference differences are recorded separately. In the [local qualification](docs/benchmarks/p1-select-exists-qualification.md),
   eager and disk readers each matched all 27 RDF semantics cases against
   explicit expected results; Jena 5.4.0 matched 26, with one documented
   trailing-VALUES divergence. This is not full SPARQL conformance.

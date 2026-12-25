@@ -61,8 +61,11 @@ latest published v0.13.0 packages.
   restrictions. The [later SELECT projection qualification](benchmarks/p1-select-exists-qualification.md)
   extends this to non-grouped, non-aggregate SELECT projections: 27 exact
   native cases in each reader, 26 exact Jena comparisons and one documented
-  trailing-VALUES divergence. Grouped/aggregate projections, aggregate
-  arguments and direct modifier expressions with EXISTS remain unsupported.
+  trailing-VALUES divergence. [ORDER qualification](benchmarks/p1-order-exists-qualification.md)
+  adds direct correlated order keys in non-grouped, non-aggregate SELECT:
+  18 exact native ordered bags, 16 exact Jena and two documented named-active
+  subquery ORDER/LIMIT differences. Grouped/aggregate projections and ordering,
+  aggregate arguments and GROUP/HAVING expressions remain unsupported.
   See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)

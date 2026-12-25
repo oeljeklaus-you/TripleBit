@@ -423,6 +423,8 @@ public:
             do {
                 bool descending = false;
                 Query::Expression key;
+                const auto outer = std::exchange(exists_depth_, query.form == Query::Form::Select
+                    ? std::optional<std::size_t>(depth + 1) : std::nullopt);
                 if ((descending = take("DESC")) || take("ASC")) {
                     expect("(");
                     key = expression(0, 0, &query);
@@ -430,6 +432,7 @@ public:
                 } else {
                     key = expression(0, 0, &query);
                 }
+                exists_depth_ = outer;
                 query.order.push_back({std::move(key), descending});
             } while (!at_end() && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
         }
@@ -455,6 +458,9 @@ public:
         if ((grouped || !query.having.empty()) && std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
             [&](const auto& item) { return has_exists(has_exists, item.expression); }))
             lexer_.fail("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
+        if ((grouped || !query.having.empty()) && std::any_of(query.order.begin(), query.order.end(),
+            [&](const auto& item) { return has_exists(has_exists, item.expression); }))
+            lexer_.fail("EXISTS in ORDER BY requires non-grouped, non-aggregate SELECT");
         const auto group_variable = [&](std::string_view name) {
             if (query.trailing_values) {
                 const auto& columns = query.trailing_values->columns;
@@ -1252,7 +1258,7 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and non-aggregate SELECT projections");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and non-aggregate SELECT projections and ordering");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
             const auto graph_depth = std::exchange(exists_depth_, std::nullopt);

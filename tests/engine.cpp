@@ -1158,8 +1158,7 @@ void bind_exists_expressions() {
     scoped("SELECT ?s ?has { ?s <urn:p> ?o BIND(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?tag } } AS ?has) } ORDER BY ?s",
            {{"<urn:a>",no},{"<urn:b>",yes}});
     scoped("SELECT ?has { BIND(EXISTS { GRAPH <urn:missing> {} } AS ?has) }", {{no}});
-    for (const auto text : {"SELECT ?s { ?s <urn:p> ?o } ORDER BY (EXISTS {})",
-                            "SELECT (COUNT(*) AS ?n) {} HAVING (EXISTS {})",
+    for (const auto text : {"SELECT (COUNT(*) AS ?n) {} HAVING (EXISTS {})",
                             "SELECT ?s { ?s <urn:p> ?o BIND(EXISTS {} AS ?s) }"}) {
         require_error([&] { parse(text); }, "unimplemented expression context or reused BIND alias stays rejected");
     }
@@ -1289,7 +1288,6 @@ void select_exists_expressions() {
                          "SELECT (COUNT(EXISTS {}) AS ?n) {}",
                          "SELECT (SUM(IF(EXISTS {},1,0)) AS ?n) {}",
                          "SELECT (EXISTS {} AS ?f) {} HAVING(true)",
-                         "SELECT ?s { ?s <urn:p> ?o } ORDER BY(EXISTS {})",
                          "SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS {})",
                          "SELECT (EXISTS {} AS ?s) { ?s <urn:p> ?o }"})
         require_error([&]{parse(text);},"aggregate/modifier EXISTS or conflicting projection alias remains rejected");
@@ -1314,6 +1312,111 @@ void select_exists_expressions() {
             "SELECT EXISTS short circuit does not access untouched corruption");
     std::cout << "Non-aggregate SELECT EXISTS projections preserve typed bags, scopes, modifiers, workspace, cancellation and CRC\n";
 }
+
+void order_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "order-exists.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:o> .\n<urn:b> <urn:p> <urn:o> .\n<urn:c> <urn:p> <urn:o> .\n"
+                             "<urn:a> <urn:q> <urn:x> .\n<urn:a> <urn:q> <urn:y> .\n<urn:c> <urn:q> <urn:z> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const auto check = [&](const std::string& text, const Rows& truth) {
+        const auto query = parse(text);
+        Rows a,b;
+        eager.select(query,[&](const auto& r){a.emplace_back(r.begin(),r.end());});
+        disk.select(query,[&](const auto& r){b.emplace_back(r.begin(),r.end());});
+        require(a==truth && b==truth,text.c_str());
+    };
+    const std::string values = "{ VALUES (?s ?i) { (<urn:a> 1) (<urn:a> 2) (<urn:b> 3) (<urn:c> 4) (UNDEF 5) } }";
+    const std::string witness = "EXISTS { ?s <urn:q> ?local }";
+    check("SELECT ?s "+values+" ORDER BY IF("+witness+",1,0) ?i",
+          {{"<urn:b>"},{"<urn:a>"},{"<urn:a>"},{"<urn:c>"},{""}});
+    check("SELECT ?s "+values+" ORDER BY DESC("+witness+") ?i",
+          {{"<urn:a>"},{"<urn:a>"},{"<urn:c>"},{""},{"<urn:b>"}});
+    check("SELECT ?s "+values+" ORDER BY ASC(NOT "+witness+") ?i",
+          {{"<urn:a>"},{"<urn:a>"},{"<urn:c>"},{""},{"<urn:b>"}});
+    check("SELECT DISTINCT ?s { VALUES ?s { <urn:a> <urn:a> <urn:b> <urn:c> } } ORDER BY "
+          "IF(EXISTS { ?s <urn:q> ?local },1,0) ?s LIMIT 1 OFFSET 1",{{"<urn:a>"}});
+    check("SELECT ?s {} ORDER BY IF("+witness+",1,0) ?s VALUES ?s { <urn:a> <urn:b> <urn:c> }",
+          {{"<urn:b>"},{"<urn:a>"},{"<urn:c>"}});
+    const auto hidden = parse("SELECT * { ?s <urn:p> <urn:o> } ORDER BY DESC("+witness+") ?s");
+    require(hidden.projection==std::vector<std::string>{"s"},"ORDER EXISTS does not export local variables");
+    check("SELECT * { ?s <urn:p> <urn:o> } ORDER BY DESC("+witness+") ?s",
+          {{"<urn:a>"},{"<urn:c>"},{"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY IF(false,EXISTS { ?s <urn:q> ?x },0) ?s",
+          {{"<urn:a>"},{"<urn:b>"},{"<urn:c>"}});
+    const auto profile=disk.profile(hidden,[](const auto&){});
+    require(profile.algebra.exists_checks==3 && profile.algebra.exists_matches==2 &&
+            std::find(profile.plan.operators.begin(),profile.plan.operators.end(),"exists")!=profile.plan.operators.end(),
+            "ORDER EXISTS evaluates each candidate sort key once and reports existence plan");
+    const auto nested_profile=disk.profile(parse("SELECT ?s { { SELECT ?s { ?s <urn:p> <urn:o> } "
+          "ORDER BY DESC(EXISTS { ?s <urn:q> ?local }) ?s LIMIT 1 } }"),[](const auto&){});
+    require(std::find(nested_profile.plan.operators.begin(),nested_profile.plan.operators.end(),"exists")!=nested_profile.plan.operators.end(),
+            "nested ORDER EXISTS appears in explain");
+    check("SELECT ?s { { SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY DESC("+witness+") ?s LIMIT 1 } }",
+          {{"<urn:a>"}});
+    const auto skipped=disk.profile(parse("SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY "
+          "IF(false,EXISTS { ?s <urn:q> ?local },0) ?s"),[](const auto&){});
+    require(skipped.algebra.exists_checks==0 && skipped.output_rows==3,"unused order branch skips EXISTS");
+    const auto named_path=temp.path/"order-named.tb";
+    build("<urn:a> <urn:p> <urn:o> .\n<urn:b> <urn:p> <urn:o> .\n<urn:b> <urn:q> <urn:z> .\n").save(named_path);
+    const auto named_eager=Store::open(named_path);
+    Dataset ds(eager), dsd(disk);
+    ds.add_graph("<urn:g>",named_eager);dsd.add_graph("<urn:g>",Store::open_disk(named_path,1024*1024));
+    const auto scoped=[&](const std::string& text,const Rows& truth) {
+        Rows a,b;const auto q=parse(text);
+        ds.select(q,[&](const auto& r){a.emplace_back(r.begin(),r.end());});
+        dsd.select(q,[&](const auto& r){b.emplace_back(r.begin(),r.end());});
+        require(a==truth && b==truth,text.c_str());
+    };
+    scoped("SELECT ?s { GRAPH <urn:g> { ?s <urn:p> <urn:o> } } "
+           "ORDER BY DESC("+witness+") ?s",{{"<urn:a>"},{"<urn:b>"}});
+    scoped("SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY DESC(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?local } }) ?s",
+           {{"<urn:b>"},{"<urn:a>"},{"<urn:c>"}});
+    scoped("SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY IF(EXISTS { GRAPH <urn:missing> { ?s <urn:q> ?local } },1,0) ?s",
+           {{"<urn:a>"},{"<urn:b>"},{"<urn:c>"}});
+    for(const auto graph:{"<urn:g>","?g"})
+        scoped(std::string("SELECT ?s { GRAPH ")+graph+" { { SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY DESC("+witness+") ?s LIMIT 1 } } }",
+               {{"<urn:b>"}});
+    for(const auto text:{
+        "SELECT ?s { ?s <urn:p> ?o } GROUP BY ?s ORDER BY EXISTS {}",
+        "SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS {}",
+        "SELECT ?s { ?s <urn:p> ?o } HAVING(true) ORDER BY EXISTS {}",
+        "SELECT (COUNT(*) AS ?n) {} ORDER BY COUNT(EXISTS {})",
+        "SELECT ?s { ?s <urn:p> ?o } GROUP BY (EXISTS {} AS ?g)",
+        "SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS {})",
+        "ASK {} ORDER BY EXISTS {}",
+        "CONSTRUCT { <urn:s> <urn:p> <urn:o> } WHERE {} ORDER BY EXISTS {}",
+        "DESCRIBE <urn:s> WHERE {} ORDER BY EXISTS {}"})
+        require_error([&]{parse(text);},"other modifier/group/graph-form EXISTS remains rejected");
+    auto manual=hidden;manual.group.reset();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic sort EXISTS requires explicit query group");
+    manual=hidden;manual.group_by={"s"};
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic grouped sort EXISTS rejected");
+    std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
+    try{disk.select_parallel(hidden,[&](const auto&){++emitted;stop.request_stop();},1,stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled && emitted==1,"ORDER EXISTS cooperative cancellation");
+    const auto small=Store::open_disk(path,64*1024);
+    const std::string deep="?a <urn:p> ?b . ?b <urn:p> ?c . ?c <urn:p> ?d . ?d <urn:p> ?e . ?e <urn:p> ?g . ?g <urn:p> ?h";
+    require_error([&]{run(small,parse("SELECT ?s { VALUES ?s { <urn:a> } } ORDER BY EXISTS { "+deep+" }"));},
+                  "ORDER EXISTS reserves inner cursors at root");
+    require_error([&]{run(small,parse("SELECT ?s { { SELECT ?s { VALUES ?s { <urn:a> } } ORDER BY EXISTS { "+deep+" } } }"));},
+                  "nested ORDER EXISTS reserves inner cursors in enclosing budget");
+    const auto damaged_path=temp.path/"order-exists-corrupt.tb";
+    build("<urn:a> <urn:q> \"unique-corrupt-order-existence-marker\" .").save(damaged_path);
+    auto raw=read(damaged_path);const auto marker="unique-corrupt-order-existence-marker";const auto at=raw.find(marker);
+    require(at!=std::string::npos && raw.find(marker,at+1)==std::string::npos,"unique ORDER EXISTS CRC marker");
+    raw[at]^=1;write(damaged_path,raw);const auto damaged=Store::open_disk(damaged_path,1024*1024);
+    require_error([&]{run(damaged,parse("SELECT ?s { VALUES ?s { <urn:a> } } ORDER BY EXISTS { ?s <urn:q> ?v }"));},
+                  "ORDER EXISTS rejects touched corrupt dictionary record");
+    require(run(damaged,parse("SELECT ?s { VALUES ?s { <urn:a> } } ORDER BY IF(false,EXISTS { ?s <urn:q> ?v },0)"))==Rows{{"<urn:a>"}},
+            "ORDER EXISTS short circuit does not access untouched corruption");
+    std::cout << "Non-aggregate SELECT ORDER EXISTS preserves exact ordered bags, scopes, workspace, cancellation and CRC\n";
+}
+
 
 void construct_queries() {
     using triplebit::Dataset;
@@ -10270,6 +10373,7 @@ int main(int argc, char** argv) {
         exists_filters();
         bind_exists_expressions();
         select_exists_expressions();
+        order_exists_expressions();
         construct_queries();
         describe_queries();
         numeric_expressions();

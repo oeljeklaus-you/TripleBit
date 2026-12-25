@@ -209,5 +209,9 @@ def main():
 
 
 
+    from order_exists_semantics import qualify
+    qualify(cli, jena)
+
+
 if __name__ == "__main__":
     main()

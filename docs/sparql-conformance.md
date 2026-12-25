@@ -29,8 +29,12 @@ projection. Jena 5.4.0 differs on one trailing-VALUES projection fixture:
 the native result uses the independent oracle following the
 [W3C algebra translation order](https://www.w3.org/TR/sparql11-query/#sparqlAlgebra)
 (§18.2.4.3–.4); the exact reference difference is recorded separately,
-not counted as Jena parity. Direct modifier and grouped/aggregate
-projection EXISTS expressions remain unsupported. Grouping covers four result sets and two negative syntax cases.
+not counted as Jena parity. Additional [ordered EXISTS fixtures](benchmarks/p1-order-exists-qualification.md)
+qualify direct ORDER BY in non-grouped, non-aggregate SELECT: 18 independent
+ordered bags in each native reader, 16 exact Jena 5.4.0 cases and two documented
+named-active subquery ORDER/LIMIT divergences, not counted as reference parity.
+Grouped/aggregate projections and ordering, aggregate arguments, GROUP BY
+and HAVING EXISTS remain unsupported. Grouping covers four result sets and two negative syntax cases.
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative
 binding must occur as a subject or object to yield a zero-length match.

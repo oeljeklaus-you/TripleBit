@@ -60,9 +60,10 @@ Additional current-source qualification and operational gates:
   business rules against the [bounded SHACL calendar profile](shacl.md#numeric-and-calendar-ranges).
   For [correlated EXISTS/NOT EXISTS](query-language.md#minus-and-assignments),
   test exact boolean bags, active graph, BIND update graph fences and unbound
-  cases, plus non-grouped, non-aggregate SELECT projection order and nested
-  subqueries. Grouped/aggregate projection, aggregate arguments and direct
-  modifier expressions with EXISTS remain unsupported.
+  cases, plus non-grouped, non-aggregate SELECT projections and direct ORDER BY
+  expressions, including named-active subqueries and deterministic tie keys.
+  Grouped/aggregate projections and ordering, aggregate arguments and GROUP/HAVING
+  expressions with EXISTS remain unsupported.
 - After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
   closes admission and drains existing work. Verify the supervisor grace
   and explicit replay after an unanswered write. No hard stop deadline.

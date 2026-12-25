@@ -197,8 +197,11 @@ audit rollover are implemented in documented profiles. Correlated
 group assignments at that revision. The [later SELECT projection qualification](benchmarks/p1-select-exists-qualification.md)
 adds non-grouped, non-aggregate SELECT projections: 27 native cases exact
 in each reader, 26 Jena comparisons exact and one documented trailing-VALUES
-divergence. Grouped/aggregate projections, aggregate arguments and direct
-modifier expressions with EXISTS remain unsupported. These are individual
+divergence. [Direct ORDER BY qualification](benchmarks/p1-order-exists-qualification.md)
+adds correlated sort expressions in non-grouped, non-aggregate SELECT:
+18 exact ordered native cases, 16 Jena matches and two documented named-active
+subquery ORDER/LIMIT differences. Grouped/aggregate projections and ordering,
+aggregate arguments and GROUP/HAVING expressions with EXISTS remain unsupported. These are individual
 source qualification results, not a new combined hosted CI or release claim.
 See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
 The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)

@@ -296,11 +296,22 @@ SELECT expressions can use the same correlation, for example
 The projection uses the query's active graph (the containing GRAPH for a
 subquery), not the last GRAPH clause visited in WHERE. Projection follows
 trailing VALUES and precedes DISTINCT and ORDER/slice; an alias can be
-a normal ordering key. EXISTS in grouped/aggregate SELECT, aggregate
-arguments, HAVING, direct ORDER BY expressions and grouping remains
-outside the supported scope. The managed disk graph-selection optimizer
-conservatively falls back for BIND or SELECT expressions rather than
-inferring graph scope from an expression.
+a normal ordering key. Direct `ORDER BY` expressions in non-grouped,
+non-aggregate SELECT also support correlated EXISTS/NOT EXISTS. For example,
+`ORDER BY IF(EXISTS { ?order <urn:shipment> ?local },1,0) ?order LIMIT 20`
+prioritizes orders without a shipment, with a deterministic tie key.
+The sort expression evaluates once for each extended solution using the
+query's active graph, after trailing VALUES and before DISTINCT/slice;
+inner variables are not added to SELECT *. The configured cursor/workspace
+limits and cancellation apply to nested order expressions as well as
+projection expressions. Grouped/aggregate SELECT, aggregate arguments,
+HAVING, grouping, and direct ordering expressions with EXISTS in
+non-SELECT forms remain outside the supported scope.
+The managed disk graph-selection optimizer conservatively falls back
+for graph-bearing expressions rather than inferring a narrower graph scope.
+See [ORDER EXISTS qualification](benchmarks/p1-order-exists-qualification.md)
+for ordered result fixtures and two pinned Jena named-active subquery
+ORDER/LIMIT differences.
 
 `MINUS { … }` removes a left-side solution only when a right-side
 solution has at least one shared bound variable and agrees on every
