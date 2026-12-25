@@ -664,8 +664,11 @@ The Node source SDK supports this mode only on the
 [authenticated broad reader](../sdk/javascript/README.md#query-an-authenticated-local-database)
 with `tls: true` and optional `ca` PEM text. Other Node client classes
 reject these options rather than falling back to plaintext. The Java
-authenticated SDK remains HTTP-only; use the matching supported SDK or
-a verifying generic HTTPS client. No public-host support is added.
+source SDK offers explicit [`withTlsToken`](../sdk/java/README.md#opt-in-verified-local-https)
+with runtime-default or explicit PEM CA trust, reads plus its one-shot
+graph/recorded write methods; unrecorded `update()` and `cancelQuery()`
+reject TLS dispatch rather than use JVM-configurable mutation retries.
+No public-host support is added.
 
 The native-backed [SDK transport fixture](../tests/sdk_https.py) verifies
 Python and Node exact reads, explicit/default trust, rejection of wrong
@@ -673,6 +676,10 @@ IP SAN and untrusted certificates, redirect and proxy refusal, and Python
 one-shot recorded-write/graph-creation outcomes after a native commit
 whose acknowledgement is deliberately lost. It also checks the Python
 bound graph append/recorded append and export paths over HTTPS.
+The [packaged Java SDK fixture](../tests/java_sdk_https.py) additionally
+exercises authenticated reads, actual native committed/uncertain writes,
+bounded handshake and response framing, interruption and encrypted busy
+refusal without mutation retries even under JVM retry settings.
 
 TLS handshakes consume the existing bounded connection slots and run in
 their workers, not on the accept thread. A handshake has a total timeout

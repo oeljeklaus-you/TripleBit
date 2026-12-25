@@ -1,6 +1,7 @@
 package org.triplebit.sdk;
 
 import java.io.IOException;
+import javax.net.ssl.SSLContext;
 import java.math.BigInteger;
 import java.net.ProxySelector;
 import java.net.URI;
@@ -13,6 +14,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -32,6 +34,7 @@ public final class TripleBitClient {
     private static final String GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
+    private static final Pattern LOCAL_TLS_ORIGIN = Pattern.compile("https://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final String RECEIPTS = "write-receipts/";
     private static final Pattern WRITE_ID = Pattern.compile("[0-9a-f]{32}");
@@ -41,6 +44,7 @@ public final class TripleBitClient {
     private final Duration timeout;
     private final HttpClient http;
     private final String token;
+    private final SSLContext tlsContext;
     private HttpClient localReadTransport;
 
     public TripleBitClient(URI service) {
@@ -67,7 +71,35 @@ public final class TripleBitClient {
         return new TripleBitClient(service, timeout, token);
     }
 
+    /** Explicit verified numeric-loopback HTTPS using runtime default CA trust. */
+    public static TripleBitClient withTlsToken(URI service, String token) throws IOException {
+        return withTlsToken(service, DEFAULT_TIMEOUT, token, null);
+    }
+
+    /** Explicit verified numeric-loopback HTTPS with a PEM CA file. */
+    public static TripleBitClient withTlsToken(URI service, String token, Path caFile) throws IOException {
+        return withTlsToken(service, DEFAULT_TIMEOUT, token, caFile);
+    }
+
+    /**
+     * Explicit authenticated HTTPS. A null CA path uses the runtime's default
+     * trust store; an explicit path replaces it. Certificate chain and exact
+     * loopback IP SAN verification cannot be disabled.
+     */
+    public static TripleBitClient withTlsToken(URI service, Duration timeout, String token, Path caFile)
+            throws IOException {
+        if (token == null || !TOKEN.matcher(token).matches())
+            throw new IllegalArgumentException("Expected a TripleBit API credential");
+        if (service == null || !LOCAL_TLS_ORIGIN.matcher(service.toString()).matches() || service.getPort() > 65535)
+            throw new IllegalArgumentException("TLS requires https://127.0.0.1 with an explicit port");
+        return new TripleBitClient(service, timeout, token, LocalTlsTrust.context(caFile));
+    }
+
     private TripleBitClient(URI service, Duration timeout, String token) {
+        this(service, timeout, token, null);
+    }
+
+    private TripleBitClient(URI service, Duration timeout, String token, SSLContext tlsContext) {
         if (!("http".equalsIgnoreCase(service.getScheme()) || "https".equalsIgnoreCase(service.getScheme()))
                 || service.getHost() == null || service.getRawUserInfo() != null
                 || service.getRawQuery() != null || service.getRawFragment() != null) {
@@ -76,9 +108,11 @@ public final class TripleBitClient {
         this.base = URI.create(service.toASCIIString().replaceAll("/+$", "") + "/v1/");
         this.timeout = Objects.requireNonNull(timeout);
         this.token = token;
+        this.tlsContext = tlsContext;
         var builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout);
         // Do not inherit the JVM's default proxy selector for authenticated requests.
         if (token != null) builder.proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER);
+        if (tlsContext != null) builder.sslContext(tlsContext).sslParameters(LocalTlsTrust.parameters());
         this.http = builder.build();
     }
 
@@ -214,7 +248,7 @@ public final class TripleBitClient {
      * Create one new managed named graph from one UTF-8 RDF document (up to
      * 1 MiB). The exact single-document media type may be application/n-triples,
      * text/turtle, application/rdf+xml or application/ld+json. The latter three
-     * require the server RDF extra. Only direct numeric-loopback HTTP is used.
+     * require the server RDF extra. Only the selected numeric-loopback transport is used.
      * An empty document can register an empty graph. The result is a raw IRI,
      * never fetched as a URL. This operation is non-idempotent; a missing or
      * unconfirmed acknowledgment raises GraphCreationOutcomeUnknownException
@@ -223,7 +257,7 @@ public final class TripleBitClient {
     public String createGraph(String rdf, String contentType) throws IOException, InterruptedException {
         checkGraphCreationOrigin();
         return GraphCreationTransport.create(base.getPort(), timeout, token, contentType,
-                GraphCreationTransport.body(rdf, contentType));
+                GraphCreationTransport.body(rdf, contentType), tlsContext);
     }
 
     /** Create one new graph from UTF-8 N-Triples bytes. */
@@ -235,13 +269,18 @@ public final class TripleBitClient {
     public String createGraph(byte[] rdf, String contentType) throws IOException, InterruptedException {
         checkGraphCreationOrigin();
         return GraphCreationTransport.create(base.getPort(), timeout, token, contentType,
-                GraphCreationTransport.body(rdf, contentType));
+                GraphCreationTransport.body(rdf, contentType), tlsContext);
+    }
+
+    private boolean validLocalOrigin() {
+        var pattern = tlsContext == null ? LOCAL_ORIGIN : LOCAL_TLS_ORIGIN;
+        return pattern.matcher(base.resolve("/").toString()).matches()
+                && base.getPort() <= 65535 && "/v1/".equals(base.getRawPath());
     }
 
     private void checkGraphCreationOrigin() {
-        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
-                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath()))
-            throw new IllegalArgumentException("Graph creation requires http://127.0.0.1 with an explicit port");
+        if (!validLocalOrigin())
+            throw new IllegalArgumentException("Graph creation requires the selected numeric loopback origin with an explicit port");
     }
 
     /**
@@ -253,14 +292,14 @@ public final class TripleBitClient {
     public BigInteger appendBoundGraph(String rdf) throws IOException, InterruptedException {
         checkBoundAppendOrigin();
         return GraphCreationTransport.append(base.getPort(), timeout, token,
-                GraphCreationTransport.appendBody(rdf));
+                GraphCreationTransport.appendBody(rdf), tlsContext);
     }
 
     /** Append a UTF-8 N-Triples batch of at most 64 KiB; bytes are copied. */
     public BigInteger appendBoundGraph(byte[] rdf) throws IOException, InterruptedException {
         checkBoundAppendOrigin();
         return GraphCreationTransport.append(base.getPort(), timeout, token,
-                GraphCreationTransport.appendBody(rdf));
+                GraphCreationTransport.appendBody(rdf), tlsContext);
     }
 
     /**
@@ -276,7 +315,7 @@ public final class TripleBitClient {
         validateReceiptTarget(requestId);
         checkedGraphVersion(expectedVersion);
         return GraphCreationTransport.recordedAppend(base.getPort(), timeout, token,
-                GraphCreationTransport.appendBody(rdf), requestId, expectedVersion);
+                GraphCreationTransport.appendBody(rdf), requestId, expectedVersion, tlsContext);
     }
 
     /** Recorded append with an exact, defensively copied UTF-8 byte batch. */
@@ -286,12 +325,11 @@ public final class TripleBitClient {
         validateReceiptTarget(requestId);
         checkedGraphVersion(expectedVersion);
         return GraphCreationTransport.recordedAppend(base.getPort(), timeout, token,
-                GraphCreationTransport.appendBody(rdf), requestId, expectedVersion);
+                GraphCreationTransport.appendBody(rdf), requestId, expectedVersion, tlsContext);
     }
 
     private void checkBoundAppendOrigin() {
-        if (token == null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
-                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath()))
+        if (token == null || !validLocalOrigin())
             throw new IllegalArgumentException("Bound graph append requires a local API credential");
     }
 
@@ -319,6 +357,8 @@ public final class TripleBitClient {
 
     /** Execute one SPARQL Update request. A transport failure can occur after commit. */
     public void update(String sparql) throws IOException, InterruptedException {
+        if (tlsContext != null)
+            throw new IllegalArgumentException("TLS writes require a recorded update with a caller-owned request ID");
         post("sparql", "application/sparql-update", sparql, null);
     }
 
@@ -367,7 +407,7 @@ public final class TripleBitClient {
         // Use a single direct numeric-loopback socket, not HttpClient's
         // JVM-configurable retry behavior for non-idempotent POST requests.
         return GraphCreationTransport.guarded(base.getPort(), timeout, token, body, requestId,
-                expectedVersion, dataGraph, shapesGraph);
+                expectedVersion, dataGraph, shapesGraph, tlsContext);
     }
 
     private void sendRecordedUpdate(String sparql, String requestId, String expectedVersion)
@@ -384,7 +424,7 @@ public final class TripleBitClient {
         // Use the same one-shot numeric-loopback socket as other recorded
         // writers, not the JVM's configurable HttpClient POST retry policy.
         GraphCreationTransport.recordedUpdate(base.getPort(), timeout, token, payload,
-                requestId, expectedVersion);
+                requestId, expectedVersion, tlsContext);
     }
 
     /**
@@ -448,9 +488,8 @@ public final class TripleBitClient {
     }
 
     private void validateReceiptOrigin() {
-        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
-                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
-            throw new IllegalArgumentException("Write receipts require http://127.0.0.1 with an explicit port");
+        if (!validLocalOrigin()) {
+            throw new IllegalArgumentException("Write receipts require the selected numeric loopback origin with an explicit port");
         }
     }
 
@@ -502,6 +541,8 @@ public final class TripleBitClient {
 
     /** Request cancellation of a single active read; a completed ID returns 404. */
     public void cancelQuery(String id) throws IOException, InterruptedException {
+        if (tlsContext != null)
+            throw new IllegalArgumentException("TLS query cancellation is not supported");
         if (id == null || !QUERY_ID.matcher(id).matches()) {
             throw new IllegalArgumentException("Expected 1–64 ASCII query identifier characters");
         }
@@ -514,9 +555,8 @@ public final class TripleBitClient {
     }
 
     private void validateQueryControlOrigin() {
-        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
-                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
-            throw new IllegalArgumentException("Query control requires http://127.0.0.1 with an explicit port");
+        if (!validLocalOrigin()) {
+            throw new IllegalArgumentException("Query control requires the selected numeric loopback origin with an explicit port");
         }
     }
 
@@ -1015,9 +1055,8 @@ public final class TripleBitClient {
      */
     public ShortestPathResult shortestPath(String source, String target, NeighborhoodOptions options)
             throws IOException, InterruptedException {
-        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
-                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
-            throw new IllegalArgumentException("Shortest path requires http://127.0.0.1 with an explicit port");
+        if (!validLocalOrigin()) {
+            throw new IllegalArgumentException("Shortest path requires the selected numeric loopback origin with an explicit port");
         }
         Objects.requireNonNull(options, "options");
         String start = NeighborhoodOptions.root(source, options.version());
@@ -1036,8 +1075,7 @@ public final class TripleBitClient {
     /** Read ranked evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
     public EvidenceResult retrieve(EvidenceQuery query) throws IOException, InterruptedException {
         Objects.requireNonNull(query, "query");
-        if (token != null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
-                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
+        if (token != null || !validLocalOrigin()) {
             throw new IllegalArgumentException("Evidence requires unauthenticated http://127.0.0.1 with an explicit port");
         }
         var request = request("retrieve")
@@ -1052,8 +1090,10 @@ public final class TripleBitClient {
 
     private synchronized HttpClient localReadTransport() {
         if (localReadTransport == null) {
-            localReadTransport = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
-                    .proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).build();
+            var builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
+                    .proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER);
+            if (tlsContext != null) builder.sslContext(tlsContext).sslParameters(LocalTlsTrust.parameters());
+            localReadTransport = builder.build();
         }
         return localReadTransport;
     }
@@ -1067,7 +1107,7 @@ public final class TripleBitClient {
     private HttpRequest.Builder request(String route) {
         URI uri = base.resolve(route);
         // Before attaching a secret, verify the resolved target and current API routes.
-        if (token != null && (!"http".equals(uri.getScheme()) || !base.getRawAuthority().equals(uri.getRawAuthority())
+        if (token != null && (!base.getScheme().equals(uri.getScheme()) || !base.getRawAuthority().equals(uri.getRawAuthority())
                 || uri.getRawFragment() != null || !isApiPath(uri.getRawPath()))) {
             throw new IllegalArgumentException("Credentials must stay on the original local API");
         }

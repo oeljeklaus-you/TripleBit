@@ -952,6 +952,9 @@ def run(binary):
                             str(sdk / "src/test/fixtures/InstalledCredentials.java"), writable, readonly],
                            env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=60)
+        if sys.platform.startswith("linux"):
+            from java_sdk_https import check as check_java_https
+            check_java_https(binary, package_classpath)
         export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)

@@ -3,6 +3,7 @@ package org.triplebit.sdk;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import javax.net.ssl.SSLContext;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
@@ -161,39 +162,39 @@ final class GraphCreationTransport {
                 .decode(ByteBuffer.wrap(bytes)).toString();
     }
 
-    static String create(int port, Duration timeout, String token, String media, byte[] body)
+    static String create(int port, Duration timeout, String token, String media, byte[] body, SSLContext tls)
             throws IOException, InterruptedException {
-        return exchange(port, timeout, token, media, body, Mode.CREATE, null).location();
+        return exchange(port, timeout, token, media, body, Mode.CREATE, null, tls).location();
     }
 
-    static BigInteger append(int port, Duration timeout, String token, byte[] body)
+    static BigInteger append(int port, Duration timeout, String token, byte[] body, SSLContext tls)
             throws IOException, InterruptedException {
-        return exchange(port, timeout, token, "application/n-triples", body, Mode.APPEND, null).inserted();
+        return exchange(port, timeout, token, "application/n-triples", body, Mode.APPEND, null, tls).inserted();
     }
 
     static WriteReceipt recordedAppend(int port, Duration timeout, String token, byte[] body,
-                                       String requestId, String version)
+                                       String requestId, String version, SSLContext tls)
             throws IOException, InterruptedException {
         if (body.length == 0) throw new IllegalArgumentException("Recorded append requires 1..65536 UTF-8 bytes");
         return exchange(port, timeout, token, "application/n-triples", body, Mode.RECORDED_APPEND,
-                new Guard(requestId, version, null, null)).recorded();
+                new Guard(requestId, version, null, null), tls).recorded();
     }
 
     static void recordedUpdate(int port, Duration timeout, String token, byte[] body, String id,
-                               String version) throws IOException, InterruptedException {
+                               String version, SSLContext tls) throws IOException, InterruptedException {
         exchange(port, timeout, token, "application/sparql-update", body,
                 version == null ? Mode.RECORDED_UPDATE : Mode.FENCED_UPDATE,
-                new Guard(id, version, null, null));
+                new Guard(id, version, null, null), tls);
     }
 
     static GuardedWriteResult guarded(int port, Duration timeout, String token, byte[] body, String id,
-                                     String version, String dataGraph, String shapesGraph)
+                                     String version, String dataGraph, String shapesGraph, SSLContext tls)
             throws IOException, InterruptedException {
         return exchange(port, timeout, token, "application/sparql-update; charset=utf-8", body, Mode.GUARDED,
-                new Guard(id, version, dataGraph, shapesGraph)).guarded();
+                new Guard(id, version, dataGraph, shapesGraph), tls).guarded();
     }
 
-    private static Reply exchange(int port, Duration timeout, String token, String media, byte[] body, Mode mode, Guard guard)
+    private static Reply exchange(int port, Duration timeout, String token, String media, byte[] body, Mode mode, Guard guard, SSLContext tls)
             throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Graph write not started");
         long nanos;
@@ -210,6 +211,7 @@ final class GraphCreationTransport {
             if (!channel.connect(address)) {
                 while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
             }
+            if (tls != null) exchange.enableTls(tls, port);
             String path = mode.path;
             String guardedHeaders = "";
             if (guard != null) {
@@ -246,7 +248,7 @@ final class GraphCreationTransport {
         }
     }
 
-    private static final class Exchange {
+    private static final class Exchange implements LocalTlsWire.Raw {
         private final SocketChannel channel;
         private final Selector selector;
         private final SelectionKey key;
@@ -257,6 +259,7 @@ final class GraphCreationTransport {
         private final ByteBuffer input = ByteBuffer.allocate(4096);
         private int headerBytes = 0;
         private int status = 0;
+        private LocalTlsWire tls;
 
         Exchange(SocketChannel channel, Selector selector, long budget, Mode mode, Guard guard) throws IOException {
             this.channel = channel;
@@ -296,18 +299,42 @@ final class GraphCreationTransport {
             }
         }
 
+        void enableTls(SSLContext context, int port) throws IOException, InterruptedException {
+            try { tls = new LocalTlsWire(context, port, this); }
+            catch (RuntimeException failure) { throw new IOException("TLS initialization failed"); }
+        }
+
+        @Override public void checkDeadline() throws IOException, InterruptedException { remaining(); }
+
         void send(ByteBuffer bytes) throws IOException, InterruptedException {
+            if (tls == null) sendRaw(bytes); else tls.send(bytes);
+        }
+
+        @Override public void sendRaw(ByteBuffer bytes) throws IOException, InterruptedException {
             while (bytes.hasRemaining()) {
                 remaining();
                 if (channel.write(bytes) == 0) await(SelectionKey.OP_WRITE);
             }
         }
 
+        @Override public int receiveRaw(ByteBuffer bytes) throws IOException, InterruptedException {
+            while (true) {
+                remaining();
+                int count = channel.read(bytes);
+                if (count != 0) return count;
+                await(SelectionKey.OP_READ);
+            }
+        }
+
+        private boolean hasBufferedPlaintext() {
+            return input.hasRemaining() || tls != null && tls.hasBufferedPlaintext();
+        }
+
         private int nextByte() throws IOException, InterruptedException {
             remaining();
             while (!input.hasRemaining()) {
                 input.clear();
-                int n = channel.read(input);
+                int n = tls == null ? channel.read(input) : tls.receive(input);
                 input.flip();
                 if (n < 0) throw unknown("response_format");
                 if (n == 0) await(SelectionKey.OP_READ);
@@ -362,7 +389,7 @@ final class GraphCreationTransport {
             String location = only(headers, "location");
             if (mode == Mode.CREATE && status == 201) {
                 if (!"0".equals(length) || location == null || !IRI.matcher(location).matches()
-                        || input.hasRemaining()) throw unknown("response_format");
+                        || hasBufferedPlaintext()) throw unknown("response_format");
                 // Content-Length frames the response. Never use this socket again.
                 return new Reply(location, null, null, null);
             }
@@ -370,7 +397,7 @@ final class GraphCreationTransport {
                 // HTTP 204 is bodyless; the service may omit Content-Length.
                 if (headers.containsKey("location") ||
                         (headers.containsKey("content-length") && !"0".equals(length)) ||
-                        input.hasRemaining()) throw unknown("response_format");
+                        hasBufferedPlaintext()) throw unknown("response_format");
                 return new Reply(null, null, null, null);
             }
             if (status < 400 && !((mode == Mode.APPEND || mode == Mode.GUARDED || mode == Mode.RECORDED_APPEND) && status == 200)) throw unknown("unexpected_status");
@@ -381,7 +408,7 @@ final class GraphCreationTransport {
                 throw unknown("response_format");
             byte[] error = new byte[Integer.parseInt(length)];
             for (int i = 0; i < error.length; i++) error[i] = (byte) nextByte();
-            if (input.hasRemaining()) throw unknown("response_format");
+            if (hasBufferedPlaintext()) throw unknown("response_format");
             if (mode == Mode.APPEND && status == 200) {
                 try {
                     var node = JSON.readTree(utf8(error));

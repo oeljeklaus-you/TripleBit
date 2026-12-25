@@ -174,6 +174,50 @@ insufficient roles yield `403/forbidden`. A write also requires the server's
 separate `--allow-update` flag. The existing constructors remain available
 without credentials.
 
+### Opt-in verified local HTTPS
+
+Use the matching source SDK and explicitly enable the server's
+[local TLS profile](../../docs/http.md#optional-tls-for-the-authenticated-local-listener):
+
+```java
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Duration;
+
+var client = TripleBitClient.withTlsToken(URI.create("https://127.0.0.1:7878"),
+    Duration.ofSeconds(10), token, Path.of("trusted-ca.pem"));
+boolean found = client.ask("ASK {}");
+```
+
+`withTlsToken(uri, token)` uses the runtime default CA trust instead.
+The optional PEM CA file replaces runtime default trust. This profile
+requires the exact numeric loopback IP and an explicit port; certificate
+chain and IP SAN verification remain mandatory even when JVM-wide HTTP
+hostname verification is disabled. TLS 1.2/1.3 only, no proxies,
+redirects, public host selection, or insecure trust override.
+
+Credentialed read operations use the verifying HTTP client, with the
+same server role and data limits. The existing generated graph creation,
+bound append, recorded append, ordinary/fenced recorded update and
+guarded recorded update paths use a single nonblocking TLS socket, not
+the JVM's configurable HTTP POST retry policy. The TLS wire has fixed
+bounded buffers and uses the existing monotonic socket I/O deadline
+for handshake, send and receive. It checks interruption and remaining
+budget before and after delegated certificate-provider tasks; a JVM
+provider's synchronous task is not forcibly preempted mid-call.
+
+A missing acknowledgement remains an unknown write outcome. Never
+automatically repeat graph creation; for recorded writes preserve the
+original request ID, body and pinned catalog version and reconcile the
+receipt. A well-formed API 503/busy is a refusal, not the same as a
+connection loss before an authenticated API response.
+
+This source profile rejects `update()` (use a recorded update instead)
+and `cancelQuery()` before dispatch, because those older HTTP methods
+use JVM-configurable transport retry behavior. Read-only query listing
+is available. Ordinary HTTP constructors and behavior are unchanged.
+No public deployment, mutual TLS or complete TLS parity is claimed.
+
 ## Query with an explicit graph scope
 
 Use these overloads with a managed service that supports
