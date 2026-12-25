@@ -332,8 +332,8 @@ public:
     // SELECT emits rows, graph queries emit triples, and ASK reports truth via output_rows.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers = 1, std::stop_token cancellation = {}) const;
-    // Runtime metrics for stream transports. A basic single-pattern disk query
-    // does not construct an unused explanatory plan; plan may be empty.
+    // Runtime metrics for stream transports. Basic disk queries do not construct
+    // an unused explanatory plan; plan may be empty.
     QueryProfile profile_runtime(const Query& query, const std::function<void(const Row&)>& emit,
                                  std::size_t workers = 1, std::stop_token cancellation = {}) const;
     enum class JoinAlgorithm { Indexed, Merge, Candidate };

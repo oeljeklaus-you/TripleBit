@@ -626,16 +626,32 @@ void streaming_runtime_profile() {
         if (omit_plan) {
             require(!full.plan.patterns.empty() && runtime.plan.patterns.empty() &&
                     runtime.plan.operators.empty() &&
-                    runtime.actual_strategy == QueryPlan::Strategy::SerialScan &&
-                    full.patterns.front().probe.rows == runtime.patterns.front().probe.rows,
-                    "runtime disk single scan omits only explanatory plan");
+                    runtime.actual_strategy == full.actual_strategy &&
+                    full.patterns.size() == runtime.patterns.size(),
+                    "runtime basic disk query omits only explanatory plan");
+            for (std::size_t i = 0; i < full.patterns.size(); ++i) {
+                const auto& a = full.patterns[i].probe;
+                const auto& b = runtime.patterns[i].probe;
+                require(a.opens == b.opens && a.rows == b.rows && a.chunks == b.chunks &&
+                        a.decoded_bytes == b.decoded_bytes && a.disk_reads == b.disk_reads &&
+                        a.disk_hits == b.disk_hits &&
+                        full.patterns[i].intermediate_rows == runtime.patterns[i].intermediate_rows,
+                        "runtime join executes the same actual cursor probes and intermediate rows");
+            }
         }
     };
     for (const auto* text : {"SELECT ?o { <urn:a> <urn:p> ?o }",
                             "SELECT ?s { ?s <urn:p> <urn:b> }",
                             "SELECT ?x { ?x <urn:p> ?x }",
                             "SELECT ?o { <urn:a> <urn:p> ?o } LIMIT 1 OFFSET 1",
-                            "ASK { <urn:a> <urn:p> <urn:b> }"}) {
+                            "ASK { <urn:a> <urn:p> <urn:b> }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }",
+                            "SELECT ?s { <urn:a> <urn:p> ?s . ?s <urn:p> ?s . ?s <urn:q> ?o }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:p> ?o . ?s <urn:q> ?t } LIMIT 1",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:p> ?o } OFFSET 1",
+                            "ASK { <urn:a> <urn:p> ?s . ?s <urn:q> <urn:c> }",
+                            "ASK { <urn:a> <urn:p> ?s . ?s <urn:missing> <urn:c> }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o } LIMIT 0"}) {
         const auto query = parse(text);
         check(disk, query, true);
         check(triplebit::Dataset(disk), query, true);
@@ -645,17 +661,28 @@ void streaming_runtime_profile() {
                             "SELECT ?o { <urn:a> <urn:p> ?o } LIMIT 0",
                             "SELECT DISTINCT ?o { ?s <urn:p> ?o } ORDER BY ?o",
                             "SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?o }",
-                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }",
                             "CONSTRUCT { ?s <urn:new> ?o } WHERE { ?s <urn:p> ?o }"}) {
         check(disk, parse(text), false);
     }
+    // Use a real committed WAL and compare full vs streaming on both
+    // the retained old view and the new pinned view.
+    std::istringstream append("<urn:a> <urn:p> <urn:extra> .\n<urn:extra> <urn:q> <urn:tail> .\n");
+    require(Store::edit_snapshot(path, append, Store::Edit::Insert, 1024 * 1024) == 2,
+            "streaming join fixture commits two WAL triples");
+    const auto changed = Store::open_disk(path, 1024 * 1024);
+    const auto join = parse("SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }");
+    check(disk, join, true);
+    check(changed, join, true);
+    require(run(disk, join) == Rows{{"<urn:c>"}} &&
+            run(changed, join) == Rows{{"<urn:c>"}, {"<urn:tail>"}},
+            "runtime plan omission preserves pinned old/new WAL join results");
     auto dataset = triplebit::Dataset(disk);
     dataset.add_graph("<urn:graph>", disk);
     check(dataset, parse("SELECT ?o { GRAPH <urn:graph> { <urn:a> <urn:p> ?o } }"), false);
     std::stop_source stop;
     stop.request_stop();
     require_error([&] {
-        disk.profile_runtime(parse("SELECT ?o { <urn:a> <urn:p> ?o }"),
+        disk.profile_runtime(parse("SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }"),
                              [](const auto&) {}, 1, stop.get_token());
     }, "runtime-only disk profile honors cancellation");
     std::cout << "Streaming runtime profile preserves results, accounting and explicit plans\n";

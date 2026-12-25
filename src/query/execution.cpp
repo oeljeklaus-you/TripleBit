@@ -1085,9 +1085,11 @@ QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& quer
     check_workers(workers);
     QueryProfile result;
     // The transport consumes the result and runtime statistics, not the
-    // explanatory duplicate cursor/degree/estimate probes. Restrict omission
-    // to the ordinary single-pattern disk scan, preserving all other paths.
-    const bool omit_plan = runtime_only && graph->on_disk() && query.patterns.size() == 1 &&
+    // explanatory duplicate cursor/degree/estimate probes. Basic disk
+    // joins choose and execute their actual pair/JoinState independently of
+    // the explanation seed. Retain plans for explicit diagnostics, complex
+    // algebra, graph results and eager/parallel execution.
+    const bool omit_plan = runtime_only && graph->on_disk() && !query.patterns.empty() &&
         !query.returns_graph() && !query.group && !query.has_dataset_clause() && query.order.empty() &&
         query.aggregates.empty() && query.group_by.empty() && query.group_expressions.empty() &&
         query.having.empty() && !query.trailing_values && query.select_expressions.empty() &&
