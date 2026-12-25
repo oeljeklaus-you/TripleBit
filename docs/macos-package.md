@@ -1,15 +1,47 @@
 # Standalone macOS native package qualification (candidate)
 
 The Linux x86-64 release and its six-asset publication gate are unchanged.
-The Mac candidate is a **separate** operator path, not an already published
-Mac release. The manual GitHub Actions workflow
+The Mac candidate is a **separate** operator path, not automatically
+part of a published release. The GitHub Actions workflow
 [macOS package qualification](../.github/workflows/macos-package.yml)
-requires a native arm64 runner; it uploads artifacts only after qualification,
-and never creates a tag or release. Its optional `product_ref` selects an
-exact Git commit or tag independently of the workflow's own packager
-revision; the artifact name identifies both. The tool also accepts a native x86-64
+requires a native arm64 runner; it uploads workflow artifacts only after
+qualification by default, and never creates a tag or release. Its optional
+`product_ref` selects an exact Git commit or tag independently of the
+workflow's own packager revision; the artifact name identifies both.
+The tool also accepts a native x86-64
 Mac, but a build and qualification run on that architecture is required
 before claiming Intel support. Translated (Rosetta) processes are refused.
+
+## Optional attachment to an existing release
+
+Manual qualification is read-only and does not publish release assets unless
+the operator explicitly sets `attach_release=true` together with an exact
+stable `release_tag` such as `v0.14.0`. If a product ref is also specified,
+it must resolve to that release's source. A maintainer can alternatively
+request the same operation using **one** final Git commit-message trailer
+on a push to main:
+
+```text
+Mac-Release-Attach: v0.14.0
+```
+
+Ordinary pushes and absent, malformed or duplicate attachment trailers
+skip Mac qualification and attachment. Both opt-in routes first require
+the existing public, published, non-draft stable release, a complete
+existing Linux asset inventory and the live tag's exact commit. The
+native qualification then builds that source, not newer main files.
+
+Only the separate post-qualification job has release write permission.
+It validates the archive and its independently named checksum, manifest
+product tree and packager commit/script hashes; rechecks live tag, release
+ID and the original Linux checksum/assets; uploads just the two Mac files
+by that release ID; and verifies the remote bytes. It never creates or
+moves the tag, replaces a release asset, changes the Linux SHA256SUMS or
+edits release metadata. Existing exact bytes are read-back only; conflicts,
+a partial existing Mac pair, changed tag/inventory or a rejected upload
+fail closed without deletion, replacement or automatic mutation retry.
+In particular a partially uploaded pair needs operator review, and
+an immutable release may refuse an attachment.
 
 ## Build on a Mac
 
@@ -41,6 +73,8 @@ dynamic library or runtime search path. The packaged CLI and matching
 embedded Python wheel are unpacked into a fresh directory and tested with
 Unicode regular expressions, CommonCrypto SHA256, actual HTTP and SDK
 operations, version-pinned integrity checks, backup, restore and receipts.
+Both unbounded and bounded installed HTTP crash/replay fixtures run against
+the same extracted CLI and installed wheel, not a source-tree server.
 The runtime test uses a limited environment without Homebrew library paths
 or a source-tree Python import. The manifest records the exact product
 `source` commit and `source_tree`, alongside the independent

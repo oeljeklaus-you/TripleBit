@@ -1,8 +1,11 @@
 name: macOS package qualification
 
-# This manual candidate workflow never creates or modifies a release/tag.
+# The default is artifact-only/read-only; an explicit attachment can add
+# only this independent Mac archive/checksum to an already-published tag.
 # Existing Linux release-artifacts and publish-release jobs are unchanged.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       product_ref:
@@ -15,14 +18,50 @@ on:
         type: string
         required: false
         default: ""
+      attach_release:
+        description: "Attach only to an already-published exact release after qualification"
+        type: boolean
+        required: true
+        default: false
+      release_tag:
+        description: "Existing public vMAJOR.MINOR.PATCH release; required for attachment"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      qualify: ${{ steps.select.outputs.qualify }}
+      attach: ${{ steps.select.outputs.attach }}
+      product_ref: ${{ steps.select.outputs.product_ref }}
+      release_tag: ${{ steps.select.outputs.release_tag }}
+      deployment_target: ${{ steps.select.outputs.deployment_target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select explicit qualification or published-tag attachment
+        id: select
+        env:
+          PRODUCT_REF: ${{ inputs.product_ref }}
+          REQUESTED_TARGET: ${{ inputs.deployment_target }}
+          REQUESTED_ATTACH: ${{ inputs.attach_release }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/select_macos_release.py
+
   qualify-arm64:
+    needs: select
+    if: needs.select.outputs.qualify == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
+    outputs:
+      source_sha: ${{ steps.qualify.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,8 +71,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install setuptools==75.8.0 wheel==0.45.1
-      - name: Validate metadata rejection cases
-        run: python tests/macos_release_metadata.py
+      - name: Validate metadata and attachment rejection cases without GitHub writes
+        run: |
+          python tests/macos_release_metadata.py
+          python tests/macos_release_attachment.py
       - name: Download pinned PCRE2 source (never install globally)
         run: |
           set -euo pipefail
@@ -46,12 +87,17 @@ jobs:
       - name: Build and qualify extracted standalone native candidate
         id: qualify
         env:
-          PRODUCT_REF: ${{ inputs.product_ref }}
-          REQUESTED_TARGET: ${{ inputs.deployment_target }}
+          PRODUCT_REF: ${{ needs.select.outputs.product_ref }}
+          REQUESTED_TARGET: ${{ needs.select.outputs.deployment_target }}
+          RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+          ATTACH_RELEASE: ${{ needs.select.outputs.attach }}
         run: |
           set -euo pipefail
-          ref="${PRODUCT_REF:-$GITHUB_SHA}"
-          source_sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+          source_sha=$(git rev-parse --verify --end-of-options "$PRODUCT_REF^{commit}")
+          if [[ "$ATTACH_RELEASE" = true ]]; then
+            [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            test "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" = "$source_sha"
+          fi
           # macOS ships Bash 3.2, where an empty array under nounset is an
           # error. Positional arguments safely support an omitted option.
           set --
@@ -67,3 +113,37 @@ jobs:
           name: triplebit-macos-arm64-${{ steps.qualify.outputs.source_sha }}-packager-${{ github.sha }}
           path: ${{ runner.temp }}/triplebit-macos-candidate/
           if-no-files-found: error
+
+
+  attach-published-release:
+    needs: [select, qualify-arm64]
+    if: needs.select.outputs.attach == 'true' && needs.qualify-arm64.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: macos-release-attachment-${{ needs.select.outputs.release_tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: triplebit-macos-arm64-${{ needs.qualify-arm64.outputs.source_sha }}-packager-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-macos-attach/
+      - name: Attach independently qualified Mac assets without replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.select.outputs.release_tag }}
+          SOURCE_SHA: ${{ needs.qualify-arm64.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          python tools/attach_macos_release.py --repo "$GITHUB_REPOSITORY" \
+            --release-tag "$RELEASE_TAG" --source "$SOURCE_SHA" --packager "$GITHUB_SHA" \
+            --artifacts "$RUNNER_TEMP/triplebit-macos-attach"
