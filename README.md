@@ -100,7 +100,8 @@ Verified local TLS paths, graceful stop and bounded audit rollover are
 opt-in or scoped operational features; they do not add remote tenancy.
 
 See [capability evidence](docs/capability-evidence.md) for the verified
-surface, limits and tested revisions, and [the changelog](CHANGELOG.md)
+surface, limits and tested revisions, the [single-node readiness checklist](docs/single-node-readiness.md)
+for candidate acceptance and remaining gates, and [the changelog](CHANGELOG.md)
 for release-by-release changes.
 
 **Deployment scope:** single node, local or trusted-loopback applications.

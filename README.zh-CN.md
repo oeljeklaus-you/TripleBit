@@ -85,7 +85,7 @@ printf '%s\n' 'SELECT ?person WHERE {
 [关联 EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)支持 BIND 组内赋值和非分组、非聚合 SELECT 投影（不支持分组或聚合投影以及直接修饰表达式中的 EXISTS）。
 经验证的本机 TLS 路径、有序关闭和有界审计分段仍属限定运维能力，不扩展至远程租户。
 
-[能力验收及边界](docs/capability-evidence.md) · [版本变更日志](CHANGELOG.md)。
+[能力验收及边界](docs/capability-evidence.md) · [单机候选版验收清单](docs/single-node-readiness.md) · [版本变更日志](CHANGELOG.md)。
 
 **部署范围：** 当前面向单机、可信本机应用。Linux 驻留内存助手是独立的可选预览，
 不是通用全内存 SPARQL 引擎。不宣称已实现生产共享权限、分布式查询、自动故障切换或

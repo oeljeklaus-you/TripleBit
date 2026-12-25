@@ -1,0 +1,51 @@
+# Single-node v0.14.0 candidate readiness / 单机候选版验收状态
+
+Assessment at source [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f). Product code is unchanged from `0b95865`; the intervening commits record measurements and synchronize a test fixture. The latest [published distribution](https://github.com/oeljeklaus-you/TripleBit/releases/latest) at this assessment is **v0.13.0** (`81879f0`). v0.14.0 is a source candidate, not a published release. This is a readiness checklist for trusted-local single-node deployment, not production certification.
+
+## Verified within the stated scope
+
+| Area | Evidence and boundary |
+| --- | --- |
+| Native database and CLI | Default/named RDF graphs, supported SPARQL Query/Update, managed atomic multi-graph transactions, WAL recovery, checkpoint and version-pinned backup/restore. See [capabilities](capability-evidence.md) and [operations](operations.md#qualify-a-single-node-deployment). |
+| Query semantics | Correlated EXISTS/NOT EXISTS in BIND and non-grouped, non-aggregate SELECT projections. The [local qualification](benchmarks/p1-select-exists-qualification.md) matched 27 explicit RDF cases in each native reader; Jena matched 26, with one documented trailing-VALUES divergence. Grouped/aggregate projections, aggregate arguments and direct modifier expressions with EXISTS remain unsupported. SHACL includes a bounded calendar profile; no full SPARQL/SHACL/RDFS/OWL conformance claim. |
+| Interfaces, authorization and recovery | C++/CLI, Python and Java SDKs, Node.js source preview, opt-in authenticated numeric-loopback HTTP/verified HTTPS, scoped graph credentials, bounded personalized rank, explicit staged recorded writes and recovery. Staging is volatile, with no read-your-writes or automatic replay; retain the original ID/version/body for explicit reconciliation. POSIX graceful stop, fixed-label metrics and bounded audit rollover are scoped operational features, not remote tenancy, arbitrary graph ACLs, automatic audit retention or a hard stop deadline. See [HTTP](http.md) and [operations](operations.md#qualify-a-single-node-deployment). |
+| Performance | The [fictional business comparison](benchmarks/p2-current-reference-business-0b95865.md) validated 3,200 timed +64 warm results at 158,625 triples. Oxigraph had lower p50/p95 for all eight queries in both orders; the million-triple comparison stopped before timing at a chosen RSS guard, not an OOM. The [phase diagnostic](benchmarks/p3-managed-read-phases.md) validated 6,480 timed +432 warm results and rejected speculative graph-view caching. The earlier [mixed test](benchmarks/p3-business-mixed-constant-range.md) matched 4,800 reads and 480 fenced transactions but established no reproducible concurrent speedup. These are synthetic results, not an SLA. |
+
+## Exact local package and upgrade evidence
+
+A clean standard Linux candidate was built from `0b95865c0cde05df898c6035ef038b4acf13bc33` with the existing `tools/release.py --jobs 2`. Its native binary matched the source-qualified SHA-256 `bd8935ef2ef6497bb25b76026a5511f37d0a906a37300c839dfa7b723a10ab75`. The archive SHA-256 was `2e1aaf846142a27679dfe89651db0cde0780b9fe08f780ab35124c1fff97f4ea`; wheel SHA-256 `061b8f5b0ca31c3cbcbf58e36b78fa1027ac797cd3a98d37a5f1f9b2a1e6ec29`. These are local qualification identifiers, not download links or public-release checksums.
+
+On Debian x86-64 (GCC 14.2, glibc 2.41, PCRE2 10.46, OpenSSL 3.5.10, Python 3.12.16), manifest and archive inventory verified, fresh offline wheel install passed, and native/HTTP typed boolean bags, rank, recorded staged replay, SIGTERM, backup/restore, standard [installed operator workflow](../tests/installed_operator_workflow.py) and bare RDF profile passed. A [synthetic upgrade/rollback rehearsal](../tests/candidate_upgrade_rollback.py) using the exact previously published v0.13.0 artifacts verified independent recovery, previous Python/Java clients, receipt-bearing archive refusal by the old binary, exact candidate replay and receipt-free rollback. The upgrade helper uses the candidate source HTTP service and the installed candidate native binary; the separate installed workflow tests the packaged wheel. This does not qualify Ubuntu, native macOS, Windows, optional RDF adapters, a newer manifest revision, or a real application.
+
+## Remaining gates, in order
+
+1. **Hosted and installed-platform qualification.** [The earlier macOS CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51804909094/job/160156393772) passed 50 CTest cases but failed a queue-admission fixture with HTTP 503. The [test-only synchronization](benchmarks/p1-sparql-observability-fixture-sync.md) at `0976c1b` passed six fixed-order native-backed targeted runs and the full local HTTP regression. It preserves explicit busy rejection rather than retrying it. [Hosted CI for this revision](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51809400166) was not green at this assessment; the [macOS package workflow](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51809400070) only selected a ref, skipping actual arm64 qualification. Recheck the exact candidate on supported Linux and native macOS, verify installed artifacts and the SDKs actually deployed. Windows qualification is deferred.
+2. **Release publication.** After exact-revision qualification, complete the authorized owner-controlled release workflow and verify the published tag, asset manifest and checksums. Publication remains a separate permission and workflow gate; no local archive or green source test substitutes for it. Update release-pinned documentation only after verification. No v0.14.0 publication is claimed here.
+3. **Representative pilot.** Obtain a sanitized dataset or schema/cardinality distribution, predicate/degree skew, representative parameterized query/write mix, result-size distribution, peak concurrency, target host RAM/disk/OS and agreed p95/error-rate/resource targets. Test an isolated disposable catalog with exact result oracles, real maintenance overlap, budget exhaustion, disk-pressure refusal, unknown-reply reconciliation and verified backup/restore. Agree and measure recovery point/time objectives (RPO/RTO: acceptable data loss and restoration time). Retain exact inputs, configurations and failures; do not exercise fault injection against a live dataset.
+4. **License and provenance.** No root license has been published. Review source and fixture provenance and obtain the owner's licensing decision before asserting rights to reuse/redistribute or presenting the project as licensed open source. See [license and provenance status](roadmap.md#community-and-license).
+
+This gate sequence concerns single-node use. Public service security, distributed transactions, replication, automatic failover and production SLA require separately defined acceptance.
+
+---
+
+## 中文：单机候选版验收清单
+
+本说明基于源码 [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f)，产品代码与 `0b95865` 相同，期间仅新增实测证据和测试同步修复。本次核查时 [GitHub 正式发布版本](https://github.com/oeljeklaus-you/TripleBit/releases/latest)仍为 **v0.13.0**（`81879f0`），v0.14.0 是未发布源码候选版。本清单用于可信本机单机部署验收，不代表生产认证。
+
+**已有功能及限定验证：**
+
+- 原生数据库、CLI：RDF 默认图/命名图、已支持的 SPARQL 查询和更新、有管理的跨图原子事务、WAL 恢复、检查点、固定版本备份和恢复。见[能力证据](capability-evidence.md)和[运维验收](operations.md#qualify-a-single-node-deployment)。
+- 查询：BIND 及非分组、非聚合 SELECT 投影支持关联 EXISTS/NOT EXISTS；[原生两个读取器各 27 个用例](benchmarks/p1-select-exists-qualification.md)与明确预期一致，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。分组/聚合投影、聚合参数和直接修饰表达式中的 EXISTS 仍不支持；SHACL 日期时间规则为限定子集，不宣称完整 SPARQL/SHACL/RDFS/OWL 一致性。
+- 接口与运维：Python、Java SDK、Node.js 源码预览，认证本机 HTTP/显式验证 HTTPS、限定图权限、有界个性化 PageRank、显式暂存事务和记录写入恢复。暂存数据非持久化，不支持读己之写或自动重试；保留原始请求 ID、版本和内容供显式恢复。POSIX 有序关闭、固定标签指标、有界审计分段不代表远程租户权限、任意图 ACL、自动审计清理或硬停止期限。见 [HTTP 文档](http.md)。
+- 性能：[15.86 万三元组虚构业务数据](benchmarks/p2-current-reference-business-0b95865.md)的 3,200 次计时和 64 次预热结果均准确，Oxigraph 在八个查询的两轮 P50/P95 中均更低；百万规模比较因预设 RSS 保护阈值在计时前停止，不是内存溢出。[阶段诊断](benchmarks/p3-managed-read-phases.md)的 6,480 次计时和 432 次预热均精确匹配，并否决缺乏收益证据的图视图缓存方案。此前[混合测试](benchmarks/p3-business-mixed-constant-range.md)4,800 次读取、480 笔事务准确，但无可复现的并发提速。均为合成实验，不代表生产 SLA。
+
+**实际安装和升级证据：** 源码 `0b95865` 的标准 Linux 候选包在 Debian x86-64（glibc 2.41、GCC 14.2、Python 3.12.16）上干净构建，原生二进制、包内清单和 SHA-256 已核对（精确哈希见上文）；新建环境离线安装，通过原生/HTTP 布尔查询、PageRank、暂存事务重复提交、有序关闭、备份恢复、[安装操作员测试](../tests/installed_operator_workflow.py)和基础 RDF 测试。[与正式 v0.13.0 的合成升级/回滚](../tests/candidate_upgrade_rollback.py)验证旧版 Python/Java 接入、旧版拒绝新写入回执格式、新版精确重放、无回执备份恢复与独立写入。升级辅助脚本使用候选源码服务和已安装原生二进制，另有实际安装 wheel 的独立验证。不代表 Ubuntu、macOS、Windows、可选 RDF 适配器或真实应用通过验收；本地包未发布。
+
+**剩余实际工作（优先顺序）：**
+
+1. **托管 CI 与平台安装。** 先前 [macOS CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51804909094/job/160156393772)通过 50 个 CTest 用例，后因 HTTP 503 队列测试失败；[测试同步修复](benchmarks/p1-sparql-observability-fixture-sync.md)在本机六次定向运行及完整 HTTP 回归通过，不取消忙碌拒绝或重试。当前[托管 CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51809400166)在核查时尚未全绿，arm64 包实际验收跳过。完成精确版本的受支持 Linux 和原生 macOS 安装、升级及实际 SDK 验收，Windows 暂缓。
+2. **正式发布。** 在精确版本通过验收后，完成经授权的仓库所有者发布流程，回读 tag、资产清单及 SHA-256；不绕过权限和发布步骤，验证后再同步版本固定文档。源码推送、本机候选包及测试通过均不等于正式发布。
+3. **代表性真实业务试点。** 需要脱敏图结构/规模、按图和谓词的基数及度数偏斜、常用参数化查询/写入及返回行数分布、峰值并发、目标机器内存/磁盘/OS、可接受的 P95、错误率和资源上限。在独立可丢弃数据库中核对精确结果，验证维护并行、资源耗尽、磁盘保护拒绝、未知回执恢复和备份恢复。约定并实测 RPO/RTO（可接受的数据损失和恢复时间），保留输入、配置与失败证据；不对生产数据做故障注入。
+4. **许可证及代码来源。** 尚无根目录许可证。需审核源码和测试数据来源，由所有者明确许可决定后，方可声称具备复用、再分发或开源许可权利。见[许可证与来源说明](roadmap.md#community-and-license)。
+
+上述是单机验收范围，不宣称生产级公网安全、分布式事务、复制、自动故障切换或 SLA。它们需独立验收。
