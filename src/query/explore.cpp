@@ -2,6 +2,7 @@
 
 #include "rdf/rdf_value.hpp"
 #include "storage/graph.hpp"
+#include "path_test.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,131 @@ std::string lexical(const detail::Graph& storage, Id id) {
     std::pmr::string value;
     storage.read_term(id, value);
     return std::string(value);
+}
+
+// A single pinned graph can traverse one immutable dictionary directly. Keep
+// the existing lexical traversal for graph-local blank identities (including
+// any blank discovered en route) and for cross-graph joins. The optional
+// result signals that the caller must use that authoritative path instead.
+std::optional<ShortestPathResult> indexed_resource_path(const detail::Graph& graph,
+            std::string_view graph_name, std::string_view source, std::string_view target,
+            const ShortestPathOptions& options, const std::vector<std::string>& predicates) {
+    using Status = ShortestPathResult::Status;
+    using detail::PathStage;
+    const auto start = graph.lookup(source);
+    ShortestPathResult result;
+    if (!start) return result;
+
+    std::array<Id, NeighborOptions::max_allowed_predicates> selected{};
+    std::size_t selected_count = 0;
+    if (predicates.empty()) ++selected_count;
+    else for (const auto& iri : predicates)
+        if (const auto id = graph.lookup(iri)) selected[selected_count++] = id;
+
+    // Check every distinct RDF term of every examined edge, even if the
+    // neighbor is already visited, a literal, or is beyond the discovery
+    // of the goal within this vertex's examined prefix. The pinned graph's
+    // ordinary checked lexical reader still verifies the first use. Keep
+    // only a classification, not a potentially unbounded literal string.
+    struct Checked { bool resource, goal; };
+    std::unordered_map<Id, Checked> checked;
+    const auto inspect = [&](Id id) -> std::optional<Checked> {
+        if (const auto it = checked.find(id); it != checked.end()) {
+            detail::observe_path_stage(PathStage::TermReuse);
+            return it->second;
+        }
+        detail::observe_path_stage(PathStage::TermRead);
+        const auto value = lexical(graph, id);
+        if (value.starts_with("_:") || (id == start && value != source)) return {};
+        const Checked proof{resource_token(value), value == target};
+        checked.emplace(id, proof);
+        return proof;
+    };
+
+    struct Step {
+        Id previous = 0;
+        detail::Triple row{};
+        EdgeDirection direction = EdgeDirection::Out;
+    };
+    std::unordered_map<Id, Step> visited;
+    visited.try_emplace(start);
+    std::deque<std::pair<Id, std::size_t>> queue{{start, 0}};
+    // Cursor reset retains the last checked base block and bucket descriptor
+    // only for this Graph. Successive endpoints of one predicate frequently
+    // occupy that same block; no index or cache survives this traversal.
+    detail::Graph::Cursor cursor;
+    bool clipped_depth = false;
+    while (!queue.empty()) {
+        const auto [node, depth] = queue.front();
+        queue.pop_front();
+        if (depth == options.max_hops) {
+            clipped_depth = true;
+            continue;
+        }
+        const auto remaining = options.traversal.max_edges - result.examined_edges;
+        if (!remaining) {
+            result.status = Status::EdgeLimit;
+            return result;
+        }
+        std::size_t seen = 0;
+        bool clipped = false, fallback = false;
+        Id found = 0;
+        const auto scan = [&](Id predicate, EdgeDirection direction) {
+            const bool incoming = direction == EdgeDirection::In;
+            cursor.reset(graph, {incoming ? 0 : node, predicate, incoming ? node : 0});
+            detail::Triple row;
+            while (cursor.next(row)) {
+                if (incoming && options.traversal.direction == EdgeDirection::Both && row[0] == node) continue;
+                if (seen == remaining) { clipped = true; return; }
+                ++seen;
+                const auto subject = inspect(row[0]);
+                const auto object = inspect(row[2]);
+                if (!subject || !object || !inspect(row[1])) { fallback = true; return; }
+                // The lexical shortest path counts the complete scanned
+                // adjacency prefix before it consumes the first goal edge.
+                // Retain exactly that accounting and tie order, including
+                // checks of terms later in the prefix.
+                if (found) continue;
+                const auto neighbor = incoming ? row[0] : row[2];
+                const auto proof = incoming ? *subject : *object;
+                if (!proof.resource || !visited.try_emplace(neighbor, Step{node, row, direction}).second) continue;
+                if (proof.goal) found = neighbor;
+                else queue.emplace_back(neighbor, depth + 1);
+            }
+        };
+        const auto direction = [&](EdgeDirection value) {
+            for (std::size_t i = 0; i < selected_count && !clipped && !fallback; ++i)
+                scan(selected[i], value);
+        };
+        if (options.traversal.direction != EdgeDirection::In) direction(EdgeDirection::Out);
+        if (!clipped && !fallback && options.traversal.direction != EdgeDirection::Out) direction(EdgeDirection::In);
+        if (fallback) return {};
+        result.examined_edges += seen;
+        if (found) {
+            const auto witness = [&](Id id) {
+                detail::observe_path_stage(PathStage::WitnessRead);
+                return lexical(graph, id);
+            };
+            for (auto node = found; node != start;) {
+                const auto& step = visited.at(node);
+                auto subject = witness(step.row[0]);
+                auto object = witness(step.row[2]);
+                auto neighbor = step.direction == EdgeDirection::In ? subject : object;
+                result.edges.push_back({std::string(graph_name), std::move(subject), witness(step.row[1]),
+                                        std::move(object), std::move(neighbor), step.direction});
+                node = step.previous;
+            }
+            std::reverse(result.edges.begin(), result.edges.end());
+            result.status = Status::Found;
+            return result;
+        }
+        if (clipped) {
+            result.status = Status::EdgeLimit;
+            return result;
+        }
+    }
+    result.status = clipped_depth ? Status::HopLimit : Status::Unreachable;
+    return result;
 }
 
 }  // namespace
@@ -180,6 +306,21 @@ ShortestPathResult Dataset::shortest_path(std::string_view source, std::string_v
         result.examined_edges = witness.edges.size();
         result.status = witness.edges.empty() ? Status::Unreachable : Status::Found;
         return result;
+    }
+
+    if (scan_options.graph && iri_token(start) && iri_token(goal)) {
+        const auto& selected = *scan_options.graph;
+        if (selected.empty()) {
+            if (auto path = indexed_resource_path(*default_.graph_, {}, start, goal, options, predicates))
+                return std::move(*path);
+        } else {
+            if (!iri_token(selected)) throw std::invalid_argument("expected a neighbor graph IRI");
+            const auto canonical = detail::canonical_term(selected);
+            const auto entry = named_.find(canonical ? *canonical : selected);
+            if (entry == named_.end()) throw std::invalid_argument("unknown neighbor graph");
+            if (auto path = indexed_resource_path(*entry->second.graph_, entry->first, start, goal, options, predicates))
+                return std::move(*path);
+        }
     }
 
     struct Previous {

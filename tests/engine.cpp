@@ -10,6 +10,7 @@
 #include "cli/export_file.hpp"
 
 #include "query/parallel/query_workers.hpp"
+#include "query/path_test.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,7 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -9250,6 +9252,183 @@ void neighbor_reads_pin_the_committed_dataset() {
             "new shortest path does not traverse superseded edges");
 }
 
+void indexed_single_graph_paths_match_lexical_traversal() {
+    using namespace triplebit;
+    using Status = ShortestPathResult::Status;
+    const TempDirectory temp;
+    // Reference the ordinary public neighbor API rather than the new ID
+    // traversal. Keep ordered witnesses, full-prefix accounting, lexical
+    // visited identities and the old BFS bound/status rules in this oracle.
+    const auto reference_path = [](const Dataset& dataset, std::string source, std::string target,
+                                   const ShortestPathOptions& options) {
+        ShortestPathResult result;
+        auto scan = options.traversal;
+        if (source == target) {
+            scan.direction = EdgeDirection::Both;
+            scan.predicate.clear();
+            scan.predicates.clear();
+            scan.max_edges = 1;
+            const auto witness = dataset.neighbors(source, scan);
+            result.examined_edges = witness.edges.size();
+            result.status = witness.edges.empty() ? Status::Unreachable : Status::Found;
+            return result;
+        }
+        struct Previous { std::string from; NeighborEdge edge; };
+        std::map<std::string, Previous> seen;
+        seen.try_emplace(source);
+        std::deque<std::pair<std::string,std::size_t>> pending{{source,0}};
+        bool depth_clipped = false;
+        while (!pending.empty()) {
+            auto [current,depth] = std::move(pending.front());
+            pending.pop_front();
+            if (depth == options.max_hops) { depth_clipped = true; continue; }
+            scan.max_edges = options.traversal.max_edges - result.examined_edges;
+            if (!scan.max_edges) { result.status = Status::EdgeLimit; return result; }
+            auto edges = dataset.neighbors(current, scan);
+            result.examined_edges += edges.edges.size();
+            for (auto& edge : edges.edges) {
+                const auto next = edge.neighbor;
+                // Every resource in this fixture is a canonical IRI or a
+                // visible dataset-local blank; literals are never expanded.
+                if ((!next.starts_with('<') && !next.starts_with("_:")) || seen.contains(next)) continue;
+                seen.emplace(next,Previous{current,std::move(edge)});
+                if (next == target) {
+                    for (auto at = target; at != source;) {
+                        const auto& step = seen.at(at);
+                        result.edges.push_back(step.edge);
+                        at = step.from;
+                    }
+                    std::reverse(result.edges.begin(),result.edges.end());
+                    result.status = Status::Found;
+                    return result;
+                }
+                pending.emplace_back(next,depth+1);
+            }
+            if (edges.truncated) { result.status = Status::EdgeLimit; return result; }
+        }
+        result.status = depth_clipped ? Status::HopLimit : Status::Unreachable;
+        return result;
+    };
+    const auto equal = [](const ShortestPathResult& actual, const ShortestPathResult& expected) {
+        require(actual.status == expected.status && actual.examined_edges == expected.examined_edges &&
+                actual.edges.size() == expected.edges.size(), "indexed path preserves lexical BFS bounds and result size");
+        for (std::size_t i=0; i<actual.edges.size(); ++i) {
+            const auto& a=actual.edges[i]; const auto& b=expected.edges[i];
+            require(a.graph==b.graph && a.subject==b.subject && a.predicate==b.predicate &&
+                    a.object==b.object && a.neighbor==b.neighbor && a.direction==b.direction,
+                    "indexed path preserves ordered lexical RDF witnesses");
+        }
+    };
+
+    std::ostringstream data;
+    data << "<urn:start> <urn:p> <urn:left> .\n<urn:start> <urn:p> <urn:right> .\n"
+            "<urn:start> <urn:p> <urn:start> .\n<urn:start> <urn:q> \"label\"@en .\n"
+            "<urn:left> <urn:p> <urn:goal> .\n<urn:right> <urn:p> <urn:goal> .\n"
+            "<urn:goal> <urn:p> <urn:start> .\n<urn:incoming> <urn:p> <urn:start> .\n"
+            "<urn:goal> <urn:q> <urn:tail> .\n<urn:start> <urn:q> <urn:tail> .\n"
+            "<urn:blank-start> <urn:p> _:middle .\n_:middle <urn:p> <urn:blank-goal> .\n"
+            "<urn:walstart> <urn:p> <urn:walold> .\n<urn:walold> <urn:p> <urn:walgoal> .\n"
+            "<urn:hub> <urn:p> <urn:goal> .\n";
+    for (unsigned i=0;i<137;++i) data << "<urn:hub> <urn:p> <urn:n:" << i << "> .\n";
+    const auto snapshot=temp.path/"path.tb";
+    const auto eager=build(data.str());
+    eager.save(snapshot);
+    Dataset memory(eager);
+    memory.add_graph("<urn:named>", eager);
+    Dataset disk(Store::open_disk(snapshot,1024*1024));
+    disk.add_graph("<urn:named>", Store::open_disk(snapshot,1024*1024));
+
+    const std::array<std::pair<std::string,std::string>,8> pairs{{
+        {"<urn:start>","<urn:goal>"}, {"<urn:goal>","<urn:incoming>"},
+        {"<urn:hub>","<urn:missing>"}, {"<urn:missing>","<urn:goal>"},
+        {"<urn:start>","<urn:start>"}, {"<urn:missing>","<urn:missing>"},
+        {"<urn:blank-start>","<urn:blank-goal>"}, {"<urn:hub>","<urn:goal>"}}};
+    for (const auto* view : {&memory,&disk}) {
+        for (const auto& scope : {std::optional<std::string>{""},
+                std::optional<std::string>{"<urn:named>"}, std::optional<std::string>{}}) {
+            for (auto direction : {EdgeDirection::Out,EdgeDirection::In,EdgeDirection::Both}) {
+                for (unsigned variant=0; variant<4; ++variant) {
+                    ShortestPathOptions opts;
+                    opts.traversal.graph=scope;
+                    opts.traversal.direction=direction;
+                    if (variant==1) opts.traversal.predicate="<urn:p>";
+                    if (variant==2) opts.traversal.predicates={"<urn:q>","<urn:p>"};
+                    if (variant==3) opts.traversal.predicate="<urn:absent-predicate>";
+                    for (unsigned i=0;i<pairs.size();++i) {
+                        opts.max_hops=1+(i+variant)%3;
+                        opts.traversal.max_edges=std::array<std::size_t,4>{1,4,16,1000}[(i+variant)%4];
+                        const auto& [from,to]=pairs[i];
+                        equal(view->shortest_path(from,to,opts),reference_path(*view,from,to,opts));
+                    }
+                }
+            }
+        }
+    }
+
+    // A high-fanout vertex returns only one path but counts the complete
+    // eligible adjacency prefix. Every scanned term must be checked or
+    // reused from its earlier successful check in this same pinned graph.
+    ShortestPathOptions high;
+    high.traversal.predicate="<urn:p>";
+    static thread_local std::size_t checks,reuses,witnesses;
+    checks=reuses=witnesses=0;
+    const auto old_hook=detail::path_test_hook;
+    detail::path_test_hook=[](detail::PathStage stage) {
+        if (stage==detail::PathStage::TermRead) ++checks;
+        if (stage==detail::PathStage::TermReuse) ++reuses;
+        if (stage==detail::PathStage::WitnessRead) ++witnesses;
+    };
+    const auto high_path=disk.shortest_path("<urn:hub>","<urn:goal>",high);
+    detail::path_test_hook=old_hook;
+    equal(high_path, reference_path(disk,"<urn:hub>","<urn:goal>",high));
+    require(high_path.status==Status::Found && high_path.examined_edges==138 && high_path.edges.size()==1 &&
+            checks+reuses==3*high_path.examined_edges && reuses>250 && witnesses==3,
+            "high-fanout path checks all terms but materializes only its witness");
+
+    const auto managed=temp.path/"managed-paths";
+    DatasetStore::create(managed,memory);
+    const auto pinned=DatasetStore::open_disk(managed,1024*1024);
+    const auto old=pinned.shortest_path("<urn:walstart>","<urn:walgoal>",high);
+    auto writer=DatasetStore::begin(managed);
+    std::istringstream replace("DELETE DATA { <urn:walstart> <urn:p> <urn:walold> }; "
+        "INSERT DATA { <urn:walstart> <urn:p> <urn:walnew> . <urn:walnew> <urn:p> <urn:walgoal> }");
+    writer.apply_sparql(replace);
+    writer.commit();
+    const auto current=DatasetStore::open_disk(managed,1024*1024);
+    const auto after=current.shortest_path("<urn:walstart>","<urn:walgoal>",high);
+    require(old.status==Status::Found && after.status==Status::Found &&
+            old.edges.at(0).neighbor=="<urn:walold>" && after.edges.at(0).neighbor=="<urn:walnew>",
+            "single-graph path resolves current WAL IDs and keeps the old catalog pin");
+    equal(old,reference_path(pinned,"<urn:walstart>","<urn:walgoal>",high));
+    equal(after,reference_path(current,"<urn:walstart>","<urn:walgoal>",high));
+    DatasetStore::checkpoint(managed);
+    equal(DatasetStore::open_disk(managed,1024*1024).shortest_path("<urn:walstart>","<urn:walgoal>",high),after);
+    equal(pinned.shortest_path("<urn:walstart>","<urn:walgoal>",high),old);
+
+    // An examined edge *after* the direct goal still needs dictionary CRC
+    // validation, even though its literal will not be returned in the path.
+    const auto corrupt=temp.path/"path-corrupt.tb";
+    build("<urn:s> <urn:p> <urn:g> .\n<urn:s> <urn:p> \"AFTER_GOAL_PAYLOAD_123\" .").save(corrupt);
+    const auto intact=Dataset(Store::open_disk(corrupt,1024*1024));
+    const auto adjacency=intact.neighbors("<urn:s>",high.traversal);
+    require(adjacency.edges.size()==2 && adjacency.edges[0].neighbor=="<urn:g>" &&
+            adjacency.edges[1].neighbor=="\"AFTER_GOAL_PAYLOAD_123\"", "corruption fixture orders goal before discarded literal");
+    auto damaged=read(corrupt);
+    const auto at=damaged.find("AFTER_GOAL_PAYLOAD_123");
+    require(at!=damaged.npos && damaged.find("AFTER_GOAL_PAYLOAD_123",at+1)==damaged.npos,
+            "corruption fixture has one dictionary payload");
+    damaged[at]^=1;
+    write(corrupt,damaged);
+    const auto broken=Dataset(Store::open_disk(corrupt,1024*1024));
+    auto one=high; one.traversal.max_edges=1;
+    const auto before_damage=broken.shortest_path("<urn:s>","<urn:g>",one);
+    require(before_damage.status==Status::Found && before_damage.examined_edges==1,
+            "path cap does not check lexical payload outside the examined prefix");
+    require_error([&] { broken.shortest_path("<urn:s>","<urn:g>",high); },
+                  "path refuses a corrupted examined non-witness payload after discovery of the goal");
+    std::cout << "Indexed single-graph paths preserve exact BFS witnesses, bounds, CRC and pinned WAL\n";
+}
+
 void bounded_checkpoints() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -9489,6 +9668,7 @@ int main(int argc, char** argv) {
         spilled_triple_overlay();
         bounded_checkpoints();
         neighbor_reads_pin_the_committed_dataset();
+        indexed_single_graph_paths_match_lexical_traversal();
         checkpoints_allow_reads_and_preserve_concurrent_writes();
         standalone_checkpoint_pins_before_prepare();
         standalone_disk_edit_revalidates_before_consuming_input();
