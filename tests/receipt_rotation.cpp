@@ -1,14 +1,21 @@
 #include "triplebit.hpp"
 #include "storage/recovery_test.hpp"
 
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <fcntl.h>
+#include <future>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <sys/file.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 using namespace triplebit;
@@ -138,6 +145,134 @@ void replaced_root(const fs::path& root, const fs::path& live, const Prepared& i
     }
     fs::remove_all(live);
     fs::rename(held,live);
+}
+
+// Hold the same directory flock as a real publisher. Wait for the actual
+// staged boundary in the worker, then stop it while the independent owner
+// still holds the lock. Always release before joining, including on failure,
+// so a regression cannot hang the test indefinitely.
+thread_local std::promise<void>* staged_signal = nullptr;
+void signal_staged(RecoveryStage stage) {
+    if (stage == target) staged_signal->set_value();
+}
+
+template<class Operation>
+bool cancel_while_waiting(const fs::path& live, RecoveryStage stage, Operation operation) {
+    using namespace std::chrono_literals;
+    const int fd = ::open(live.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    require(fd >= 0, "open held publication directory");
+    struct Lock {
+        int fd;
+        ~Lock() { release(); }
+        void release() { if (fd >= 0) { ::close(fd); fd = -1; } }
+    } lock{fd};
+    require(::flock(fd, LOCK_EX) == 0, "hold publication lock");
+    std::stop_source source;
+    std::promise<void> staged;
+    auto reached = staged.get_future();
+    auto result = std::async(std::launch::async, [&] {
+        target = stage;
+        staged_signal = &staged;
+        detail::recovery_test_hook = signal_staged;
+        try { operation(source.get_token()); }
+        catch (const std::runtime_error& e) { return std::string_view(e.what()) == "query cancelled"; }
+        return false;
+    });
+    const bool saw_stage = reached.wait_for(10s) == std::future_status::ready;
+    // An already completed operation is not a lock-wait cancellation test.
+    const bool waiting = saw_stage && result.wait_for(100ms) == std::future_status::timeout;
+    source.request_stop();
+    const bool released_while_held = result.wait_for(2s) == std::future_status::ready;
+    lock.release();
+    const bool cancelled = result.get();
+    require(saw_stage && waiting && cancelled, "did not witness staged cancellation");
+    return released_while_held;
+}
+
+thread_local std::stop_source* published_stop = nullptr;
+void stop_after_publish(RecoveryStage stage) {
+    if (stage == RecoveryStage::DatasetPublished) published_stop->request_stop();
+}
+
+template<class Operation>
+auto cancel_after_commit(Operation operation) {
+    std::stop_source source;
+    published_stop = &source;
+    detail::recovery_test_hook = stop_after_publish;
+    struct Reset { ~Reset() { detail::recovery_test_hook = nullptr; published_stop = nullptr; } } reset;
+    auto result = operation(source.get_token());
+    require(source.stop_requested(), "did not witness committed cancellation boundary");
+    return result;
+}
+
+void cancellation_at_publish_lock(const fs::path& root) {
+    const auto live = root / "cancel-live";
+    DatasetStore::create(live, Dataset{Store{}});
+    DatasetStore::enable_fenced_receipts(live, DatasetStore::committed_version(live));
+    const std::string id1(32, '1'), id2(32, '2'), digest(64, 'a');
+    const std::string query = "INSERT DATA { <urn:cancel> <urn:p> <urn:o> }";
+    const auto receipt = write(live, id1, digest, query, DatasetStore::committed_version(live));
+    const auto matches = [&](std::string_view id, const DatasetStore::RecordedWrite& expected) {
+        const auto actual = DatasetStore::recorded_write(live, id);
+        return actual && actual->digest == expected.digest &&
+            actual->previous_version == expected.previous_version &&
+            actual->committed_version == expected.committed_version &&
+            actual->changes.inserted == expected.changes.inserted &&
+            actual->changes.deleted == expected.changes.deleted;
+    };
+    const auto head_bytes = [&] {
+        std::ifstream file(live / "HEAD", std::ios::binary);
+        require(static_cast<bool>(file), "read cancellation catalog");
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    };
+    const auto exact_graph = [&] {
+        return DatasetStore::verify(live) == 1 &&
+            DatasetStore::verify_graph_with_count(live, "").triples == 1 &&
+            exists(live, "ASK { <urn:cancel> <urn:p> <urn:o> }");
+    };
+    const auto first = prepare(root, live, "cancel-first");
+    auto head_before = head_bytes();
+    auto before = DatasetStore::write_receipt_segment_status(live);
+    const bool rotation_cancelled = cancel_while_waiting(live, RecoveryStage::DatasetReceiptSegmentStaged,
+        [&](std::stop_token stop) {
+            DatasetStore::rotate_write_receipts(live, first.version, first.backup,
+                first.archive_id, first.candidate, first.segment_id, stop);
+        });
+    auto after = DatasetStore::write_receipt_segment_status(live);
+    require(after.usage.version == before.usage.version && after.usage.used == 1 &&
+            after.segment_ids.empty() && head_bytes() == head_before &&
+            matches(id1, receipt) && exact_graph(), "cancelled rotation altered data or receipt capacity");
+    // Retry the exact candidate and then publish a second cold generation.
+    const auto retried = cancel_after_commit([&](std::stop_token stop) {
+        return DatasetStore::rotate_write_receipts(live, first.version, first.backup,
+            first.archive_id, first.candidate, first.segment_id, stop);
+    });
+    require(retried.rotated_receipts == 1 && retried.usage.used == 0, "rotation retry failed");
+    const auto second_receipt = write(live, id2, digest, query, DatasetStore::committed_version(live));
+    require(rotate(live, prepare(root, live, "cancel-second")).cold_segments == 2, "second rotation failed");
+    before = DatasetStore::write_receipt_segment_status(live);
+    head_before = head_bytes();
+    const bool compaction_cancelled = cancel_while_waiting(live, RecoveryStage::DatasetReceiptCompactionStaged,
+        [&](std::stop_token stop) {
+            DatasetStore::compact_write_receipt_segments(live, before.usage.version, stop);
+        });
+    after = DatasetStore::write_receipt_segment_status(live);
+    require(after.usage.version == before.usage.version && after.usage.used == 0 &&
+            after.segment_ids == before.segment_ids && after.archived_receipts == 2 &&
+            head_bytes() == head_before && matches(id1, receipt) &&
+            matches(id2, second_receipt) && exact_graph(), "cancelled compaction altered data or receipts");
+    const auto compacted = cancel_after_commit([&](std::stop_token stop) {
+        return DatasetStore::compact_write_receipt_segments(live, before.usage.version, stop);
+    });
+    require(compacted.segments_after == 1 && compacted.merged_receipts == 2 && exact_graph(), "compaction retry failed");
+    // Vacuum must not be blocked by a leaked reader pin after either cancellation.
+    DatasetStore::vacuum(live);
+    require(matches(id1, receipt) &&
+            matches(id2, second_receipt),
+            "retry and vacuum lost an original receipt");
+    std::cout << "Cancellation while publication lock held: rotation=" << rotation_cancelled
+              << ", compaction=" << compaction_cancelled << std::endl;
+    require(rotation_cancelled && compaction_cancelled, "receipt maintenance ignored stop while publication lock held");
 }
 
 void verify_limit(const fs::path& root) {
@@ -289,6 +424,7 @@ void compact_crashes(const fs::path& root) {
 
 int main() try {
     Scratch scratch;
+    cancellation_at_publish_lock(scratch.root);
     auto live=scratch.root/"live";
     DatasetStore::create(live,Dataset{Store{}});
     const auto policy=DatasetStore::enable_fenced_receipts(live,DatasetStore::committed_version(live));

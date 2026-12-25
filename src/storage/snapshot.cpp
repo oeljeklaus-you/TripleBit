@@ -5553,7 +5553,7 @@ DatasetStore::WriteReceiptSegmentPreparation compare_receipt_archive(
             detail::observe_recovery_stage(detail::RecoveryStage::DatasetReceiptSegmentStaged);
             detail::check_read_stop(stop);
             const auto path = root / "HEAD";
-            const detail::SnapshotWriterLock lock(path);
+            const detail::SnapshotWriterLock lock(path, LOCK_EX, {}, stop);
             struct stat original_root {}, locked_root {};
             if (::fstat(root_fd.get(), &original_root) != 0 ||
                 ::fstat(lock.parent_fd(), &locked_root) != 0)
@@ -5730,7 +5730,7 @@ DatasetStore::WriteReceiptSegmentCompaction DatasetStore::compact_write_receipt_
     // files are inert until HEAD references them. Never edit or remove old files.
     detail::check_read_stop(stop);
     const auto path = root / "HEAD";
-    const detail::SnapshotWriterLock lock(path);
+    const detail::SnapshotWriterLock lock(path, LOCK_EX, {}, stop);
     struct stat original_root {}, locked_root {};
     if (::fstat(root_fd.get(), &original_root) != 0 ||
         ::fstat(lock.parent_fd(), &locked_root) != 0) detail::io_error("stat receipt compaction directory");
