@@ -284,7 +284,8 @@ await operator.verifyDataset({graph:'DEFAULT'});
 await operator.verifyDataset({version:'1-2',graph:'DEFAULT',withTripleCount:'true'});
 
 
-import {TripleBitBoundGraphWriter, GraphAppendOutcomeUnknown, GraphAppendRejected} from '../sdk/javascript/client.mjs';
+import {TripleBitBoundGraphWriter, GraphAppendOutcomeUnknown, GraphAppendRejected,
+  RecordedGraphAppendOutcomeUnknown, RecordedGraphAppendRejected} from '../sdk/javascript/client.mjs';
 const appender = new TripleBitBoundGraphWriter({port: 7878, token: 'compile-only'});
 const inserted: bigint = await appender.appendBoundGraph(new Uint8Array());
 void inserted;
@@ -299,6 +300,30 @@ try {
     void rejected;
   }
 }
+const durableReceipt: WriteReceipt = await appender.appendBoundGraphRecordedAt('rdf',
+  {requestId:'a'.repeat(32),expectedVersion:'1-2'});
+const committed: string = durableReceipt.committedVersion;
+const durableInserted: bigint = durableReceipt.inserted;
+void committed; void durableInserted;
+try {
+  await appender.appendBoundGraphRecordedAt('rdf',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
+} catch (err: unknown) {
+  if (err instanceof RecordedGraphAppendOutcomeUnknown) {
+    const outcome: 'unknown' = err.writeOutcome;
+    const originalVersion: string = err.expectedVersion;
+    void outcome; void originalVersion;
+  } else if (err instanceof RecordedGraphAppendRejected) {
+    const rejected: 'not_committed' = err.writeOutcome;
+    const originalId: string = err.requestId;
+    void rejected; void originalId;
+  }
+}
+// @ts-expect-error The original catalog version is required.
+await appender.appendBoundGraphRecordedAt('',{requestId:'a'.repeat(32)});
+// @ts-expect-error No caller-selected graph on the recorded route.
+await appender.appendBoundGraphRecordedAt('',{requestId:'a'.repeat(32),expectedVersion:'1-2',graph:'urn:b'});
+// @ts-expect-error Read-only reader cannot do recorded append.
+await graphReader.appendBoundGraphRecordedAt('',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
 // @ts-expect-error A dedicated token is required.
 new TripleBitBoundGraphWriter({port: 7878});
 // @ts-expect-error No graph selector.

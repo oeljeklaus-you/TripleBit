@@ -104,6 +104,37 @@ verified pre-commit rejections raise `GraphAppendRejected`; a lost or
 malformed acknowledgment raises `GraphAppendOutcomeUnknown`. Neither error
 exposes the peer's response message or the credential.
 
+### Durable append with an original catalog version
+
+For a server explicitly configured for **recorded-only bound graph append**
+(`--dataset-recorded-append-address-space-mib`), persist the exact UTF-8
+N-Triples bytes, a unique lowercase 32-hex request ID, and the operator-reviewed
+catalog version before sending:
+
+```js
+import {TripleBitBoundGraphWriter, RecordedGraphAppendOutcomeUnknown} from './sdk/javascript/client.mjs';
+const appender = new TripleBitBoundGraphWriter({port: 7878, token: appendToken});
+const options = {requestId: persistedRequestId, expectedVersion: originalCatalogVersion};
+try {
+  const receipt = await appender.appendBoundGraphRecordedAt(persistedRdf, options);
+  console.log(receipt.committedVersion, receipt.inserted); // inserted is bigint
+} catch (error) {
+  if (error instanceof RecordedGraphAppendOutcomeUnknown) {
+    // Don't generate a new ID or version. Reconcile by explicitly submitting
+    // only the exact original bytes, ID and version to this same bound scope.
+  }
+  throw error;
+}
+```
+
+The recorded route is a separate single POST to `/v1/recorded-append-graph`.
+It accepts 1–65536 UTF-8 bytes, returns the original durable write receipt on
+an exact replay, and never falls back to the unrecorded endpoint. Counts and
+receipt version/ID are verified strictly. A `RecordedGraphAppendRejected`
+describes **this attempt**, not earlier attempts with a lost response; both
+typed error classes retain the original request ID and expected version.
+The fixed-graph credential cannot inspect global dataset receipts.
+
 ## Use from a TypeScript ESM project
 
 Keep both `client.mjs` and `client.d.mts` together, and import `client.mjs`

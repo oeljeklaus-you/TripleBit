@@ -409,11 +409,29 @@ export class GraphAppendRejected extends TripleBitWriteError {
   constructor(code: string, status: number);
   writeOutcome: 'not_committed';
 }
+export class RecordedGraphAppendOutcomeUnknown extends TripleBitWriteError {
+  constructor(requestId: string, expectedVersion: string, status?: number | null, causeCode?: string);
+  name: 'RecordedGraphAppendOutcomeUnknown';
+  code: 'recorded_append_outcome_unknown';
+  writeOutcome: 'unknown';
+  requestId: string;
+  expectedVersion: string;
+  causeCode: string;
+}
+export class RecordedGraphAppendRejected extends TripleBitWriteError {
+  constructor(requestId: string, expectedVersion: string, status: number, code: string);
+  name: 'RecordedGraphAppendRejected';
+  writeOutcome: 'not_committed';
+  requestId: string;
+  expectedVersion: string;
+}
 /** Single attempt; the server chooses the graph using the dedicated token. */
 export class TripleBitBoundGraphWriter {
   #private;
   constructor(options: BoundGraphWriterOptions);
   appendBoundGraph(rdf: string | Uint8Array): Promise<bigint>;
+  /** Persist the original RDF bytes, ID and version; replay exactly those on unknown. */
+  appendBoundGraphRecordedAt(rdf: string | Uint8Array, options: FencedRecordedWriteOptions): Promise<WriteReceipt>;
 }
 
 export interface RecordedWriteOptions {

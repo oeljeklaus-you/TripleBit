@@ -1414,6 +1414,18 @@ const GRAPH_APPEND_REJECTIONS = new Set([
   '404:not_found', '411:length_required', '413:request_too_large',
   '415:content_type', '503:busy', '503:audit_unavailable', '504:timeout',
 ]);
+// Recorded append uses a stricter proof contract than the unrecorded route.
+const RECORDED_APPEND_PRE_DISPATCH = new Set([
+  '400:write_request_id', '400:write_catalog_version', '401:unauthenticated',
+  '403:forbidden', '403:host', '403:origin', '404:not_found', '503:audit_unavailable',
+]);
+const RECORDED_APPEND_REFUSALS = new Set([
+  '400:invalid_ground_batch', '400:encoding', '400:truncated',
+  '400:write_request_id', '400:write_catalog_version', '404:graph_unavailable',
+  '409:write_request_conflict', '409:stale_write_catalog', '411:length_required',
+  '413:request_too_large', '415:content_type', '503:busy', '503:storage_probe_unavailable',
+  '504:timeout', '504:write_admission_timeout', '507:storage_reserve', '507:receipt_capacity',
+]);
 const GRAPH_CREATE_MEDIA = new Set([NTRIPLES, 'text/turtle', 'application/rdf+xml', 'application/ld+json']);
 const GENERATED_GRAPH_IRI = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const GRAPH_CREATE_REJECTIONS = new Set([
@@ -1459,6 +1471,34 @@ export class GraphAppendRejected extends TripleBitWriteError {
     super(code, 'Graph append rejected by the service', status);
     this.name = 'GraphAppendRejected';
   }
+}
+
+export class RecordedGraphAppendOutcomeUnknown extends TripleBitWriteError {
+  constructor(requestId, expectedVersion, status = null, causeCode = 'transport_error') {
+    super('recorded_append_outcome_unknown',
+      'Recorded append outcome unknown; retry only the original ID, RDF and version', status, 'unknown');
+    this.name = 'RecordedGraphAppendOutcomeUnknown';
+    this.requestId = requestId;
+    this.expectedVersion = expectedVersion;
+    this.causeCode = causeCode;
+  }
+}
+
+export class RecordedGraphAppendRejected extends TripleBitWriteError {
+  constructor(requestId, expectedVersion, status, code) {
+    super(code, 'Recorded append attempt rejected by the service', status);
+    this.name = 'RecordedGraphAppendRejected';
+    this.requestId = requestId;
+    this.expectedVersion = expectedVersion;
+  }
+}
+
+function decodeRecordedAppendReceipt(bytes, {requestId, expectedVersion}) {
+  const data = parseOperatorJson(new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes));
+  const receipt = decodeWriteReceipt({status: 200, data}, requestId);
+  if (receipt.previousVersion !== expectedVersion || receipt.deleted !== 0n ||
+      receipt.inserted > BigInt(GRAPH_APPEND_LIMIT)) throw new Error('Invalid recorded append receipt');
+  return receipt;
 }
 
 // Do not parse the count as a JS Number: uint64 values can lose precision.
@@ -1525,7 +1565,7 @@ function decodeCreationProblem(bytes) {
   return fields;
 }
 
-function requestGraphCreation({port, timeoutMs}, token, contentType, body, append = false) {
+function requestGraphCreation({port, timeoutMs}, token, contentType, body, append = false, recorded) {
   return new Promise((resolve, reject) => {
     // No inherited agent, process proxy, redirect handler or retry.
     const agent = new Agent({keepAlive: false, proxyEnv: {}});
@@ -1539,13 +1579,18 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body, appen
       if (error) reject(error);
       else resolve(result);
     };
-    const unknown = cause => append ? new GraphAppendOutcomeUnknown(status, cause) :
-      new GraphCreationOutcomeUnknown(status, cause);
+    const unknown = cause => recorded ? new RecordedGraphAppendOutcomeUnknown(
+      recorded.requestId, recorded.expectedVersion, status, cause) : append ?
+      new GraphAppendOutcomeUnknown(status, cause) : new GraphCreationOutcomeUnknown(status, cause);
     const connectionError = () => unknown(signal.aborted ? 'timeout' : 'transport_error');
     const headers = {'Content-Type': contentType, 'Content-Length': body.length, 'Connection': 'close'};
     if (token !== undefined) headers.Authorization = 'Bearer ' + token;
-
-    const req = request({hostname: '127.0.0.1', port, path: append ? '/v1/append-graph' : '/v1/data', method: 'POST',
+    if (recorded) {
+      headers['X-TripleBit-Write-ID'] = recorded.requestId;
+      headers['X-TripleBit-Write-Expect-Version'] = recorded.expectedVersion;
+    }
+    const path = recorded ? '/v1/recorded-append-graph' : append ? '/v1/append-graph' : '/v1/data';
+    const req = request({hostname: '127.0.0.1', port, path, method: 'POST',
       agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
@@ -1585,7 +1630,10 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body, appen
         if (!res.complete || received !== expected) return refuse('response_format');
         if (!append && status === 201) return finish(null, location);
         if (append && status === 200) {
-          try { return finish(null, decodeAppendCount(Buffer.concat(parts))); }
+          try {
+            return finish(null, recorded ? decodeRecordedAppendReceipt(Buffer.concat(parts), recorded) :
+              decodeAppendCount(Buffer.concat(parts)));
+          }
           catch { return refuse('response_format'); }
         }
         let problem;
@@ -1593,6 +1641,18 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body, appen
           problem = decodeCreationProblem(Buffer.concat(parts));
         } catch {
           return refuse('response_format');
+        }
+        if (recorded) {
+          const key = status + ':' + problem.code;
+          if ((RECORDED_APPEND_REFUSALS.has(key) && problem.write_outcome === 'not_committed') ||
+              (RECORDED_APPEND_PRE_DISPATCH.has(key) &&
+                (problem.write_outcome == null || problem.write_outcome === 'not_committed'))) {
+            return finish(new RecordedGraphAppendRejected(
+              recorded.requestId, recorded.expectedVersion, status, problem.code));
+          }
+          if ((status === 503 || status === 504) && problem.code === 'recorded_append_outcome_unknown')
+            return refuse('recorded_append_outcome_unknown');
+          return refuse(status >= 500 ? 'server_error' : 'unconfirmed_rejection');
         }
         if (append) {
           if (GRAPH_APPEND_REJECTIONS.has(status + ':' + problem.code)
@@ -1685,6 +1745,24 @@ export class TripleBitBoundGraphWriter {
 
   async appendBoundGraph(rdf) {
     if (arguments.length !== 1) throw new TypeError('Expected only the RDF document');
+    return requestGraphCreation(this.#address, this.#token, NTRIPLES, this.#appendBody(rdf), true);
+  }
+
+  async appendBoundGraphRecordedAt(rdf, options) {
+    if (arguments.length !== 2 || !isRecord(options) ||
+        Reflect.ownKeys(options).some(k => !['requestId', 'expectedVersion'].includes(k))) {
+      throw new TypeError('Expected RDF and original recorded append options');
+    }
+    const {requestId, expectedVersion} = options;
+    if (typeof requestId !== 'string' || requestId.length !== 32 || !/^[0-9a-f]{32}$/u.test(requestId))
+      throw new TypeError('Expected a lowercase 32-hex write request ID');
+    if (!catalogVersion(expectedVersion)) throw new TypeError('Expected the original dataset catalog version');
+    const body = this.#appendBody(rdf);
+    if (body.length === 0) throw new RangeError('Recorded append requires 1..65536 UTF-8 bytes');
+    return requestGraphCreation(this.#address, this.#token, NTRIPLES, body, true, {requestId, expectedVersion});
+  }
+
+  #appendBody(rdf) {
     let body;
     if (typeof rdf === 'string') {
       if (rdf.length > GRAPH_APPEND_LIMIT || Buffer.byteLength(rdf, 'utf8') > GRAPH_APPEND_LIMIT) {
@@ -1700,7 +1778,7 @@ export class TripleBitBoundGraphWriter {
     } else {
       throw new TypeError('Expected an RDF string or Uint8Array');
     }
-    return requestGraphCreation(this.#address, this.#token, NTRIPLES, body, true);
+    return body;
   }
 }
 
