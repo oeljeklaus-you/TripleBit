@@ -1,4 +1,6 @@
 import {Agent, request} from 'node:http';
+import {Agent as HttpsAgent, request as httpsRequest} from 'node:https';
+import {checkServerIdentity} from 'node:tls';
 
 const RESULTS = 'application/sparql-results+json';
 const TSV = 'text/tab-separated-values';
@@ -104,7 +106,7 @@ function scopedForm(sparql, dataset) {
   return params.toString();
 }
 
-function query({port, timeoutMs, path, media, token, dataset, queryOptions}, sparql) {
+function query({port, timeoutMs, path, media, token, dataset, queryOptions, tls, ca}, sparql) {
   const authenticatedQuery = token !== undefined && path === '/v1/sparql';
   if (typeof sparql !== 'string' || ((media === NTRIPLES || authenticatedQuery) && !sparql.isWellFormed()))
     throw new TypeError('Expected a SPARQL query string');
@@ -125,11 +127,11 @@ function query({port, timeoutMs, path, media, token, dataset, queryOptions}, spa
   // Graph materialization uses the same read-only query/form builder as
   // SELECT/ASK, but verifies the N-Triples document and the problem framing
   // strictly. It never substitutes the whole-graph download route.
-  if (media === NTRIPLES) return requestFixedReadDocument({port, timeoutMs}, token, {
+  if (media === NTRIPLES) return requestFixedReadDocument({port, timeoutMs, tls, ca}, token, {
     path, method: 'POST', mediaType: NTRIPLES, name: 'Graph query', problems: GRAPH_QUERY_PROBLEMS,
     body: Buffer.from(body, 'utf8'), contentType: headers['Content-Type'], queryId,
   });
-  if (authenticatedQuery) return requestFixedReadDocument({port, timeoutMs}, token, {
+  if (authenticatedQuery) return requestFixedReadDocument({port, timeoutMs, tls, ca}, token, {
     path, method: 'POST', mediaType: RESULTS, name: 'Authenticated query', problems: GRAPH_QUERY_PROBLEMS,
     body: Buffer.from(body, 'utf8'), contentType: headers['Content-Type'], queryId, nonempty: true,
   }).then(text => {
@@ -1128,7 +1130,10 @@ function decodeShortestPath(data, requested) {
 export class TripleBitReader {
   #address;
 
-  constructor({port = 7878, timeoutMs = 10000} = {}) {
+  constructor(options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs'].includes(key)))
+      throw new TypeError('Expected local HTTP reader options');
+    const {port = 7878, timeoutMs = 10000} = options;
     this.#address = localAddress(port, timeoutMs);
   }
 
@@ -1207,11 +1212,15 @@ export class TripleBitAuthenticatedReader {
   #token;
 
   constructor(options) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key))) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key))) {
       throw new TypeError('Expected local authenticated reader options');
     }
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    if (typeof tls !== 'boolean' || (ca !== undefined && (!tls || typeof ca !== 'string' ||
+        !ca.length || Buffer.byteLength(ca, 'utf8') > REPLY_LIMIT))) {
+      throw new TypeError('Expected explicit TLS and optional CA PEM text');
+    }
+    this.#address = {...localAddress(port, timeoutMs), tls, ca};
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/u.test(token)) {
       throw new TypeError('Expected a 43-character base64url read token');
     }
@@ -1301,7 +1310,10 @@ export class TripleBitOperator {
   #address;
   #token;
 
-  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+  constructor(options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
+      throw new TypeError('Expected local HTTP-only client options');
+    const {port = 7878, timeoutMs = 10000, token} = options;
     this.#address = localAddress(port, timeoutMs);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url operator token');
@@ -1470,7 +1482,10 @@ export class TripleBitReceiptMonitor {
   #address;
   #token;
 
-  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+  constructor(options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
+      throw new TypeError('Expected local HTTP-only client options');
+    const {port = 7878, timeoutMs = 10000, token} = options;
     this.#address = localAddress(port, timeoutMs);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url receipt monitor token');
@@ -1493,7 +1508,10 @@ export class TripleBitReceiptReader {
   #address;
   #token;
 
-  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+  constructor(options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
+      throw new TypeError('Expected local HTTP-only client options');
+    const {port = 7878, timeoutMs = 10000, token} = options;
     this.#address = localAddress(port, timeoutMs);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url write token');
@@ -1516,7 +1534,10 @@ export class TripleBitGraphReader {
   #address;
   #token;
 
-  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+  constructor(options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
+      throw new TypeError('Expected local HTTP-only client options');
+    const {port = 7878, timeoutMs = 10000, token} = options;
     this.#address = localAddress(port, timeoutMs);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url graph query token');
@@ -1607,12 +1628,16 @@ function requestExplain(address, token, sparql) {
   });
 }
 
-function requestFixedReadDocument({port, timeoutMs}, token, {path, method, mediaType, name, problems,
+function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {path, method, mediaType, name, problems,
                                                           body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
-    const agent = new Agent({keepAlive: false, proxyEnv: {}});
+    const agent = tls
+      ? new HttpsAgent({keepAlive: false, proxyEnv: {}, rejectUnauthorized: true,
+        checkServerIdentity: (_host, certificate) => checkServerIdentity('127.0.0.1', certificate),
+        minVersion: 'TLSv1.2', maxCachedSessions: 0, ...(ca === undefined ? {} : {ca})})
+      : new Agent({keepAlive: false, proxyEnv: {}});
     const signal = AbortSignal.timeout(timeoutMs);
     let settled = false, status = null;
     const finish = (error, value) => {
@@ -1633,7 +1658,7 @@ function requestFixedReadDocument({port, timeoutMs}, token, {path, method, media
     }
     if (queryId !== undefined) headers['X-TripleBit-Query-ID'] = queryId;
     if (graphVersion !== undefined) headers['X-TripleBit-Expect-Version'] = graphVersion;
-    const req = request({hostname: '127.0.0.1', port, path, method, agent, signal, headers}, res => {
+    const req = (tls ? httpsRequest : request)({hostname: '127.0.0.1', port, path, method, agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
       const only = k => fields[k]?.length === 1 ? fields[k][0] : undefined;

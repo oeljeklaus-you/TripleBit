@@ -10007,6 +10007,8 @@ if __name__ == "__main__":
         if sys.platform.startswith("linux"):
             from http_tls import check as http_tls
             http_tls(args.binary.resolve(), Path(temp))
+            from sdk_https import check as sdk_https
+            sdk_https(args.binary.resolve())
         api_authorization_audit(args.binary.resolve(), Path(temp))
         bounded_authorization_audit(args.binary.resolve(), Path(temp))
         audit_capacity_metrics(args.binary.resolve(), Path(temp))

@@ -288,6 +288,10 @@ export class TripleBitReader {
 /** Broad v1/v2 read credential for the configured local database, not a graph-scoped token. */
 export interface AuthenticatedReaderOptions extends LocalConnection {
   token: string;
+  /** Explicit verified numeric-loopback HTTPS; defaults to false. */
+  tls?: boolean;
+  /** Optional CA PEM text, accepted only with tls: true. */
+  ca?: string;
 }
 
 export class TripleBitAuthenticatedReader {

@@ -408,6 +408,29 @@ Queries are bounded to 64 KiB and responses to 1 MiB; EXPLAIN input
 is bounded to 1 MiB. Read errors expose recognized status/code pairs,
 not server error messages or credential values.
 
+For the server's [opt-in local TLS profile](../../docs/http.md#optional-tls-for-the-authenticated-local-listener),
+explicitly select HTTPS on this reader only:
+
+```js
+import {readFileSync} from 'node:fs';
+
+const secureReader = new TripleBitAuthenticatedReader({
+  port: 7878, token: process.env.TRIPLEBIT_READ_TOKEN,
+  tls: true, ca: readFileSync('trusted-ca.pem', 'utf8')
+});
+const exists = await secureReader.ask('ASK {}');
+```
+
+If `ca` is omitted, the Node runtime's default CA trust is used. TLS 1.2+
+and IP identity verification for `127.0.0.1` are mandatory, even if
+environment variables would otherwise disable certificate verification.
+The private agent does not use environment proxies, follow redirects,
+retry, or downgrade to plaintext. The optional `ca` is PEM text, not a
+filename or URL, and is rejected unless `tls: true`. No insecure bypass
+options or public host selection are offered. Other client classes
+(including operators, scoped readers and all writers) remain HTTP-only
+and reject TLS options; they do not silently send credentials over HTTP.
+
 Read and pin a graph to a reviewed catalog version:
 
 ```js

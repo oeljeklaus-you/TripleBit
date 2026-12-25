@@ -85,7 +85,7 @@ up to 1 MiB. For the four exact media types
 `application/ld+json`, the SDK uses the same server validations and RDF
 extra requirements as the HTTP endpoint. Multipart remains available via
 raw HTTP, not this method. The SDK sends one direct POST to the exact
-numeric loopback HTTP origin with an explicit port, with no proxy,
+numeric loopback origin with an explicit port, with no proxy,
 redirect, automatic retry, or fetching of the returned Location. It
 returns a name only after checking the API version, 201 status, zero
 response length and exactly one canonical UUIDv4 URN.
@@ -630,12 +630,49 @@ curl --cacert trusted-ca.pem --header @private-api-header.txt \
 ```
 
 Do not disable certificate verification. Keep the header file owner-only
-and never log or place the bearer token in a URL. The existing authenticated
-Python, Java and Node SDK contracts remain HTTP numeric-loopback only;
-a generic HTTPS client is needed for this opt-in mode. Direct Graph Store
+and never log or place the bearer token in a URL. Direct Graph Store
 HTTP identities (`--dataset-direct-graph-store`) are incompatible and
 startup rejects this combination instead of changing stored RDF IRIs.
 Ordinary indirect Graph Store names and credential scopes are unchanged.
+
+#### SDK opt-in to verified HTTPS
+
+The Python credentialed client accepts an explicit HTTPS numeric-loopback
+origin, `tls=True` and optional `ca_file` (a PEM CA file). Omitting
+`ca_file` uses the Python runtime's default trust store. Other origins,
+a missing credential, or supplying an HTTPS URL with ordinary authenticated
+HTTP options are rejected rather than silently selecting a transport.
+
+```python
+from triplebit_http import Client
+
+client = Client("https://127.0.0.1:7878", token=token,
+                tls=True, ca_file="trusted-ca.pem")
+assert client.query("ASK {}")
+```
+
+The SDK validates the original numeric IP identity using TLS 1.2+, verifies
+the certificate chain, bypasses proxies, and rejects redirects and an
+endpoint mutation to another scheme or authority. The same verified
+connection supports existing credentialed operations, including fixed
+graph creation/append, EXPLAIN, receipt-aware writes and reads; their
+limits, role checks and unknown-write-outcome semantics are unchanged.
+It does not accept a caller-provided SSL context or disable validation.
+Ordinary client behavior without explicit HTTPS opt-in is unchanged.
+
+The Node source SDK supports this mode only on the
+[authenticated broad reader](../sdk/javascript/README.md#query-an-authenticated-local-database)
+with `tls: true` and optional `ca` PEM text. Other Node client classes
+reject these options rather than falling back to plaintext. The Java
+authenticated SDK remains HTTP-only; use the matching supported SDK or
+a verifying generic HTTPS client. No public-host support is added.
+
+The native-backed [SDK transport fixture](../tests/sdk_https.py) verifies
+Python and Node exact reads, explicit/default trust, rejection of wrong
+IP SAN and untrusted certificates, redirect and proxy refusal, and Python
+one-shot recorded-write/graph-creation outcomes after a native commit
+whose acknowledgement is deliberately lost. It also checks the Python
+bound graph append/recorded append and export paths over HTTPS.
 
 TLS handshakes consume the existing bounded connection slots and run in
 their workers, not on the accept thread. A handshake has a total timeout

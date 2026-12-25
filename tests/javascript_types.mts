@@ -128,6 +128,15 @@ await exporter.graph('DESCRIBE <urn:part>');
 
 import {TripleBitAuthenticatedReader} from '../sdk/javascript/client.mjs';
 const authenticated = new TripleBitAuthenticatedReader({token:'compile-only',port:7878});
+const secureAuthenticated = new TripleBitAuthenticatedReader({token:'compile-only',port:7878,tls:true,ca:'CA PEM'});
+const secureAsk: boolean = await secureAuthenticated.ask('ASK {}');
+void secureAsk;
+// @ts-expect-error Node HTTP-only clients cannot accept TLS options.
+new TripleBitGraphReader({token:'compile-only',port:7878,tls:true});
+// @ts-expect-error A CA must be PEM text, not an arbitrary context.
+new TripleBitAuthenticatedReader({token:'compile-only',tls:true,ca:42});
+// @ts-expect-error No insecure TLS bypass.
+new TripleBitAuthenticatedReader({token:'compile-only',tls:true,rejectUnauthorized:false});
 const authRows: SelectResult = await authenticated.select('SELECT * WHERE {}',dataset,{queryId:'auth-query'});
 const authExists: boolean = await authenticated.ask('ASK {}');
 const authGraph: string = await authenticated.graph('DESCRIBE <urn:part>',dataset);

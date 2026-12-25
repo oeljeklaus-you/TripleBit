@@ -1,12 +1,13 @@
 """Synchronous client for the TripleBit v1 HTTP service."""
 from collections.abc import Sequence
 from dataclasses import dataclass
-from http.client import HTTPConnection, HTTPException, IncompleteRead
+from http.client import HTTPConnection, HTTPSConnection, HTTPException, IncompleteRead
 from itertools import islice
 import json
 import re
+import ssl
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener, urlopen
 from urllib.parse import quote, urlencode
 
 
@@ -24,6 +25,7 @@ from .graph_info import GraphInfo, parse_graph_info
 from .subclass_membership import (SubclassMembership, DomainRangeMembership, SubpropertyMembership, EquivalentClassMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership)
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
+_AUTH_TLS_ORIGIN = re.compile(r"(https://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
 _READINESS_MAX_BYTES = 8192
 _NOT_READY_REASONS = frozenset({
@@ -479,20 +481,51 @@ class CheckpointPlan:
 
 
 class Client:
-    def __init__(self, base_url: str, timeout: float = 35, *, token: str | None = None):
+    def __init__(self, base_url: str, timeout: float = 35, *, token: str | None = None,
+                 tls: bool = False, ca_file=None):
         self._token = token
         self._auth_origin = None
         self._auth_opener = None
+        self._tls_context = None
+        if type(tls) is not bool or (ca_file is not None and not tls):
+            raise ValueError("CA trust requires explicit local TLS")
+        if tls and token is None:
+            raise ValueError("local TLS requires an API credential")
         if token is not None:
             if not valid_api_token(token):
                 raise ValueError("expected a TripleBit API credential")
-            match = _AUTH_ORIGIN.fullmatch(base_url) if isinstance(base_url, str) else None
+            pattern = _AUTH_TLS_ORIGIN if tls else _AUTH_ORIGIN
+            match = pattern.fullmatch(base_url) if isinstance(base_url, str) else None
             if not match or int(match[2]) > 65535:
-                raise ValueError("credentials require http://127.0.0.1 with an explicit port")
+                raise ValueError("credentials require the selected HTTP(S) numeric loopback origin with an explicit port")
             self._auth_origin = match[1]
-            self._auth_opener = build_opener(ProxyHandler({}), _RejectRedirects())
+            handlers = [ProxyHandler({}), _RejectRedirects()]
+            if tls:
+                # Only the standard verifying client context is supported.
+                # Explicit CA replaces default trust; no insecure context or
+                # caller-provided hostname override.
+                context = ssl.create_default_context(cafile=ca_file)
+                context.minimum_version = max(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+                context.check_hostname = True
+                context.verify_mode = ssl.CERT_REQUIRED
+                self._tls_context = context
+                handlers.append(HTTPSHandler(context=context))
+            self._auth_opener = build_opener(*handlers)
         self.endpoint = base_url.rstrip("/") + "/v1/sparql"
         self.timeout = timeout
+
+    def _local_origin_match(self, origin):
+        # Keep historical uncredentialed local-only helpers HTTP-only. Only
+        # explicit authenticated TLS can select the HTTPS transport, and a
+        # mutated endpoint may never change its original scheme or authority.
+        if self._tls_context is not None:
+            return _AUTH_TLS_ORIGIN.fullmatch(origin) if origin == self._auth_origin else None
+        return _AUTH_ORIGIN.fullmatch(origin)
+
+    def _one_shot_connection(self, port):
+        if self._tls_context is not None:
+            return HTTPSConnection("127.0.0.1", port, timeout=self.timeout, context=self._tls_context)
+        return HTTPConnection("127.0.0.1", port, timeout=self.timeout)
 
     def _post(self, command: str, sparql: str, query_id: str | None = None, *,
               parameters: Sequence[tuple[str, str]] = ()):
@@ -551,11 +584,11 @@ class Client:
 
         route = "/v1/sparql"
         origin = self.endpoint.removesuffix(route) if isinstance(self.endpoint, str) else ""
-        match = _AUTH_ORIGIN.fullmatch(origin)
+        match = self._local_origin_match(origin)
         if (not match or match[1] != origin or int(match[2]) > 65535
                 or self.endpoint != origin + route
                 or self._auth_origin is not None and self._auth_origin != origin):
-            raise ValueError("graph creation requires the original local API at http://127.0.0.1 with an explicit port")
+            raise ValueError("graph creation requires the original numeric loopback API with an explicit port")
         headers = {"Content-Type": content_type, "Content-Length": str(len(body)),
                    "Connection": "close"}
         if self._token is not None:
@@ -564,7 +597,7 @@ class Client:
         # Direct numeric loopback connection: no redirects, environment
         # proxies, URL supplied by the peer, authentication negotiation or
         # automatic retries. Never expose the peer's header/body in errors.
-        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        connection = self._one_shot_connection(int(match[2]))
         try:
             connection.request("POST", "/v1/data", body=body, headers=headers)
             with connection.getresponse() as response:
@@ -584,9 +617,9 @@ class Client:
         origin = self._auth_origin
         if origin is None or self.endpoint != origin + "/v1/sparql":
             raise ValueError("bound graph append requires the original local API credential")
-        match = _AUTH_ORIGIN.fullmatch(origin)
+        match = self._local_origin_match(origin)
         if not match or match[1] != origin or int(match[2]) > 65535:
-            raise ValueError("bound graph append requires http://127.0.0.1 with an explicit port")
+            raise ValueError("bound graph append requires the selected numeric loopback origin with an explicit port")
         if not isinstance(rdf, (str, bytes)):
             raise TypeError("expected a UTF-8 N-Triples document as str or bytes")
         if len(rdf) > _GRAPH_APPEND_MAX_BYTES:
@@ -601,7 +634,7 @@ class Client:
             raise ValueError("expected valid UTF-8 RDF") from None
         headers = {"Content-Type": "application/n-triples", "Content-Length": str(len(body)),
                    "Connection": "close", "Authorization": "Bearer " + self._token}
-        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        connection = self._one_shot_connection(int(match[2]))
         try:
             connection.request("POST", "/v1/append-graph", body=body, headers=headers)
             with connection.getresponse() as response:
@@ -627,9 +660,9 @@ class Client:
         origin = self._auth_origin
         if origin is None or self.endpoint != origin + "/v1/sparql":
             raise ValueError("recorded bound graph append requires the original local API credential")
-        match = _AUTH_ORIGIN.fullmatch(origin)
+        match = self._local_origin_match(origin)
         if not match or match[1] != origin or int(match[2]) > 65535:
-            raise ValueError("recorded bound graph append requires http://127.0.0.1 with an explicit port")
+            raise ValueError("recorded bound graph append requires the selected numeric loopback origin with an explicit port")
         if not isinstance(rdf, (str, bytes)):
             raise TypeError("expected a UTF-8 N-Triples document as str or bytes")
         if not 1 <= len(rdf) <= _GRAPH_APPEND_MAX_BYTES:
@@ -645,7 +678,7 @@ class Client:
         headers = {"Content-Type": "application/n-triples", "Content-Length": str(len(body)),
                    "Connection": "close", "Authorization": "Bearer " + self._token,
                    "X-TripleBit-Write-ID": request_id, _WRITE_EXPECT_VERSION: expected_version}
-        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        connection = self._one_shot_connection(int(match[2]))
         try:
             connection.request("POST", "/v1/recorded-append-graph", body=body, headers=headers)
             with connection.getresponse() as response:
@@ -792,9 +825,9 @@ class Client:
         raises ServiceError(409, "stale_dataset", ...), without retrying.
         """
         origin = self.endpoint.removesuffix("/v1/sparql")
-        local = _AUTH_ORIGIN.fullmatch(origin)
+        local = self._local_origin_match(origin)
         if not local or int(local[2]) > 65535:
-            raise ValueError("shortest path requires http://127.0.0.1 with an explicit port")
+            raise ValueError("shortest path requires the selected numeric loopback origin with an explicit port")
         if self._auth_origin is not None and local[1] != self._auth_origin:
             raise ValueError("authenticated shortest path must stay on the original local API")
         if type(all_graphs) is not bool or (all_graphs and graph is not None):
@@ -1495,15 +1528,15 @@ class Client:
         if not self.endpoint.endswith("/v1/sparql"):
             raise ValueError("EXPLAIN requires the original local SPARQL endpoint")
         origin = self.endpoint.removesuffix("/v1/sparql")
-        match = _AUTH_ORIGIN.fullmatch(origin)
+        match = self._local_origin_match(origin)
         if (not match or match[1] != origin or int(match[2]) > 65535
                 or self._auth_origin is not None and self._auth_origin != origin):
-            raise ValueError("EXPLAIN requires http://127.0.0.1 with the original explicit port")
+            raise ValueError("EXPLAIN requires the selected numeric loopback origin with the original explicit port")
         headers = {"Accept": "text/plain", "Content-Type": "application/sparql-query; charset=utf-8",
                    "Content-Length": str(len(body)), "Connection": "close", "Cache-Control": "no-cache"}
         if self._token is not None:
             headers["Authorization"] = "Bearer " + self._token
-        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        connection = self._one_shot_connection(int(match[2]))
         status = 0
         try:
             connection.request("POST", "/v1/explain", body=body, headers=headers)
@@ -1604,9 +1637,9 @@ class Client:
         if not self.endpoint.endswith("/v1/sparql"):
             raise ValueError("write receipts require the original local SPARQL endpoint")
         origin = self.endpoint.removesuffix("/v1/sparql")
-        match = _AUTH_ORIGIN.fullmatch(origin)
+        match = self._local_origin_match(origin)
         if not match or match[1] != origin or int(match[2]) > 65535:
-            raise ValueError("write receipts require http://127.0.0.1 with an explicit port")
+            raise ValueError("write receipts require the selected numeric loopback origin with an explicit port")
         return origin
 
     def update_recorded(self, sparql: str, *, request_id: str) -> None:
