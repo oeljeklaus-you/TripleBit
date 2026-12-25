@@ -6487,7 +6487,7 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
         detail::verify_all_receipts(root, head);
         notify(Phase::Verifying);
         for (const auto& [name, entry] : head.graphs) {
-            detail::verified_dataset_graph(root, entry);
+            (void)detail::verified_dataset_graph_count(root, entry);
             ++verified;
             notify(Phase::GraphVerified, 0, name);
         }

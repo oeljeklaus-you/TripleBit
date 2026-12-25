@@ -1822,8 +1822,12 @@ catalog or component or a busy final lock does not trigger an automatic retry
 or a full verification under exclusive locks. Corrupt data or I/O errors
 still fail. Scanning/removing obsolete files and their final sync still
 require the exclusive locks; plan for a maintenance window if there may
-be many files. The option does not bound verification memory or make vacuum
-a background job. Running without the flag retains the existing behavior.
+be many files. Both vacuum modes and dry-run use the same exact bounded-workspace v5
+checkpoint and active-WAL validation as `dataset-verify`, with the same
+eager compatibility fallback for unsupported or oversized inputs. This is
+not a hard process memory cap: a fallback may need more memory; vacuum
+does not become a background job. The normal lock and reclamation sequence
+is unchanged.
 
 To reclaim only after reviewing a specific catalog, pass the token from
 `dataset-verify --with-version` to either vacuum mode:
