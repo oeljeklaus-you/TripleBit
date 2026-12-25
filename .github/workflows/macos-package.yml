@@ -1,0 +1,69 @@
+name: macOS package qualification
+
+# This manual candidate workflow never creates or modifies a release/tag.
+# Existing Linux release-artifacts and publish-release jobs are unchanged.
+on:
+  workflow_dispatch:
+    inputs:
+      product_ref:
+        description: "Optional exact product commit or tag; defaults to workflow revision"
+        type: string
+        required: false
+        default: ""
+      deployment_target:
+        description: "Optional macOS major.minor linker floor (default: actual runner)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  qualify-arm64:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install setuptools==75.8.0 wheel==0.45.1
+      - name: Validate metadata rejection cases
+        run: python tests/macos_release_metadata.py
+      - name: Download pinned PCRE2 source (never install globally)
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          archive="$RUNNER_TEMP/pcre2-10.50.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 120 \
+            'https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.tar.gz' \
+            --output "$archive"
+          printf '%s  %s\n' 6b82c13aec938cc8187e31d067277160ebd2262524c3ecd2dbf392511d623e4d "$archive" | shasum -a 256 -c -
+      - name: Build and qualify extracted standalone native candidate
+        id: qualify
+        env:
+          PRODUCT_REF: ${{ inputs.product_ref }}
+          REQUESTED_TARGET: ${{ inputs.deployment_target }}
+        run: |
+          set -euo pipefail
+          ref="${PRODUCT_REF:-$GITHUB_SHA}"
+          source_sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+          # macOS ships Bash 3.2, where an empty array under nounset is an
+          # error. Positional arguments safely support an omitted option.
+          set --
+          if [[ -n "$REQUESTED_TARGET" ]]; then
+            set -- --deployment-target "$REQUESTED_TARGET"
+          fi
+          python tools/macos_release.py --ref "$source_sha" --jobs 2 \
+            --pcre2-source "$RUNNER_TEMP/pcre2-10.50.tar.gz" \
+            --output "$RUNNER_TEMP/triplebit-macos-candidate" "$@"
+          printf 'source_sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-macos-arm64-${{ steps.qualify.outputs.source_sha }}-packager-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-macos-candidate/
+          if-no-files-found: error
