@@ -41,6 +41,18 @@ with TemporaryDirectory() as temp:
     run("query",graph,"-","--memory-mib","1",data=q,error="disk index checksum mismatch")
     graph.write_bytes(original)
     assert Counter(run("query",graph,"-","--memory-mib","1",data=q).splitlines())==gold
+    # Corrupt precisely the root comparison of each posting table. The
+    # cache must check a visited upper node before it can reuse that record;
+    # its graph/query-local scope cannot turn a damaged new view into a hit.
+    for table in (4,5):
+        offset,n=struct.unpack_from("<QQ",original,footer+16+table*16)
+        assert n>0
+        bad=bytearray(original)
+        bad[offset+28*(n//2)+27]^=1
+        graph.write_bytes(bad)
+        run("query",graph,"-","--memory-mib","1",data=q,error="disk index checksum mismatch")
+        graph.write_bytes(original)
+    assert Counter(run("query",graph,"-","--memory-mib","1",data=q).splitlines())==gold
     run("dataset-create",db)
     run("dataset-update",db,"-",data=("INSERT DATA {"+data+"}").encode())
     run("dataset-checkpoint",db,"--memory-mib","8")

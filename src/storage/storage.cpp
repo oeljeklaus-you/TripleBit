@@ -595,7 +595,7 @@ std::uint64_t Graph::checked_disk_degree(bool incoming, Id endpoint, Id predicat
         if (cursor_probe) observe_recovery_stage(RecoveryStage::DiskScanDegreeReuse);
         return entry.rows;
     }
-    const auto rows = disk_->degree(incoming, endpoint, predicate);
+    const auto rows = disk_->degree(incoming, endpoint, predicate, &degrees->prefix[incoming ? 1 : 0]);
     entry = {endpoint, predicate, rows};
     return rows;
 }

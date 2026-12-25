@@ -6845,8 +6845,30 @@ void indexed_disk_posting_degree() {
                          "?other <urn:category> ?cat ; <urn:value> ?value . "
                          "FILTER (?other != <urn:item:42> && ?value > (?middle - 100) && ?value < (?middle + 100)) }");
     const auto large_expected = run(large_eager, q);
-    const auto large_actual = run(large_disk, q);
+    static thread_local unsigned upper_reads, upper_reuses;
+    const auto check_prefix = [&](const Store& view) {
+        const auto old_hook = triplebit::detail::recovery_test_hook;
+        upper_reads = upper_reuses = 0;
+        triplebit::detail::recovery_test_hook = [](triplebit::detail::RecoveryStage stage) {
+            if (stage == triplebit::detail::RecoveryStage::DiskDegreeUpperRead) ++upper_reads;
+            if (stage == triplebit::detail::RecoveryStage::DiskDegreeUpperReuse) ++upper_reuses;
+        };
+        const auto actual = run(view, q);
+        triplebit::detail::recovery_test_hook = old_hook;
+        // One mandatory BGP uses at most 31 checked upper nodes in each
+        // posting direction. Every other upper decision can reuse the
+        // checked record while taking the identical binary-search branch.
+        require(upper_reads > 0 && upper_reads <= 62 && upper_reuses > 512,
+                "many distinct degree keys reuse a bounded checked prefix");
+        return actual;
+    };
+    const auto large_actual = check_prefix(large_disk);
     require(!large_expected.empty() && large_actual == large_expected, "large fixed-predicate numeric join preserves exact bags");
+    // The existing minimum workspace still admits a fixed-predicate BGP;
+    // no extra query workspace or heap allocation is needed for the prefix.
+    const auto narrow = parse("SELECT ?s { ?s <urn:category> <urn:group:2> . ?s <urn:value> 42 }");
+    require(run(Store::open_disk(large_path, 65536), narrow) == run(large_eager, narrow),
+            "checked upper nodes fit the existing minimum workspace");
     // The final join pattern may be absent in the base or changed by WAL.
     // Compare untouched, pinned old view, overlay and checkpoint results.
     std::istringstream drop_value("<urn:item:42> <urn:value> \"42\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
@@ -6861,14 +6883,14 @@ void indexed_disk_posting_degree() {
     const auto current_disk = Store::open_disk(large_path, 8 * 1024 * 1024);
     const auto changed_expected = run(large_changed, q);
     require(changed_expected != large_expected, "numeric join edit changes the expected RDF bag");
-    require(run(current_disk, q) == changed_expected && run(large_disk, q) == large_expected,
+    require(check_prefix(current_disk) == changed_expected && check_prefix(large_disk) == large_expected,
             "fixed-predicate join preserves WAL and pinned old view");
     const auto absent = parse("SELECT ?s ?v WHERE { <urn:item:42> <urn:category> ?c . "
                               "?s <urn:category> ?c . ?s <urn:value> ?v . ?s <urn:value> 999 }");
     require(run(current_disk, absent) == run(large_changed, absent), "final fixed predicate probe verifies exact absence");
     Store::checkpoint(large_path, 8 * 1024 * 1024);
-    require(run(Store::open_disk(large_path, 8 * 1024 * 1024), q) == changed_expected &&
-            run(large_disk, q) == large_expected, "fixed-predicate join survives checkpoint and old pinned view");
+    require(check_prefix(Store::open_disk(large_path, 8 * 1024 * 1024)) == changed_expected &&
+            check_prefix(large_disk) == large_expected, "fixed-predicate join survives checkpoint and old pinned view");
     std::cout << "Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes\n";
 }
 

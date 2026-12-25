@@ -26,7 +26,7 @@ struct Graph::Disk {
     std::uint64_t lower(Table table, std::uint64_t first, std::uint64_t last,
                         std::size_t field, std::uint64_t value) const;
     std::pair<std::uint64_t, std::uint64_t> postings(bool incoming, Id id) const;
-    std::uint64_t degree(bool incoming, Id id, Id predicate) const;
+    std::uint64_t degree(bool incoming, Id id, Id predicate, DegreeCache::Prefix* prefix = nullptr) const;
     Record bucket(Id predicate) const;
     Id lookup(std::string_view term) const;
     std::pair<std::uint64_t, Id> lexical_position(std::string_view term) const;

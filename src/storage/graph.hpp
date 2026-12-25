@@ -55,8 +55,20 @@ public:
             Id endpoint = 0, predicate = 0;
             std::uint64_t rows = 0;
         };
+        // The first five decision levels of the exact binary search are
+        // shared by all endpoint/predicate probes of one posting direction.
+        // Keep checked records, not estimates. Each slot is a fixed tree
+        // position determined only by the immutable table's row count.
+        struct Prefix {
+            static constexpr std::size_t nodes = 31;
+            std::uint32_t valid = 0;
+            // Preserve all 64-bit on-disk fields, including values too wide
+            // to match a graph ID, so the comparison path never changes.
+            std::array<std::array<std::uint64_t, 3>, nodes> records{};
+        };
         const Graph* owner = nullptr;
         std::array<std::array<Entry, 64>, 2> direction{};
+        std::array<Prefix, 2> prefix{};
     };
     static_assert(sizeof(DegreeCache) <= 4096);
     std::uint64_t estimate(Id subject, Id predicate, Id object,

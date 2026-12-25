@@ -3452,12 +3452,38 @@ std::pair<std::uint64_t, std::uint64_t> Graph::Disk::postings(bool incoming, Id 
     return {first, lower(table, first, count(table), 0, std::uint64_t{id} + 1)};
 }
 
-std::uint64_t Graph::Disk::degree(bool incoming, Id id, Id predicate) const {
+std::uint64_t Graph::Disk::degree(bool incoming, Id id, Id predicate, DegreeCache::Prefix* prefix) const {
     const auto table = incoming ? Incoming : Outgoing;
     // All indexed writers emit one record per (endpoint, predicate) in
     // lexicographic order. A known predicate needs one exact probe, not the
     // endpoint's full posting interval followed by a second search.
     std::uint64_t first = 0, last = count(table);
+    // Only the owning immutable Graph's join-local cache can supply a
+    // prefix, and it is specific to this posting direction. The usual
+    // record() CRC check happens on every previously unseen tree node;
+    // comparisons against checked records take exactly the same branches.
+    // Continue the ordinary binary search after the first five levels.
+    if (prefix) {
+        std::size_t node = 0;
+        while (first < last && node < prefix->nodes) {
+            const auto middle = first + (last - first) / 2;
+            auto& entry = prefix->records[node];
+            const auto bit = std::uint32_t{1} << node;
+            if ((prefix->valid & bit) == 0) {
+                const auto checked = record(table, middle);
+                std::copy_n(checked.begin(), entry.size(), entry.begin());
+                prefix->valid |= bit;
+                observe_recovery_stage(RecoveryStage::DiskDegreeUpperRead);
+            } else {
+                observe_recovery_stage(RecoveryStage::DiskDegreeUpperReuse);
+            }
+            if (entry[0] == id && entry[1] == predicate) return entry[2];
+            const bool right = entry[0] < id || (entry[0] == id && entry[1] < predicate);
+            if (right) first = middle + 1;
+            else last = middle;
+            node = 2 * node + 1 + right;
+        }
+    }
     while (first < last) {
         const auto middle = first + (last - first) / 2;
         const auto entry = record(table, middle);
