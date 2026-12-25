@@ -55,6 +55,9 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
+        << "  triplebit dataset-personalized-rank <dataset-dir> '<seed-iri>' --predicate '<iri>' [--predicate '<iri>' ...]"
+           " [--graph '<iri>'] [--max-hops <1..8>] [--max-nodes <1..4096>] [--max-edges <1..10000>]"
+           " [--iterations <1..64>] [--top-k <1..100>] [--expect-version <token>] [--timeout-ms N]\n"
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes [--memory-mib N]] [--timeout-ms N]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-list <dataset-dir> [--limit 1..100] [--after <request-id> --expect-version <token>] [--timeout-ms N]\n"
@@ -1549,6 +1552,103 @@ void print_shortest_path(const triplebit::ShortestPathResult& result, std::strin
     std::cout << "{\"status\":\"" << status << "\",\"examined_edges\":" << result.examined_edges
               << ",\"edges\":";
     print_traversal_edges(result.edges);
+    print_exploration_version(version);
+    std::cout << "}\n";
+}
+
+void personalized_rank_command(int argc, char** argv) {
+    using Options = triplebit::PersonalizedRankOptions;
+    using Status = triplebit::PersonalizedRankResult::Status;
+    Options options;
+    std::optional<std::string_view> expected;
+    std::set<std::string_view> used;
+    std::chrono::milliseconds timeout{30000};
+    for (int i = 4; i < argc; ++i) {
+        const std::string_view name = argv[i];
+        if (i + 1 == argc) throw std::invalid_argument("missing personalized rank option value");
+        const std::string_view value = argv[++i];
+        if (name == "--predicate") {
+            if (value.empty() || value.size() > Options::max_term_bytes ||
+                options.predicates.size() == triplebit::NeighborOptions::max_allowed_predicates)
+                throw std::invalid_argument("expected one to eight bounded rank predicates");
+            options.predicates.emplace_back(value);
+            continue;
+        }
+        if (!used.insert(name).second) throw std::invalid_argument("duplicate personalized rank option");
+        if (name == "--graph" && !value.empty() && value.size() <= Options::max_term_bytes)
+            options.graph = value;
+        else if (name == "--expect-version" && !value.empty() && value.size() <= 128)
+            expected = value;
+        else if (name == "--max-hops")
+            options.max_hops = number_option(value, Options::max_allowed_hops, "expected --max-hops <1..8>");
+        else if (name == "--max-nodes")
+            options.max_nodes = number_option(value, Options::max_allowed_nodes, "expected --max-nodes <1..4096>");
+        else if (name == "--max-edges")
+            options.max_edges = number_option(value, Options::max_allowed_edges, "expected --max-edges <1..10000>");
+        else if (name == "--iterations")
+            options.iterations = number_option(value, Options::max_allowed_iterations, "expected --iterations <1..64>");
+        else if (name == "--top-k")
+            options.top_k = number_option(value, Options::max_allowed_top, "expected --top-k <1..100>");
+        else if (name == "--timeout-ms")
+            timeout = copy_timeout(argv[i]);
+        else throw std::invalid_argument("unexpected or invalid personalized rank option " + std::string(name));
+    }
+    if (options.predicates.empty()) throw std::invalid_argument("personalized rank requires an explicit predicate");
+    const std::string_view seed = argv[3];
+    if (seed.size() > Options::max_term_bytes || !seed.starts_with('<') || !seed.ends_with('>'))
+        throw std::invalid_argument("expected bounded rank seed IRI");
+    triplebit::PersonalizedRankResult result;
+    std::string version;
+    with_deadline(timeout, [&](std::stop_token stop) {
+        auto [view, token] = triplebit::DatasetStore::open_versioned_disk_graph(argv[2], options.graph, 1U << 20,
+                                                                                expected, stop);
+        triplebit::Dataset dataset(options.graph.empty() ? std::move(view) : triplebit::Store{});
+        if (!options.graph.empty()) dataset.add_graph(options.graph, std::move(view));
+        result = dataset.personalized_rank(argv[3], options, stop);
+        version = std::move(token);
+    }, "personalized rank timed out");
+    const char* status = "complete";
+    switch (result.status) {
+        case Status::Complete: break;
+        case Status::UnknownSeed: status = "unknown_seed"; break;
+        case Status::NodeLimit: status = "node_limit"; break;
+        case Status::EdgeLimit: status = "edge_limit"; break;
+        case Status::TermLimit: status = "term_limit"; break;
+        case Status::LabelLimit: status = "label_limit"; break;
+        case Status::WorkspaceLimit: status = "workspace_limit"; break;
+    }
+    std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
+              << "{\"status\":\"" << status << "\",\"seed\":";
+    json_string(std::cout, result.seed);
+    std::cout << ",\"graph\":";
+    if (result.graph.empty()) std::cout << "null";
+    else json_string(std::cout, result.graph);
+    std::cout << ",\"predicates\":[";
+    for (std::size_t i = 0; i < result.predicates.size(); ++i) {
+        if (i) std::cout.put(',');
+        json_string(std::cout, result.predicates[i]);
+    }
+    std::cout << "],\"max_hops\":" << result.max_hops
+              << ",\"max_nodes\":" << options.max_nodes
+              << ",\"max_edges\":" << options.max_edges
+              << ",\"top_k\":" << options.top_k
+              << ",\"requested_iterations\":" << options.iterations
+              << ",\"damping\":" << Options::damping
+              << ",\"examined_edges\":" << result.examined_edges
+              << ",\"transition_edges\":" << result.transition_edges
+              << ",\"discovered_nodes\":" << result.discovered_nodes
+              << ",\"expanded_nodes\":" << result.expanded_nodes
+              << ",\"iterations\":" << result.iterations
+              << ",\"total_mass\":" << result.total_mass << ",\"ranks\":[";
+    bool first = true;
+    for (const auto& item : result.ranks) {
+        if (!first) std::cout.put(',');
+        first = false;
+        std::cout << "{\"iri\":";
+        json_string(std::cout, item.iri);
+        std::cout << ",\"hop\":" << item.hop << ",\"score\":" << item.score << '}';
+    }
+    std::cout.put(']');
     print_exploration_version(version);
     std::cout << "}\n";
 }
@@ -3324,6 +3424,8 @@ int main(int argc, char** argv) {
             } else {
                 print_shortest_path(triplebit::DatasetStore::open(argv[2]).shortest_path(argv[3], argv[4], options));
             }
+        } else if (command == "dataset-personalized-rank" && argc >= 5) {
+            personalized_rank_command(argc, argv);
         } else if (command == "dataset-health" && argc >= 3) {
             std::chrono::milliseconds timeout{};
             int limit = argc;

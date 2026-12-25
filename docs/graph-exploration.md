@@ -71,6 +71,14 @@ view. The local service exposes this behavior through
 [`GET /v1/neighborhood` and the workbench](http.md#managed-graph-exploration).
 The separate one-hop and shortest-path endpoints keep their response shapes.
 
+## Bounded personalized ranking (native preview)
+
+The native CLI and embedded C++ interface can rank nearby IRI vertices using
+an explicit predicate subset, one graph and a bounded outgoing expansion.
+See [bounded personalized PageRank](personalized-rank.md) for the exact local
+model, resource caps and refusal semantics. This does not add global PageRank,
+weighted paths, or an HTTP ranking endpoint.
+
 ## Unweighted shortest paths
 
 ```sh

@@ -418,6 +418,43 @@ struct ShortestPathResult {
     std::vector<NeighborEdge> edges;
 };
 
+// Bounded, directed personalized PageRank over one graph and an explicit
+// predicate subset. This is a local H-hop expansion, not global PageRank.
+struct PersonalizedRankOptions {
+    std::string graph; // empty means default graph, never all graphs
+    std::vector<std::string> predicates; // 1..8 distinct predicate IRIs
+    static constexpr std::size_t max_allowed_hops = 8;
+    static constexpr std::size_t max_allowed_nodes = 4096;
+    static constexpr std::size_t max_allowed_edges = 10000;
+    static constexpr std::size_t max_allowed_iterations = 64;
+    static constexpr std::size_t max_allowed_top = 100;
+    static constexpr std::size_t max_term_bytes = 4096;
+    static constexpr std::size_t max_label_bytes = 1024 * 1024;
+    static constexpr std::size_t rank_workspace_bytes = 2 * 1024 * 1024;
+    static constexpr double damping = 0.85;
+    std::size_t max_hops = 3, max_nodes = 512, max_edges = 1000;
+    std::size_t iterations = 20, top_k = 20;
+};
+
+struct PersonalizedRankNode {
+    std::string iri; // canonical RDF IRI token
+    std::size_t hop;
+    double score;
+};
+
+struct PersonalizedRankResult {
+    enum class Status { Complete, UnknownSeed, NodeLimit, EdgeLimit, TermLimit, LabelLimit, WorkspaceLimit };
+    Status status = Status::UnknownSeed;
+    std::string seed, graph;
+    std::vector<std::string> predicates;
+    std::size_t max_hops = 0;
+    std::size_t examined_edges = 0, transition_edges = 0, discovered_nodes = 0, expanded_nodes = 0;
+    std::size_t iterations = 0;
+    // Mass of all vertices before the returned top-k window (zero if incomplete).
+    double total_mass = 0;
+    std::vector<PersonalizedRankNode> ranks;
+};
+
 // A query dataset uses one default snapshot and zero or more named snapshots.
 class Dataset {
 public:
@@ -438,6 +475,11 @@ public:
     // Search resources in the same captured dataset. The traversal edge budget is global.
     ShortestPathResult shortest_path(std::string_view source, std::string_view target,
                                      const ShortestPathOptions& options = {}) const;
+    // Scores are produced only for a complete requested expansion. Boundary
+    // vertices at max_hops are dangling; literal/blank endpoints never rank.
+    // Cancellation and integrity failures throw, with no partial result.
+    PersonalizedRankResult personalized_rank(std::string_view seed, const PersonalizedRankOptions& options,
+                                             std::stop_token stop = {}) const;
     void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                 std::size_t workers = 1, std::stop_token stop = {}) const;
     bool ask(const Query& query, std::size_t workers = 1, std::stop_token stop = {}) const;

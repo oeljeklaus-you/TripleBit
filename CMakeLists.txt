@@ -150,6 +150,11 @@ if(BUILD_TESTING)
     add_test(NAME recorded_write_phases_paged COMMAND triplebit_recorded_write_phases --smoke --paged)
     add_test(NAME recorded_write_phases_collision COMMAND triplebit_recorded_write_phases --smoke --paged --collision)
     set_tests_properties(recorded_write_phases recorded_write_phases_paged recorded_write_phases_collision PROPERTIES TIMEOUT 90)
+    add_executable(triplebit_personalized_rank_test tests/personalized_rank.cpp)
+    target_include_directories(triplebit_personalized_rank_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_personalized_rank_test PRIVATE triplebit_core)
+    add_test(NAME personalized_rank COMMAND triplebit_personalized_rank_test)
+    set_tests_properties(personalized_rank PROPERTIES TIMEOUT 90)
     add_executable(triplebit_embedded_admission tests/embedded_graph_write_admission.cpp)
     target_link_libraries(triplebit_embedded_admission PRIVATE triplebit_core)
     add_test(NAME embedded_graph_write_admission COMMAND triplebit_embedded_admission)
@@ -201,6 +206,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_multibgp_reference.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(runtime_multibgp_reference PROPERTIES TIMEOUT 120)
+        add_test(NAME personalized_rank_cli
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/personalized_rank_cli.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(personalized_rank_cli PROPERTIES TIMEOUT 90)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")

@@ -3,10 +3,13 @@
 #include "rdf/rdf_value.hpp"
 #include "storage/graph.hpp"
 #include "path_test.hpp"
+#include "rank_test.hpp"
 
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <memory_resource>
+#include <numeric>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -183,6 +186,229 @@ std::optional<ShortestPathResult> indexed_resource_path(const detail::Graph& gra
     }
     result.status = clipped_depth ? Status::HopLimit : Status::Unreachable;
     return result;
+}
+
+// A private fixed workspace, independent of the already-open Graph's
+// memory. Term reads have their own small PMR scratch and never retain
+// excluded literal/blank payloads. The ordinary disk reader validates
+// source term checksums; overlong terms fail explicitly before allocation.
+struct RankLimit {
+    PersonalizedRankResult::Status status;
+};
+
+PersonalizedRankResult rank_iri_graph(const detail::Graph& graph, std::string seed,
+                                      std::string graph_name, const PersonalizedRankOptions& options,
+                                      const std::vector<std::string>& predicates, std::stop_token stop) {
+    using Status = PersonalizedRankResult::Status;
+    using RankOptions = PersonalizedRankOptions;
+    using NodeIndex = std::uint32_t;
+    PersonalizedRankResult result;
+    result.seed = std::move(seed);
+    result.graph = std::move(graph_name);
+    result.predicates = predicates;
+    result.max_hops = options.max_hops;
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    const auto fail = [&](Status status) {
+        result.status = status;
+        result.ranks.clear();
+        result.iterations = 0;
+        result.total_mass = 0;
+        return result;
+    };
+    check();
+    try {
+        const auto root = graph.lookup(result.seed);
+        if (!root) return result;
+        // Interned but deleted or predicate-only terms are not vertices.
+        // A seed may be known even if it has no selected outgoing edge.
+        detail::Graph::Cursor cursor;
+        detail::Triple row;
+        cursor.reset(graph, {root, 0, 0});
+        auto present = cursor.next(row);
+        check();
+        if (!present) {
+            cursor.reset(graph, {0, 0, root});
+            present = cursor.next(row);
+            check();
+        }
+        if (!present) return result;
+        std::array<Id, NeighborOptions::max_allowed_predicates> selected{};
+        std::size_t selected_count = 0;
+        // Reserve one fixed-capacity string first. If a disk term would
+        // allocate beyond that reserve, null_memory_resource refuses it.
+        // Allow a small capacity rounding margin for library implementations.
+        std::array<std::byte, RankOptions::max_term_bytes * 2> term_buffer{};
+        std::pmr::monotonic_buffer_resource term_memory(term_buffer.data(), term_buffer.size(),
+                                                       std::pmr::null_memory_resource());
+        std::pmr::string term(&term_memory);
+        term.reserve(RankOptions::max_term_bytes);
+        detail::Graph::TermPages term_pages;
+        const auto read_term = [&](Id id) -> std::string_view {
+            check();
+            std::string_view value;
+            if (graph.on_disk()) {
+                try {
+                    graph.read_term(id, term, &term_pages);
+                } catch (const std::bad_alloc&) {
+                    throw RankLimit{Status::TermLimit};
+                }
+                value = term;
+            } else value = graph.term(id);
+            if (value.size() > RankOptions::max_term_bytes) throw RankLimit{Status::TermLimit};
+            return value;
+        };
+        if (read_term(root) != result.seed)
+            throw std::runtime_error("rank seed dictionary identity mismatch");
+        // Verify selected predicate lexical identity, including disk payload
+        // integrity, before scanning any rows under that predicate.
+        for (const auto& predicate : predicates) {
+            check();
+            if (const auto id = graph.lookup(predicate)) {
+                if (read_term(id) != predicate) throw std::runtime_error("rank predicate dictionary identity mismatch");
+                selected[selected_count++] = id;
+            }
+        }
+
+        auto arena_bytes = std::make_unique_for_overwrite<std::byte[]>(RankOptions::rank_workspace_bytes);
+        std::pmr::monotonic_buffer_resource arena(arena_bytes.get(), RankOptions::rank_workspace_bytes,
+                                                  std::pmr::null_memory_resource());
+        struct Vertex {
+            Id id;
+            std::size_t hop, first = 0, end = 0;
+            std::pmr::string label;
+            Vertex(Id id, std::size_t hop, std::string_view label, std::pmr::memory_resource* memory)
+                : id(id), hop(hop), label(label, memory) {}
+        };
+        std::pmr::vector<Vertex> nodes(&arena);
+        std::pmr::vector<NodeIndex> edges(&arena);
+        std::pmr::unordered_map<Id, NodeIndex> positions(&arena);
+        nodes.reserve(options.max_nodes);
+        edges.reserve(options.max_edges);
+        positions.reserve(options.max_nodes);
+        std::size_t label_bytes = 0;
+        const auto add_vertex = [&](Id id, std::size_t hop, std::string_view label) {
+            if (nodes.size() == options.max_nodes) throw RankLimit{Status::NodeLimit};
+            if (label.size() > RankOptions::max_label_bytes - label_bytes) throw RankLimit{Status::LabelLimit};
+            const auto index = static_cast<NodeIndex>(nodes.size());
+            nodes.emplace_back(id, hop, label, &arena);
+            positions.emplace(id, index);
+            label_bytes += label.size();
+            result.discovered_nodes = nodes.size();
+            return index;
+        };
+        add_vertex(root, 0, result.seed);
+        // BFS determines minimum discovery hop; index order does not affect
+        // the completed graph. Reorder adjacency/vertices before arithmetic.
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            check();
+            const auto id = nodes[i].id;
+            const auto hop = nodes[i].hop;
+            nodes[i].first = edges.size();
+            if (hop < options.max_hops) {
+                ++result.expanded_nodes;
+                for (std::size_t p = 0; p < selected_count; ++p) {
+                    detail::observe_rank_stage(detail::RankStage::Scan);
+                    check();
+                    cursor.reset(graph, {id, selected[p], 0});
+                    for (;;) {
+                        check();
+                        if (!cursor.next(row)) break;
+                        if (result.examined_edges == options.max_edges) throw RankLimit{Status::EdgeLimit};
+                        ++result.examined_edges;
+                        // The subject and predicate have already been
+                        // checked for this scan. Inspect every object,
+                        // including ignored literals/blank terms.
+                        const auto found = positions.find(row[2]);
+                        NodeIndex destination;
+                        if (found != positions.end()) destination = found->second;
+                        else {
+                            const auto label = read_term(row[2]);
+                            if (!iri_token(label)) continue;
+                            destination = add_vertex(row[2], hop + 1, label);
+                        }
+                        edges.push_back(destination);
+                        ++result.transition_edges;
+                    }
+                }
+            }
+            nodes[i].end = edges.size();
+        }
+        check();
+        std::pmr::vector<NodeIndex> order(nodes.size(), &arena), canonical(nodes.size(), &arena);
+        std::iota(order.begin(), order.end(), NodeIndex{0});
+        const auto iri_content = [](std::string_view label) { return label.substr(1, label.size() - 2); };
+        std::sort(order.begin(), order.end(), [&](auto a, auto b) {
+            return iri_content(nodes[a].label) < iri_content(nodes[b].label);
+        });
+        for (NodeIndex i = 0; i < order.size(); ++i) {
+            check();
+            canonical[order[i]] = i;
+        }
+        for (auto& edge : edges) {
+            check();
+            edge = canonical[edge];
+        }
+        for (const auto& node : nodes) {
+            check();
+            std::sort(edges.begin() + static_cast<std::ptrdiff_t>(node.first),
+                      edges.begin() + static_cast<std::ptrdiff_t>(node.end));
+        }
+        // Fixed accumulation order gives the same scores for eager and
+        // disk views even if replay assigns different dictionary IDs.
+        const auto seed_index = canonical[0];
+        std::pmr::vector<double> scores(nodes.size(), 0.0, &arena), next(nodes.size(), 0.0, &arena);
+        scores[seed_index] = 1.0;
+        for (std::size_t round = 0; round < options.iterations; ++round) {
+            detail::observe_rank_stage(detail::RankStage::Iteration);
+            check();
+            std::fill(next.begin(), next.end(), 0.0);
+            next[seed_index] = 1.0 - RankOptions::damping;
+            double dangling = 0.0;
+            for (std::size_t source = 0; source < order.size(); ++source) {
+                check();
+                const auto& node = nodes[order[source]];
+                const auto degree = node.end - node.first;
+                if (!degree) {
+                    dangling += scores[source];
+                    continue;
+                }
+                const auto contribution = RankOptions::damping * scores[source] / static_cast<double>(degree);
+                for (auto edge = node.first; edge < node.end; ++edge) {
+                    check();
+                    next[edges[edge]] += contribution;
+                }
+            }
+            next[seed_index] += RankOptions::damping * dangling;
+            scores.swap(next);
+        }
+        check();
+        std::pmr::vector<NodeIndex> by_score(nodes.size(), &arena);
+        std::iota(by_score.begin(), by_score.end(), NodeIndex{0});
+        std::sort(by_score.begin(), by_score.end(), [&](auto a, auto b) {
+            if (scores[a] != scores[b]) return scores[a] > scores[b];
+            return a < b;
+        });
+        result.ranks.reserve(std::min(options.top_k, by_score.size()));
+        for (std::size_t i = 0; i < options.top_k && i < by_score.size(); ++i) {
+            check();
+            const auto rank = by_score[i];
+            const auto& node = nodes[order[rank]];
+            result.ranks.push_back({std::string(node.label), node.hop, scores[rank]});
+        }
+        check();
+        result.total_mass = std::accumulate(scores.begin(), scores.end(), 0.0);
+        result.iterations = options.iterations;
+        result.status = Status::Complete;
+        return result;
+    } catch (const RankLimit& limit) {
+        check();
+        return fail(limit.status);
+    } catch (const std::bad_alloc&) {
+        check();
+        return fail(Status::WorkspaceLimit);
+    }
 }
 
 }  // namespace
@@ -370,6 +596,47 @@ ShortestPathResult Dataset::shortest_path(std::string_view source, std::string_v
     }
     result.status = clipped_depth ? Status::HopLimit : Status::Unreachable;
     return result;
+}
+
+
+PersonalizedRankResult Dataset::personalized_rank(std::string_view seed, const PersonalizedRankOptions& options,
+                                                  std::stop_token stop) const {
+    using RankOptions = PersonalizedRankOptions;
+    const auto in_range = [](std::size_t value, std::size_t maximum) { return value && value <= maximum; };
+    if (!in_range(options.max_hops, RankOptions::max_allowed_hops) ||
+        !in_range(options.max_nodes, RankOptions::max_allowed_nodes) ||
+        !in_range(options.max_edges, RankOptions::max_allowed_edges) ||
+        !in_range(options.iterations, RankOptions::max_allowed_iterations) ||
+        !in_range(options.top_k, RankOptions::max_allowed_top))
+        throw std::invalid_argument("invalid personalized rank bounds");
+    if (!iri_token(seed) || seed.size() > RankOptions::max_term_bytes)
+        throw std::invalid_argument("expected bounded rank seed IRI");
+    if (options.predicates.empty() || options.predicates.size() > NeighborOptions::max_allowed_predicates)
+        throw std::invalid_argument("personalized rank requires one to eight distinct predicate IRIs");
+    if (options.graph.size() > RankOptions::max_term_bytes ||
+        std::any_of(options.predicates.begin(), options.predicates.end(), [](const auto& p) {
+            return p.size() > RankOptions::max_term_bytes;
+        })) throw std::invalid_argument("rank graph/predicate IRI exceeds size limit");
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    NeighborOptions traversal;
+    traversal.predicates = options.predicates;
+    traversal.max_edges = options.max_edges;
+    const auto predicates = validate_traversal(traversal);
+    auto canonical_seed = path_node(seed);
+    if (canonical_seed.size() > RankOptions::max_term_bytes ||
+        std::any_of(predicates.begin(), predicates.end(), [](const auto& p) {
+            return p.size() > RankOptions::max_term_bytes;
+        })) throw std::invalid_argument("canonical rank IRI exceeds size limit");
+    if (options.graph.empty())
+        return rank_iri_graph(*default_.graph_, std::move(canonical_seed), {}, options, predicates, stop);
+    if (!iri_token(options.graph)) throw std::invalid_argument("expected rank graph IRI");
+    auto canonical_graph = path_node(options.graph);
+    if (canonical_graph.size() > RankOptions::max_term_bytes)
+        throw std::invalid_argument("canonical rank graph exceeds size limit");
+    const auto entry = named_.find(canonical_graph);
+    if (entry == named_.end()) throw std::invalid_argument("unknown rank graph");
+    return rank_iri_graph(*entry->second.graph_, std::move(canonical_seed), std::move(canonical_graph),
+                          options, predicates, stop);
 }
 
 }  // namespace triplebit
