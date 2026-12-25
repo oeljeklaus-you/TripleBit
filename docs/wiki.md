@@ -1,137 +1,213 @@
-# TripleBit user guide
+# TripleBit documentation
 
-[中文快速开始](#中文快速开始) · [Latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
+**Build, query and operate local RDF knowledge graphs.**
 
-TripleBit is a single-node RDF database with a C++20 engine, CLI and optional
-loopback SPARQL service. A standalone snapshot holds one graph. A managed
-dataset provides a default graph, named graphs and atomic commits across them.
-Version 0.7.0 introduced an [optional Linux resident preview](operations.md#install-the-separate-linux-resident-preview)
-and [bounded batch RDF upload](http.md#bounded-multipart-graph-store-post).
-Version 0.8.0 adds [verifiable restore receipts](operations.md#verify-the-restored-catalog-from-its-receipt)
-and a [local-only Node.js source preview](../sdk/javascript/README.md).
-Version 0.9.0 adds [version-guarded raw graph edits and commit receipts](operations.md#concurrent-managed-graph-edits).
-Version 0.10.0 adds optional [fixed-version loopback SELECT/ASK](http.md#fixed-version-managed-reads) for a verified local restored catalog.
-Version 0.11.0 exposes [ranked Java evidence](../sdk/java/README.md#read-ranked-evidence) through the existing opt-in local endpoint.
-Version 0.12.0 adds [bounded SHACL paths](shacl.md) and expands the
-[local-only Node.js source SDK](../sdk/javascript/README.md) with types,
-source-backed evidence, graph listing and version-pinned traversal.
-Version 0.13.0 adds version-pinned shortest paths to Python and Java,
-expands bounded SHACL paths and optimizes particular managed disk reads.
-The Node.js SDK remains a source preview, not a package on npm.
-The installation below is pinned to the published 0.13.0 assets; later
-main-branch features may require a source build.
-The [offline batch tools](../experiments/offline_batch/README.md) are a separate,
-unpackaged source preview, not continuous replication.
-The [local credentials](http.md#graph-export-only-credentials) introduced
-in v0.6.0 remain opt-in and do not grant shared access.
+[中文快速开始](#中文快速开始) · [v0.13.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) · [Project overview](../README.md)
 
-## Install
+TripleBit offers an embedded C++20 engine, CLI and optional trusted-loopback
+HTTP service. Managed datasets support named graphs and atomic updates across
+graphs; authoritative storage stays durable even when an eligible workload
+uses memory-resident indexes. Start with the task you want to accomplish.
+The guide's installation and quickstart use the published v0.13.0 release.
+Later source-only capabilities and previews are marked in their own guides.
 
-On Ubuntu 24.04 x86-64, download the Linux archive, Python wheel and
-`SHA256SUMS` from [v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) into one directory. Install PCRE2 and OpenSSL runtime libraries as
-described in the [operator guide](operations.md#install-and-start).
+## Documentation map
+
+| I want to… | Start with |
+| --- | --- |
+| Evaluate TripleBit in five minutes | [Synthetic supply-chain traceability](../examples/supply-chain/README.md) |
+| Install and run a first query | [Quickstart](#quickstart) · [Runtime requirements](operations.md#linux-release-operations) |
+| Model and query RDF data | [CLI reference](command-surface.md) · [SPARQL syntax](query-language.md) · [Interoperability scope](sparql-conformance.md) |
+| Build an application | [HTTP/Python](http.md) · [Java SDK](../sdk/java/README.md) · [Node.js/TypeScript preview](../sdk/javascript/README.md) |
+| Explore paths or retrieve evidence | [Graph exploration](graph-exploration.md) · [Text/vector/hybrid retrieval](retrieval.md) · [Scoped SHACL](shacl.md) |
+| Operate a local database | [Operations](operations.md) · [Backup and restore](#verify-back-up-and-restore) · [Container preview](container.md) |
+| Evaluate performance and architecture | [Performance](benchmarks.md) · [Architecture](architecture.md) · [Query engine](query-engine.md) · [Storage](storage.md) |
+| Understand verified and future capabilities | [Evidence matrix](capability-evidence.md) · [Release history](../CHANGELOG.md) · [Roadmap](roadmap.md) |
+
+## Quickstart
+
+### 1. Install
+
+Choose a deployment path:
+
+| Environment | Distribution |
+| --- | --- |
+| Linux x86-64 compatible with Ubuntu 24.04 build | Verified native CLI archive; optional independent Python wheel and Java SDK on the release page |
+| macOS / other compatible Linux | Source build with a C++20 compiler and documented dependencies |
+| Linux opt-in memory traversal | Separate matching release preview including resident helper, disabled by default |
+| Container evaluation | Build from source with a persistent volume, no publicly published ports |
+
+Linux requires a compatible C++ runtime, OpenSSL libcrypto and PCRE2-8;
+see [exact runtime details](operations.md#linux-release-operations).
+Download these three files from
+[v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0):
+`TripleBit-0.13.0-linux-x86_64.tar.gz`,
+`triplebit_http-0.13.0-py3-none-any.whl`, and `SHA256SUMS`.
+From the download directory, run this block together; failed validation
+stops extraction and installation.
 
 ```sh
-test -f TripleBit-0.13.0-linux-x86_64.tar.gz
-test -f triplebit_http-0.13.0-py3-none-any.whl
-sha256sum --strict --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.13.0
-tar -xzf TripleBit-0.13.0-linux-x86_64.tar.gz -C triplebit-0.13.0
+test -f TripleBit-0.13.0-linux-x86_64.tar.gz &&
+test -f triplebit_http-0.13.0-py3-none-any.whl &&
+sha256sum --strict --ignore-missing -c SHA256SUMS &&
+mkdir triplebit-0.13.0 &&
+tar -xzf TripleBit-0.13.0-linux-x86_64.tar.gz -C triplebit-0.13.0 &&
+python3 -m venv triplebit-0.13.0/.venv &&
+triplebit-0.13.0/.venv/bin/python -m pip install --no-index --no-deps \
+  ./triplebit_http-0.13.0-py3-none-any.whl &&
 cd triplebit-0.13.0
-python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.13.0-py3-none-any.whl
 ```
 
-For macOS, use a C++20 compiler, GNU Make and PCRE2. Clone or download the
-`v0.13.0` source, run `make -j4 all test` and use `build/triplebit` in the
-examples. Run the service from that checkout with
-`PYTHONPATH=python python3 -m triplebit_http.server`. [Build dependencies and tests](../CONTRIBUTING.md#build-and-test)
+Python 3.10+ is needed only for the Python client/service. The CLI alone
+does not need Python. For macOS, build the same tagged source with
+`make -j4 all test` and substitute `build/triplebit` for `bin/triplebit`
+below. [Build and test dependencies](../CONTRIBUTING.md#build-and-test).
 
-To try the in-memory shortest-path worker, choose the separate Linux x86-64
-[preview archive](operations.md#install-the-separate-linux-resident-preview).
-Enable it explicitly; the ordinary archive and standalone SDK do not
-install the worker. On macOS, use the same tagged source.
+The separate [resident preview](operations.md#install-the-separate-linux-resident-preview)
+accelerates eligible traversal workloads and falls back to ordinary storage.
+It is not installed by the ordinary wheel or enabled by default.
 
-## Query a managed dataset
+### 2. Create a dataset and run SPARQL
 
-Run from the extracted Linux directory. Use a new `demo-db` directory.
+Run from your extracted release directory. Pick a fresh database location.
 
 ```sh
-bin/triplebit dataset-create demo-db
-printf '%s\n' 'INSERT DATA { GRAPH <urn:places> { <urn:beijing> <urn:name> "北京"@zh } }' |
-  bin/triplebit dataset-update demo-db -
-
-printf '%s\n' 'SELECT ?name WHERE { GRAPH <urn:places> { <urn:beijing> <urn:name> ?name } }' |
-  bin/triplebit dataset-query demo-db -
+demo_dir=$(mktemp -d)
+db="$demo_dir/db"
+bin/triplebit dataset-create "$db"
+printf '%s\n' 'INSERT DATA {
+  GRAPH <urn:places> { <urn:beijing> <urn:name> "北京"@zh }
+}' | bin/triplebit dataset-update "$db" -
+printf '%s\n' 'SELECT ?name WHERE {
+  GRAPH <urn:places> { <urn:beijing> <urn:name> ?name }
+}' | bin/triplebit dataset-query "$db" -
 ```
 
-The result is `"北京"@zh`. To connect an SDK, start the listener in another
-terminal. Add `--allow-update` only when the trusted local application needs
-writes.
+Expected result: `"北京"@zh`. TripleBit also supports a standalone single-graph
+snapshot; use a managed dataset for named graphs and cross-graph transactions.
+
+### 3. Connect an application
+
+Start the local service in the same shell after creating the dataset.
+The default endpoint listens on `127.0.0.1:7878` and is read-only.
 
 ```sh
-.venv/bin/triplebit-serve demo-db --dataset --binary bin/triplebit
+.venv/bin/triplebit-serve "$db" --dataset --binary bin/triplebit
 ```
+
+In another terminal, activate the same virtual environment to run Python:
 
 ```python
 from triplebit_http import Client
 
 db = Client("http://127.0.0.1:7878")
-table = db.query("SELECT ?name WHERE { GRAPH <urn:places> { <urn:beijing> <urn:name> ?name } }")
-print(table.rows)
+result = db.query("""
+    SELECT ?name WHERE {
+      GRAPH <urn:places> { <urn:beijing> <urn:name> ?name }
+    }
+""")
+print(result.rows)
 ```
 
-Java 17+ projects use `org.triplebit:triplebit-client:0.13.0`. Install the
-release JAR and POM into your Maven repository and instantiate
-`new TripleBitClient(URI.create("http://127.0.0.1:7878"))`. Use `select` for
-typed results, `ask` for boolean queries and `update` to submit SPARQL Update
-to a writable listener. [Java installation and example](../sdk/java/README.md)
+Java 17+ applications can download and verify the release JAR and POM and
+install `org.triplebit:triplebit-client:0.13.0` into their Maven repository.
+
+```java
+import java.net.URI;
+import org.triplebit.sdk.TripleBitClient;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        var client = new TripleBitClient(URI.create("http://127.0.0.1:7878"));
+        var result = client.select("""
+            SELECT ?name WHERE {
+              GRAPH <urn:places> { <urn:beijing> <urn:name> ?name }
+            }
+            """);
+        System.out.println(result);
+    }
+}
+```
+
+[Java integration](../sdk/java/README.md) · [Python/HTTP protocol](http.md) ·
+[Node.js 24/TypeScript source SDK](../sdk/javascript/README.md).
+The Node.js source SDK is not distributed through npm. The optional
+[workbench and graph exploration](graph-exploration.md) run against the same
+trusted-local service. Add `--allow-update` only when the local application
+needs writes and follow the documented authorization/audit profile;
+never expose the loopback service as an unprotected public endpoint.
+For a macOS source deployment, use
+`PYTHONPATH=python python3 -m triplebit_http.server "$db" --dataset --binary build/triplebit`
+from the tagged source directory.
 
 ## Verify, back up and restore
 
+Use the CLI from the extracted release directory. In the same shell as the
+quickstart, after stopping the demo service, run:
+
 ```sh
-bin/triplebit dataset-verify demo-db
-bin/triplebit dataset-backup demo-db demo-backup
-bin/triplebit dataset-backup-verify demo-backup
-bin/triplebit dataset-restore demo-backup demo-restored
-bin/triplebit dataset-verify demo-restored
+bin/triplebit dataset-verify "$db"
+bin/triplebit dataset-backup "$db" "$demo_dir/backup"
+bin/triplebit dataset-backup-verify "$demo_dir/backup"
+bin/triplebit dataset-restore "$demo_dir/backup" "$demo_dir/restored"
+bin/triplebit dataset-verify "$demo_dir/restored"
 ```
 
-Use new backup and restore directories. For an upgrade from v0.4.0, follow
-the rehearsal and retain the original store until the new deployment has
-passed verification and application checks. [Upgrade and recovery guide](operations.md)
+Verify the restored catalog and application results before switching. Do
+not overwrite an existing store or delete the original during an upgrade.
+Use the [operator guide](operations.md) for checked-version operations,
+checkpoint/vacuum, health, metrics, capacity and recovery.
+Backups and restore do not imply automatic replication or failover.
 
-## Reference
+## Architecture and performance
 
-| Topic | Guide |
-| --- | --- |
-| SPARQL syntax and result semantics | [Query language](query-language.md) |
-| Single-node container preview | [Build and restore from source](container.md) |
-| CLI flags and examples | [Command inventory](command-surface.md) |
-| HTTP, Python SDK and service errors | [HTTP protocol](http.md) |
-| Graph exploration and workbench | [Graph exploration](graph-exploration.md) |
-| Validation and evidence retrieval | [SHACL](shacl.md) · [Retrieval](retrieval.md) |
-| Architecture and storage | [Architecture](architecture.md) · [Snapshot format](snapshot-format.md) |
-| Verified scope and planned work | [v0.3 acceptance](v0.3-acceptance.md) · [Roadmap](roadmap.md) |
+![TripleBit architecture](architecture.svg)
+
+The storage engine uses compressed dictionaries and indexed triples.
+Managed catalog publication and WAL keep data authoritative. Eligible
+bounded disk execution and optional resident traversal enable different
+memory and latency trade-offs.
+
+The [benchmark collection](benchmarks.md) publishes data, commands, exact
+result checks and measured limits, including same-host RDF engine
+comparisons. A native traversal measurement is not HTTP throughput, a
+source optimization is not a released feature, and a single graph
+shape does not establish universal performance rankings.
+
+## Deployment and support boundaries
+
+- Supported capabilities are explicitly scoped in the [evidence matrix](capability-evidence.md).
+- v0.13.0 is a pinned distribution; later source features need a matching build.
+- The HTTP service targets trusted-loopback use. Production multi-user
+  shared authorization, external federation, cluster failover, and full
+  SHACL/RDFS/OWL reasoning are not claimed.
+- The repository has no published root project license. See
+  [license and provenance status](roadmap.md#community-and-license).
+- For a bug, provide a minimal RDF/query reproducer and the exact build
+  revision in accordance with the [contribution guide](../CONTRIBUTING.md).
+  For sensitive vulnerability reports, follow the [security policy](../SECURITY.md).
 
 ## 中文快速开始
 
-TripleBit v0.13.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
-CLI 压缩包和 Python wheel。macOS 用户从 `v0.13.0` 源码构建。托管数据集支持默认图、
-命名图和跨图原子更新。[最新发布下载](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
+TripleBit 是一个采用 C++20 的单机 RDF 图数据库，面向本机持久化知识图谱、
+关系查询、溯源和证据检索。
 
-1. 用 `dataset-create` 新建托管库。
-2. 用 `dataset-update` 写入 SPARQL Update，再用 `dataset-query` 查询。
-3. 需要 SDK 时启动 `triplebit-serve --dataset`，默认监听 `127.0.0.1:7878`。Python
-   使用 `triplebit_http.Client`，Java 17+ 使用 `TripleBitClient`。
-4. 使用 `dataset-verify` 检查数据。升级前做已校验的备份，恢复到新目录并核对查询后再切换。
+| 任务 | 文档 |
+| --- | --- |
+| 五分钟体验 | [供应链溯源示例（虚构数据）](../examples/supply-chain/README.md) |
+| 安装、建库、SPARQL 查询 | [上方完整快速开始](#quickstart) · [中文命令清单](command-surface.zh-CN.md) |
+| SDK 与应用 | [HTTP/Python](http.md) · [Java SDK](../sdk/java/README.md) · [Node.js/TypeScript 源码预览](../sdk/javascript/README.md) |
+| 数据质量与图探索 | [SHACL](shacl.md) · [邻域及最短路径](graph-exploration.md) · [检索证据](retrieval.md) |
+| 运维、备份、恢复 | [运维手册](operations.md) · [容器源码预览](container.md) |
+| 性能与架构 | [可复现实验](benchmarks.md) · [架构](architecture.md) · [能力验收](capability-evidence.md) |
+| 项目发展 | [中文路线图](roadmap.zh-CN.md) · [版本日志](../CHANGELOG.md) |
 
-Linux x86-64 提供[独立内存预览包](operations.md#install-the-separate-linux-resident-preview)，默认关闭。macOS 可用同版本源码构建。
+上方示例固定使用正式发行的 v0.13.0。Linux x86-64 用户需核对
+Ubuntu 24.04 构建版运行条件并校验下载制品；macOS 用户从同一标签源码构建。
+`dataset-create` 建库，`dataset-update` 写入命名图，`dataset-query` 查询，
+`dataset-verify` 做完整性校验。通过 Python/Java SDK 接入时启动本机
+`triplebit-serve --dataset`，默认只读且监听 127.0.0.1:7878。
 
-本版的按图批量增删支持[本地版本校验和提交回执](operations.md#concurrent-managed-graph-edits)。
-[离线批次实验](../experiments/offline_batch/README.md)仅随源码提供，不支持自动同步。
-
-v0.12.0 加入受限的 SHACL 顺序、备选及重复路径，并扩展 Node.js 只读源码 SDK。
-新增路径可用于指定图校验及失败回滚，不是对完整 SHACL 的支持。
-v0.13.0 增加 Python 和 Java 的指定版本最短路径，并扩展有边界的 SHACL；HTTP 服务仍面向可信本地环境。
-[中文命令清单](command-surface.zh-CN.md) · [中文路线图](roadmap.zh-CN.md) · [单机验收范围](v0.3-acceptance.md#验收结论)
+正式部署应保留版本固定、校验后的独立备份以及恢复验收流程。
+驻留内存遍历是独立可选预览；源码功能和正式发布范围需区分。
+当前不宣称通用生产多用户服务、分布式高可用或完整推理标准支持。

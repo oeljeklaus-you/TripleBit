@@ -1,0 +1,24 @@
+# 中文文档
+
+**TripleBit · 紧凑、持久化的单机 RDF 图数据库**
+
+[English Home](Home) · [下载 v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0)
+
+## 快速入门
+
+| 任务 | 入口 |
+| --- | --- |
+| 安装、建库、运行第一个查询 | [Getting started](Getting-Started) · [中文命令清单](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/docs/command-surface.zh-CN.md) |
+| 体验供应链溯源（虚构数据） | [五分钟示例](https://github.com/oeljeklaus-you/TripleBit/tree/main/examples/supply-chain) |
+| 对接 HTTP、Python、Java、Node.js | [API & SDK](Integrations) |
+| 数据校验、备份、恢复 | [Operations](Operations) |
+| 了解核心引擎与性能 | [Architecture](Architecture) · [Performance](Performance) |
+| 了解当前范围及规划 | [中文 README](https://github.com/oeljeklaus-you/TripleBit/blob/main/README.zh-CN.md) · [路线图](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/roadmap.zh-CN.md) |
+
+正式发布固定 v0.13.0，源码开发可能包含更新功能。
+Linux x86-64 需核对 Ubuntu 24.04 构建版的运行依赖及制品校验；
+macOS 使用同标签源码构建。HTTP 默认本机只读，驻留内存探索是独立可选预览。
+
+TripleBit 当前不宣称生产多用户共享权限、分布式高可用或完整推理标准支持。
+代码公开可见，但尚无项目根目录发布的 LICENSE，参考
+[许可与来源说明](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/roadmap.md#community-and-license)。
