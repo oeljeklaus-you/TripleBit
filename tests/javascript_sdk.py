@@ -629,6 +629,8 @@ if __name__ == "__main__":
     from javascript_personalized_rank import check as javascript_personalized_rank
     javascript_personalized_rank(binary)
     if sys.platform.startswith("linux"):
+        from javascript_bound_reader_https import check as bound_reader_https
+        bound_reader_https(binary)
         from sdk_https import check as sdk_https
         sdk_https(binary, node=True)
         from javascript_writer_https import check as javascript_writer_https

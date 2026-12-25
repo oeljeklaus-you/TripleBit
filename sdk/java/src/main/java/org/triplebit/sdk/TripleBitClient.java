@@ -357,6 +357,29 @@ public final class TripleBitClient {
         return readGraphDocument("export-graph", TURTLE, GRAPH_EXPORT_MAX_BYTES, null);
     }
 
+    /**
+     * Execute ASK under a dedicated version-4 graph-query credential. The
+     * service chooses the sole default graph; no graph selector is accepted.
+     */
+    public boolean askBoundGraph(String sparql) throws IOException, InterruptedException {
+        return "true".equals(boundGraphQuery(sparql, true));
+    }
+
+    /**
+     * Execute SELECT under a dedicated version-4 graph-query credential.
+     * Return exact UTF-8 TSV including RDF lexical forms, duplicate rows
+     * and unbound cells, without JSON conversion or rewriting.
+     */
+    public String selectBoundGraphTsv(String sparql) throws IOException, InterruptedException {
+        return boundGraphQuery(sparql, false);
+    }
+
+    private String boundGraphQuery(String sparql, boolean ask) throws IOException, InterruptedException {
+        if (token == null || !validLocalOrigin())
+            throw new IllegalArgumentException("Bound graph query requires the original authenticated local HTTP or HTTPS API");
+        return GraphCreationTransport.boundQuery(base.getPort(), timeout, token, sparql, ask, tlsContext);
+    }
+
     private String readStoredGraph(String route, String version) throws IOException, InterruptedException {
         return readGraphDocument(route, TRIPLES, GRAPH_STORE_MAX_BYTES, version);
     }

@@ -9,12 +9,13 @@ const options = {port, token, tls: true, ca};
 const client = new TripleBitAuthenticatedReader(options);
 const failure = e => e instanceof TripleBitReadError && !e.message.includes(token);
 if (mode === 'live') {
-  for (const Unsupported of [TripleBitReader, TripleBitGraphReader,
+  for (const Unsupported of [TripleBitReader,
       TripleBitGraphExporter, TripleBitGraphWriter]) {
     assert.throws(() => new Unsupported(options), TypeError);
   }
   assert.throws(() => new TripleBitAuthenticatedReader({port, token, ca}), TypeError);
   await assert.rejects(new TripleBitOperator(options).listQueries(), e => failure(e) && e.status === 403);
+  await assert.rejects(new TripleBitGraphReader(options).ask('ASK {}'), e => failure(e) && e.status === 404);
   assert.throws(() => new TripleBitAuthenticatedReader({...options, rejectUnauthorized: false}), TypeError);
   assert.equal(await client.ask('ASK { <urn:default> <urn:p> "default" }'), true);
   const rows = await client.select('SELECT ?x WHERE { <urn:start> <urn:step> ?x }',

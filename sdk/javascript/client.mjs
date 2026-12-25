@@ -1721,10 +1721,10 @@ export class TripleBitGraphReader {
   #token;
 
   constructor(options = {}) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
-      throw new TypeError('Expected local HTTP-only client options');
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key)))
+      throw new TypeError('Expected local authenticated graph reader options');
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url graph query token');
     }
@@ -1732,7 +1732,10 @@ export class TripleBitGraphReader {
   }
 
   async ask(sparql, dataset) {
-    return decodeAsk(await this.#query(RESULTS, sparql, dataset));
+    const result = await this.#query(RESULTS, sparql, dataset);
+    if (!this.#address.tls) return decodeAsk(result);
+    try { return decodeAsk(result); }
+    catch { throw new TripleBitReadError('response_format', 'Invalid bound graph ASK result', 200); }
   }
 
   // The v4 protocol returns SPARQL TSV for SELECT. Keep escaped RDF terms
@@ -1743,6 +1746,23 @@ export class TripleBitGraphReader {
 
   #query(media, sparql, dataset) {
     if (dataset !== undefined) throw new TypeError('The credential fixes the graph; do not pass a dataset');
+    // Preserve the existing HTTP reader's behavior. The verified TLS path
+    // must not fall through query()'s generic HTTP-only requestRead().
+    if (this.#address.tls) {
+      if (typeof sparql !== 'string' || !sparql.isWellFormed())
+        throw new TypeError('Expected a valid UTF-8 SPARQL query string');
+      const size = Buffer.byteLength(sparql, 'utf8');
+      if (size === 0 || size > QUERY_LIMIT) throw new RangeError('Query must be 1–65536 UTF-8 bytes');
+      return requestFixedReadDocument(this.#address, this.#token, {
+        path: '/v1/query-graph', method: 'POST', mediaType: media, name: 'Bound graph query',
+        problems: BOUND_QUERY_PROBLEMS, body: Buffer.from(sparql, 'utf8'), nonempty: true,
+        boundQueryFraming: true,
+      }).then(text => {
+        if (media === TSV) return text;
+        try { return parseDistinctJson(text); }
+        catch { throw new TripleBitReadError('response_format', 'Invalid bound graph ASK JSON', 200); }
+      });
+    }
     // The service, not the client, chooses the token's sole graph view.
     return query({...this.#address, path: '/v1/query-graph', media, token: this.#token}, sparql);
   }
@@ -1755,6 +1775,18 @@ const BOUND_EXPORT_PROBLEMS = new Map([
   [403, new Set(['forbidden', 'host', 'origin'])],
   [404, new Set(['not_found'])],
   [413, new Set(['result_too_large'])],
+  [503, new Set(['busy', 'graph_unavailable', 'audit_unavailable'])],
+  [504, new Set(['timeout'])],
+]);
+
+const BOUND_QUERY_PROBLEMS = new Map([
+  [400, new Set(['scoped_query', 'encoding', 'truncated'])],
+  [401, new Set(['unauthenticated'])],
+  [403, new Set(['forbidden', 'host', 'origin'])],
+  [404, new Set(['not_found'])],
+  [411, new Set(['length_required'])],
+  [413, new Set(['request_too_large', 'result_too_large'])],
+  [415, new Set(['content_type'])],
   [503, new Set(['busy', 'graph_unavailable', 'audit_unavailable'])],
   [504, new Set(['timeout'])],
 ]);
@@ -1820,7 +1852,7 @@ function requestExplain(address, token, sparql) {
 }
 
 function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {path, method, mediaType, name, problems,
-                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion, rankFraming = false}) {
+                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion, rankFraming = false, boundQueryFraming = false}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
@@ -1864,6 +1896,9 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
       const declared = Number(length);
       if (rankFraming && (media !== JSON_MEDIA || length !== String(declared) ||
           (only('cache-control') !== 'no-store' && !(status === 503 && !fields['cache-control'])))) return format();
+      if (boundQueryFraming && ((media !== expectedMedia && media !== expectedMedia + '; charset=utf-8') ||
+          length !== String(declared) ||
+          (only('cache-control') !== 'no-store' && !(status === 503 && !fields['cache-control'])))) return format();
       if (status === 200 && nonempty && declared === 0) return format();
       const bound = status === 200 ? REPLY_LIMIT : 8192;
       if (declared > bound) return fail('response_too_large',
@@ -1886,7 +1921,7 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
           // Only a known status/code pair escapes. Never expose the peer's
           // message (it could contain graph identifiers or a credential).
           if (own(problem, 'write_outcome')) return format();
-          if (rankFraming && only('cache-control') !== 'no-store' && problem.code !== 'busy') return format();
+          if ((rankFraming || boundQueryFraming) && only('cache-control') !== 'no-store' && problem.code !== 'busy') return format();
           if (problems.get(status).has(problem.code))
             return fail(problem.code, name + ' failed: ' + problem.code);
           return fail('http_status', 'Unexpected HTTP status ' + status);

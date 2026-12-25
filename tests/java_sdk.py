@@ -961,6 +961,8 @@ def run(binary):
         check_java_staged(binary, package_classpath)
         from java_personalized_rank import check as check_java_rank
         check_java_rank(binary, package_classpath)
+        from java_bound_query import check as check_java_bound_query
+        check_java_bound_query(binary, package_classpath)
         export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)

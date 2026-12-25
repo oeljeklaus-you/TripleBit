@@ -131,8 +131,14 @@ const authenticated = new TripleBitAuthenticatedReader({token:'compile-only',por
 const secureAuthenticated = new TripleBitAuthenticatedReader({token:'compile-only',port:7878,tls:true,ca:'CA PEM'});
 const secureAsk: boolean = await secureAuthenticated.ask('ASK {}');
 void secureAsk;
-// @ts-expect-error Node HTTP-only clients cannot accept TLS options.
-new TripleBitGraphReader({token:'compile-only',port:7878,tls:true});
+const secureBoundReader = new TripleBitGraphReader({token:'compile-only',port:7878,tls:true,ca:'CA PEM'});
+const secureBoundAsk: boolean = await secureBoundReader.ask('ASK {}');
+const secureBoundTsv: string = await secureBoundReader.selectTsv('SELECT ?s WHERE { ?s ?p ?o }');
+void [secureBoundAsk,secureBoundTsv];
+// @ts-expect-error Bound graph reader cannot override the verified TLS transport.
+new TripleBitGraphReader({token:'compile-only',port:7878,tls:true,rejectUnauthorized:false});
+// @ts-expect-error TLS does not allow a graph selector.
+await secureBoundReader.selectTsv('SELECT ?s WHERE { ?s ?p ?o }',{defaultGraphUris:['urn:g']});
 // @ts-expect-error A CA must be PEM text, not an arbitrary context.
 new TripleBitAuthenticatedReader({token:'compile-only',tls:true,ca:42});
 // @ts-expect-error No insecure TLS bypass.

@@ -9,7 +9,7 @@ export interface ReaderOptions extends LocalConnection {
   token?: never;
 }
 
-export interface GraphReaderOptions extends LocalConnection {
+export interface GraphReaderOptions extends LocalConnection, VerifiedLocalTlsOptions {
   token: string;
 }
 

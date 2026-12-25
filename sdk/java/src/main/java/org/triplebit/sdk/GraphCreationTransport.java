@@ -85,7 +85,7 @@ final class GraphCreationTransport {
     private enum Mode {
         CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql"),
         RECORDED_APPEND("/v1/recorded-append-graph"), RECORDED_UPDATE("/v1/sparql"),
-        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries"), RANK("/v1/personalized-rank");
+        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries"), RANK("/v1/personalized-rank"), BOUND_QUERY("/v1/query-graph");
         final String path;
         Mode(String path) { this.path = path; }
         boolean recordedUpdate() { return this == RECORDED_UPDATE || this == FENCED_UPDATE; }
@@ -100,6 +100,7 @@ final class GraphCreationTransport {
                 case STAGED -> new ServiceException(status, cause, "Unverified staged transport");
                 case CANCEL -> new ServiceException(status, cause, "Unverified query cancellation transport");
                 case RANK -> new ServiceException(status, cause, "Invalid or unavailable personalized rank response");
+                case BOUND_QUERY -> new ServiceException(status, cause, "Invalid or unavailable bound graph query response");
                 case RECORDED_UPDATE, FENCED_UPDATE -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Recorded write outcome unknown"));
             };
@@ -358,6 +359,61 @@ final class GraphCreationTransport {
         }
     }
 
+    private static final String BOUND_ASK_MEDIA = "application/sparql-results+json";
+    private static final String BOUND_SELECT_MEDIA = "text/tab-separated-values";
+    private static final Set<String> BOUND_QUERY_REFUSALS = Set.of(
+            "400:scoped_query", "400:encoding", "400:truncated", "401:unauthenticated",
+            "403:forbidden", "403:host", "403:origin", "404:not_found", "411:length_required",
+            "413:request_too_large", "413:result_too_large", "415:content_type",
+            "503:busy", "503:audit_unavailable", "503:graph_unavailable", "504:timeout");
+
+    /** A fixed credential-selected graph query, one direct HTTP or verified TLS POST. */
+    static String boundQuery(int port, Duration timeout, String bearer, String sparql, boolean ask, SSLContext tls)
+            throws IOException, InterruptedException {
+        if (port < 1 || port > 65535 || bearer == null || !bearer.matches("[A-Za-z0-9_-]{43}"))
+            throw new IllegalArgumentException("Bound graph query requires authenticated numeric loopback");
+        if (sparql == null || sparql.isEmpty() || sparql.length() > MAX_APPEND)
+            throw new IllegalArgumentException("Expected a 1..65536-byte UTF-8 graph query");
+        byte[] body;
+        try {
+            var encoded = StandardCharsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).encode(CharBuffer.wrap(sparql));
+            if (encoded.remaining() > MAX_APPEND) throw new IllegalArgumentException("Graph query exceeds 64 KiB");
+            body = new byte[encoded.remaining()];
+            encoded.get(body);
+        } catch (CharacterCodingException invalid) {
+            throw new IllegalArgumentException("Expected valid UTF-8 graph query");
+        }
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException("Graph query timeout out of range"); }
+        if (nanos <= 0) throw new IllegalArgumentException("Expected a positive graph query timeout");
+        Exchange exchange = null;
+        String media = ask ? BOUND_ASK_MEDIA : BOUND_SELECT_MEDIA;
+        try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
+            channel.configureBlocking(false);
+            exchange = new Exchange(channel, selector, nanos, Mode.BOUND_QUERY, null);
+            var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
+            if (!channel.connect(address)) {
+                while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
+            }
+            if (tls != null) exchange.enableTls(tls, port);
+            String headers = "POST " + Mode.BOUND_QUERY.path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nAccept: " + media + "\r\nContent-Type: application/sparql-query\r\nContent-Length: " + body.length
+                    + "\r\nCache-Control: no-cache\r\nConnection: close\r\nAuthorization: Bearer " + bearer + "\r\n\r\n";
+            exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
+            exchange.send(ByteBuffer.wrap(body));
+            return exchange.boundQueryResponse(media, ask);
+        } catch (ServiceException invalid) {
+            throw invalid;
+        } catch (IOException failure) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Bound graph query interrupted");
+            throw new ServiceException(exchange == null ? 0 : exchange.status,
+                    exchange != null && exchange.expired() ? "timeout" : "transport_error",
+                    "Bound graph query transport failed");
+        }
+    }
+
     private static final Set<String> CANCEL_REFUSALS = Set.of(
             "401:unauthenticated", "403:forbidden", "403:host", "403:origin",
             "404:not_found", "404:unknown_query", "503:busy", "503:audit_unavailable");
@@ -522,6 +578,81 @@ final class GraphCreationTransport {
         private String only(Map<String, List<String>> headers, String name) {
             var entries = headers.get(name);
             return entries != null && entries.size() == 1 ? entries.get(0) : null;
+        }
+
+        private String boundQueryResponse(String media, boolean ask) throws IOException, InterruptedException {
+            var statusLine = STATUS.matcher(line());
+            if (!statusLine.matches()) throw unknown("response_format");
+            status = Integer.parseInt(statusLine.group(1));
+            Map<String, List<String>> headers = new HashMap<>();
+            while (true) {
+                String line = line();
+                if (line.isEmpty()) break;
+                int colon = line.indexOf(':');
+                if (colon <= 0 || !FIELD.matcher(line.substring(0, colon)).matches()) throw unknown("response_format");
+                String name = line.substring(0, colon).toLowerCase(Locale.ROOT);
+                String value = line.substring(colon + 1).replaceAll("^[ \\t]+|[ \\t]+$", "");
+                headers.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+            }
+            if (!"1".equals(only(headers, "x-triplebit-api-version"))) throw unknown("version_mismatch");
+            if (status >= 300 && status < 400) throw unknown("redirect_refused");
+            if (status != 200 && status < 400) throw unknown("http_status");
+            if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding")
+                    || headers.containsKey("location") || headers.containsKey("x-triplebit-dataset-version"))
+                throw unknown("response_format");
+            String type = only(headers, "content-type"), length = only(headers, "content-length");
+            if (!(status == 200 ? (media + "; charset=utf-8").equals(type) : "application/json".equals(type))
+                    || length == null || !length.matches("[1-9][0-9]{0,9}"))
+                throw unknown("response_format");
+            long declared = Long.parseLong(length);
+            if (declared > (status == 200 ? MAX_DOCUMENT : MAX_ERROR)) throw unknown("response_too_large");
+            boolean noStore = "no-store".equals(only(headers, "cache-control"));
+            boolean possibleBusy = status == 503 && !headers.containsKey("cache-control")
+                    && "1".equals(only(headers, "retry-after"));
+            if (!noStore && !possibleBusy) throw unknown("response_format");
+            byte[] bytes = new byte[(int)declared];
+            for (int i = 0; i < bytes.length; i++) bytes[i] = (byte)nextByte();
+            if (hasBufferedPlaintext()) throw unknown("response_format");
+            String text;
+            try { text = utf8(bytes); }
+            catch (CharacterCodingException invalid) { throw unknown("response_format"); }
+            if (status == 200 && !ask) {
+                // Do not normalize RDF lexical forms or split/convert cells in
+                // the returned document. Check only TSV record framing.
+                if (!text.endsWith("\n") || text.indexOf('\r') >= 0 || text.indexOf('\0') >= 0)
+                    throw unknown("response_format");
+                String[] rows = text.substring(0, text.length() - 1).split("\n", -1);
+                String[] columns = rows[0].isEmpty() ? new String[0] : rows[0].split("\t", -1);
+                var names = new java.util.HashSet<String>();
+                for (String column : columns) {
+                    if (!column.startsWith("?") || column.length() == 1 || !names.add(column)
+                            || column.codePoints().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c)))
+                        throw unknown("response_format");
+                }
+                for (int i = 1; i < rows.length; i++) {
+                    if (columns.length == 0 ? !rows[i].isEmpty() : rows[i].split("\t", -1).length != columns.length)
+                        throw unknown("response_format");
+                }
+                return text;
+            }
+            com.fasterxml.jackson.databind.JsonNode json;
+            try { json = JSON.readTree(text); }
+            catch (IOException | RuntimeException invalid) { throw unknown("response_format"); }
+            if (json == null || !json.isObject()) throw unknown("response_format");
+            if (status == 200) {
+                if (json.size() != 2 || !json.path("head").isObject() || json.path("head").size() != 0
+                        || !json.path("boolean").isBoolean()) throw unknown("response_format");
+                return json.get("boolean").booleanValue() ? "true" : "false";
+            }
+            if (json.size() != 2 || !json.path("code").isTextual() || !json.path("message").isTextual())
+                throw unknown("response_format");
+            String code = json.get("code").textValue();
+            if (!noStore && !(possibleBusy && "busy".equals(code)
+                    && "service queue is full".equals(json.path("message").textValue()))) throw unknown("response_format");
+            if (BOUND_QUERY_REFUSALS.contains(status + ":" + code) &&
+                    (!(status == 503 && "busy".equals(code)) || "1".equals(only(headers,"retry-after"))))
+                throw new ServiceException(status, code, "Bound graph query failed: " + code);
+            throw unknown("http_status");
         }
 
         com.fasterxml.jackson.databind.JsonNode rankResponse() throws IOException, InterruptedException {

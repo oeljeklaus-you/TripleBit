@@ -220,6 +220,48 @@ HttpClient retry machinery. The original plaintext HTTP behavior and other
 TLS role restrictions remain unchanged. No public deployment, mutual TLS or
 complete TLS parity is claimed.
 
+## Query one credential-bound graph
+
+For the server's existing [version-4 query-only credential profile](../../docs/http.md#graph-query-only-credentials),
+use only the dedicated token. The graph is chosen by the server and exposed
+as its sole default graph. No graph selector, catalog, export or mutation
+permission is added by the SDK.
+
+```java
+var reader = TripleBitClient.withToken(
+    URI.create("http://127.0.0.1:7878"), graphQueryToken);
+boolean exists = reader.askBoundGraph("ASK { ?s ?p ?o }");
+String tsv = reader.selectBoundGraphTsv("SELECT ?s ?label WHERE { ?s <urn:label> ?label }");
+```
+
+For an explicitly enabled verified local HTTPS server, use
+`TripleBitClient.withTlsToken(URI.create("https://127.0.0.1:7878"),
+graphQueryToken, Path.of("trusted-ca.pem"))`; omitting the CA path uses
+runtime-standard trust. Both methods use one direct numeric-loopback
+socket with bounded handshake/I/O, no proxy, redirect, retry, TLS
+downgrade or certificate bypass. They send only the fixed
+`POST /v1/query-graph` route, with a 1–65536-byte UTF-8 read query.
+The server accepts ASK/SELECT only; dataset clauses and writes are refused.
+
+ASK verifies a JSON boolean with no SELECT bindings. SELECT returns exact
+UTF-8 SPARQL TSV, including typed RDF lexical forms, blank/unbound cells,
+duplicate rows and header. The client verifies the API/version, media,
+framing, size (1 MiB) and UTF-8 but does not turn TSV into JSON, normalize
+terms, or infer typed values. The server role and resource refusals raise
+sanitized `ServiceException` instances. No graph or catalog version is
+supplied or inferred. No v4 credential can be used as a broad read or v3
+graph-export credential.
+
+The [packaged Java fixture](../../tests/java_bound_query.py) tests exact
+HTTP and verified HTTPS results with disjoint graph tokens, typed
+projected EXISTS, missing graphs, size and malformed-wire refusal, and the
+existing other-role boundaries.
+
+**中文说明：** Java SDK 提供单图凭证专用的 ASK 和 SELECT TSV 方法。
+实际图由服务端凭证绑定，而不是由调用者选择；保留完整 RDF 词法及未绑定
+单元格，拒绝非预期格式、超限响应和越权操作。可显式启用经过证书验证的
+本地 HTTPS，不会自动重试、转发凭证、降级为 HTTP 或扩大访问权限。
+
 ## Query with an explicit graph scope
 
 Use these overloads with a managed service that supports

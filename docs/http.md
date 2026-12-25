@@ -827,7 +827,11 @@ malformed responses and sanitize typed errors. General SDK query and
 graph/export routes remain forbidden for v4 tokens. See the
 [native-backed Python HTTP/HTTPS qualification](../tests/python_bound_graph_query.py).
 For Node.js 24, the [source-preview graph reader](../sdk/javascript/README.md#query-one-credential-bound-graph)
-can also use this dedicated profile.
+can also use this dedicated profile over HTTP or explicitly verified HTTPS. The
+[Java source SDK](../sdk/java/README.md#query-one-credential-bound-graph)
+also supports the fixed credential-bound ASK and exact SELECT TSV route
+on the original authenticated local HTTP or explicitly verified HTTPS
+origin, with a single bounded request and unchanged server permissions.
 
 ### Graph-append-only credentials
 

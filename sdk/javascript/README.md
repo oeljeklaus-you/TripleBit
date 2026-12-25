@@ -497,6 +497,21 @@ cells); it does not convert it to JSON. Both methods have the same caps and
 deadline as the uncredentialed reader. The reader does not include raw
 response bodies or credential values in errors.
 
+For the verified local HTTPS profile, supply `tls: true` and optional CA PEM
+text (certificate identity must be numeric 127.0.0.1). The v4 reader sends
+the same single fixed `POST /v1/query-graph` with strict response framing,
+no proxy, redirect, insecure verification override, or plaintext fallback.
+The graph credential still authorizes only the bound ASK/SELECT scope.
+
+```js
+import {readFileSync} from 'node:fs';
+const secureGraph = new TripleBitGraphReader({
+  port: 7878, token: process.env.TRIPLEBIT_GRAPH_TOKEN,
+  tls: true, ca: readFileSync('trusted-ca.pem', 'utf8')
+});
+console.log(await secureGraph.ask('ASK { ?s ?p ?o }'));
+```
+
 ### Export the credential-selected graph as Turtle
 
 A dedicated version-3 **graph export** credential is distinct from a
