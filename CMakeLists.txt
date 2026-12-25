@@ -69,6 +69,7 @@ if(BUILD_TESTING)
     add_test(NAME worker_deadline COMMAND triplebit_worker_deadline_test)
     set_tests_properties(worker_deadline PROPERTIES TIMEOUT 30)
     add_executable(triplebit_receipt_policy_test tests/receipt_policy.cpp)
+    target_include_directories(triplebit_receipt_policy_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_receipt_policy_test PRIVATE triplebit_core)
     if(Python3_Interpreter_FOUND)
         add_test(NAME receipt_policy COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/receipt_policy.py"

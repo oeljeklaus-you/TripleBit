@@ -7923,6 +7923,12 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     if (current.id != state->head.id) {
         // A caller that supplied an exact version opted out of the disjoint
         // graph merge below, even if its batch has no effective changes.
+        // An ordinary recorded write has a separately checked fence, even
+        // though its transaction was opened without require_expected_version.
+        // Classify a changed catalog just like the first fence check, but
+        // only after the authoritative receipt replay/mismatch check above.
+        if (recorded && state->recorded_fence_checked && !state->require_expected_version)
+            throw StaleDatasetVersion("recorded write catalog version is stale");
         if (state->require_expected_version)
             throw StaleDatasetVersion(state->graph_edits ? "dataset changed before graph edits could commit"
                                                          : "dataset changed before the transaction could commit");
