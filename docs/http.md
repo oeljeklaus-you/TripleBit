@@ -1611,6 +1611,33 @@ An optional end-to-end smoke uses a real Chromium browser:
 `python3 tests/workbench_browser.py build/triplebit --chromium /path/to/chrome`.
 It needs Playwright for Python, which is not a runtime dependency.
 
+## SDK query plans
+
+Python, Node.js and Java can request the managed service's estimated SPARQL
+query plan without running the SELECT, ASK, CONSTRUCT or DESCRIBE operation:
+
+```python
+from triplebit_http import Client
+
+client = Client("http://127.0.0.1:7878")  # token=read_token on an authenticated service
+print(client.explain("SELECT ?o WHERE { <urn:a> <urn:label> ?o }"))
+```
+
+```js
+const plan = await db.explain('SELECT ?o WHERE { <urn:a> <urn:label> ?o }');
+// db is a TripleBitReader, or a TripleBitOperator with a local operator token.
+console.log(plan);
+```
+
+Java exposes the existing `TripleBitClient.explain(sparql)` method. The
+Python and Node clients accept 1–1048576 UTF-8 query bytes and return a
+nonempty plain-text plan within a 1 MiB response limit over one direct local
+POST to `/v1/explain`. They do not redirect, automatically retry, or fall
+back to executing the query. The estimates describe a separately opened
+committed view; they are not actual row counters, elapsed query times, or a
+pin for a later request. Graph-scoped and receipt-only credentials do not
+gain query-plan permissions.
+
 ## List and cancel reads
 
 Pass a unique identifier to the optional SDK argument `client.query(sparql, query_id="search_42")`.

@@ -620,6 +620,8 @@ if __name__ == "__main__":
     check_bound_append(binary)
     from javascript_bound_export import check_bound_export
     check_bound_export(binary)
+    from explain_sdk import check_explain_sdk
+    check_explain_sdk(binary, node=True)
     from javascript_recorded_bound_append import check_recorded_bound_append
     check_recorded_bound_append(binary)
     from javascript_recorded_writer import check_recorded_writer

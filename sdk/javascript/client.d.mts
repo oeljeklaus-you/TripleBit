@@ -272,6 +272,8 @@ export class TripleBitReader {
   constructor(options?: ReaderOptions);
   select(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<SelectResult>;
   ask(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<boolean>;
+  /** Estimated query plan as UTF-8 plain text; does not execute the query. */
+  explain(sparql: string): Promise<string>;
   /** Return one graph as N-Triples, optionally at an exact catalog version. */
   getGraph(iri?: string | null, options?: {version?: string}): Promise<string>;
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
@@ -290,6 +292,8 @@ export interface ActiveQuery {
 export class TripleBitOperator {
   #private;
   constructor(options: OperatorOptions);
+  /** Estimated query plan under the original local operator credential. */
+  explain(sparql: string): Promise<string>;
   activeReceipts(options?: ActiveReceiptOptions): Promise<ActiveReceiptPage>;
   listQueries(): Promise<readonly ActiveQuery[]>;
   cancelQuery(id: string): Promise<void>;

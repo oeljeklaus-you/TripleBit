@@ -113,6 +113,15 @@ await exporter.appendBoundGraph('');
 // @ts-expect-error Uncredentialed reader cannot export a bound graph.
 await db.exportBoundGraph();
 
+const queryPlan: string = await db.explain('SELECT * WHERE { ?s ?p ?o }');
+void queryPlan;
+// @ts-expect-error EXPLAIN does not take graph selectors or arbitrary options.
+await db.explain('ASK {}', dataset);
+// @ts-expect-error Credential-bound query reader does not expose a plan.
+await graphReader.explain('ASK {}');
+// @ts-expect-error Bound exporter does not expose a plan.
+await exporter.explain('ASK {}');
+
 // @ts-expect-error Projection variables can be absent.
 const alwaysBound: string = selected.bindings[0].s.value;
 // @ts-expect-error An explicit dataset must select a graph.
@@ -169,6 +178,7 @@ await writer.createGraph(42);
 import {TripleBitOperator} from '../sdk/javascript/client.mjs';
 import type {GraphWalPage} from '../sdk/javascript/client.mjs';
 const operator = new TripleBitOperator({port: 7878, token: 'compile-only'});
+const operatorPlan: string = await operator.explain('ASK {}'); void operatorPlan;
 const walPage: GraphWalPage = await operator.walInventory({limit: 1});
 if (walPage.graphs[0]) {
   const segments: bigint = walPage.graphs[0].walSegments;

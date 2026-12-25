@@ -1103,6 +1103,11 @@ export class TripleBitReader {
     return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset, queryOptions}, sparql));
   }
 
+  async explain(sparql) {
+    if (arguments.length !== 1) throw new TypeError('Expected only the SPARQL query');
+    return requestExplain(this.#address, undefined, sparql);
+  }
+
   async getGraph(iri = null, options = {}) {
     if (!isRecord(options) || Reflect.ownKeys(options).some(key => key !== 'version')) {
       throw new TypeError('Expected graph read options with an optional version');
@@ -1175,6 +1180,11 @@ export class TripleBitOperator {
       throw new TypeError('Expected a 43-character base64url operator token');
     }
     this.#token = token;
+  }
+
+  async explain(sparql) {
+    if (arguments.length !== 1) throw new TypeError('Expected only the SPARQL query');
+    return requestExplain(this.#address, this.#token, sparql);
   }
 
   async activeReceipts(options = {}) {
@@ -1415,7 +1425,31 @@ const BOUND_EXPORT_PROBLEMS = new Map([
   [504, new Set(['timeout'])],
 ]);
 
-function requestBoundGraphExport({port, timeoutMs}, token) {
+const EXPLAIN_PROBLEMS = new Map([
+  [400, new Set(['invalid_sparql', 'encoding', 'truncated', 'protocol_parameters', 'request_target'])],
+  [401, new Set(['unauthenticated'])],
+  [403, new Set(['forbidden', 'host', 'origin'])],
+  [404, new Set(['not_found'])],
+  [411, new Set(['length_required'])],
+  [413, new Set(['request_too_large', 'result_too_large'])],
+  [415, new Set(['content_type'])],
+  [422, new Set(['memory_budget'])],
+  [500, new Set(['engine_error'])],
+  [503, new Set(['busy', 'audit_unavailable'])],
+  [504, new Set(['timeout'])],
+]);
+
+function requestExplain(address, token, sparql) {
+  if (typeof sparql !== 'string' || !sparql.isWellFormed()) throw new TypeError('Expected valid UTF-8 SPARQL query');
+  const size = Buffer.byteLength(sparql, 'utf8');
+  if (size < 1 || size > REPLY_LIMIT) throw new RangeError('EXPLAIN query must be 1–1048576 UTF-8 bytes');
+  return requestFixedReadDocument(address, token, {
+    path: '/v1/explain', method: 'POST', mediaType: 'text/plain', name: 'Query plan', problems: EXPLAIN_PROBLEMS,
+    body: Buffer.from(sparql, 'utf8'), nonempty: true,
+  });
+}
+
+function requestFixedReadDocument({port, timeoutMs}, token, {path, method, mediaType, name, problems, body, nonempty = false}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
@@ -1429,11 +1463,16 @@ function requestBoundGraphExport({port, timeoutMs}, token) {
       if (error) reject(error); else resolve(value);
     };
     const fail = (code, message) => finish(new TripleBitReadError(code, message, status));
-    const format = () => fail('response_format', 'Invalid bound graph export response');
-    const transport = () => signal.aborted ? fail('timeout', 'Bound graph export deadline exceeded') :
-      fail('transport', 'Bound graph export connection failed');
-    const req = request({hostname: '127.0.0.1', port, path: '/v1/export-graph', method: 'GET', agent, signal,
-      headers: {Accept: 'text/turtle', Authorization: 'Bearer ' + token, Connection: 'close', 'Cache-Control': 'no-cache'}}, res => {
+    const format = () => fail('response_format', 'Invalid ' + name.toLowerCase() + ' response');
+    const transport = () => signal.aborted ? fail('timeout', name + ' deadline exceeded') :
+      fail('transport', name + ' connection failed');
+    const headers = {Accept: mediaType, Connection: 'close', 'Cache-Control': 'no-cache'};
+    if (token !== undefined) headers.Authorization = 'Bearer ' + token;
+    if (body !== undefined) {
+      headers['Content-Type'] = QUERY_MEDIA;
+      headers['Content-Length'] = body.length;
+    }
+    const req = request({hostname: '127.0.0.1', port, path, method, agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
       const only = k => fields[k]?.length === 1 ? fields[k][0] : undefined;
@@ -1441,17 +1480,18 @@ function requestBoundGraphExport({port, timeoutMs}, token) {
       res.on('close', () => { if (!res.complete) transport(); });
       if (only('x-triplebit-api-version') !== '1')
         return fail('version_mismatch', 'Expected TripleBit HTTP API v1');
-      if (status !== 200 && !BOUND_EXPORT_PROBLEMS.has(status))
+      if (status !== 200 && !problems.has(status))
         return fail('http_status', 'Unexpected HTTP status ' + status);
       if (fields.location || fields['transfer-encoding'] || fields['content-encoding']) return format();
       const length = only('content-length'), media = only('content-type');
-      const expectedMedia = status === 200 ? 'text/turtle' : JSON_MEDIA;
+      const expectedMedia = status === 200 ? mediaType : JSON_MEDIA;
       if (!length || !/^[0-9]{1,10}$/u.test(length) ||
           media?.split(';', 1)[0].trim().toLowerCase() !== expectedMedia) return format();
       const declared = Number(length);
+      if (status === 200 && nonempty && declared === 0) return format();
       const bound = status === 200 ? REPLY_LIMIT : 8192;
       if (declared > bound) return fail('response_too_large',
-        status === 200 ? 'Bound graph export exceeds 1 MiB' : 'Bound graph export problem exceeds 8 KiB');
+        status === 200 ? name + ' exceeds 1 MiB' : name + ' problem exceeds 8 KiB');
       let received = 0;
       const parts = [];
       res.on('data', chunk => {
@@ -1470,8 +1510,8 @@ function requestBoundGraphExport({port, timeoutMs}, token) {
           // Only a known status/code pair escapes. Never expose the peer's
           // message (it could contain graph identifiers or a credential).
           if (own(problem, 'write_outcome')) return format();
-          if (BOUND_EXPORT_PROBLEMS.get(status).has(problem.code))
-            return fail(problem.code, 'Bound graph export failed: ' + problem.code);
+          if (problems.get(status).has(problem.code))
+            return fail(problem.code, name + ' failed: ' + problem.code);
           return fail('http_status', 'Unexpected HTTP status ' + status);
         } catch { return format(); }
       });
@@ -1483,7 +1523,7 @@ function requestBoundGraphExport({port, timeoutMs}, token) {
       socket.destroy();
       fail('http_status', 'Unexpected HTTP status ' + status);
     });
-    req.end();
+    req.end(body);
   });
 }
 
@@ -1503,7 +1543,10 @@ export class TripleBitGraphExporter {
 
   async exportBoundGraph() {
     if (arguments.length !== 0) throw new TypeError('The credential fixes the graph; no selector is permitted');
-    return requestBoundGraphExport(this.#address, this.#token);
+    return requestFixedReadDocument(this.#address, this.#token, {
+      path: '/v1/export-graph', method: 'GET', mediaType: 'text/turtle',
+      name: 'Bound graph export', problems: BOUND_EXPORT_PROBLEMS,
+    });
   }
 }
 

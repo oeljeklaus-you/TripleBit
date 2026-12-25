@@ -202,6 +202,11 @@ if(BUILD_TESTING)
                              "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/recorded_append_sdk.py"
                              "$<TARGET_FILE:triplebit>")
             set_tests_properties(recorded_append_sdk PROPERTIES TIMEOUT 90)
+            add_test(NAME explain_sdk
+                     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/explain_sdk.py"
+                             "$<TARGET_FILE:triplebit>")
+            set_tests_properties(explain_sdk PROPERTIES TIMEOUT 90)
         endif()
         add_test(NAME supply_chain_demo
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/supply-chain/demo.py"

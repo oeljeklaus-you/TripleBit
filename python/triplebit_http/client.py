@@ -49,6 +49,15 @@ _WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version"
 _GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version"
 _GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 _BOUND_GRAPH_MAX_BYTES = 1024 * 1024
+_EXPLAIN_MAX_BYTES = 1024 * 1024
+_EXPLAIN_PROBLEMS = frozenset({
+    (400, "invalid_sparql"), (400, "encoding"), (400, "truncated"),
+    (400, "protocol_parameters"), (400, "request_target"), (401, "unauthenticated"),
+    (403, "forbidden"), (403, "host"), (403, "origin"), (404, "not_found"),
+    (411, "length_required"), (413, "request_too_large"), (413, "result_too_large"),
+    (415, "content_type"), (422, "memory_budget"), (500, "engine_error"),
+    (503, "busy"), (503, "audit_unavailable"), (504, "timeout"),
+})
 _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _WRITE_ID = re.compile(r"[0-9a-f]{32}")
@@ -1434,6 +1443,93 @@ class Client:
                     raise ServiceError(response.status, "response_format", f"truncated or invalid {response_kind} response")
             decoded = response.headers.get_content_type(), content.decode("utf-8")
             return (response.status, *decoded) if readiness_probe else decoded
+
+    def explain(self, sparql: str) -> str:
+        """Return a managed dataset's estimated SPARQL query plan without executing it.
+
+        The plan is bounded UTF-8 text, not an execution profile or a pinned
+        snapshot. Use the original local API, optionally with its credential.
+        The SDK sends a single POST, without proxy, redirect or fallback to
+        query execution.
+        """
+        if not isinstance(sparql, str):
+            raise TypeError("expected a SPARQL query string")
+        if not 1 <= len(sparql) <= _EXPLAIN_MAX_BYTES:
+            raise ValueError("EXPLAIN query must be 1..1048576 UTF-8 bytes")
+        try:
+            body = sparql.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("expected valid UTF-8 SPARQL query") from None
+        if len(body) > _EXPLAIN_MAX_BYTES:
+            raise ValueError("EXPLAIN query must be 1..1048576 UTF-8 bytes")
+        if not self.endpoint.endswith("/v1/sparql"):
+            raise ValueError("EXPLAIN requires the original local SPARQL endpoint")
+        origin = self.endpoint.removesuffix("/v1/sparql")
+        match = _AUTH_ORIGIN.fullmatch(origin)
+        if (not match or match[1] != origin or int(match[2]) > 65535
+                or self._auth_origin is not None and self._auth_origin != origin):
+            raise ValueError("EXPLAIN requires http://127.0.0.1 with the original explicit port")
+        headers = {"Accept": "text/plain", "Content-Type": "application/sparql-query; charset=utf-8",
+                   "Content-Length": str(len(body)), "Connection": "close", "Cache-Control": "no-cache"}
+        if self._token is not None:
+            headers["Authorization"] = "Bearer " + self._token
+        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        status = 0
+        try:
+            connection.request("POST", "/v1/explain", body=body, headers=headers)
+            with connection.getresponse() as response:
+                status, fields = response.status, response.headers
+                if fields.get_all("X-TripleBit-API-Version") != ["1"]:
+                    raise ServiceError(status, "version_mismatch", "expected TripleBit HTTP API v1")
+                if status != 200 and not any(code == status for code, _ in _EXPLAIN_PROBLEMS):
+                    raise ServiceError(status, "http_status", f"unexpected HTTP status {status}")
+                lengths = fields.get_all("Content-Length") or []
+                expected = "text/plain" if status == 200 else "application/json"
+                if (fields.get_all("Location") or fields.get_all("Transfer-Encoding")
+                        or fields.get_all("Content-Encoding") or len(lengths) != 1
+                        or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
+                        or len(fields.get_all("Content-Type") or []) != 1
+                        or fields.get_content_type() != expected):
+                    raise ServiceError(status, "response_format", "invalid query plan response")
+                length = int(lengths[0])
+                if status == 200 and length == 0:
+                    raise ServiceError(status, "response_format", "empty query plan response")
+                if length > (_EXPLAIN_MAX_BYTES if status == 200 else 8192):
+                    raise ServiceError(status, "response_too_large", "query plan response exceeds its byte limit")
+                raw = response.read(length + 1)
+                if len(raw) != length:
+                    raise ServiceError(status, "response_format", "invalid query plan response")
+                text = raw.decode("utf-8")
+                if status == 200:
+                    return text
+
+                def unique_object(pairs):
+                    result = {}
+                    for key, value in pairs:
+                        if key in result:
+                            raise ValueError("duplicate query plan problem field")
+                        result[key] = value
+                    return result
+
+                try:
+                    problem = json.loads(text, object_pairs_hook=unique_object)
+                    if (type(problem) is not dict or set(problem) != {"code", "message"}
+                            or type(problem["code"]) is not str or type(problem["message"]) is not str):
+                        raise ValueError("invalid query plan problem")
+                except (ValueError, TypeError, KeyError, RecursionError):
+                    raise ServiceError(status, "response_format", "invalid query plan problem") from None
+                code = problem["code"]
+                if (status, code) in _EXPLAIN_PROBLEMS:
+                    raise ServiceError(status, code, f"query plan failed: {code}")
+                raise ServiceError(status, "http_status", f"unexpected HTTP status {status}")
+        except TimeoutError:
+            raise ServiceError(status, "timeout", "query plan request timed out") from None
+        except (UnicodeError, IncompleteRead):
+            raise ServiceError(status, "response_format", "incomplete or malformed query plan response") from None
+        except (OSError, HTTPException):
+            raise ServiceError(status, "transport", "query plan connection failed") from None
+        finally:
+            connection.close()
 
     def query(self, sparql: str, *, query_id: str | None = None,
               default_graph_uris: Sequence[str] = (),

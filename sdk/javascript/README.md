@@ -135,6 +135,21 @@ describes **this attempt**, not earlier attempts with a lost response; both
 typed error classes retain the original request ID and expected version.
 The fixed-graph credential cannot inspect global dataset receipts.
 
+## Inspect estimated SPARQL query plans
+
+```js
+const plan = await db.explain('SELECT ?o WHERE { <urn:a> <urn:label> ?o }');
+console.log(plan); // db is a TripleBitReader
+```
+
+The same `explain(sparql)` call works on `TripleBitOperator` for an
+authenticated managed localhost service. A single POST to `/v1/explain`
+returns a nonempty UTF-8 text plan; it accepts up to 1 MiB of query text and
+returns at most 1 MiB. It never executes the query, redirects, retries or
+falls back to another route. Plans are estimates from the committed view,
+not runtime PROFILE metrics. Graph-bound or receipt-only clients do not
+expose this method.
+
 ## Use from a TypeScript ESM project
 
 Keep both `client.mjs` and `client.d.mts` together, and import `client.mjs`
