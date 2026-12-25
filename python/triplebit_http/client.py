@@ -6,6 +6,7 @@ from itertools import islice
 import json
 import re
 import ssl
+from typing import TYPE_CHECKING
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener, urlopen
 from urllib.parse import quote, urlencode
@@ -23,6 +24,9 @@ from .receipt_segment_status import ReceiptSegmentStatus, parse_receipt_segment_
 from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .graph_info import GraphInfo, parse_graph_info
 from .subclass_membership import (SubclassMembership, DomainRangeMembership, SubpropertyMembership, EquivalentClassMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership)
+
+if TYPE_CHECKING:
+    from .staged_client import StagedUpdatePlan, StagedTransaction
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _AUTH_TLS_ORIGIN = re.compile(r"(https://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
@@ -1641,6 +1645,17 @@ class Client:
         if not match or match[1] != origin or int(match[2]) > 65535:
             raise ValueError("write receipts require the selected numeric loopback origin with an explicit port")
         return origin
+
+    def begin_staged_transaction(self, plan: "StagedUpdatePlan", *, reconcile: bool = False) -> "StagedTransaction":
+        """Start or explicitly restage an immutable SPARQL update plan.
+
+        This issues one BEGIN only. Append each pinned sequence, commit
+        and rollback explicitly on the returned session. Set reconcile=True
+        after a previously uncertain commit; no refusal can resolve that
+        earlier ambiguity. The SDK never automatically retries or rebases.
+        """
+        from .staged_client import begin_staged_transaction
+        return begin_staged_transaction(self, plan, reconcile=reconcile)
 
     def update_recorded(self, sparql: str, *, request_id: str) -> None:
         """Submit a recorded write once. Keep request_id before calling.

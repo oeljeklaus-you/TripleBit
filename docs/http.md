@@ -1869,6 +1869,70 @@ write admission, memory/storage limits, background maintenance and catalog
 fencing still apply; the staging TTL does not cancel or time-limit a
 native commit already admitted.
 
+### Python SDK: explicit staged plans
+
+Use the same authenticated numeric-loopback `Client`, on HTTP or with
+`tls=True` and the appropriate verifying CA file for HTTPS. Pin the exact
+original plan before sending any request. The SDK converts supplied strings
+to UTF-8 bytes once, copies the fragments into an immutable tuple, and
+computes the byte count and whole-script SHA-256 without inserting separators.
+
+```python
+from triplebit_http import Client, StagedUpdatePlan
+from secrets import token_hex
+
+client = Client("http://127.0.0.1:7878", token=write_token)
+plan = StagedUpdatePlan(token_hex(16), client.write_receipt_usage().version, [
+    "INSERT DATA { <urn:a> <urn:p> <urn:b> };\n",
+    "INSERT DATA { GRAPH <urn:g> { <urn:b> <urn:p> <urn:c> } }",
+])
+# Persist the original ID, version and exact fragments before submission.
+tx = client.begin_staged_transaction(plan)
+tx.append(0)
+tx.append(1)
+assert tx.status().script_sha256 == plan.script_sha256
+tx.commit()  # one explicit request, native commit/replay proof or an error
+```
+
+`append(sequence)` always uses the corresponding original fragment; an
+explicit repeat of that sequence uses the same bytes. The SDK validates each
+returned manifest against an exact prefix of the original plan, including
+fragment count, byte count, hash and original version. `status()` is volatile
+metadata, not an outcome proof, and `rollback()` discards only unsubmitted
+staging. The session token and fragment contents are excluded from object
+representations and peer-controlled error messages are never echoed. There is
+no implicit commit, loop that retries requests, automatic version refresh,
+redirect, proxy, HTTPS downgrade, or independent receipt lookup.
+
+A `StagedTransactionRejected` identifies a recognized refusal of this
+specific request; `StagedTransactionStateUnknown` means a staging response
+could not be verified (e.g. lost append acknowledgement). Preserve the plan
+and explicitly inspect or repeat the appropriate staging action. A
+`StagedTransactionOutcomeUnknown` means a submitted commit may have published;
+it includes the original request ID, expected version and script hash.
+Do not discard the plan, refresh the version, or use a new ID. Explicitly
+repeat `tx.commit()` on the same unchanged session, or if the session expired
+or the service restarted, use the same named owner and dataset to restage:
+
+```python
+tx = client.begin_staged_transaction(plan, reconcile=True)
+for sequence in range(len(plan.fragments)):
+    tx.append(sequence)
+tx.commit()
+```
+
+This recovery procedure is caller-driven; BEGIN does not stage or commit
+anything automatically. If the service address/port changed, deliberately
+create a new authenticated client for the correct local service, retaining
+verified TLS when using HTTPS. With `reconcile=True` or a preceding unknown
+commit on the resident handle, even a subsequent definitive refusal cannot
+resolve the earlier ambiguous outcome and is surfaced as unknown. The same
+conservative rule applies if a reused session's manifest reveals prior or
+in-flight submission that this handle has not acknowledged. Rollback
+is not offered on that uncertain handle. Only a confirmed native commit or
+digest-verified exact replay resolves it. Handle actions are intended for
+sequential use.
+
 ## Service metrics
 
 Scrape `GET /v1/metrics` in Prometheus text format. Counters and latency

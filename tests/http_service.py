@@ -10075,6 +10075,8 @@ if __name__ == "__main__":
         from staged_transactions_http import registry_checks, staged_transactions_http
         registry_checks()
         staged_transactions_http(args.binary.resolve(), Path(temp))
+        from staged_sdk import staged_sdk
+        staged_sdk(args.binary.resolve(), Path(temp))
         persisted_recorded_write_policy(args.binary.resolve(), Path(temp))
         receipt_archive_preflight(args.binary.resolve(), Path(temp))
         scoped_receipt_monitor(args.binary.resolve(), Path(temp))
