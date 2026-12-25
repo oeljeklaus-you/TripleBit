@@ -5,7 +5,9 @@ The Mac candidate is a **separate** operator path, not an already published
 Mac release. The manual GitHub Actions workflow
 [macOS package qualification](../.github/workflows/macos-package.yml)
 requires a native arm64 runner; it uploads artifacts only after qualification,
-and never creates a tag or release. The tool also accepts a native x86-64
+and never creates a tag or release. Its optional `product_ref` selects an
+exact Git commit or tag independently of the workflow's own packager
+revision; the artifact name identifies both. The tool also accepts a native x86-64
 Mac, but a build and qualification run on that architecture is required
 before claiming Intel support. Translated (Rosetta) processes are refused.
 

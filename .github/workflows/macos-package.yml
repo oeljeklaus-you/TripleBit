@@ -5,6 +5,11 @@ name: macOS package qualification
 on:
   workflow_dispatch:
     inputs:
+      product_ref:
+        description: "Optional exact product commit or tag; defaults to workflow revision"
+        type: string
+        required: false
+        default: ""
       deployment_target:
         description: "Optional macOS major.minor linker floor (default: actual runner)"
         type: string
@@ -21,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -38,19 +44,26 @@ jobs:
             --output "$archive"
           printf '%s  %s\n' 6b82c13aec938cc8187e31d067277160ebd2262524c3ecd2dbf392511d623e4d "$archive" | shasum -a 256 -c -
       - name: Build and qualify extracted standalone native candidate
+        id: qualify
         env:
+          PRODUCT_REF: ${{ inputs.product_ref }}
           REQUESTED_TARGET: ${{ inputs.deployment_target }}
         run: |
           set -euo pipefail
-          args=()
+          ref="${PRODUCT_REF:-$GITHUB_SHA}"
+          source_sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+          # macOS ships Bash 3.2, where an empty array under nounset is an
+          # error. Positional arguments safely support an omitted option.
+          set --
           if [[ -n "$REQUESTED_TARGET" ]]; then
-            args+=(--deployment-target "$REQUESTED_TARGET")
+            set -- --deployment-target "$REQUESTED_TARGET"
           fi
-          python tools/macos_release.py --ref "$GITHUB_SHA" --jobs 2 \
+          python tools/macos_release.py --ref "$source_sha" --jobs 2 \
             --pcre2-source "$RUNNER_TEMP/pcre2-10.50.tar.gz" \
-            --output "$RUNNER_TEMP/triplebit-macos-candidate" "${args[@]}"
+            --output "$RUNNER_TEMP/triplebit-macos-candidate" "$@"
+          printf 'source_sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: triplebit-macos-arm64-${{ github.sha }}
+          name: triplebit-macos-arm64-${{ steps.qualify.outputs.source_sha }}-packager-${{ github.sha }}
           path: ${{ runner.temp }}/triplebit-macos-candidate/
           if-no-files-found: error
