@@ -2,7 +2,7 @@
 
 **TripleBit · 紧凑、持久化的单机 RDF 图数据库**
 
-[English Home](Home) · [下载 v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0)
+[English Home](Home) · [下载最新发布版](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
 
 ## 快速入门
 
@@ -15,7 +15,8 @@
 | 了解核心引擎与性能 | [Architecture](Architecture) · [Performance](Performance) |
 | 了解当前范围及规划 | [中文 README](https://github.com/oeljeklaus-you/TripleBit/blob/main/README.zh-CN.md) · [路线图](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/roadmap.zh-CN.md) |
 
-正式发布固定 v0.13.0，源码开发可能包含更新功能。
+安装示例固定在已核验的历史版本 v0.13.0。使用更新发布版时，各制品、校验文件及
+安装目录需使用同一版本；源码开发可能包含更新功能。
 Linux x86-64 需核对 Ubuntu 24.04 构建版的运行依赖及制品校验；
 macOS 使用同标签源码构建。HTTP 默认本机只读，驻留内存探索是独立可选预览。
 

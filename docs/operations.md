@@ -19,7 +19,10 @@ includes a matching worker for Linux x86-64, and must be enabled explicitly.
 
 ## Install and start
 
-Download the archive, wheel and SHA256SUMS from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0). The commands below are pinned to those published assets; [latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest) is the navigation link.
+Download the archive, wheel and SHA256SUMS from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0). The commands below preserve the verified historical example. For a newer
+[release](https://github.com/oeljeklaus-you/TripleBit/releases/latest), substitute
+its exact version throughout (including the installation directory), and
+validate that release's matching assets against its own SHA256SUMS.
 From their directory run:
 
 ```sh

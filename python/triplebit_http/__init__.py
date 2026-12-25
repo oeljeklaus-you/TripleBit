@@ -14,7 +14,7 @@ from .subclass_membership import MembershipPair, SubclassMembership, DomainRange
 from .receipt_preflight import ReceiptPreflight
 from .receipt_segment_status import ReceiptSegmentStatus
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 __all__ = [
     "ActiveQuery", "ActiveReceiptPage", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "DatasetVerification", "ReceiptPreflight", "ReceiptSegmentStatus", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphInfo", "MembershipPair", "SubclassMembership", "DomainRangeMembership", "SubpropertyMembership", "EquivalentClassMembership", "GraphReadiness", "GraphWalEntry", "GraphWalPage", "GuardedWriteRejection",

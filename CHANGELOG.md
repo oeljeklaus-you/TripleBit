@@ -2,6 +2,64 @@
 
 ## Unreleased
 
+## 0.14.0
+
+### Storage, integrity and recovery
+
+- Bounded exact verification now covers eligible managed checkpoint snapshots,
+  committed live WAL replay, portable archives and pre-vacuum checks. The
+  selected-graph full integrity proof can include a version-pinned triple
+  count over HTTP and the Python, Java and source Node.js SDKs. Existing
+  requests keep their previous wire shape. Invalid or incomplete proofs
+  fail without returning success; exceptionally large terms and other
+  unsupported cases retain the documented limits or compatibility path.
+- Operators can inspect receipt headroom, WAL inventory, readiness and
+  version-pinned maintenance information. Expanded receipt capacity and
+  archived receipt recovery have explicit compatibility boundaries.
+- Opt-in recorded and guarded writes can retain a durable outcome receipt;
+  read-only update previews do not publish changes. The authenticated
+  graph-bound recorded append route and Python client distinguish confirmed
+  rejection from an unknown outcome and allow recovery of the original
+  receipt. Use the original request identity when recovering an ambiguous
+  write; do not automatically replay an ordinary unrecorded update.
+
+### Queries and knowledge graphs
+
+- Eligible disk queries avoid some unnecessary scans, repeated term
+  resolution and explanation-only plan construction. In the paired
+  one-million-row, three-pattern native experiment, p95 latency changed
+  from 1.922 to 1.445 ms and from 1.926 to 1.642 ms, with 40.3% fewer
+  measured read calls. These are exact-result, same-host measurements for
+  a specific query shape. End-to-end HTTP tails were mixed; no general
+  throughput improvement or competitor-wide ranking is claimed.
+- The managed SHACL 1.0 subset adds explicit messages, severities,
+  deactivation, bounded direct class targets and nested property shapes.
+  Validation and guarded rollback remain scoped, not complete SHACL,
+  RDFS or OWL coverage.
+
+### Integration and deployment
+
+- The Java 17+ client adds typed operator, graph creation, preview,
+  guarded write and receipt operations. Python adds recorded graph-bound
+  append and the new verification count. The Node.js/TypeScript SDK remains
+  source-only; it is not part of the binary downloads or an npm publication.
+- Download the native **Linux x86-64** CLI archive, optional separate
+  Linux resident-preview archive (off by default), Python wheel, Java
+  JAR/POM and `SHA256SUMS`. The native build targets an Ubuntu 24.04-compatible
+  runtime; macOS is source-build only, and no Windows package is provided.
+- Keep a verified pre-upgrade backup, the original release and a tested
+  restore path before cutover. v0.13.0 does not understand all newly
+  supported receipt-bearing archives and expanded receipt configurations.
+  Do not use it to open a candidate-written live catalog; the upgrade drills
+  are not a general post-cutover downgrade guarantee. HTTP API major v1
+  and single-node, trusted-loopback deployment boundaries remain.
+
+中文：新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
+图三元组数；扩展了可选持久写入回执、写入预览及 SHACL 1.0 子集，优化了部分磁盘查询。
+实测增益仅适用于指定工作负载。发布 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
+Python wheel、Java JAR/POM 以及 SHA256 校验文件；macOS 需源码编译，不提供 Windows 二进制。
+升级前保留经核验的原始备份，不保证新版本写入后的就地降级；仍面向单机可信本机部署。
+
 ## 0.13.0
 
 - The Python and Java 17 SDKs expose version-pinned shortest-path results

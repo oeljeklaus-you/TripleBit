@@ -2,13 +2,15 @@
 
 **Build, query and operate local RDF knowledge graphs.**
 
-[中文快速开始](#中文快速开始) · [v0.13.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) · [Project overview](../README.md)
+[中文快速开始](#中文快速开始) · [Latest downloads](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [Project overview](../README.md)
 
 TripleBit offers an embedded C++20 engine, CLI and optional trusted-loopback
 HTTP service. Managed datasets support named graphs and atomic updates across
 graphs; authoritative storage stays durable even when an eligible workload
 uses memory-resident indexes. Start with the task you want to accomplish.
-The guide's installation and quickstart use the published v0.13.0 release.
+The guide's installation and quickstart use the verified historical v0.13.0
+release. For newer releases, substitute the exact version of every asset
+and installation directory, and check the matching release notes.
 Later source-only capabilities and previews are marked in their own guides.
 
 ## Documentation map

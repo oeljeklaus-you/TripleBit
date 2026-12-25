@@ -10,7 +10,7 @@
 
 **Project**
 
-- [v0.13.0 download](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0)
+- [Latest release downloads](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
 - [Source repository](https://github.com/oeljeklaus-you/TripleBit)
 - [Roadmap](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/roadmap.md)
 - [Security](https://github.com/oeljeklaus-you/TripleBit/blob/main/SECURITY.md)

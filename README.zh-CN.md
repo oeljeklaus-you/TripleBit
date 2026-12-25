@@ -9,7 +9,7 @@
 用 SPARQL 查询关联数据、跨图追踪关系，并检索带来源和版本的证据。
 采用 C++20 构建，面向内存优先的探索方向，同时保留可靠的磁盘持久化。
 
-[快速上手](docs/wiki.md#quickstart) · [下载 v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) · [产品文档](docs/wiki.md#中文快速开始) · [性能基准](docs/benchmarks.md) · [English](README.md)
+[快速上手](docs/wiki.md#quickstart) · [下载最新发布版](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [产品文档](docs/wiki.md#中文快速开始) · [性能基准](docs/benchmarks.md) · [English](README.md)
 
 </div>
 
@@ -36,7 +36,7 @@
 ### 安装
 
 符合 Ubuntu 24.04 x86-64 构建版运行条件的系统，可使用
-[预编译 v0.13.0 CLI](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0)。
+[最新预编译 Linux CLI](https://github.com/oeljeklaus-you/TripleBit/releases/latest)。
 下载校验和依赖详见[安装指南](docs/operations.md#install-and-start)。
 macOS 或其他 Linux 环境可使用 C++20 编译器、GNU Make 和文档指定依赖编译。
 
@@ -110,7 +110,8 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 
 ## 项目状态
 
-当前正式发布版本为 **v0.13.0**，源码开发继续演进。可复现部署应固定发布标签并校验
+[发布页](https://github.com/oeljeklaus-you/TripleBit/releases/latest)展示最新正式发布版，源码开发可能更新。
+固定 v0.13.0 的快速入门仍是经过核验的历史示例。可复现部署应固定发布标签并校验
 实际制品，不只看 wheel 的文件名。源码独有或实验能力均在对应文档中标明。
 
 代码仓库公开可见，但尚未发布项目根目录 LICENSE。在依据代码复用或再分发前，

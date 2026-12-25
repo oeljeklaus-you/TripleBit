@@ -6,7 +6,7 @@ TripleBit connects structured facts through RDF and SPARQL, with versioned
 evidence, graph exploration, and verified recovery. Built in C++20 to run
 on one machine.
 
-[Download v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) · [Getting started](Getting-Started) · [中文文档](Chinese-Guide)
+[Download latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [Getting started](Getting-Started) · [中文文档](Chinese-Guide)
 
 ## Choose your path
 
@@ -33,13 +33,14 @@ example adds guarded changes and recovery.
 
 ## Release and scope
 
-The installation pages are pinned to v0.13.0. Features described as
+The installation pages preserve a verified v0.13.0 example. For a newer
+release, choose the matching package versions and checksum list. Features described as
 source-only or preview require a matching source/release build.
 TripleBit currently targets single-node and trusted-local workloads;
 general remote production access, distribution/automatic failover and
 full standards coverage are not claimed.
 
-[Release notes](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/CHANGELOG.md) ·
+[Release notes](https://github.com/oeljeklaus-you/TripleBit/releases/latest) ·
 [Verified capabilities](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/capability-evidence.md) ·
 [Roadmap](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/roadmap.md) ·
 [Security](https://github.com/oeljeklaus-you/TripleBit/blob/main/SECURITY.md)

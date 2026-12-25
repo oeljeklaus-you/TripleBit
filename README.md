@@ -11,7 +11,7 @@ retrieve evidence with its source and version. Built in C++20 for a single
 machine, with a memory-first exploration direction and authoritative
 on-disk storage.
 
-[Get started](docs/wiki.md#quickstart) · [Download v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) · [Documentation](docs/wiki.md) · [Benchmarks](docs/benchmarks.md) · [中文](README.zh-CN.md)
+[Get started](docs/wiki.md#quickstart) · [Download latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [Documentation](docs/wiki.md) · [Benchmarks](docs/benchmarks.md) · [中文](README.zh-CN.md)
 
 </div>
 
@@ -44,7 +44,7 @@ guarded updates and recovery. Both use fictional data, not customer records.
 ### Install
 
 On compatible Ubuntu 24.04 x86-64 systems, use the
-[prebuilt v0.13.0 CLI](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
+[latest prebuilt Linux CLI](https://github.com/oeljeklaus-you/TripleBit/releases/latest).
 Verify the download and runtime requirements in the
 [installation guide](docs/operations.md#install-and-start).
 For macOS or a custom Linux build, use a C++20 compiler, GNU Make and the
@@ -126,8 +126,10 @@ The latest native join gain was not uniform end-to-end HTTP acceleration.
 
 ## Project status
 
-The published release is **v0.13.0**; source development goes beyond that
-release. For a stable, reproducible deployment, pin the release tag and
+The [release page](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
+shows the latest published distribution; source development may be newer.
+The pinned v0.13.0 walkthrough remains a verified historical example.
+For a stable, reproducible deployment, pin the release tag and
 validate its artifacts, not just the wheel filename. Current experimental
 or source-only features are explicitly marked in the linked guides.
 
