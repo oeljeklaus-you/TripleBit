@@ -90,8 +90,18 @@ def main():
             ask = text.startswith("ASK")
             if jena:
                 reference = run(jena / "tdb2.tdbquery", "--loc", tdb, "--query", query_path, "--results=JSON")
-                actual = jena_boolean_bag(reference.stdout) if label.startswith(("bind-exists-", "bind-not-exists")) else jena_result(reference.stdout, ask)
-                check("Jena " + label, actual, expected)
+                actual = jena_boolean_bag(reference.stdout) if label.startswith(("bind-exists-", "bind-not-exists", "select-exists-", "select-not-exists")) else jena_result(reference.stdout, ask)
+                if label == "select-not-exists-trailing-values" and actual != expected:
+                    # Pinned Jena 5.4.0 evaluates this expression before the
+                    # trailing VALUES mapping; W3C algebra §18.2.4.3–.4 joins
+                    # VALUES first. Preserve the exact observed mismatch,
+                    # not a comparator relaxation for any other case.
+                    false = '"false"^^<http://www.w3.org/2001/XMLSchema#boolean>'
+                    check("Known Jena trailing VALUES divergence", actual,
+                          Counter({("<urn:a>",false):1,("<urn:b>",false):1}))
+                    print(label + ": Jena known divergence (both false); native uses independent W3C oracle")
+                else:
+                    check("Jena " + label, actual, expected)
             for mode in ((), ("--memory-mib", "1")):
                 result = run(cli, "query", db, query_path, *mode)
                 check(label, triplebit_result(result.stdout, ask), expected)
@@ -123,6 +133,21 @@ def main():
         query("bind-exists-short-circuit",
               'SELECT ?has { BIND(IF(false, EXISTS { ?x ?y ?z }, true) AS ?has) }',
               Counter({(boolean_true,): 1}))
+        query("select-exists-typed-bag",
+              'SELECT ?s (EXISTS { ?s ex:p ex:b } AS ?has) ?local { VALUES ?s { ex:a ex:a ex:b UNDEF } }',
+              Counter({("<urn:a>", boolean_true, ""): 2, ("<urn:b>", boolean_false, ""): 1, ("", boolean_true, ""): 1}))
+        query("select-not-exists-trailing-values",
+              'SELECT ?s (NOT EXISTS { ?s ex:p ex:b } AS ?has) {} VALUES ?s { ex:a ex:b }',
+              Counter({("<urn:a>", boolean_false):1, ("<urn:b>", boolean_true):1}))
+        query("select-exists-distinct-order-slice",
+              'SELECT DISTINCT ?s (EXISTS { ?s ex:p ex:b } AS ?has) { VALUES ?s { ex:a ex:a ex:b } } ORDER BY DESC(?has) ?s LIMIT 1 OFFSET 1',
+              Counter({("<urn:b>",boolean_false):1}))
+        query("select-exists-nested-subquery",
+              'SELECT ?s ?has { { SELECT ?s (EXISTS { ?s ex:p ex:b } AS ?has) { VALUES ?s { ex:a ex:b } } } }',
+              Counter({("<urn:a>",boolean_true):1,("<urn:b>",boolean_false):1}))
+        query("select-exists-short-circuit",
+              'SELECT (true || EXISTS { ?x ?y ?z } AS ?has) {}',
+              Counter({(boolean_true,):1}))
         query("union-bag",
               'SELECT ?s { { ?s ex:p ?o } UNION { ?s ex:p ?o } }',
               Counter({("<urn:a>",): 2, ("<urn:b>",): 2}))
@@ -159,6 +184,15 @@ def main():
             ("bind-exists-explicit-graph",
              "SELECT ?s ?has { ?s ex:p ?o BIND(EXISTS { GRAPH ex:g { ?s ex:q ?local } } AS ?has) }",
              Counter({("<urn:a>", boolean_false):1, ("<urn:b>", boolean_true):1})),
+            ("select-exists-root-active",
+             "SELECT ?s (EXISTS { ?s ex:q ?local } AS ?has) { GRAPH ex:g { ?s ex:p ?o } }",
+             Counter({("<urn:a>", boolean_false):1, ("<urn:b>", boolean_false):1})),
+            ("select-exists-explicit-graph",
+             "SELECT ?s (EXISTS { GRAPH ex:g { ?s ex:q ?local } } AS ?has) { ?s ex:p ?o }",
+             Counter({("<urn:a>", boolean_false):1, ("<urn:b>", boolean_true):1})),
+            ("select-exists-named-subquery-active",
+             "SELECT ?s ?has { GRAPH ex:g { { SELECT ?s (EXISTS { ?s ex:q ?local } AS ?has) { ?s ex:p ?o } } } }",
+             Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_true):1})),
             ("bind-exists-variable-active",
              "SELECT ?g ?s ?has { GRAPH ?g { ?s ex:p ?o BIND(EXISTS { ?s ex:q ?local } AS ?has) } }",
              Counter({("<urn:g>", "<urn:a>", boolean_false):1, ("<urn:g>", "<urn:b>", boolean_true):1})),

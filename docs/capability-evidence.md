@@ -58,8 +58,12 @@ latest published v0.13.0 packages.
 
 - P1: [correlated BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)
   group assignments preserve boolean bags, active graph and update
-  restrictions; projection/modifier EXISTS is unsupported. See the
-  [conformance profile](sparql-conformance.md).
+  restrictions. The [later SELECT projection qualification](benchmarks/p1-select-exists-qualification.md)
+  extends this to non-grouped, non-aggregate SELECT projections: 27 exact
+  native cases in each reader, 26 exact Jena comparisons and one documented
+  trailing-VALUES divergence. Grouped/aggregate projections, aggregate
+  arguments and direct modifier expressions with EXISTS remain unsupported.
+  See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)
   preserve exact results and fallback. The [later mixed experiment](benchmarks/p3-business-mixed-constant-range.md)

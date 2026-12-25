@@ -67,7 +67,13 @@ gate after exact-revision installation, upgrade and artifact verification.
 - Correlated [BIND EXISTS and NOT EXISTS](docs/query-language.md#minus-and-assignments)
   in group assignments preserve input multiplicity, expose typed booleans
   without leaking inner variables, and retain active-graph scope and update
-  restrictions. EXISTS in SELECT projection or modifiers remains unsupported.
+  restrictions. Non-grouped, non-aggregate SELECT projections now support
+  the same correlation, including nested subqueries. Grouped/aggregate
+  projections, aggregate arguments and direct ORDER/GROUP/HAVING expressions
+  with EXISTS remain unsupported. In the [local qualification](docs/benchmarks/p1-select-exists-qualification.md),
+  eager and disk readers each matched all 27 RDF semantics cases against
+  explicit expected results; Jena 5.4.0 matched 26, with one documented
+  trailing-VALUES divergence. This is not full SPARQL conformance.
 - Bounded personalized PageRank reads one pinned graph over explicit predicates;
   capped results never return partial scores. The local HTTP route is opt-in
   and requires a broad read or operator credential.
@@ -116,7 +122,10 @@ Python 与 Node.js 新增 EXPLAIN 估算计划。优化部分磁盘及驻留内�
 写入预览及 SHACL 1.0 子集，支持日期时间范围（`xsd:date` 为限定扩展）。Python、Node.js 与
 Java 新增显式暂存事务计划，不支持暂存查询或自动重试；本机认证 HTTP 支持有界个性化
 PageRank（Python、Node.js、Java 均支持数字回环 HTTP 或显式验证的 HTTPS），超限不返回部分分数。
-关联 BIND EXISTS/NOT EXISTS 支持组内布尔赋值，不扩展至 SELECT 投影或修饰子句。
+关联 EXISTS/NOT EXISTS 支持 BIND 组内布尔赋值和非分组、非聚合 SELECT 投影（含嵌套子查询）；
+不支持分组或聚合投影、聚合参数和直接 ORDER/GROUP/HAVING 表达式中的 EXISTS。
+[本地验收](docs/benchmarks/p1-select-exists-qualification.md)中内存、磁盘读取器各有 27 个 RDF 语义用例与明确预期完全一致；
+Jena 5.4.0 有 26 个一致，另 1 个尾部 VALUES 差异单独记录，不代表完整 SPARQL 一致性。
 新增经单独验证的本机 HTTPS 路径、POSIX SIGTERM 有序
 关闭及可选有界审计分段。4,800 次合成混合读取和 480 笔固定版本事务全部通过精确校验，
 但未发现可复现的混合负载提速，保留不利实验结果。实测增益仅适用于指定工作负载。

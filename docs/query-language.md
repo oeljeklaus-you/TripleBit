@@ -290,10 +290,17 @@ outer projection. Explicit and variable GRAPH inside the expression
 respect the visible dataset and existing update graph restrictions.
 Short-circuiting and bounded workspace/cancellation apply as in FILTER.
 For example, `BIND(EXISTS { ?order <urn:shipment> ?local } AS ?shipped)`
-does not project `?local`, even with SELECT *. EXISTS expressions in
-SELECT projection, HAVING, ORDER BY and grouping remain outside this
-supported scope. The managed disk graph-selection optimizer conservatively
-falls back for BIND rather than inferring an expression's graph scope.
+does not project `?local`, even with SELECT *. Direct non-aggregate
+SELECT expressions can use the same correlation, for example
+`SELECT ?order (EXISTS { ?order <urn:shipment> ?local } AS ?shipped) WHERE { ?order a <urn:Order> }`.
+The projection uses the query's active graph (the containing GRAPH for a
+subquery), not the last GRAPH clause visited in WHERE. Projection follows
+trailing VALUES and precedes DISTINCT and ORDER/slice; an alias can be
+a normal ordering key. EXISTS in grouped/aggregate SELECT, aggregate
+arguments, HAVING, direct ORDER BY expressions and grouping remains
+outside the supported scope. The managed disk graph-selection optimizer
+conservatively falls back for BIND or SELECT expressions rather than
+inferring graph scope from an expression.
 
 `MINUS { … }` removes a left-side solution only when a right-side
 solution has at least one shared bound variable and agrees on every

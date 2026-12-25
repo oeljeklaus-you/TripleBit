@@ -93,8 +93,9 @@ Current source candidate (not part of the published v0.13.0 packages):
 with no read-your-writes, [bounded personalized rank](docs/http.md#optional-authenticated-personalized-rank)
 on authenticated numeric-loopback HTTP or explicitly verified HTTPS with
 Python, Node.js and Java, [calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges),
-and [correlated BIND EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)
-in group assignments (not SELECT projection or modifiers).
+and [correlated EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)
+in BIND group assignments and non-grouped, non-aggregate SELECT projections
+(not grouped/aggregate projections or direct modifier expressions).
 Verified local TLS paths, graceful stop and bounded audit rollover are
 opt-in or scoped operational features; they do not add remote tenancy.
 

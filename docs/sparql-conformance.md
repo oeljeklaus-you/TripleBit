@@ -22,7 +22,15 @@ All ten bind and seven project-expression entries compare their bindings in
 both readers. Additional BIND(EXISTS/NOT EXISTS) group-expression fixtures
 compare explicit typed boolean bags with Jena and both native readers;
 managed HTTP covers graph selection and graph-bound credential isolation.
-Projection/modifier EXISTS expressions remain unsupported. Grouping covers four result sets and two negative syntax cases.
+Additional non-aggregate SELECT projection EXISTS/NOT EXISTS fixtures
+compare exact typed bags with both native readers, including trailing
+VALUES, DISTINCT/slice, named active and explicit GRAPH, and subquery
+projection. Jena 5.4.0 differs on one trailing-VALUES projection fixture:
+the native result uses the independent oracle following the
+[W3C algebra translation order](https://www.w3.org/TR/sparql11-query/#sparqlAlgebra)
+(§18.2.4.3–.4); the exact reference difference is recorded separately,
+not counted as Jena parity. Direct modifier and grouped/aggregate
+projection EXISTS expressions remain unsupported. Grouping covers four result sets and two negative syntax cases.
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative
 binding must occur as a subject or object to yield a zero-length match.

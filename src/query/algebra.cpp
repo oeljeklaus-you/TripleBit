@@ -202,7 +202,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         return value ? Value{Text(*value, memory)} : std::nullopt;
     }
     if (expr.op == Op::Exists || expr.op == Op::NotExists) {
-        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER or BIND graph pattern");
+        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER, BIND or supported SELECT projection graph pattern");
         const bool matched = context.exists(*expr.pattern, row);
         return boolean(matched == (expr.op == Op::Exists), memory);
     }
@@ -565,6 +565,15 @@ public:
 
     void check() const {
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
+    }
+
+    Value project_expression(Source source, const Query::Expression& expr, const Binding& row) {
+        // Projection runs on the root active graph (or the subquery's
+        // active graph), not on the last GRAPH step visited in WHERE.
+        const ExpressionContext context{nullptr, [&](const Query::Group& inner, const Binding& outer) {
+            return exists(source, inner, outer);
+        }};
+        return expression(expr, row, memory_, context);
     }
 
     void outgoing(Source source, std::string_view resource, const auto& emit) {
@@ -2184,6 +2193,7 @@ void describe(const Query::Group& group, QueryPlan& plan) {
         else if (step.kind == Query::Step::Kind::Subquery) {
             plan.operators.emplace_back("subquery");
             if (step.subquery->group) describe(*step.subquery->group, plan);
+            for (const auto& item : step.subquery->select_expressions) describe_filter(item.expression, plan);
         }
         else if (step.kind == Query::Step::Kind::Values) plan.operators.emplace_back("values");
         else if (step.kind == Query::Step::Kind::Bind) {
@@ -2206,29 +2216,43 @@ void describe(const Query::Group& group, QueryPlan& plan) {
 
 constexpr std::size_t cursor_reserve = 16384;
 
+std::size_t scan_count(const Query::Group& group);
+
+std::size_t expression_peak(const Query::Expression& value) {
+    std::size_t peak = value.pattern ? scan_count(*value.pattern) : 0;
+    for (const auto& child : value.args) peak = std::max(peak, expression_peak(child));
+    return peak;
+}
+
+std::size_t projection_peak(const Query& query) {
+    std::size_t peak = 0;
+    for (const auto& item : query.select_expressions)
+        peak = std::max(peak, expression_peak(item.expression));
+    return peak;
+}
+
+bool expression_has_pattern(const Query::Expression& value) {
+    return value.pattern || std::any_of(value.args.begin(), value.args.end(), expression_has_pattern);
+}
+
 std::size_t scan_count(const Query::Group& group) {
     std::size_t result = group.steps.size();
-    const auto expression_peak = [&](auto&& self, const Query::Expression& value) -> std::size_t {
-        std::size_t peak = value.pattern ? scan_count(*value.pattern) : 0;
-        for (const auto& child : value.args) peak = std::max(peak, self(self, child));
-        return peak;
-    };
     std::size_t peak = 0;
     for (const auto& step : group.steps) {
         if (step.kind == Query::Step::Kind::Bind)
-            peak = std::max(peak, expression_peak(expression_peak, step.assignment));
+            peak = std::max(peak, expression_peak(step.assignment));
         if (step.group) result += scan_count(*step.group);
         if (step.subquery) {
             const auto& inner = *step.subquery;
             result += 1 + inner.projection.size() / (cursor_reserve / sizeof(std::string_view));
-            result += inner.group ? scan_count(*inner.group) : inner.patterns.size();
+            result += (inner.group ? scan_count(*inner.group) : inner.patterns.size()) + projection_peak(inner);
         }
         std::size_t branch_peak = 0;
         for (const auto& branch : step.branches) branch_peak = std::max(branch_peak, scan_count(*branch));
         result += branch_peak;
         result += step.path_expression ? path_cursors(*step.path_expression) : step.path.size();
     }
-    for (const auto& filter : group.filters) peak = std::max(peak, expression_peak(expression_peak, filter));
+    for (const auto& filter : group.filters) peak = std::max(peak, expression_peak(filter));
     return result + peak;
 }
 
@@ -2250,6 +2274,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     const auto& root = query.group ? *query.group : basic;
     const bool explicit_group = !query.group_by.empty() || !query.group_expressions.empty();
     const bool grouped = explicit_group || !query.aggregates.empty();
+    const bool projection_exists = std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
+        [](const auto& item) { return expression_has_pattern(item.expression); });
+    if ((projection_exists && (query.form != Query::Form::Select || grouped || !query.having.empty())) ||
+        std::any_of(query.aggregates.begin(), query.aggregates.end(),
+        [](const auto& aggregate) { return expression_has_pattern(aggregate.expression); }))
+        throw std::invalid_argument("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
     std::size_t limit = graph.on_disk() ? graph.memory_budget() : std::numeric_limits<std::size_t>::max();
     if (workspace) limit = std::min(limit, workspace);
     for (const auto& source : named) {
@@ -2313,7 +2343,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         if (grouped) plan->operators.emplace_back("aggregate");
         if (!query.having.empty()) plan->operators.emplace_back("having");
         if (query.trailing_values) plan->operators.emplace_back("trailing-values");
-        if (!query.select_expressions.empty()) plan->operators.emplace_back("select-expression");
+        if (!query.select_expressions.empty()) {
+            plan->operators.emplace_back("select-expression");
+            for (const auto& item : query.select_expressions) describe_filter(item.expression, *plan);
+        }
         if (disk_distinct) plan->operators.emplace_back("external-distinct");
         if (!query.order.empty()) plan->operators.emplace_back(keep ? "top-k-sort" : "sort");
         if (query.offset) plan->operators.emplace_back("offset");
@@ -2325,7 +2358,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     }
     // Reserve space for live cursors, call frames and scratch file I/O buffers outside PMR.
     if (spillable && !parent_memory) {
-        const auto count = (skip_solutions ? 0 : scan_count(root)) + (describe_query ? 1 : 0);
+        const auto count = (skip_solutions ? 0 : scan_count(root) + projection_peak(query)) + (describe_query ? 1 : 0);
         if (count >= limit / cursor_reserve) throw std::runtime_error("query algebra memory budget exceeded by cursors");
         limit -= (count + 1) * cursor_reserve;
         if (query.projection.size() > limit / sizeof(std::string_view)) throw BudgetExceeded();
@@ -2515,7 +2548,8 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             extended.blank_scope = joined.blank_scope;
             for (const auto& item : query.select_expressions) {
                 evaluator.check();
-                if (auto value = expression(item.expression, extended, &memory)) {
+                if (auto value = projection_exists ? evaluator.project_expression(source, item.expression, extended)
+                                                   : expression(item.expression, extended, &memory)) {
                     extended.try_emplace(item.alias, std::move(*value));
                 }
             }

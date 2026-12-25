@@ -2052,6 +2052,8 @@ def scoped_exists_reads(binary,directory,reuse=False):
     boolean_false='"false"^^<http://www.w3.org/2001/XMLSchema#boolean>'
     bind_truth=(("s","has"),Counter({("<urn:a>",boolean_true):1,("<urn:b>",boolean_false):1}))
     default_truth=(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_true):1}))
+    select_named="SELECT ?s (EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } AS ?has) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } }"
+    select_root="SELECT ?s (NOT EXISTS { ?s <urn:q> <urn:x> } AS ?has) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } }"
     fallback=(named.replace("GRAPH <urn:second>","GRAPH ?g"),
               named.replace("?s <urn:q> <urn:x> }","?s <urn:q> <urn:x> FILTER(BOUND(?s)) }"),
               named+" ORDER BY ?s")
@@ -2073,6 +2075,7 @@ def scoped_exists_reads(binary,directory,reuse=False):
         c=Client(url);expected={q:normal(c.query(q)) for q in queries}
         for q in fallback:assert isinstance(c.query(q),Table)
         assert normal(c.query(bind_named))==bind_truth and normal(c.query(bind_default))==default_truth
+        assert normal(c.query(select_named))==bind_truth and normal(c.query(select_root))==default_truth
     assert expected[local]==expected[named]==expected[mixed]==(("s",),Counter({("<urn:a>",):1}))
     assert expected[local_not]==expected[named_not]==expected[mixed_second]==(("s",),Counter({("<urn:b>",):1}))
     assert expected[missing]==expected[two]==(("s",),Counter({("<urn:a>",):1,("<urn:b>",):1}))
@@ -2084,12 +2087,15 @@ def scoped_exists_reads(binary,directory,reuse=False):
     with serving(binary,db,False,**opts) as url:
         c=Client(url)
         assert normal(c.query(bind_named))==bind_truth and normal(c.query(bind_default))==default_truth
+        assert normal(c.query(select_named))==bind_truth and normal(c.query(select_root))==default_truth
         with hidden(noise):
             for q in queries:check(c,q)
             # BIND graph expressions deliberately stay outside the existing
             # optimizer's conservative unpinned scope classifier.
-            for q in (*fallback,bind_named,bind_default):expect_error(lambda:c.query(q),500,"engine_error")
+            for q in (*fallback,bind_named,bind_default,select_named,select_root):expect_error(lambda:c.query(q),500,"engine_error")
             assert normal(c.query(bind_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
+            assert normal(c.query(select_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
+            assert normal(c.query(select_named,named_graph_uris=("urn:first",)))==(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_false):1}))
             # Explicit selection of first alone must not expose second.
             assert normal(c.query(bind_named,named_graph_uris=("urn:first",)))==(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_false):1}))
         with hidden(default,noise):
@@ -7936,6 +7942,14 @@ def api_bound_graph_query(binary, root):
                 (f'ASK {{ BIND(EXISTS {{ ?s <urn:p> "{markers["alpha"]}" }} AS ?has) FILTER(?has) }}', True),
             ):
                 assert json.loads(request(url,200,key="alpha",body=query)[1])["boolean"] is truth
+            for query,truth in (
+                (f'SELECT (EXISTS {{ GRAPH <{names["beta"]}> {{ ?s ?p ?o }} }} AS ?has) {{}}', "false"),
+                (f'SELECT (NOT EXISTS {{ ?s <urn:p> "{markers["beta"]}" }} AS ?has) {{}}', "true"),
+                (f'SELECT (EXISTS {{ ?s <urn:p> "{markers["alpha"]}" }} AS ?has) {{}}', "true"),
+            ):
+                media,raw=request(url,200,key="alpha",body=query)
+                assert media=="text/tab-separated-values; charset=utf-8"
+                assert raw==f'?has\n"{truth}"^^<http://www.w3.org/2001/XMLSchema#boolean>\n'.encode()
             assert json.loads(request(url, 200, key="alpha", body=ask)[1])["boolean"] is True
             assert json.loads(request(url, 200, key="empty", body=ask)[1])["boolean"] is False
             request(url, 503, key="absent", error_code="graph_unavailable")

@@ -388,7 +388,7 @@ public:
             query.distinct = take("DISTINCT") || take("REDUCED");
             all = take("*");
             while (!all && (current_.starts_with('?') || current_ == "(")) {
-                auto name = current_ == "(" ? select_expression(query) : variable();
+                auto name = current_ == "(" ? select_expression(query, depth) : variable();
                 if (!projected.insert(name).second) lexer_.fail("duplicate projected variable");
                 query.projection.push_back(std::move(name));
             }
@@ -448,6 +448,13 @@ public:
         if (take("VALUES")) query.trailing_values = inline_data(true);
         if (!at_end()) lexer_.fail("unexpected token " + current_);
         const bool grouped = !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty();
+        const auto has_exists = [](auto&& self, const Expression& expr) -> bool {
+            return expr.pattern || std::any_of(expr.args.begin(), expr.args.end(),
+                [&](const auto& arg) { return self(self, arg); });
+        };
+        if ((grouped || !query.having.empty()) && std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
+            [&](const auto& item) { return has_exists(has_exists, item.expression); }))
+            lexer_.fail("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
         const auto group_variable = [&](std::string_view name) {
             if (query.trailing_values) {
                 const auto& columns = query.trailing_values->columns;
@@ -1245,7 +1252,7 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER and BIND");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and non-aggregate SELECT projections");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
             const auto graph_depth = std::exchange(exists_depth_, std::nullopt);
@@ -1351,7 +1358,11 @@ private:
         aggregate.distinct = take("DISTINCT");
         aggregate.star = take("*");
         if (aggregate.star && kind != Kind::Count) lexer_.fail("only COUNT accepts '*'");
-        if (!aggregate.star) aggregate.expression = expression();
+        if (!aggregate.star) {
+            const auto outer = std::exchange(exists_depth_, std::nullopt);
+            aggregate.expression = expression();
+            exists_depth_ = outer;
+        }
         if (kind == Kind::GroupConcat && take(";")) {
             expect("SEPARATOR");
             expect("=");
@@ -1365,9 +1376,11 @@ private:
         return aggregate;
     }
 
-    std::string select_expression(Query& query) {
+    std::string select_expression(Query& query, std::size_t depth) {
         expect("(");
+        const auto outer = std::exchange(exists_depth_, depth + 1);
         auto result = expression(0, 0, &query);
+        exists_depth_ = outer;
         expect("AS");
         auto alias = variable();
         expect(")");

@@ -58,9 +58,11 @@ Additional current-source qualification and operational gates:
   exact version, cancellation and node/edge bounds. Its scoped result is
   not general graph analytics; limits expose no scores. Verify date/time
   business rules against the [bounded SHACL calendar profile](shacl.md#numeric-and-calendar-ranges).
-  For [correlated BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments),
-  test exact boolean bags, active graph, update graph fences and unbound cases
-  in group assignments; projection/modifier EXISTS remains unsupported.
+  For [correlated EXISTS/NOT EXISTS](query-language.md#minus-and-assignments),
+  test exact boolean bags, active graph, BIND update graph fences and unbound
+  cases, plus non-grouped, non-aggregate SELECT projection order and nested
+  subqueries. Grouped/aggregate projection, aggregate arguments and direct
+  modifier expressions with EXISTS remain unsupported.
 - After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
   closes admission and drains existing work. Verify the supervisor grace
   and explicit replay after an unanswered write. No hard stop deadline.

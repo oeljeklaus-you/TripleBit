@@ -1158,8 +1158,7 @@ void bind_exists_expressions() {
     scoped("SELECT ?s ?has { ?s <urn:p> ?o BIND(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?tag } } AS ?has) } ORDER BY ?s",
            {{"<urn:a>",no},{"<urn:b>",yes}});
     scoped("SELECT ?has { BIND(EXISTS { GRAPH <urn:missing> {} } AS ?has) }", {{no}});
-    for (const auto text : {"SELECT (EXISTS {} AS ?f) {}",
-                            "SELECT ?s { ?s <urn:p> ?o } ORDER BY (EXISTS {})",
+    for (const auto text : {"SELECT ?s { ?s <urn:p> ?o } ORDER BY (EXISTS {})",
                             "SELECT (COUNT(*) AS ?n) {} HAVING (EXISTS {})",
                             "SELECT ?s { ?s <urn:p> ?o BIND(EXISTS {} AS ?s) }"}) {
         require_error([&] { parse(text); }, "unimplemented expression context or reused BIND alias stays rejected");
@@ -1224,6 +1223,96 @@ void bind_exists_expressions() {
             run(Store::open_disk(path,1024*1024),verify)==Rows{{"<urn:a>",yes},{"<urn:b>",no}},
             "bounded single-graph update persists exact local BIND EXISTS");
     std::cout << "BIND EXISTS and NOT EXISTS preserve typed bags, active graphs, limits, cancellation, CRC and update atomicity\n";
+}
+
+void select_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "select-exists.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:o> .\n<urn:b> <urn:p> <urn:o> .\n"
+                             "<urn:a> <urn:q> <urn:x> .\n<urn:a> <urn:q> <urn:y> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const std::string yes = "\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const std::string no = "\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const auto check = [&](const char* text, const Rows& truth) {
+        const auto query = parse(text);
+        require(run(eager,query)==truth && run(disk,query)==truth,text);
+    };
+    const auto q = parse("SELECT ?s (EXISTS { ?s <urn:q> ?local } AS ?flag) ?local "
+                         "{ VALUES ?s { <urn:a> <urn:a> <urn:b> UNDEF } }");
+    const Rows exact{{"",yes,""},{"<urn:a>",yes,""},{"<urn:a>",yes,""},{"<urn:b>",no,""}};
+    require(run(eager,q)==exact && run(disk,q)==exact,"SELECT EXISTS typed bag, unbound and hidden local");
+    check("SELECT ?s (NOT EXISTS { ?s <urn:q> ?local } AS ?flag) {} VALUES ?s { <urn:a> <urn:b> }",
+          {{"<urn:a>",no},{"<urn:b>",yes}});
+    check("SELECT (EXISTS {} AS ?has) (NOT EXISTS {} AS ?missing) {}",{{yes,no}});
+    check("SELECT (IF(false,EXISTS { ?a ?b ?c },true) AS ?flag) {}",{{yes}});
+    check("SELECT (IF(true,?missing,EXISTS {}) AS ?flag) {}",{{""}});
+    check("SELECT ?s (EXISTS { ?s <urn:q> ?local FILTER EXISTS { ?s <urn:p> ?o } } AS ?flag) "
+          "{ ?s <urn:p> ?o }",{{"<urn:a>",yes},{"<urn:b>",no}});
+    const auto ordered = parse("SELECT DISTINCT ?s (EXISTS { ?s <urn:q> ?local } AS ?flag) "
+                               "{ VALUES ?s { <urn:a> <urn:a> <urn:b> } } ORDER BY DESC(?flag) ?s LIMIT 1 OFFSET 1");
+    Rows eordered,dordered;
+    eager.select(ordered,[&](const auto& r){eordered.emplace_back(r.begin(),r.end());});
+    disk.select(ordered,[&](const auto& r){dordered.emplace_back(r.begin(),r.end());});
+    require(eordered==Rows{{"<urn:b>",no}} && dordered==eordered,"SELECT EXISTS aliases, DISTINCT, ORDER/LIMIT/OFFSET");
+    check("SELECT ?s ?flag { { SELECT ?s (EXISTS { ?s <urn:q> ?local } AS ?flag) "
+          "{ VALUES ?s { <urn:a> <urn:b> } } } }",{{"<urn:a>",yes},{"<urn:b>",no}});
+    const auto profile=disk.profile(q,[](const auto&){});
+    require(profile.algebra.exists_checks==4 && profile.algebra.exists_matches==3 &&
+            std::find(profile.plan.operators.begin(),profile.plan.operators.end(),"exists")!=profile.plan.operators.end(),
+            "SELECT EXISTS profile/explain includes nested patterns");
+    const auto subprofile=disk.profile(parse("SELECT ?flag { { SELECT (EXISTS {} AS ?flag) {} } }"),[](const auto&){});
+    require(std::find(subprofile.plan.operators.begin(),subprofile.plan.operators.end(),"exists")!=subprofile.plan.operators.end(),
+            "nested SELECT projection contributes an EXPLAIN existence operator");
+    const auto skipped=disk.profile(parse("SELECT (true || EXISTS { ?a ?b ?c } AS ?flag) {}"),[](const auto&){});
+    require(skipped.algebra.exists_checks==0 && skipped.output_rows==1,"SELECT expression short circuit skips inner graph");
+    const auto named_path=temp.path/"named.tb";
+    build("<urn:a> <urn:p> <urn:o> .\n<urn:b> <urn:p> <urn:o> .\n"
+          "<urn:b> <urn:q> <urn:tag> .\n").save(named_path);
+    Dataset ds(disk);
+    ds.add_graph("<urn:g>",Store::open_disk(named_path,1024*1024));
+    const auto scoped=[&](const char* text,const Rows& truth){
+        Rows rows;ds.select(parse(text),[&](const auto& r){rows.emplace_back(r.begin(),r.end());});
+        std::sort(rows.begin(),rows.end());require(rows==truth,text);
+    };
+    scoped("SELECT ?s (EXISTS { ?s <urn:q> ?local } AS ?flag) { GRAPH <urn:g> { ?s <urn:p> ?o } }",
+           {{"<urn:a>",yes},{"<urn:b>",no}});
+    scoped("SELECT ?s (EXISTS { GRAPH <urn:g> { ?s <urn:q> ?local } } AS ?flag) { ?s <urn:p> ?o }",
+           {{"<urn:a>",no},{"<urn:b>",yes}});
+    scoped("SELECT ?s ?flag { GRAPH ?g { { SELECT ?s (EXISTS { ?s <urn:q> ?local } AS ?flag) "
+           "{ ?s <urn:p> ?o } } } }",{{"<urn:a>",no},{"<urn:b>",yes}});
+    scoped("SELECT (EXISTS { GRAPH <urn:missing> {} } AS ?flag) {}",{{no}});
+    for(const auto text:{"SELECT (EXISTS {} AS ?f) (COUNT(*) AS ?n) {}",
+                         "SELECT (EXISTS {} AS ?f) WHERE { ?s <urn:p> ?o } GROUP BY ?s",
+                         "SELECT (COUNT(EXISTS {}) AS ?n) {}",
+                         "SELECT (SUM(IF(EXISTS {},1,0)) AS ?n) {}",
+                         "SELECT (EXISTS {} AS ?f) {} HAVING(true)",
+                         "SELECT ?s { ?s <urn:p> ?o } ORDER BY(EXISTS {})",
+                         "SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS {})",
+                         "SELECT (EXISTS {} AS ?s) { ?s <urn:p> ?o }"})
+        require_error([&]{parse(text);},"aggregate/modifier EXISTS or conflicting projection alias remains rejected");
+    std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
+    try{disk.select_parallel(q,[&](const auto&){++emitted;stop.request_stop();},1,stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled && emitted==1,"SELECT EXISTS cooperative cancellation");
+    const auto small=Store::open_disk(path,64*1024);
+    const std::string body="?a <urn:p> ?b . ?b <urn:p> ?c . ?c <urn:p> ?d . ?d <urn:p> ?e . ?e <urn:p> ?g . ?g <urn:p> ?h";
+    const auto deep=parse("SELECT (EXISTS { "+body+" } AS ?flag) {}");
+    const auto subdeep=parse("SELECT ?flag { { SELECT (EXISTS { "+body+" } AS ?flag) {} } }");
+    require_error([&]{run(small,deep);},"SELECT EXISTS reserves inner cursors at root");
+    require_error([&]{run(small,subdeep);},"nested SELECT EXISTS reserves inner cursors in enclosing budget");
+    const auto damaged_path=temp.path/"select-exists-corrupt.tb";
+    build("<urn:a> <urn:q> \"unique-corrupt-select-existence-marker\" .").save(damaged_path);
+    auto raw=read(damaged_path);const auto marker="unique-corrupt-select-existence-marker";auto at=raw.find(marker);
+    require(at!=std::string::npos && raw.find(marker,at+1)==std::string::npos,"unique SELECT EXISTS CRC marker");
+    raw[at]^=1;write(damaged_path,raw);const auto damaged=Store::open_disk(damaged_path,1024*1024);
+    require_error([&]{run(damaged,parse("SELECT (EXISTS { <urn:a> <urn:q> ?v } AS ?f) {}"));},
+                  "SELECT EXISTS rejects touched corrupt dictionary record");
+    require(run(damaged,parse("SELECT (true || EXISTS { <urn:a> <urn:q> ?v } AS ?f) {}"))==Rows{{yes}},
+            "SELECT EXISTS short circuit does not access untouched corruption");
+    std::cout << "Non-aggregate SELECT EXISTS projections preserve typed bags, scopes, modifiers, workspace, cancellation and CRC\n";
 }
 
 void construct_queries() {
@@ -10180,6 +10269,7 @@ int main(int argc, char** argv) {
         bind_and_membership();
         exists_filters();
         bind_exists_expressions();
+        select_exists_expressions();
         construct_queries();
         describe_queries();
         numeric_expressions();
