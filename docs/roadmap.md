@@ -169,8 +169,10 @@ can be restricted to allowed ranges and checked for duplicates per property.
 codes, labels and IRIs without turning a matcher error into acceptance.
 [Closed node shapes](shacl.md#closed-node-shapes) report undeclared outgoing
 properties and can reject guarded writes without imposing a default schema.
-[Numeric ranges](shacl.md#numeric-ranges) check inclusive and exclusive limits
-for counts and amounts with exact integer/decimal comparisons.
+[Numeric and calendar ranges](shacl.md#numeric-and-calendar-ranges) check
+inclusive and exclusive limits for quantities and supported `xsd:dateTime`
+values (`xsd:date` is a scoped extension), with exact integer/decimal and
+fractional-second comparisons. Mixed zoned/unzoned values are not coerced.
 [Property-pair checks](shacl.md#property-pairs) report differing or shared RDF
 values on the same focus in the same data graph.
 [Property ordering](shacl.md#property-ordering) checks each pair and
@@ -184,6 +186,17 @@ rules to distinct terminal RDF values within the selected graph.
 [Versioned read-only reports](shacl.md#verify-a-specific-catalog-version)
 tie data and rules to the same committed catalog without opening unrelated
 graph payloads. This does not enable general SHACL or inference.
+
+### Current source progress (unpublished candidate)
+
+At source `c7c7573`, bounded staged writes with explicit Python/Node/Java
+plans, scoped verified loopback HTTPS, local authenticated rank, graceful
+SIGTERM stop and bounded audit rollover are implemented in documented
+profiles. See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
+The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)
+has exact read/write results but does not establish a reproducible mixed-load
+speedup. The next gate remains exact installed artifacts and a representative
+sanitized application pilot with agreed resource and recovery targets.
 
 ### Product gaps to deliver in order
 

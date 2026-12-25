@@ -4,6 +4,12 @@
 
 ## 0.14.0
 
+**Unpublished source candidate.** The latest published distribution at this
+assessment is [v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
+The entries below describe matching source builds through `c7c7573`, not
+downloadable v0.14.0 assets or production acceptance. Publication is a separate
+gate after exact-revision installation, upgrade and artifact verification.
+
 ### Storage, integrity and recovery
 
 - Bounded exact verification now covers eligible managed checkpoint snapshots,
@@ -47,7 +53,19 @@
 - The managed SHACL 1.0 subset adds explicit messages, severities,
   deactivation, bounded direct class targets and nested property shapes.
   Validation and guarded rollback remain scoped, not complete SHACL,
-  RDFS or OWL coverage.
+  RDFS or OWL coverage. Calendar constraints now check exact supported
+  `xsd:dateTime` values and all four bounds, with a documented `xsd:date`
+  extension and the existing comparison/byte-budget limits. Mixed zoned and
+  unzoned values are not coerced.
+- Narrow indexed disk [named GRAPH OPTIONAL](docs/benchmarks/p3-named-optional-seed.md)
+  and [canonical integer-window](docs/benchmarks/p3-business-constant-range-candidate.md)
+  optimizations preserve original bags, fallback and touched-term validation.
+  The later [synthetic concurrent workload](docs/benchmarks/p3-business-mixed-constant-range.md)
+  verified 4,800 reads and 480 fenced transactions, including the adverse
+  first candidate arm; no reproducible mixed-workload speedup was found.
+- Bounded personalized PageRank reads one pinned graph over explicit predicates;
+  capped results never return partial scores. The local HTTP route is opt-in
+  and requires a broad read or operator credential.
 
 ### Integration and deployment
 
@@ -59,7 +77,20 @@
   also expose the estimated EXPLAIN plan (no query execution), matching Java.
   The Node.js/TypeScript SDK remains
   source-only; it is not part of the binary downloads or an npm publication.
-- Download the native **Linux x86-64** CLI archive, optional separate
+- Opt-in [staged SPARQL Update sessions](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
+  stage bounded volatile fragments for one explicit fenced native recorded
+  commit. Python, Node.js and Java expose immutable plans and explicit actions;
+  no read-your-writes, automatic commit, retry or durable staged session.
+- Explicit verified numeric-loopback HTTPS is available on individually qualified
+  local HTTP/SDK paths; not an expansion to remote serving. The Python,
+  Node.js and Java clients expose bounded [personalized rank](docs/http.md#optional-authenticated-personalized-rank)
+  over the qualified authenticated local HTTP route.
+- After readiness, [POSIX SIGTERM](docs/http.md#graceful-service-stop-posix)
+  closes the listener and drains admitted work; it does not promise a hard
+  stop deadline or rollback of an unacknowledged write. Opt-in
+  [bounded audit rollover](docs/http.md#optional-bounded-rollover) preserves
+  closed owner-only segments and fails closed at capacity or I/O errors.
+- Planned distribution: the native **Linux x86-64** CLI archive, optional separate
   Linux resident-preview archive (off by default), Python wheel, Java
   JAR/POM and `SHA256SUMS`. The native build targets an Ubuntu 24.04-compatible
   runtime. Separate macOS arm64 package qualification is now available through
@@ -72,12 +103,16 @@
   are not a general post-cutover downgrade guarantee. HTTP API major v1
   and single-node, trusted-loopback deployment boundaries remain.
 
-中文：新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
+中文：**v0.14.0 尚未发布，以下为当前源码候选内容；已发布版仍为 v0.13.0。** 新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
 图三元组数；拒绝损坏的目录标识并修复内存预算错误分类；Python、Node.js 与 Java
 均支持可靠绑定图追加，Node.js 新增固定凭证图导出和 CONSTRUCT/DESCRIBE 图查询，
 Python 与 Node.js 新增 EXPLAIN 估算计划。优化部分磁盘及驻留内存查询，扩展
-写入预览及 SHACL 1.0 子集。
-实测增益仅适用于指定工作负载。发布 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
+写入预览及 SHACL 1.0 子集，支持日期时间范围（`xsd:date` 为限定扩展）。Python、Node.js 与
+Java 新增显式暂存事务计划，不支持暂存查询或自动重试；本机认证 HTTP 支持有界个性化
+PageRank，超限不返回部分分数。新增经单独验证的本机 HTTPS 路径、POSIX SIGTERM 有序
+关闭及可选有界审计分段。4,800 次合成混合读取和 480 笔固定版本事务全部通过精确校验，
+但未发现可复现的混合负载提速，保留不利实验结果。实测增益仅适用于指定工作负载。
+计划提供 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
 Python wheel、Java JAR/POM 以及 SHA256 校验文件；另提供可选 macOS arm64 独立打包
 验证工具（不由 Linux 工作流自动发布），不提供 Windows 二进制。
 升级前保留经核验的原始备份，不保证新版本写入后的就地降级；仍面向单机可信本机部署。

@@ -88,6 +88,14 @@ or start with the [no-compiler supply-chain walkthrough](examples/supply-chain/R
 | Knowledge quality & retrieval | Scoped SHACL checks with guarded rollback; persisted lexical/vector/hybrid retrieval and source/version evidence |
 | Interfaces | C++20 library, CLI, trusted-loopback SPARQL HTTP workbench, Python and Java SDKs; Node.js/TypeScript source SDK preview |
 
+Current source candidate (not part of the published v0.13.0 packages):
+[explicit staged writes](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
+with no read-your-writes, [bounded personalized rank](docs/http.md#optional-authenticated-personalized-rank)
+on authenticated local HTTP with Python, Node.js and Java, and
+[calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges).
+Verified local TLS paths, graceful stop and bounded audit rollover are
+opt-in or scoped operational features; they do not add remote tenancy.
+
 See [capability evidence](docs/capability-evidence.md) for the verified
 surface, limits and tested revisions, and [the changelog](CHANGELOG.md)
 for release-by-release changes.
@@ -112,6 +120,9 @@ The latter two compare TripleBit paths or revisions, not competing engines.
 The earlier same-host comparison found faster selected warm HTTP queries
 in Oxigraph and weaker TripleBit sustained writes/checkpoint tails.
 The latest native join gain was not uniform end-to-end HTTP acceleration.
+The later [synthetic mixed workload](docs/benchmarks/p3-business-mixed-constant-range.md)
+verified 4,800 reads and 480 fenced transactions exactly, but found no
+reproducible concurrent speedup; adverse arms are retained.
 [Full benchmarks, datasets and reproduction instructions](docs/benchmarks.md).
 
 ## Documentation
@@ -127,7 +138,9 @@ The latest native join gain was not uniform end-to-end HTTP acceleration.
 ## Project status
 
 The [release page](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
-shows the latest published distribution; source development may be newer.
+shows the latest published distribution (v0.13.0 at this assessment).
+The v0.14.0 development tree is an unpublished source candidate, not a
+verified downloadable release.
 The pinned v0.13.0 walkthrough remains a verified historical example.
 For a stable, reproducible deployment, pin the release tag and
 validate its artifacts, not just the wheel filename. Current experimental

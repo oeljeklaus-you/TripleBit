@@ -48,6 +48,37 @@ the public command inventory where relevant, and this index.
 | P3 · Java ranked evidence | The source SDK reads keyword, vector and hybrid evidence from the existing opt-in numeric-loopback API without credentials, proxy or redirects. A packaged-client fixture checks exact and filtered ranking, missing modality witnesses, Unicode provenance, and stale/refreshed indexes. | No remote endpoint, server-default change or permission expansion. | [Java examples](../sdk/java/README.md#read-ranked-evidence), [installed SDK fixture](../tests/java_sdk.py). |
 | P5 · Commercial delivery | C0/C1/C2 work is planned, not commercial traction. | License/provenance decision, paid adoption, enterprise auth/tenancy/HA, SLA and support capability not claimed. | [Roadmap](roadmap.md#delivery-order-and-historical-continuity). Log evidence of demand, repeatable upgrade/recovery and paid support before promising availability. |
 
+## Later source evidence (unpublished v0.14.0 candidate)
+
+The baseline table above retains its historical meaning. At source
+[`c7c7573`](https://github.com/oeljeklaus-you/TripleBit/tree/c7c7573de3e527b91fe2a1d9327c63d57c972778),
+the following additions are qualified only within their linked test scopes;
+they are not part of the latest published v0.13.0 packages.
+
+- P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
+  and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)
+  preserve exact results and fallback. The [later mixed experiment](benchmarks/p3-business-mixed-constant-range.md)
+  validates 4,800 reads and 480 writes, including adverse arms; no reproducible
+  concurrent speedup or broader optimizer guarantee.
+- P3: [staged SPARQL Update](http.md#staged-sparql-update-sessions-opt-in-loopback)
+  and explicit Python/Node/Java SDK plans enable one fenced recorded commit
+  after bounded volatile staging. No read-your-writes or automatic replay.
+  Individually qualified [verified numeric-loopback TLS](http.md#optional-tls-for-the-authenticated-local-listener)
+  paths do not enable remote or tenant access.
+- P3: [graceful POSIX stop](http.md#graceful-service-stop-posix) and explicit
+  [bounded audit rollover](http.md#optional-bounded-rollover) preserve defined
+  local admission, failure and operator recovery boundaries; do not imply
+  a hard deadline, automatic audit retention or a production perimeter.
+- P4: [calendar SHACL checks](shacl.md#numeric-and-calendar-ranges) retain
+  exact supported lexical bounds and guarded rollback; [personalized rank](personalized-rank.md)
+  exposes a bounded one-graph result in the CLI and authenticated local HTTP
+  (Python/Node/Java), with no partial scores on limit results.
+
+For deployment and release readiness, use the
+[current operations checklist](operations.md#qualify-a-single-node-deployment).
+Exact packaged install/upgrade and a representative application pilot remain
+separate gates. Neither a source commit nor a docs-only update publishes a release.
+
 ## Preserve past releases
 
 - [v0.1.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.1.0)

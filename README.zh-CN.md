@@ -78,6 +78,11 @@ printf '%s\n' 'SELECT ?person WHERE {
 | 知识质量与检索 | 限定范围的 SHACL 校验与守护回滚；持久化文本/向量/混合检索及来源和版本证据 |
 | 集成接口 | C++20 库、CLI、可信本机 SPARQL HTTP 工作台、Python/Java SDK；Node.js/TypeScript 源码 SDK 预览 |
 
+当前源码候选版（尚不属于已发布的 v0.13.0 安装包）：[显式暂存写入](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
+不支持读取暂存数据；[有界个性化 PageRank](docs/http.md#optional-authenticated-personalized-rank)
+经认证本机 HTTP 提供 Python、Node.js、Java 接入；[日期时间 SHACL 约束](docs/shacl.md#numeric-and-calendar-ranges)。
+经验证的本机 TLS 路径、有序关闭和有界审计分段仍属限定运维能力，不扩展至远程租户。
+
 [能力验收及边界](docs/capability-evidence.md) · [版本变更日志](CHANGELOG.md)。
 
 **部署范围：** 当前面向单机、可信本机应用。Linux 驻留内存助手是独立的可选预览，
@@ -96,7 +101,9 @@ printf '%s\n' 'SELECT ?person WHERE {
 
 后两项比较 TripleBit 自身不同路径或版本，不是跨数据库比较。早期同机实验中，
 Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长尾仍有短板。
-最新原生 JOIN 改善也不等于端到端 HTTP 全面提速。[全部基准、数据集及复现方法](docs/benchmarks.md)。
+最新原生 JOIN 改善也不等于端到端 HTTP 全面提速。
+后续[合成混合负载](docs/benchmarks/p3-business-mixed-constant-range.md)精确核验 4,800 次读取和 480 笔固定版本事务，
+但未发现可复现的并发提速，保留不利实验结果。[全部基准、数据集及复现方法](docs/benchmarks.md)。
 
 ## 文档中心
 
@@ -110,7 +117,8 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 
 ## 项目状态
 
-[发布页](https://github.com/oeljeklaus-you/TripleBit/releases/latest)展示最新正式发布版，源码开发可能更新。
+[发布页](https://github.com/oeljeklaus-you/TripleBit/releases/latest)展示最新正式发布版（本次核验为 v0.13.0）。
+v0.14.0 仍是尚未发布的源码候选版，不是经核验可下载的发布包。
 固定 v0.13.0 的快速入门仍是经过核验的历史示例。可复现部署应固定发布标签并校验
 实际制品，不只看 wheel 的文件名。源码独有或实验能力均在对应文档中标明。
 

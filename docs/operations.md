@@ -23,8 +23,10 @@ Use this checklist before a self-managed application pilot, rather than
 treating a successful install or benchmark as production acceptance.
 The earlier single-node assessment was pinned to
 [`5bce0ed`](https://github.com/oeljeklaus-you/TripleBit/tree/5bce0ed52876e76b49e1fd055b50fdcf6043b7b2).
-This checklist records subsequent source evidence through
-[`fd1f560`](https://github.com/oeljeklaus-you/TripleBit/tree/fd1f5601a428d6aed5b1f2350ee480b843568136);
+The prior checklist incorporated source evidence through
+[`fd1f560`](https://github.com/oeljeklaus-you/TripleBit/tree/fd1f5601a428d6aed5b1f2350ee480b843568136).
+The updates below cover the unpublished v0.14.0 source candidate through
+[`c7c7573`](https://github.com/oeljeklaus-you/TripleBit/tree/c7c7573de3e527b91fe2a1d9327c63d57c972778);
 each linked report retains its own tested revision and operating envelope.
 Neither the earlier reports nor this source assessment certify an installed
 release or production deployment. See the
@@ -42,6 +44,38 @@ first; do not perform fault injection against live data.
 | Atomicity and recovery | Managed WAL, [recorded writes and fences](http.md#optional-recorded-writes-fenced-to-the-original-catalog), exact archive identity and [restore verification](#verify-the-restored-catalog-from-its-receipt). A [prior installed soak](benchmarks/p3-installed-mixed-crash-soak.md) recovered all 240 acknowledged and reconciled 3 unanswered writes across 3 deliberate process kills. Source `905bb4e` added [post-publication fsync failure tests](../tests/post_publish_fsync.py); `5bce0ed` added bounded portable active-WAL backup regression. Source `118aff5` adds [opt-in staged SPARQL Update](http.md#staged-sparql-update-sessions-opt-in-loopback) with bounded volatile fragments and one fenced native recorded commit, covered by [native-backed staged HTTP tests](../tests/staged_transactions_http.py) and [TLS commit/restart replay](../tests/http_tls.py). | Persist exact request ID/body and original pin where supported, rehearse unknown replies and explicit receipt reconciliation without blindly resending non-idempotent writes. For staged writes, verify manifest hash, expiry, owner/token boundaries, restart and exact replay; unsubmitted staging is discardable but attempted native submission is not evidence of rollback. Take verified backups under normal writes, restore independently, verify exact content, receipts and graph roster, then restart. Measure observed data loss relative to selected backup and time to restore service against the application's recovery objectives. |
 | Resource limits | Eligible bounded execution and streaming v5 backup/restore, including a 1,000,003-triple active-WAL synthetic copy/restore qualification under a 128 MiB Linux virtual-address-space cap ([reproducer](../tests/benchmark_static_copy.py)). The later [mixed managed HTTP qualification](benchmarks/p3-managed-http-pilot-qualified.md) at service source `576cef6` verified 121 accepted fenced receipts (including the controlled post-load write), 419 exact reader cycles and a complete 1,000,244-triple final export against its independent model. This distinct successful run used explicit Linux/glibc `MALLOC_ARENA_MAX=2` and 512 MiB **per-process** address-space cap following documented [default allocator failures](benchmarks/p3-managed-http-pilot-cap-failure.md); sampled aggregate RSS was about 82 MiB during mixed load, not a hard whole-service limit. Compatibility paths may require more memory; cooperative deadlines do not interrupt blocking I/O. | Measure peak RSS independently of workspace/address-space limits, free disk and scratch growth, WAL backlog, checkpoint/backup duration and receipt capacity. Exercise budget exhaustion and failed verification; require explicit errors, no partial success or mutation on pre-publication failure. |
 | Performance | [Three-arm warm serial HTTP comparison](benchmarks/p2-reference-three-arm-905bb4e.md) at 999,999 triples: tested source `905bb4e` numeric join median 2.23–3.10× faster than Oxigraph 0.5.4 for two queries; point, multiple-property and three-hop medians were slower. All 4,200 measured results matched independent oracles across both scales. The subsequent [exact eager COUNT qualification](benchmarks/eager-metadata-counts.md), integrated by `fd1f560`, uses immutable eager index metadata for eligible simple aggregates; six eligible cases decoded zero triple rows and matched ordered analytical results. This is warm native eager COUNT, not general SPARQL, disk HTTP, or write acceleration. | Measure representative concurrent reads/writes, realistic selectivity, result sizes, warm and cold runs, failure/timeout counts and p50/p95 (p99 only with sufficient samples) under maintenance; compare against agreed application targets on the target filesystem. The three-arm HTTP comparison used tmpfs, not physical-disk throughput or an SLA. |
+
+Additional current-source qualification and operational gates:
+
+- Use the matching [staged Python, Node.js or Java plan API](http.md#staged-sparql-update-sessions-opt-in-loopback)
+  only for bounded volatile staging and one explicit recorded commit.
+  Rehearse the original ID/version/hash recovery on the actual selected
+  transport. There is no staged read-your-writes or durable session.
+- Test the opted-in [personalized rank](http.md#optional-authenticated-personalized-rank)
+  using the qualified authenticated local HTTP SDK, selected predicates,
+  exact version, cancellation and node/edge bounds. Its scoped result is
+  not general graph analytics; limits expose no scores. Verify date/time
+  business rules against the [bounded SHACL calendar profile](shacl.md#numeric-and-calendar-ranges).
+- After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
+  closes admission and drains existing work. Verify the supervisor grace
+  and explicit replay after an unanswered write. No hard stop deadline.
+  If using [bounded audit rollover](http.md#optional-bounded-rollover),
+  exercise closed-segment verification, total-cap exhaustion, failure
+  and restart with a fresh base name, preserving every prior segment.
+  No automatic deletion or cryptographic tamper-proof claim.
+- The [later fixed synthetic mixed run](benchmarks/p3-business-mixed-constant-range.md)
+  (`ce92873`, based on the recorded native and service revisions)
+  validated all 4,800 measured reads, 480 accepted fenced transactions
+  and four final 159,105-triple exports against its independent model.
+  The adverse first candidate arm had materially higher read/write tails;
+  the second pair was mixed. No reproducible concurrent speedup was found.
+  Preserve every arm; these results are not production workload or SLA evidence.
+- The public distribution remains v0.13.0 at this assessment. Before a newer
+  distribution can be recommended, qualify exact current-source clean installs
+  and upgrades on supported Linux and native macOS, verify the published
+  artifact checksums and manifest after publication, and independently verify
+  matching SDK behavior. Candidate package verification is not publication.
+  Test on a separate disposable catalog and retain original release/backup.
 
 The mixed-load and query reports above use synthetic fixtures and fixed query
 shapes. The next gate is a sanitized, representative application dataset and

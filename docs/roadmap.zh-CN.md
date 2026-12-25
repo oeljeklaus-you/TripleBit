@@ -85,9 +85,16 @@ P3 [备份前核对目录版本](operations.md#back-up-an-inspected-catalog-vers
 
 P4 [多跳邻域探索](graph-exploration.md#multi-hop-neighborhood-discovery)支持 CLI、C++、本地 HTTP、浏览器工作台及 Python／Java SDK 在同一提交版本逐层展开，保留到达每个结果的原始边，所有层共用扫描上限。
 
-P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)、[必含值](shacl.md#required-values)和[字符长度约束](shacl.md#string-lengths)也可用于上述两种校验。[语言标签约束](shacl.md#language-tags)可限定允许的语言范围，并检测同一属性下重复使用的完整语言标签。[受限的正则校验](shacl.md#string-patterns)可检查编码、标签和 IRI 格式，遇到无效规则或超限不放行。[封闭节点形状](shacl.md#closed-node-shapes)能报告未声明的出向属性，可用于只读或显式提交校验，不默认限制写入。[数值范围](shacl.md#numeric-ranges)支持金额和数量的含边界与不含边界校验，整数和十进制按精确值比较。[属性对校验](shacl.md#property-pairs)可比较同一节点的属性集合，报告不一致或相互重叠的 RDF 值。[属性顺序校验](shacl.md#property-ordering)逐对校验日期、数量等值，并在失败时保留两边的 RDF 值。[有界属性路径](shacl.md#bounded-flat-sequences)仅沿所选数据图中的两至四个出向谓词校验，重复到达同一 RDF 值只计一次。[按版本输出只读报告](shacl.md#verify-a-specific-catalog-version)只打开所选数据图和规则图，并将两者固定到同一提交；不扩展为通用 SHACL 或推理。
+P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)、[必含值](shacl.md#required-values)和[字符长度约束](shacl.md#string-lengths)也可用于上述两种校验。[语言标签约束](shacl.md#language-tags)可限定允许的语言范围，并检测同一属性下重复使用的完整语言标签。[受限的正则校验](shacl.md#string-patterns)可检查编码、标签和 IRI 格式，遇到无效规则或超限不放行。[封闭节点形状](shacl.md#closed-node-shapes)能报告未声明的出向属性，可用于只读或显式提交校验，不默认限制写入。[数值与日期时间范围](shacl.md#numeric-and-calendar-ranges)支持金额、数量及限定的 `xsd:dateTime` 含边界与不含边界校验（`xsd:date` 为限定扩展），整数、十进制和小数秒精确比较，不强行转换混合有时区与无时区日期时间。[属性对校验](shacl.md#property-pairs)可比较同一节点的属性集合，报告不一致或相互重叠的 RDF 值。[属性顺序校验](shacl.md#property-ordering)逐对校验日期、数量等值，并在失败时保留两边的 RDF 值。[有界属性路径](shacl.md#bounded-flat-sequences)仅沿所选数据图中的两至四个出向谓词校验，重复到达同一 RDF 值只计一次。[按版本输出只读报告](shacl.md#verify-a-specific-catalog-version)只打开所选数据图和规则图，并将两者固定到同一提交；不扩展为通用 SHACL 或推理。
 
 [显式字面量目标](shacl.md#explicit-node-targets)可直接检查指定文本或数值的 RDF 字面量，即使所选数据图中没有该值；不会把不同词法形式的数字合并。
+
+### 当前源码进展（尚未发布的候选版）
+
+源码 `c7c7573` 已在文档限定范围内实现 Python/Node/Java 显式暂存计划、经验证的本机 HTTPS 路径、
+认证本机个性化 PageRank、SIGTERM 有序关闭和有界审计分段。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
+[合成混合负载](benchmarks/p3-business-mixed-constant-range.md)读写结果均经精确核对，但未发现可复现的并发提速。
+下一阶段仍须核验准确版本的安装包及有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。
 
 ### 对标缺口与实施顺序
 
