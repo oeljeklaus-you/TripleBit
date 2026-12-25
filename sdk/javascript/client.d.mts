@@ -301,6 +301,8 @@ export class TripleBitAuthenticatedReader {
   getGraph(iri?: string | null, options?: {version?: string}): Promise<string>;
   /** Page only from the selected catalog version when a cursor is supplied. */
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
+  neighborhood(node: string, options?: NeighborhoodOptions): Promise<NeighborhoodResult>;
+  shortestPath(source: string, target: string, options?: ShortestPathOptions): Promise<ShortestPathResult>;
 }
 
 export interface ActiveQuery {

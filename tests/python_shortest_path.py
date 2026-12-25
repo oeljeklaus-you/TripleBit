@@ -17,7 +17,7 @@ from http_service import expect_error, serving
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "python"))
-from triplebit_http import Client, ShortestPathEdge, ShortestPathResult  # noqa: E402
+from triplebit_http import Client, ServiceError, ShortestPathEdge, ShortestPathResult  # noqa: E402
 
 
 def live(binary, root):
@@ -132,10 +132,10 @@ def mocked():
                     object="<urn:y>", neighbor="<urn:y>", direction="out")
         data = dict(status="found", version="1-2", examined_edges=1, edges=[edge])
 
-        def call(payload, status=200, api="1", media="application/json", extra=None):
+        def call(payload, status=200, api="1", media="application/json", extra=None, reader=client):
             body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
             state["reply"] = (status, api, media, body, extra or {})
-            return client.shortest_path("urn:x", "urn:y", version="1-2", predicates=["urn:p"], max_edges=3)
+            return reader.shortest_path("urn:x", "urn:y", version="1-2", predicates=["urn:p"], max_edges=3)
 
         assert call(data).edges == (ShortestPathEdge(**edge),)
         u, auth = state["seen"][-1]
@@ -174,6 +174,24 @@ def mocked():
             assert call(data).status == "found"
             expect_error(lambda: call(b"", 302, extra={"Location": sink_url + "/forward"}), 302, "redirect_refused")
             expect_error(lambda: call(b"", 307, extra={"Location": url + "/same"}), 307, "redirect_refused")
+        credential = "A" * 43
+        authenticated = Client(url, token=credential)
+        with patch.dict(os.environ, {**proxies, "NO_PROXY": "", "no_proxy": ""}):
+            assert call(data, reader=authenticated).edges == (ShortestPathEdge(**edge),)
+            assert state["seen"][-1][1] == "Bearer " + credential
+            expect_error(lambda: call(b"", 307, extra={"Location": sink_url + "/forward"}, reader=authenticated),
+                         307, "redirect_refused")
+            expect_error(lambda: call(b'{"status":"found","version":"1-2","version":"1-3","examined_edges":1,"edges":[]}',
+                                      reader=authenticated), 200, "response_format")
+            try:
+                call({"code":"forbidden", "message":"private-peer-message " + credential}, 403,
+                     reader=authenticated)
+            except ServiceError as error:
+                assert error.status == 403 and error.code == "forbidden"
+                assert credential not in str(error) and "private-peer-message" not in str(error)
+            else:
+                raise AssertionError("missing authentication refusal")
+            expect_error(lambda: call(problem, 409, reader=authenticated), 409, "stale_dataset")
         assert sink["seen"] == []
         assert not any(path == "/same" for path, _ in state["seen"])
 
@@ -188,7 +206,7 @@ def mocked():
             (lambda: client.shortest_path("urn:x", "urn:y", predicates="urn:p"), TypeError),
             (lambda: client.shortest_path(named, named), ValueError),
             (lambda: Client("http://localhost:1").shortest_path("urn:x", "urn:y"), ValueError),
-            (lambda: Client(url, token="A" * 43).shortest_path("urn:x", "urn:y"), ValueError),
+            (lambda: Client("http://localhost:1", token="A" * 43).shortest_path("urn:x", "urn:y"), ValueError),
         ):
             try:
                 action()
@@ -196,7 +214,14 @@ def mocked():
                 pass
             else:
                 raise AssertionError("accepted invalid shortest path request")
-        assert len(state["seen"]) == size
+        authenticated.endpoint = sink_url + "/v1/sparql"
+        try:
+            authenticated.shortest_path("urn:x", "urn:y")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("credential reached a different local origin")
+        assert len(state["seen"]) == size and sink["seen"] == []
     print("Python SDK shortest path validates witnesses and rejects loopback redirects without using proxies")
 
 
@@ -204,3 +229,5 @@ if __name__ == "__main__":
     with TemporaryDirectory() as temp:
         live(Path(sys.argv[1]).resolve(), Path(temp))
     mocked()
+    from authenticated_paths_sdk import check_authenticated_paths
+    check_authenticated_paths(Path(sys.argv[1]).resolve())

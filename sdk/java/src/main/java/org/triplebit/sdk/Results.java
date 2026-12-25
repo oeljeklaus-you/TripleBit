@@ -805,9 +805,39 @@ final class Results {
         return term;
     }
 
+    static ServiceException shortestPathError(int status, byte[] body) {
+        try {
+            var error = ERROR_JSON.readTree(body);
+            if (error == null || !error.isObject() || !error.path("code").isTextual() ||
+                    !error.path("message").isTextual() || error.has("write_outcome")) {
+                return new ServiceException(status, "response_format", "Invalid shortest path problem response");
+            }
+            String code = error.path("code").textValue();
+            boolean known = switch (status) {
+                case 400 -> Set.of("exploration_parameters", "query_id").contains(code);
+                case 401 -> "unauthenticated".equals(code);
+                case 403 -> Set.of("forbidden", "host", "origin").contains(code);
+                case 404 -> Set.of("not_found", "graph_not_found").contains(code);
+                case 409 -> "stale_dataset".equals(code);
+                case 413 -> "result_too_large".equals(code);
+                case 422 -> "memory_budget".equals(code);
+                case 500 -> "engine_error".equals(code);
+                case 503 -> Set.of("busy", "audit_unavailable").contains(code);
+                case 504 -> "timeout".equals(code);
+                default -> false;
+            };
+            if (known) return new ServiceException(status, code, "Shortest path failed: " + code);
+            return new ServiceException(status, "http_error", "HTTP " + status);
+        } catch (IOException invalid) {
+            return new ServiceException(status, "response_format", "Invalid shortest path problem response");
+        }
+    }
+
     static ShortestPathResult shortestPath(byte[] body, String start, String end, NeighborhoodOptions options)
             throws ServiceException {
-        var result = json(body, "shortest path");
+        JsonNode result;
+        try { result = ERROR_JSON.readTree(body); }
+        catch (IOException malformed) { throw invalid("Invalid shortest path JSON"); }
         if (result == null || !result.isObject()) throw invalid("Expected a shortest path object");
         String version = result.path("version").textValue();
         var count = result.path("examined_edges");

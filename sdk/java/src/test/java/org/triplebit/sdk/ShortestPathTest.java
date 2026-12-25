@@ -40,7 +40,7 @@ class ShortestPathTest {
         String cycle = EDGE.replace("\"<urn:a>\"", "\"<urn:b>\"")
                 .replace("\"object\":\"<urn:b>\"", "\"object\":\"<urn:a>\"")
                 .replace("\"neighbor\":\"<urn:b>\"", "\"neighbor\":\"<urn:a>\"");
-        for (var bad : List.of("", "[]", FOUND + " []", FOUND.replace("1-2", "4-5"),
+        for (var bad : List.of("", "[]", FOUND + " []", FOUND.replace("\"version\":\"1-2\"", "\"version\":\"1-2\",\"version\":\"4-5\""), FOUND.replace("1-2", "4-5"),
                 FOUND.replace("\"graph\":null", "\"graph\":\"<urn:other>\""),
                 FOUND.replace("\"graph\":null,", ""),
                 FOUND.replace("urn:p", "urn:q"), FOUND.replace("urn:b", "urn:c"),
@@ -58,16 +58,20 @@ class ShortestPathTest {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         AtomicInteger requests = new AtomicInteger(), sink = new AtomicInteger(), proxyCalls = new AtomicInteger();
+        AtomicInteger authenticatedRequests = new AtomicInteger();
+        String token = "a".repeat(43);
         server.createContext("/sink", exchange -> {
             try (exchange) { sink.incrementAndGet(); exchange.sendResponseHeaders(204, -1); }
         });
         server.createContext("/v1/shortest-path", exchange -> {
             try (exchange) {
                 requests.incrementAndGet();
-                if (!exchange.getRequestMethod().equals("GET") || exchange.getRequestHeaders().getFirst("Authorization") != null) {
+                String bearer = exchange.getRequestHeaders().getFirst("Authorization");
+                if (!exchange.getRequestMethod().equals("GET") || (bearer != null && !bearer.equals("Bearer " + token))) {
                     exchange.sendResponseHeaders(403, -1);
                     return;
                 }
+                if (bearer != null) authenticatedRequests.incrementAndGet();
                 var query = exchange.getRequestURI().getQuery();
                 var headers = exchange.getResponseHeaders();
                 headers.set("Content-Type", "application/json");
@@ -79,6 +83,10 @@ class ShortestPathTest {
                     boolean error = query.contains("<urn:big-error>");
                     exchange.sendResponseHeaders(error ? 409 : 200, 0);
                     for (int i = 0; i < (error ? 2 : 129); i++) exchange.getResponseBody().write(new byte[8192]);
+                } else if (query.contains("<urn:denied>")) {
+                    byte[] bytes = ("{\"code\":\"forbidden\",\"message\":\"private-peer-message " + token + "\"}").getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(403, bytes.length);
+                    exchange.getResponseBody().write(bytes);
                 } else {
                     boolean wrongStatus = query.contains("<urn:wrong-status>");
                     String response = query.contains("<urn:a>") ? FOUND :
@@ -102,8 +110,7 @@ class ShortestPathTest {
                 @Override public void connectFailed(URI uri, SocketAddress address, IOException failure) {}
             });
             var client = new TripleBitClient(base, Duration.ofSeconds(5));
-            assertThrows(IllegalArgumentException.class,
-                    () -> TripleBitClient.withToken(base, "a".repeat(43)).shortestPath("urn:a", "urn:b"));
+            var authenticated = TripleBitClient.withToken(base, token);
             assertThrows(IllegalArgumentException.class,
                     () -> new TripleBitClient(URI.create("http://localhost:" + base.getPort())).shortestPath("urn:a", "urn:b"));
             assertThrows(IllegalArgumentException.class, () -> client.shortestPath("_:old", "urn:b"));
@@ -126,6 +133,19 @@ class ShortestPathTest {
                         assertThrows(ServiceException.class, () -> client.shortestPath("urn:x", target)).code());
             }
             assertEquals(7, requests.get(), "each actual call attempts one request");
+            assertEquals(ShortestPathResult.Status.FOUND, authenticated.shortestPath("urn:a", "urn:b").status());
+            assertEquals("redirect_refused", assertThrows(ServiceException.class,
+                    () -> authenticated.shortestPath("urn:x", "urn:redirect")).code());
+            assertEquals("stale_dataset", assertThrows(ServiceException.class,
+                    () -> authenticated.shortestPath("urn:x", "urn:stale")).code());
+            var denied = assertThrows(ServiceException.class,
+                    () -> authenticated.shortestPath("urn:x", "urn:denied"));
+            assertEquals(403, denied.status());
+            assertEquals("forbidden", denied.code());
+            assertFalse(denied.getMessage().contains(token));
+            assertFalse(denied.getMessage().contains("private-peer-message"));
+            assertEquals(4, authenticatedRequests.get());
+            assertEquals(11, requests.get());
             assertEquals(0, sink.get());
             assertEquals(0, proxyCalls.get());
             System.out.println("Java SDK shortest path validates bounds and refuses local redirects and proxies");

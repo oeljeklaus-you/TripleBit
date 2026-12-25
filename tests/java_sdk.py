@@ -957,6 +957,9 @@ def run(binary):
         verify_receipt_recovery_point(binary, work)
         generated_graph_writes(binary, work, package_classpath, sdk)
         query_control(binary, work, package_classpath, sdk)
+        from authenticated_paths_sdk import check_authenticated_paths
+        check_authenticated_paths(binary, java_command=["java", "-cp", package_classpath,
+            str(sdk / "src/test/fixtures/InstalledAuthenticatedPaths.java")])
         from operator_verification_sdk import exercise
         exercise(binary, lambda url, pin, stale, iri, state, auth: subprocess.run(
             ["java", "-cp", package_classpath, str(sdk / "src/test/fixtures/InstalledVerification.java"),

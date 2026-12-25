@@ -137,6 +137,15 @@ const authenticatedPage: GraphCatalogPage = await authenticated.listGraphs({limi
 const pinnedAuthenticatedGraph: string = await authenticated.getGraph(null,{version:authenticatedPage.version});
 if (authenticatedPage.nextCursor !== null) await authenticated.listGraphs({cursor:authenticatedPage.nextCursor});
 void pinnedAuthenticatedGraph;
+const authenticatedPath: ShortestPathResult = await authenticated.shortestPath('urn:a','urn:b',
+  {graph:'urn:local',version:authenticatedPage.version});
+const authenticatedNeighbors: NeighborhoodResult = await authenticated.neighborhood('urn:a',{allGraphs:true});
+void authenticatedPath; void authenticatedNeighbors;
+// @ts-expect-error Explicit graph scope is exclusive with all graph scope.
+await authenticated.shortestPath('urn:a','urn:b',{graph:'urn:g',allGraphs:true});
+// @ts-expect-error Caller cannot choose a raw route or add per-call credential.
+await authenticated.neighborhood('urn:a',{token:'secret'});
+
 // @ts-expect-error Graph version tokens are strings.
 await authenticated.getGraph(null,{version:1});
 // @ts-expect-error Numeric offsets must carry a version.

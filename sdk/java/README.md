@@ -243,9 +243,12 @@ the reported search. Reuse `options.withVersion(path.version())` for blank-node
 labels. A stale version gives `ServiceException(409, "stale_dataset", …)`
 without silently reading a newer snapshot.
 
-This source feature uses unauthenticated `http://127.0.0.1` with an explicit
-port, bypasses JVM proxies and follows no redirects. It does not alter other
-SDK operations or the service's read/authentication policy.
+This source feature uses numeric `http://127.0.0.1` with an explicit port,
+bypasses JVM proxies and follows no redirects. For a version 1 or 2
+protected service, pass a broad read credential with `TripleBitClient.withToken`.
+The server denies graph-bound credentials at this route. Typed authenticated
+failure responses omit the peer's error text; version and witness checks
+are unchanged.
 
 ## Multi-hop neighborhood discovery
 

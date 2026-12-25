@@ -299,7 +299,8 @@ this endpoint.
 
 ## Find an unweighted shortest path
 
-Use `TripleBitReader.shortestPath(source, target, options)` with the
+Use `TripleBitReader.shortestPath(source, target, options)` (or the broad
+`TripleBitAuthenticatedReader` equivalent) with the
 managed service's [shortest-path endpoint](../../docs/http.md#managed-graph-exploration).
 It shares the neighborhood graph, direction, predicate, hop and work limits.
 
@@ -399,8 +400,8 @@ const graph = await reader.graph('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }');
 const plan = await reader.explain('SELECT * WHERE { ?s ?p ?o }');
 ```
 
-Only the fixed numeric-loopback SPARQL, EXPLAIN, graph catalog and
-Graph Store read endpoints receive the bearer. Each call uses a bounded direct HTTP request with no proxy,
+Only the fixed numeric-loopback SPARQL, EXPLAIN, graph catalog,
+Graph Store read and traversal endpoints receive the bearer. Each call uses a bounded direct HTTP request with no proxy,
 redirect or automatic retry. SELECT/ASK use strict JSON framing and
 reject duplicate JSON fields; graph and plan results are UTF-8 text.
 Queries are bounded to 64 KiB and responses to 1 MiB; EXPLAIN input
@@ -423,6 +424,23 @@ document) and verifies the response's dataset-version header when pinned.
 A changed catalog returns `stale_dataset` (409); a missing graph returns
 `graph_not_found` (404). It never retries without the supplied version.
 Each successful document or catalog response is bounded to 1 MiB.
+
+The authenticated reader also supports `neighborhood(node, options)` and
+`shortestPath(source, target, options)` with the same bounded, versioned
+witness contract as the anonymous reader. Both use fixed GET routes and
+strict JSON validation. For example:
+
+```js
+const route = await reader.shortestPath('urn:start', 'urn:target', {
+  graph: 'urn:orders', predicates: ['urn:links'], maxHops: 4, maxEdges: 200
+});
+const nearby = await reader.neighborhood('urn:start', {
+  graph: 'urn:orders', version: route.version
+});
+```
+
+No stale-version retry or wider graph selection occurs. Graph-bound
+credentials still cannot access these broad read endpoints.
 
 The explicit dataset and query ID options have the same semantics as on
 `TripleBitReader`. They do not grant graph-level authorization, but a

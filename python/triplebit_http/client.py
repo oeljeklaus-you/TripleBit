@@ -787,13 +787,16 @@ class Client:
                       max_hops: int = 8, max_edges: int = 200, version: str | None = None) -> ShortestPathResult:
         """Read original witnesses over numeric loopback without proxy or redirects.
 
+        A broad read credential may be used on the original local service.
         Keep the returned version to reuse blank RDF terms. A stale version
         raises ServiceError(409, "stale_dataset", ...), without retrying.
         """
         origin = self.endpoint.removesuffix("/v1/sparql")
         local = _AUTH_ORIGIN.fullmatch(origin)
-        if self._token is not None or not local or int(local[2]) > 65535:
-            raise ValueError("shortest path requires an unauthenticated http://127.0.0.1 API with an explicit port")
+        if not local or int(local[2]) > 65535:
+            raise ValueError("shortest path requires http://127.0.0.1 with an explicit port")
+        if self._auth_origin is not None and local[1] != self._auth_origin:
+            raise ValueError("authenticated shortest path must stay on the original local API")
         if type(all_graphs) is not bool or (all_graphs and graph is not None):
             raise ValueError("pass one named graph or all_graphs=True, not both")
         if version is not None and (not isinstance(version, str) or not VERSION_TOKEN.fullmatch(version)):
@@ -835,10 +838,18 @@ class Client:
         request = Request(url, headers={"Accept": "application/json"}, method="GET")
         try:
             media, content = self._request(request, maximum=1024 * 1024,
-                                           response_kind="shortest path", local_read=True)
+                                           response_kind="shortest path", local_read=True,
+                                           strict_document=True, expected_status=200)
             if media != "application/json":
                 raise ValueError("expected application/json")
-            return decode_shortest_path(json.loads(content), source=start, target=end, version=version,
+            def unique_fields(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("duplicate shortest path field")
+                    result[key] = value
+                return result
+            return decode_shortest_path(json.loads(content, object_pairs_hook=unique_fields), source=start, target=end, version=version,
                                         graph=name, all_graphs=all_graphs, predicates=frozenset(selected),
                                         direction=direction, max_hops=max_hops, max_edges=max_edges)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
@@ -1354,14 +1365,14 @@ class Client:
                  local_receipt=False, expected_status=None, strict_document=False, readiness_probe=False,
                  graph_version=None):
         send = urlopen
-        if local_read:
-            send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
-        elif self._auth_opener is not None:
+        if self._auth_opener is not None:
             # Recheck at send time: the existing endpoint attribute is mutable.
             if not request.full_url.startswith(self._auth_origin + "/v1/"):
                 raise ValueError("authenticated requests must stay on their original local API")
             request.add_unredirected_header("Authorization", "Bearer " + self._token)
             send = self._auth_opener.open
+        elif local_read:
+            send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
         elif local_receipt:
             send = build_opener(ProxyHandler({}), _RejectRedirects("write receipt requests")).open
         elif readiness_probe:
@@ -1400,8 +1411,27 @@ class Client:
                         except (ValueError, KeyError, TypeError, RecursionError):
                             raise ServiceError(exc.code, "response_format", "invalid local API error") from None
                         if self._token is not None:
-                            code = code.replace(self._token, "[redacted]")
-                            message = message.replace(self._token, "[redacted]")
+                            if local_read and response_kind == "shortest path":
+                                if "write_outcome" in error:
+                                    raise ServiceError(exc.code, "response_format", "invalid shortest path problem") from None
+                                known = {
+                                    400: {"exploration_parameters", "query_id"},
+                                    401: {"unauthenticated"},
+                                    403: {"forbidden", "host", "origin"},
+                                    404: {"not_found", "graph_not_found"},
+                                    409: {"stale_dataset"},
+                                    413: {"result_too_large"},
+                                    422: {"memory_budget"},
+                                    500: {"engine_error"},
+                                    503: {"busy", "audit_unavailable"},
+                                    504: {"timeout"},
+                                }
+                                if code not in known.get(exc.code, ()):
+                                    raise ServiceError(exc.code, "http_error", f"HTTP {exc.code}") from None
+                                message = f"Shortest path failed: {code}"
+                            else:
+                                code = code.replace(self._token, "[redacted]")
+                                message = message.replace(self._token, "[redacted]")
                         outcome = ("not_committed" if local_receipt and response_kind == "recorded write"
                                    and (exc.code, code) in ((409, "conflict"), (409, "stale_write_catalog"),
                                                            (409, "fenced_receipts_required"), (507, "storage_reserve"),

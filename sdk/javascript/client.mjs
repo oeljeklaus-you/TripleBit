@@ -1264,6 +1264,27 @@ export class TripleBitAuthenticatedReader {
     }
   }
 
+  async neighborhood(node, options = {}) {
+    if (arguments.length > 2) throw new TypeError('Expected a node and traversal options');
+    const scope = explorationParameters({node}, options, 'Neighborhood');
+    return decodeNeighborhood(await this.#explore('/v1/neighborhood', scope, 'Neighborhood'), scope);
+  }
+
+  async shortestPath(source, target, options = {}) {
+    if (arguments.length > 3) throw new TypeError('Expected two nodes and traversal options');
+    const scope = explorationParameters({source, target}, options, 'Shortest path');
+    return decodeShortestPath(await this.#explore('/v1/shortest-path', scope, 'Shortest path'), scope);
+  }
+
+  async #explore(path, scope, name) {
+    const text = await requestFixedReadDocument(this.#address, this.#token, {
+      path: path + '?' + scope.query, method: 'GET', mediaType: JSON_MEDIA,
+      name, problems: AUTH_TRAVERSAL_PROBLEMS, nonempty: true,
+    });
+    try { return parseDistinctJson(text); }
+    catch { throw new TripleBitReadError('response_format', 'Invalid ' + name.toLowerCase() + ' JSON', 200); }
+  }
+
   #decode(decode, result) {
     try { return decode(result); }
     catch { throw new TripleBitReadError('response_format', 'Invalid SPARQL Results JSON', 200); }
@@ -1572,6 +1593,9 @@ const AUTH_GRAPH_DOWNLOAD_PROBLEMS = new Map([
 
 const AUTH_GRAPH_CATALOG_PROBLEMS = new Map(AUTH_GRAPH_DOWNLOAD_PROBLEMS);
 AUTH_GRAPH_CATALOG_PROBLEMS.set(400, new Set(['graph_catalog_parameters', 'request_target']));
+
+const AUTH_TRAVERSAL_PROBLEMS = new Map(AUTH_GRAPH_DOWNLOAD_PROBLEMS);
+AUTH_TRAVERSAL_PROBLEMS.set(400, new Set(['exploration_parameters', 'query_id']));
 
 function requestExplain(address, token, sparql) {
   if (typeof sparql !== 'string' || !sparql.isWellFormed()) throw new TypeError('Expected valid UTF-8 SPARQL query');

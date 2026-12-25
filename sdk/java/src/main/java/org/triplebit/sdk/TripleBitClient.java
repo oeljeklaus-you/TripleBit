@@ -1035,9 +1035,9 @@ public final class TripleBitClient {
      */
     public ShortestPathResult shortestPath(String source, String target, NeighborhoodOptions options)
             throws IOException, InterruptedException {
-        if (token != null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
                 || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
-            throw new IllegalArgumentException("Shortest path requires unauthenticated http://127.0.0.1 with an explicit port");
+            throw new IllegalArgumentException("Shortest path requires http://127.0.0.1 with an explicit port");
         }
         Objects.requireNonNull(options, "options");
         String start = NeighborhoodOptions.root(source, options.version());
@@ -1050,7 +1050,7 @@ public final class TripleBitClient {
         var req = request("shortest-path?" + params).header("Accept", "application/json").GET().build();
         byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Shortest path response",
                 info.statusCode() == 200 ? 1024 * 1024 : 8192), "application/json", localReadTransport(), true);
-        return Results.shortestPath(body, start, end, options);
+        return decode(body, value -> Results.shortestPath(value, start, end, options));
     }
 
     /** Read ranked evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
@@ -1099,7 +1099,7 @@ public final class TripleBitClient {
     private static boolean isApiPath(String path) {
         if (path == null) return false;
         return switch (path) {
-            case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
+            case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood", "/v1/shortest-path",
                     "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/update-preview", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/receipt-segment-status", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership", "/v1/maintenance/equivalent-class-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
@@ -1149,6 +1149,9 @@ public final class TripleBitClient {
             if (strictLocalRead && response.statusCode() >= 300) {
                 if (request.headers().firstValue("X-TripleBit-Query-ID").isPresent()) {
                     throw identifiedQueryError(response);
+                }
+                if (token != null && "/v1/shortest-path".equals(request.uri().getRawPath())) {
+                    throw authenticatedPathError(response);
                 }
                 throw localReadError(response);
             }
@@ -1214,6 +1217,18 @@ public final class TripleBitClient {
             return new ServiceException(status, "http_error", "HTTP " + status);
         }
         return Results.identifiedQueryError(status, response.body());
+    }
+
+    private static ServiceException authenticatedPathError(HttpResponse<byte[]> response) {
+        int status = response.statusCode();
+        if (status < 400) return new ServiceException(status, "redirect_refused", "Local path reads cannot follow redirects");
+        var headers = response.headers();
+        if (!headers.allValues("X-TripleBit-API-Version").equals(List.of("1")) ||
+                headers.allValues("Content-Type").size() != 1 ||
+                !"application/json".equalsIgnoreCase(headers.firstValue("Content-Type").orElse("").split(";", 2)[0].trim())) {
+            return new ServiceException(status, "response_format", "Invalid shortest path problem response");
+        }
+        return Results.shortestPathError(status, response.body());
     }
 
     private static ServiceException localReadError(HttpResponse<byte[]> response) {

@@ -101,8 +101,9 @@ and direction because no edge is taken. [Managed HTTP exploration and the local 
 ### Read a shortest path from Python
 
 The source Python SDK's `Client.shortest_path` reads the existing managed
-endpoint through unauthenticated numeric loopback only. It does not use
-proxies or follow redirects.
+endpoint through numeric loopback only, with an optional broad version 1
+or 2 read credential. It does not use proxies or follow redirects.
+Graph-bound credentials remain restricted by the service.
 
 ```python
 from triplebit_http import Client
