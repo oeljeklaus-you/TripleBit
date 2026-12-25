@@ -948,6 +948,33 @@ struct Snapshot {
         }
     }
 
+    // Check the physical dictionary encoding without allocating the visible
+    // label. Local labels beginning with the reserved escape are stored as
+    // escape + l + label; nonlocal global labels as escape + g + label.
+    // A global label in this graph's own origin must use local encoding,
+    // otherwise two physical IDs can map to the same visible blank.
+    static void verify_physical_blank(const DatasetBlanks& blanks, std::string_view term) {
+        if (blanks.escape.empty() || !term.starts_with("_:")) return;
+        auto label = term.substr(2);
+        if (!label.starts_with(blanks.escape)) return;
+        label.remove_prefix(blanks.escape.size());
+        if (label.starts_with('g')) {
+            const auto global = label.substr(1);
+            if (!global.empty() && !global.starts_with(blanks.origin)) return;
+        } else if (label.starts_with('l') && label.substr(1).starts_with(blanks.escape)) {
+            return;
+        }
+        throw std::runtime_error("invalid encoded dataset blank node");
+    }
+
+    static void verify_dataset_blanks(const Graph& graph, const DatasetBlanks& blanks, std::stop_token stop) {
+        if (blanks.escape.empty()) return;
+        for (const auto& term : graph.dictionary_) {
+            check_read_stop(stop);
+            verify_physical_blank(blanks, term);
+        }
+    }
+
     static std::optional<Graph> dataset_physical_copy(const Graph& source, DatasetBlanks& blanks) {
         if (!source.visible_blanks_) return {};
         auto graph = source;
@@ -973,7 +1000,8 @@ struct Snapshot {
                         std::stop_token stop = {});
     static Graph verified(const std::filesystem::path& path, bool standalone);
     static void verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop = {});
-    static std::optional<std::uint64_t> verify_static_index(const std::filesystem::path& path, std::stop_token stop);
+    static std::optional<std::uint64_t> verify_static_index(const std::filesystem::path& path, std::stop_token stop,
+                                                            const DatasetBlanks* blanks = nullptr);
     static void verify_base_checksum(const Graph& graph);
     static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
                                std::vector<JournalBatch>& batches) {
@@ -995,9 +1023,11 @@ struct Snapshot {
                            bool paired_writer_cache = false);
     static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
                                    std::stop_token stop = {}, PinnedWal* pins = nullptr, bool buffered_wal = false,
-                                   bool paired_writer_cache = false, bool verify_set_effects = false);
+                                   bool paired_writer_cache = false, bool verify_set_effects = false,
+                                   const DatasetBlanks* verify_blanks = nullptr);
     static std::uint64_t verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
-        const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop);
+        const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop,
+        const DatasetBlanks* blanks);
     static void replay_managed_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
                                            std::stop_token stop, PinnedWal& pins) {
         // Managed disk dictionaries retain physical labels. Disable the
@@ -1739,7 +1769,7 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
 // Unsupported versions or exceptional lexical sizes use the old eager path;
 // a failed checksum/semantic proof is never converted to successful fallback.
 std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem::path& path,
-                                                          std::stop_token stop) {
+                                                          std::stop_token stop, const DatasetBlanks* blanks) {
     using Disk = Graph::Disk;
     check_read_stop(stop);
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open static snapshot verification");
@@ -1830,6 +1860,9 @@ std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem
         const auto position = in.position();
         const auto term = in.text(suffix_length, cached_prefix);
         if (canonical_term(term)) invalid("v5 dictionary term is not canonical");
+        // The graph's physical storage labels are interpreted using the
+        // pinned catalog. Check that invariant in this existing pass.
+        if (blanks) verify_physical_blank(*blanks, term);
         Checksum crc;
         crc.update(term.data(), term.size());
         const Disk::Record expected{cached.position, cached.length, position, suffix_length, crc.value(), 0};
@@ -3211,7 +3244,8 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
 }
 
 std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
-    const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop) {
+    const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop,
+    const DatasetBlanks* blanks) {
     check_read_stop(stop);
     auto disk = open_disk_layout(path);
     if (disk->triples != checked_base_count) invalid("verified base count changed during WAL replay");
@@ -3222,14 +3256,15 @@ std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path,
     // This proof applies the same set union/difference semantics as the
     // eager verifier, including duplicate insertions and absent deletions.
     // Ordinary disk readers and writers keep their original fast path.
-    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true);
+    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true, blanks);
     check_read_stop(stop);
     return graph.size();
 }
 
 void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
                                   std::stop_token stop, PinnedWal* pins, bool buffered_wal,
-                                  bool paired_writer_cache, bool verify_set_effects) {
+                                  bool paired_writer_cache, bool verify_set_effects,
+                                  const DatasetBlanks* verify_blanks) {
     // A reused graph has already charged its verified prefix.
     if (skip > journal.segments.size()) invalid("invalid disk replay range");
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
@@ -3301,6 +3336,10 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                         remaining += lexical_workspace;
                         return;
                     }
+                    // The immutable base dictionary has already been
+                    // checked. Verify new physical WAL terms at admission
+                    // without rereading the base or altering replay IDs.
+                    if (verify_blanks) verify_physical_blank(*verify_blanks, term);
                     charge(graph.wal_terms_.append_workspace());
                     id = add_disk_term(graph, term);
                 }
@@ -4335,6 +4374,7 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
         graph = Snapshot::replay(std::move(graph), dataset_journal(root, entry, 0, stop), Snapshot::Access::Edit,
                                  nullptr, stop);
     }
+    Snapshot::verify_dataset_blanks(graph, entry.blanks, stop);
     check_read_stop(stop);
     return graph;
 }
@@ -4346,12 +4386,13 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
 std::uint64_t verified_dataset_graph_count(const std::filesystem::path& root, const DatasetGraph& entry,
                                           std::stop_token stop = {}) {
     const auto base = dataset_base(root, entry);
-    if (const auto result = Snapshot::verify_static_index(base, stop)) {
+    const auto* blanks = entry.blanks.escape.empty() ? nullptr : &entry.blanks;
+    if (const auto result = Snapshot::verify_static_index(base, stop, blanks)) {
         if (entry.segments.empty()) return *result;
         constexpr std::size_t replay_workspace = 32 * 1024 * 1024;
         try {
             auto journal = dataset_journal(root, entry, replay_workspace, stop);
-            return Snapshot::verify_live_wal_count(base, replay_workspace, journal, *result, stop);
+            return Snapshot::verify_live_wal_count(base, replay_workspace, journal, *result, stop, blanks);
         } catch (const OverlayBudgetExceeded&) {
             // Capacity is not corruption. Fall back only on this explicit
             // resource condition, retaining the process address-space cap.
