@@ -901,8 +901,9 @@ class Client:
         """Read bounded local IRI scores on an opted-in authenticated service.
 
         One graph and explicit predicates only; a limit response has no ranks.
-        The original numeric-loopback credential origin is mandatory; stale,
-        cancelled or duplicate query IDs are never retried automatically.
+        The original numeric-loopback credential origin is mandatory (HTTP
+        or explicitly verified TLS); stale, cancelled or duplicate query IDs
+        are never retried automatically.
         """
         if self._auth_origin is None or self._token is None:
             raise ValueError("personalized rank requires a broad local read or operator credential")
@@ -1485,6 +1486,8 @@ class Client:
                                         or exc.headers.get_all("Content-Type") != ["application/json"]
                                         or length != [str(len(body))]
                                         or exc.headers.get_all("Transfer-Encoding")
+                                        or exc.headers.get_all("Content-Encoding")
+                                        or exc.headers.get_all("Location")
                                         or (cache != ["no-store"] and not (exc.code == 503 and code == "busy" and cache is None))):
                                     raise ValueError("invalid rank problem framing")
                             if not isinstance(code, str) or not isinstance(message, str):
@@ -1564,6 +1567,8 @@ class Client:
                     or response.headers.get_all("Content-Type") != ["application/json"]
                     or response.headers.get_all("Content-Length") != [str(len(content))]
                     or response.headers.get_all("Transfer-Encoding")
+                    or response.headers.get_all("Content-Encoding")
+                    or response.headers.get_all("Location")
                     or response.headers.get_all("Cache-Control") != ["no-store"]):
                 raise ServiceError(response.status, "response_format", "invalid personalized rank response framing")
             decoded = response.headers.get_content_type(), content.decode("utf-8")

@@ -133,6 +133,34 @@ for row in result.ranks:
     print(row.iri, row.hop, row.score)
 ```
 
+The same Python rank method can use the authenticated server's existing
+explicit [verified local HTTPS profile](http.md#optional-tls-for-the-authenticated-local-listener).
+Start the server with both rank and TLS opt-ins, then select the original
+numeric-loopback HTTPS origin and the trusted CA:
+
+```python
+client = Client("https://127.0.0.1:8080", token=read_token,
+                tls=True, ca_file="trusted-ca.pem")
+result = client.personalized_rank(
+    "urn:part:42", predicates=("urn:compatibleWith", "urn:belongsTo"),
+    graph="urn:inventory", max_hops=3, max_nodes=512, max_edges=1000,
+)
+```
+
+Omit `ca_file` for runtime-standard CA trust. TLS retains the same graph
+scope, broad read/operator authorization, opt-in, exact version and
+resource caps. No caller-controlled host, proxy, redirect, fallback to
+HTTP or certificate verification bypass is accepted. The
+[native-backed rank fixture](../tests/personalized_rank_http.py) compares
+HTTP and verified HTTPS results, tests trust and scope refusal, stale
+pins, cancellation/duplicate identifiers, timeouts and strict response
+framing on Linux. No server listener or query engine behavior is added.
+
+**中文说明：** Python SDK 的 PageRank 沿用已有本地 HTTPS 认证和证书
+校验；必须显式开启 TLS，并使用原始 127.0.0.1 地址及读权限或 operator
+权限。图范围、版本、查询限制、取消与超时规则不变，不会新增公网服务，
+不会忽略证书错误或自动重试。
+
 The bodyless `GET /v1/personalized-rank` takes one seed, one to eight
 repeated `predicate` parameters, optional named `graph` (otherwise default),
 and optional `version` to pin the catalog. It caps the encoded query to 8192
