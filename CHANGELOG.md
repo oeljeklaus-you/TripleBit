@@ -14,7 +14,9 @@
   fail without returning success; exceptionally large terms and other
   unsupported cases retain the documented limits or compatibility path.
 - Live catalog and archive identity parsing rejects structurally invalid IDs
-  even when their CRC is correct. Bounded Linux verification uses a small
+  even when their CRC is correct. Inline, paged and archived durable receipts
+  also reject impossible catalog IDs or self-loop versions while preserving
+  legitimate unknown IDs, no-op commits and exact replay. Bounded Linux verification uses a small
   deadline-watcher stack and classifies typed allocation refusals without
   treating corruption or I/O errors as resource refusals.
 - Operators can inspect receipt headroom, WAL inventory, readiness and
@@ -52,12 +54,17 @@
 - The Java 17+ client adds typed operator, graph creation, preview,
   guarded write and receipt operations. Python adds recorded graph-bound
   append and the new verification count; Node.js also adds the fixed-credential
-  Turtle exporter with bounded, strict response handling. The Node.js/TypeScript SDK remains
+  Turtle exporter and scoped CONSTRUCT/DESCRIBE graph results with bounded,
+  strict response handling and cancellable query identifiers. Python and Node.js
+  also expose the estimated EXPLAIN plan (no query execution), matching Java.
+  The Node.js/TypeScript SDK remains
   source-only; it is not part of the binary downloads or an npm publication.
 - Download the native **Linux x86-64** CLI archive, optional separate
   Linux resident-preview archive (off by default), Python wheel, Java
   JAR/POM and `SHA256SUMS`. The native build targets an Ubuntu 24.04-compatible
-  runtime; macOS is source-build only, and no Windows package is provided.
+  runtime. Separate macOS arm64 package qualification is now available through
+  the documented opt-in tool and workflow; it is not automatically published
+  by the Linux publisher. No Windows binary package is provided.
 - Keep a verified pre-upgrade backup, the original release and a tested
   restore path before cutover. v0.13.0 does not understand all newly
   supported receipt-bearing archives and expanded receipt configurations.
@@ -67,10 +74,12 @@
 
 中文：新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
 图三元组数；拒绝损坏的目录标识并修复内存预算错误分类；Python、Node.js 与 Java
-均支持可靠绑定图追加，Node.js 新增固定凭证图导出。优化部分磁盘及驻留内存查询，扩展
+均支持可靠绑定图追加，Node.js 新增固定凭证图导出和 CONSTRUCT/DESCRIBE 图查询，
+Python 与 Node.js 新增 EXPLAIN 估算计划。优化部分磁盘及驻留内存查询，扩展
 写入预览及 SHACL 1.0 子集。
 实测增益仅适用于指定工作负载。发布 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
-Python wheel、Java JAR/POM 以及 SHA256 校验文件；macOS 需源码编译，不提供 Windows 二进制。
+Python wheel、Java JAR/POM 以及 SHA256 校验文件；另提供可选 macOS arm64 独立打包
+验证工具（不由 Linux 工作流自动发布），不提供 Windows 二进制。
 升级前保留经核验的原始备份，不保证新版本写入后的就地降级；仍面向单机可信本机部署。
 
 ## 0.13.0
