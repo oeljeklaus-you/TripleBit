@@ -567,7 +567,8 @@ role gets `403`. Protected responses use `Cache-Control: no-store`.
 
 Version 1 and 2 credentials cover the configured database as a whole. This is not
 graph-level authorization, tenant isolation or identity federation. Use a header-capable HTTP client or the Python and
-[Java SDKs](../sdk/java/README.md#authenticate-to-a-local-service) built
+[Java SDKs](../sdk/java/README.md#authenticate-to-a-local-service), or
+the [Node authenticated reader](../sdk/javascript/README.md#query-an-authenticated-local-database) built
 from the same source as the service. For example, in Python:
 
 ~~~python

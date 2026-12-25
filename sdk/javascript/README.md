@@ -379,6 +379,42 @@ witness. A modality without a witness has rank 0 and a null witness (with
 null cosine when no vector matched). `retrieveKeyword` retains its original
 result shape. Neither method refreshes indexes or retries on stale evidence.
 
+## Query an authenticated local database
+
+For a version 1 or 2 credential file, use the separate read-only source
+client. The server grants a broad `read` role access to its configured
+database, not a graph-level security boundary. Prefer the dedicated graph
+credentials below if a client must see only one named graph.
+
+```js
+import {TripleBitAuthenticatedReader} from './sdk/javascript/client.mjs';
+
+const reader = new TripleBitAuthenticatedReader({
+  port: 7878, token: process.env.TRIPLEBIT_READ_TOKEN
+});
+const rows = await reader.select('SELECT * WHERE { ?s ?p ?o }',
+  {defaultGraphUris: ['urn:orders']}, {queryId: 'app-query-42'});
+const exists = await reader.ask('ASK { ?s ?p ?o }');
+const graph = await reader.graph('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }');
+const plan = await reader.explain('SELECT * WHERE { ?s ?p ?o }');
+```
+
+Only the fixed numeric-loopback SPARQL and EXPLAIN endpoints receive the
+bearer. Each call uses a bounded direct HTTP request with no proxy,
+redirect or automatic retry. SELECT/ASK use strict JSON framing and
+reject duplicate JSON fields; graph and plan results are UTF-8 text.
+Queries are bounded to 64 KiB and responses to 1 MiB; EXPLAIN input
+is bounded to 1 MiB. Read errors expose recognized status/code pairs,
+not server error messages or credential values.
+
+The explicit dataset and query ID options have the same semantics as on
+`TripleBitReader`. They do not grant graph-level authorization, but a
+protocol-selected dataset limits that particular query. The operator can
+cancel an active identified read. No update, graph-store mutation,
+arbitrary URL or operator controls are available through this class.
+This source SDK does not replace the anonymous `TripleBitReader` or the
+credential-bound graph query/export clients.
+
 ## Query one credential-bound graph
 
 For a server configured with [version 4 query-only credentials](../../docs/http.md#graph-query-only-credentials),
@@ -420,7 +456,7 @@ authorization, unavailable graph, size and timeout failures have typed
 `TripleBitReadError` codes. The peer's raw error message is not exposed.
 No graph selectors, general reads or writes are available through this class.
 
-This source preview has no updates, general roles, browser/WASM client,
+This graph-bound reader has no updates or general roles; the source preview has no browser/WASM client,
 npm package, or remote deployment support. The regular `TripleBitReader`
 does not send credentials.
 

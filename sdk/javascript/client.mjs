@@ -105,7 +105,8 @@ function scopedForm(sparql, dataset) {
 }
 
 function query({port, timeoutMs, path, media, token, dataset, queryOptions}, sparql) {
-  if (typeof sparql !== 'string' || (media === NTRIPLES && !sparql.isWellFormed()))
+  const authenticatedQuery = token !== undefined && path === '/v1/sparql';
+  if (typeof sparql !== 'string' || ((media === NTRIPLES || authenticatedQuery) && !sparql.isWellFormed()))
     throw new TypeError('Expected a SPARQL query string');
   const size = Buffer.byteLength(sparql, 'utf8');
   if (size === 0 || size > QUERY_LIMIT) throw new RangeError('Query must be 1–65536 UTF-8 bytes');
@@ -127,6 +128,13 @@ function query({port, timeoutMs, path, media, token, dataset, queryOptions}, spa
   if (media === NTRIPLES) return requestFixedReadDocument({port, timeoutMs}, token, {
     path, method: 'POST', mediaType: NTRIPLES, name: 'Graph query', problems: GRAPH_QUERY_PROBLEMS,
     body: Buffer.from(body, 'utf8'), contentType: headers['Content-Type'], queryId,
+  });
+  if (authenticatedQuery) return requestFixedReadDocument({port, timeoutMs}, token, {
+    path, method: 'POST', mediaType: RESULTS, name: 'Authenticated query', problems: GRAPH_QUERY_PROBLEMS,
+    body: Buffer.from(body, 'utf8'), contentType: headers['Content-Type'], queryId, nonempty: true,
+  }).then(text => {
+    try { return parseOperatorJson(text); }
+    catch { throw new TripleBitReadError('response_format', 'Invalid SPARQL Results JSON', 200); }
   });
   return requestRead({port, timeoutMs, path, media, headers, queryId}, body);
 }
@@ -1178,6 +1186,55 @@ export class TripleBitReader {
                      'Content-Length': size};
     const result = await requestRead({...this.#address, path: '/v1/retrieve', media: JSON_MEDIA, headers}, body);
     return decodeEvidence(result, query, keywordOnly);
+  }
+}
+
+// A broad (v1/v2) credential authorizes the configured database, not a sole
+// graph. Keep this separate from the anonymous and graph-bound readers,
+// and never expose arbitrary routes or mutation operations.
+export class TripleBitAuthenticatedReader {
+  #address;
+  #token;
+
+  constructor(options) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key))) {
+      throw new TypeError('Expected local authenticated reader options');
+    }
+    const {port = 7878, timeoutMs = 10000, token} = options;
+    this.#address = localAddress(port, timeoutMs);
+    if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/u.test(token)) {
+      throw new TypeError('Expected a 43-character base64url read token');
+    }
+    this.#token = token;
+  }
+
+  async select(sparql, dataset, queryOptions) {
+    if (arguments.length > 3) throw new TypeError('Expected a query and optional dataset and query ID options');
+    return this.#decode(decodeSelect, await this.#query(RESULTS, sparql, dataset, queryOptions));
+  }
+
+  async ask(sparql, dataset, queryOptions) {
+    if (arguments.length > 3) throw new TypeError('Expected a query and optional dataset and query ID options');
+    return this.#decode(decodeAsk, await this.#query(RESULTS, sparql, dataset, queryOptions));
+  }
+
+  async graph(sparql, dataset, queryOptions) {
+    if (arguments.length > 3) throw new TypeError('Expected a query and optional dataset and query ID options');
+    return this.#query(NTRIPLES, sparql, dataset, queryOptions);
+  }
+
+  async explain(sparql) {
+    if (arguments.length !== 1) throw new TypeError('Expected only the SPARQL query');
+    return requestExplain(this.#address, this.#token, sparql);
+  }
+
+  #decode(decode, result) {
+    try { return decode(result); }
+    catch { throw new TripleBitReadError('response_format', 'Invalid SPARQL Results JSON', 200); }
+  }
+
+  #query(media, sparql, dataset, queryOptions) {
+    return query({...this.#address, path: '/v1/sparql', media, token: this.#token, dataset, queryOptions}, sparql);
   }
 }
 

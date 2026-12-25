@@ -126,6 +126,26 @@ await graphReader.graph('DESCRIBE <urn:part>');
 // @ts-expect-error Export-only credential cannot materialize a query.
 await exporter.graph('DESCRIBE <urn:part>');
 
+import {TripleBitAuthenticatedReader} from '../sdk/javascript/client.mjs';
+const authenticated = new TripleBitAuthenticatedReader({token:'compile-only',port:7878});
+const authRows: SelectResult = await authenticated.select('SELECT * WHERE {}',dataset,{queryId:'auth-query'});
+const authExists: boolean = await authenticated.ask('ASK {}');
+const authGraph: string = await authenticated.graph('DESCRIBE <urn:part>',dataset);
+const authPlan: string = await authenticated.explain('SELECT * WHERE {}');
+void authRows; void authExists; void authGraph; void authPlan;
+// @ts-expect-error Broad authenticated reader requires a credential.
+new TripleBitAuthenticatedReader({port:7878});
+// @ts-expect-error No configurable external destination.
+new TripleBitAuthenticatedReader({token:'compile-only',host:'example.invalid'});
+// @ts-expect-error No write method.
+await authenticated.update('INSERT DATA {}');
+// @ts-expect-error No operator controls.
+await authenticated.cancelQuery('auth-query');
+// @ts-expect-error No graph-bound export route.
+await authenticated.exportBoundGraph();
+// @ts-expect-error EXPLAIN only accepts query text.
+await authenticated.explain('ASK {}',dataset);
+
 const queryPlan: string = await db.explain('SELECT * WHERE { ?s ?p ?o }');
 void queryPlan;
 // @ts-expect-error EXPLAIN does not take graph selectors or arbitrary options.

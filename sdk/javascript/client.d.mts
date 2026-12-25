@@ -285,6 +285,20 @@ export class TripleBitReader {
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
 }
 
+/** Broad v1/v2 read credential for the configured local database, not a graph-scoped token. */
+export interface AuthenticatedReaderOptions extends LocalConnection {
+  token: string;
+}
+
+export class TripleBitAuthenticatedReader {
+  #private;
+  constructor(options: AuthenticatedReaderOptions);
+  select(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<SelectResult>;
+  ask(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<boolean>;
+  graph(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<string>;
+  explain(sparql: string): Promise<string>;
+}
+
 export interface ActiveQuery {
   readonly id: string;
   readonly state: 'queued' | 'running' | 'cancelling';

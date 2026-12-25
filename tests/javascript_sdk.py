@@ -624,6 +624,8 @@ if __name__ == "__main__":
     check_explain_sdk(binary, node=True)
     from javascript_graph_query import check_graph_query
     check_graph_query(binary)
+    from javascript_authenticated_reader import check_authenticated_reader
+    check_authenticated_reader(binary)
     from javascript_recorded_bound_append import check_recorded_bound_append
     check_recorded_bound_append(binary)
     from javascript_recorded_writer import check_recorded_writer
