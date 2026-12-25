@@ -76,7 +76,7 @@ chain, bounded examined count and analytically determined complete
 prefix counts; every result is additionally compared to the exact
 baseline's ordered witness and examined count. It is a synthetic
 read-only native query experiment, not a claim about general graph
-workloads or a competing engine. 
+workloads or a competing engine.
 
 Fixtures and hashes (identical bytes before and after both arms):
 
