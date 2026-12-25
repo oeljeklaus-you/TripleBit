@@ -1520,6 +1520,12 @@ and certifies only that graph's snapshot and index. A stale archive ID exits
 with code 4 before opening the selected snapshot. This is not a restore
 preflight for the whole archive; run the unscoped verification for that.
 
+Both the live catalog and backup archive require a structurally valid persisted
+identity, even when the metadata CRC is correct. An invalid identity is an
+integrity error (exit 1), not a stale, otherwise valid pin (exit 4). Do not
+reuse a catalog or archive that fails validation; restore from a verified copy.
+CRC and format checks detect corruption, not cryptographic authenticity.
+
 ### Inventory every graph in a verified archive
 
 Use `dataset-backup-verify backup-001 --expect-archive-id "$archive_id" --with-graph-counts`

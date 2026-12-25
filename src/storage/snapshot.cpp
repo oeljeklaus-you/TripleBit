@@ -3781,6 +3781,31 @@ std::string dataset_id() {
     return std::to_string(identity.high) + "-" + std::to_string(identity.low);
 }
 
+// Catalog/backup IDs are opaque externally, but the on-disk format always
+// serializes a nonzero 128-bit identity as two canonical uint64 decimals.
+// Reject malformed identities before comparing version fences or reporting
+// successful verification, even when the catalog CRC itself is valid.
+std::string read_dataset_id(Reader& input) {
+    const auto size = input.varint();
+    if (size < 3 || size > 41) invalid("invalid dataset catalog identity");
+    auto id = input.text(size);
+    const auto dash = id.find('-');
+    if (dash == id.npos) invalid("invalid dataset catalog identity");
+    const auto parse = [](std::string_view part) {
+        std::uint64_t number = 0;
+        if (part.empty() || part.size() > 20 || (part.size() > 1 && part.front() == '0'))
+            invalid("invalid dataset catalog identity");
+        const auto result = std::from_chars(part.data(), part.data() + part.size(), number);
+        if (result.ec != std::errc{} || result.ptr != part.data() + part.size())
+            invalid("invalid dataset catalog identity");
+        return number;
+    };
+    const auto high = parse(std::string_view(id).substr(0, dash));
+    const auto low = parse(std::string_view(id).substr(dash + 1));
+    if (high == 0 && low == 0) invalid("invalid dataset catalog identity");
+    return id;
+}
+
 std::string checked_filename(Reader& input, std::string_view prefix, std::string_view suffix) {
     auto name = input.text(input.varint());
     if (!name.starts_with(prefix) || !name.ends_with(suffix) ||
@@ -3815,7 +3840,7 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     if (!current && !v2 && !v1) invalid("invalid dataset head");
     const unsigned vacuumable = current ? input.number<std::uint8_t>() : static_cast<unsigned>(v2);
     if (vacuumable > 1) invalid("invalid dataset head flags");
-    DatasetHead head{input.text(input.varint()), {}, vacuumable != 0};
+    DatasetHead head{read_dataset_id(input), {}, vacuumable != 0};
     head.require_fenced_receipts = fenced_backup || fenced_live;
     const auto graphs = input.varint();
     for (std::uint64_t i = 0; i < graphs; ++i) {
