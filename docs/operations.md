@@ -1308,6 +1308,27 @@ Backup and restore emit `started`, one `graph_copied` per privately staged graph
 directory sync. Events carry graph counts, not RDF data. The input version
 guards and receipt output on stdout do not change.
 
+For a WAL-free v5 graph that passes the complete bounded static proof,
+backup and restore stream its physical snapshot rather than materialize the
+whole graph. Each copy receives a fresh identity and sequential checksum;
+dictionary, index offsets, physical blank labels and receipt bindings are
+preserved. The existing eager compatibility path remains for active WAL,
+unsupported snapshots or lexical terms outside the static proof's limit.
+This is not a whole-process memory cap for every archive: catalog metadata,
+receipts, verification workspace and those compatibility paths still need
+memory. Checkpoint large WAL-backed graphs before a low-memory copy.
+
+The optional Linux resource qualification clones a supplied synthetic
+managed dataset into a new scratch directory and runs verification,
+backup and restore under one explicit virtual address-space cap. If backup
+fails, an uncapped reference archive is generated solely to exercise the
+independent capped restore, not counted as a bounded backup success.
+Successful copies compare exact sorted N-Quads under the same cap.
+
+```sh
+python3 tests/benchmark_static_copy.py build/triplebit data/synthetic /tmp/copy-check --cap-mib 128
+```
+
 For managed backup and restore, `--timeout-ms N` sets a cooperative
 pre-publication budget. Expiry before the directory rename exits 1 and
 cleans up private staging without publishing a destination. Blocking file

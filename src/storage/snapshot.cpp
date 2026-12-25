@@ -1001,7 +1001,11 @@ struct Snapshot {
     static Graph verified(const std::filesystem::path& path, bool standalone);
     static void verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop = {});
     static std::optional<std::uint64_t> verify_static_index(const std::filesystem::path& path, std::stop_token stop,
-                                                            const DatasetBlanks* blanks = nullptr);
+                                                            const DatasetBlanks* blanks = nullptr,
+                                                            std::shared_ptr<Graph::Disk>* verified_disk = nullptr);
+    static bool copy_verified_static(const std::filesystem::path& source, Identity source_identity,
+                                     const DatasetBlanks& blanks, const std::filesystem::path& destination,
+                                     Identity destination_identity, int parent_fd, std::stop_token stop);
     static void verify_base_checksum(const Graph& graph);
     static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
                                std::vector<JournalBatch>& batches) {
@@ -1769,7 +1773,8 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
 // Unsupported versions or exceptional lexical sizes use the old eager path;
 // a failed checksum/semantic proof is never converted to successful fallback.
 std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem::path& path,
-                                                          std::stop_token stop, const DatasetBlanks* blanks) {
+                                                          std::stop_token stop, const DatasetBlanks* blanks,
+                                                          std::shared_ptr<Graph::Disk>* verified_disk) {
     using Disk = Graph::Disk;
     check_read_stop(stop);
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open static snapshot verification");
@@ -1784,8 +1789,11 @@ std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem
     in.bytes(header.data(), header.size());
     if (!std::string_view(header.data(), header.size()).starts_with(magic) || header.back() != 5) return {};
     Descriptor copy(::dup(::fileno(file.get())), "duplicate verification snapshot");
-    Disk disk(copy.get(), static_cast<std::uint64_t>(info.st_size));
+    // A copy can retain the very descriptor whose complete proof passed.
+    // Ordinary verification still discards the view on return.
+    auto disk_owner = std::make_shared<Disk>(copy.get(), static_cast<std::uint64_t>(info.st_size));
     copy.release();
+    const auto& disk = *disk_owner;
     in.limit(disk.base_end - header.size());
     std::array<unsigned char, identity_bytes> identity{};
     in.bytes(identity.data(), identity.size());
@@ -2026,7 +2034,103 @@ std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem
     if (checked[0] != disk.count(Disk::Outgoing) || checked[1] != disk.count(Disk::Incoming))
         invalid("unexpected disk postings");
     check_read_stop(stop);
+    if (verified_disk) *verified_disk = std::move(disk_owner);
     return total;
+}
+
+bool Snapshot::copy_verified_static(const std::filesystem::path& source, Identity source_identity,
+                                    const DatasetBlanks& blanks, const std::filesystem::path& destination,
+                                    Identity destination_identity, int parent_fd, std::stop_token stop) {
+    std::shared_ptr<Graph::Disk> checked;
+    // A null result denotes the existing unsupported/oversized lexical
+    // compatibility path, never a failed integrity proof.
+    if (!verify_static_index(source, stop, blanks.escape.empty() ? nullptr : &blanks, &checked))
+        return false;
+    const auto& disk = *checked;
+
+    // Preserve the exact physical dictionary/index bytes. V5 identity
+    // records have fixed width; changing only this record and the enclosing
+    // sequential CRC leaves every indexed offset and row identity unchanged.
+    // Work from the verified FD while the caller retains its catalog pin.
+    constexpr auto prefix_bytes = magic.size() + 1;
+    std::array<unsigned char, prefix_bytes + identity_bytes> header{};
+    disk.read(0, header.data(), header.size());
+    if (std::string_view(reinterpret_cast<const char*>(header.data()), magic.size()) != magic ||
+        header[magic.size()] != snapshot_version ||
+        decode_identity(header.data() + prefix_bytes) != source_identity)
+        invalid("verified static copy identity changed");
+
+    TemporaryPath temporary(parent_of(destination), identity_generation(destination_identity));
+    Descriptor fd(temporary.create(), "create verified snapshot copy");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    out.bytes(header.data(), prefix_bytes);
+    const std::array fields{destination_identity.high, destination_identity.low, destination_identity.version};
+    out.record(fields.data(), fields.size(), true);
+    Checksum source_crc;
+    source_crc.update(header.data(), header.size());
+    std::array<unsigned char, 65536> buffer{};
+    const auto copy_payload = [&](std::uint64_t first, std::uint64_t end) {
+        while (first < end) {
+            check_read_stop(stop);
+            const auto length = static_cast<std::size_t>(std::min<std::uint64_t>(buffer.size(), end - first));
+            disk.read(first, buffer.data(), length);
+            source_crc.update(buffer.data(), length);
+            out.bytes(buffer.data(), length);
+            first += length;
+        }
+    };
+    // The full verifier already checked these bytes; checking the old CRC
+    // again during copying prevents re-signing a changed sequential payload.
+    copy_payload(header.size(), disk.base_end - 4);
+    std::array<unsigned char, 4> stored_crc{};
+    disk.read(disk.base_end - stored_crc.size(), stored_crc.data(), stored_crc.size());
+    for (std::size_t i = 0; i < stored_crc.size(); ++i)
+        if (stored_crc[i] != static_cast<unsigned char>(source_crc.value() >> (8 * i)))
+            invalid("verified static copy source checksum changed");
+    out.finish();
+    if (out.position() != disk.base_end) invalid("verified static copy payload length changed");
+
+    // Every immutable index row and footer was validated against the
+    // sequential graph. Keep offsets and records verbatim, checking their
+    // CRCs once more as the bytes are transferred on the pinned descriptor.
+    using Disk = Graph::Disk;
+    for (std::size_t t = 0; t < Disk::TableCount; ++t) {
+        const auto table = static_cast<Disk::Table>(t);
+        const auto& section = disk.sections[table];
+        if (out.position() != section.offset) invalid("verified static copy index offset changed");
+        const auto stride = Disk::record_size(table);
+        for (std::uint64_t first = 0; first < section.count;) {
+            check_read_stop(stop);
+            const auto rows = std::min<std::uint64_t>(buffer.size() / stride, section.count - first);
+            const auto length = static_cast<std::size_t>(rows * stride);
+            disk.read(section.offset + first * stride, buffer.data(), length);
+            for (std::uint64_t row = 0; row < rows; ++row) {
+                Disk::Record ignored{};
+                decode_record(buffer.data() + row * stride, Disk::widths[table], ignored.data());
+            }
+            out.bytes(buffer.data(), length, false);
+            first += rows;
+        }
+    }
+    if (out.position() != disk.size_ - Disk::footer_size) invalid("verified static copy footer offset changed");
+    disk.read(out.position(), buffer.data(), Disk::footer_size);
+    std::array<std::uint64_t, 2 + 2 * Disk::TableCount> footer{};
+    decode_record(buffer.data(), footer.size(), footer.data());
+    if (footer[0] != disk.base_end || footer[1] != disk.triples ||
+        std::string_view(reinterpret_cast<const char*>(buffer.data()) + Disk::footer_size - disk_footer.size(),
+                         disk_footer.size()) != disk_footer)
+        invalid("verified static copy footer changed");
+    for (std::size_t t = 0; t < Disk::TableCount; ++t)
+        if (footer[2 + 2 * t] != disk.sections[t].offset || footer[3 + 2 * t] != disk.sections[t].count)
+            invalid("verified static copy footer table changed");
+    out.bytes(buffer.data(), Disk::footer_size, false);
+    if (out.position() != disk.size_) invalid("verified static copy index length changed");
+    check_read_stop(stop);
+    sync_and_close(file);
+    check_read_stop(stop);
+    publish_staged(temporary, destination, parent_fd, true, nullptr);
+    return true;
 }
 
 std::uint64_t Snapshot::apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
@@ -4463,11 +4567,19 @@ DatasetCopyResult write_dataset_copy(
     }
     for (const auto& [name, entry] : input.graphs) {
         if (!restore && entry.identity.backup()) invalid("unexpected backup snapshot in managed dataset");
-        auto graph = verified_dataset_graph(source, entry, stop);
         auto identity = new_identity();
         if (!restore) identity.version |= backup_flag;
         const auto filename = "graph-" + output.component_stem(identity, output.graphs.size()) + ".tb";
-        Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
+        // For a fully verified WAL-free v5 graph, streaming is sufficient.
+        // Keep the existing eager compatibility path for WAL replay and
+        // static proof limits (older/oversized lexical formats).
+        const bool copied = entry.segments.empty() &&
+            Snapshot::copy_verified_static(dataset_base(source, entry), entry.identity, entry.blanks,
+                                           staging / filename, identity, dir.get(), stop);
+        if (!copied) {
+            auto graph = verified_dataset_graph(source, entry, stop);
+            Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
+        }
         output.graphs.emplace(name, DatasetGraph{filename, identity, {}, entry.blanks});
         if (progress) progress({Phase::GraphCopied, output.graphs.size(), total});
         check_read_stop(stop);
