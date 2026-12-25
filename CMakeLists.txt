@@ -155,6 +155,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/static_verify.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(static_verify PROPERTIES TIMEOUT 240)
+        add_test(NAME static_backup_verify
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/static_backup_verify.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(static_backup_verify PROPERTIES TIMEOUT 240)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")

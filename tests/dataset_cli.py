@@ -673,11 +673,14 @@ def verify_address_space(binary, root):
     assert json.loads(backup_verify(*scoped_backup, *options).stdout) == json.loads(backup_verify(*scoped_backup).stdout)
     assert backup_verify("--address-space-mib", "256").stdout == "verified\t2 graphs\n"
     assert json.loads(backup_verify("--graph", "DEFAULT", "--address-space-mib", "40").stdout)["graph"] is None
+    # The exact archive verifier no longer has to materialize these graphs.
+    # Preserve the cap checks (including the shared inherited-limit refusal
+    # on the live WAL path above), but require usable low-memory verification
+    # here and an actual refusal for an impossible cap.
     for scope in (whole, scoped_backup, ()):
-        missing = backup_verify(*scope, "--address-space-mib", "40", code=1)
-        assert "allocation failed under address-space limit" in missing.stderr, missing
-    failure = backup_verify(*whole, "--address-space-mib", "256", code=1, preexec_fn=lower_limit)
-    assert "allocation failed under address-space limit" in failure.stderr, failure
+        assert backup_verify(*scope, "--address-space-mib", "40").stdout == backup_verify(*scope).stdout
+        backup_verify(*scope, "--address-space-mib", "1", code=1)
+    assert backup_verify(*whole, "--address-space-mib", "256", preexec_fn=lower_limit).stdout == backup_verify(*whole).stdout
     backup_verify("--expect-archive-id", "0-0", "--address-space-mib", "256", code=4)
     backup_verify("--address-space-mib", "256", "--address-space-mib", "256", code=1)
     backup_verify("--address-space-mib", "0", code=1)
@@ -692,7 +695,7 @@ def verify_address_space(binary, root):
     assert {p.name: p.read_bytes() for p in archive.iterdir() if p.is_file()} == archive_before
     assert snapshot() == original
     assert json.loads(backup_verify(*whole, *options).stdout) == json.loads(backup_verify(*whole).stdout)
-    print("Full backup verification shares the Linux cap, preserves scoped counts and archive receipts, rejects damage and oversized input without partial success")
+    print("Exact backup verification succeeds under the 40 MiB cap, preserves scoped counts and receipts, and refuses damage/impossible caps without partial success")
 
 
 def analyze_one_graph(binary, root):

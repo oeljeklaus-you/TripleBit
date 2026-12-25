@@ -7933,6 +7933,27 @@ void archived_query_open_cancels_during_index_check() {
                 DatasetStore::open_backup_graph(archive, "", receipt.archive_id).ask(
                     parse("ASK { <urn:archived:699> <urn:p> <urn:o> }")),
             "cancelled verification leaves the archive unchanged and queryable");
+    // The non-materializing archive count and whole-archive paths must also
+    // stop during a real index proof. They must not return a partial receipt.
+    for (const bool scoped : {false, true}) {
+        std::stop_source verify_stop;
+        cancellation = &verify_stop;
+        batches = 0;
+        bool cancelled = false;
+        try {
+            if (scoped) (void)DatasetStore::verify_backup_graph_with_count(
+                archive, "", receipt.archive_id, verify_stop.get_token());
+            else (void)DatasetStore::verify_backup_receipt_usage(
+                archive, receipt.archive_id, verify_stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && batches == 2, "archive static verification cancels without partial success");
+    }
+    const auto checked = DatasetStore::verify_backup_graph_with_count(archive, "", receipt.archive_id);
+    require(checked.archive_id == receipt.archive_id && checked.triples == 700 &&
+                DatasetStore::verify_backup_archive(archive, receipt.archive_id).graphs == 1,
+            "archive static count preserves the exact receipt and graph after cancellation");
 }
 
 void static_verification_prefix_and_oversized_term() {

@@ -949,13 +949,13 @@ bin/triplebit dataset-verify data/managed --graph '<urn:orders>' --expect-versio
 ```
 
 Full verification checks one graph at a time. For a checkpointed v5 managed
-graph without a live WAL, the verifier streams the sequential snapshot,
+graph without a live WAL, or a v5 portable archive graph, the verifier streams the sequential snapshot,
 checks every index record and checksum against it, and compares both Triple
 Matrix directions and every posting exactly using bounded sort/bitmap
 workspace. Wide predicates can spill to anonymous scratch files; insufficient
 scratch space fails the check. Legacy snapshots, active WAL and exceptionally
-large lexical values still use the eager compatibility path; backup and
-restore verification also retain their eager path. Those paths may use
+large lexical values still use the eager compatibility path. Backup creation,
+restore and materialized archive graph queries retain their eager path. Those paths may use
 substantially more memory than the encoded file size. No data is modified.
 On Linux, a separate optional trailing `--address-space-mib N` limits the
 **whole CLI process's virtual address space** with `RLIMIT_AS`, not its RSS

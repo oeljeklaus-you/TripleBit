@@ -4249,6 +4249,17 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
     return graph;
 }
 
+// Verification callers needing only a count do not materialize a graph
+// when the pinned immutable v5 base has no active WAL.
+std::uint64_t verified_dataset_graph_count(const std::filesystem::path& root, const DatasetGraph& entry,
+                                          std::stop_token stop = {}) {
+    if (entry.segments.empty()) {
+        if (const auto result = Snapshot::verify_static_index(dataset_base(root, entry), stop))
+            return *result;
+    }
+    return verified_dataset_graph(root, entry, stop).size();
+}
+
 }  // namespace
 
 DatasetHead read_dataset_backup(const std::filesystem::path& root,
@@ -5414,7 +5425,7 @@ DatasetStore::WriteReceiptSegmentPreparation compare_receipt_archive(
     if (matched != live.receipt_count())
         throw std::runtime_error("incomplete receipt archive comparison");
     for (const auto& [name, graph] : archive.graphs)
-        (void)detail::verified_dataset_graph(archive_root, graph, stop);
+        (void)detail::verified_dataset_graph_count(archive_root, graph, stop);
     detail::check_read_stop(stop);
     DatasetStore::WriteReceiptSegmentPreparation report{
         {{live.id, live.receipt_count(), live.receipt_limit}, archive.id, archive.graphs.size(), matched}, {}};
@@ -6078,9 +6089,7 @@ DatasetStore::VerificationResult DatasetStore::verify_versioned(
     for (const auto& [name, entry] : head.graphs) {
         detail::check_read_stop(stop);
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
-        if (!entry.segments.empty() ||
-            !detail::Snapshot::verify_static_index(detail::dataset_base(root, entry), stop))
-            detail::verified_dataset_graph(root, entry, stop);
+        (void)detail::verified_dataset_graph_count(root, entry, stop);
     }
     detail::check_read_stop(stop);
     return {std::move(head.id), head.graphs.size()};
@@ -6105,9 +6114,7 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
     if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
     // Keep the reader pin until integrity checking and replay finish, so vacuum
     // cannot reclaim any component of this published generation mid-check.
-    if (!entry.segments.empty() ||
-        !detail::Snapshot::verify_static_index(detail::dataset_base(root, entry), stop))
-        detail::verified_dataset_graph(root, entry, stop);
+    (void)detail::verified_dataset_graph_count(root, entry, stop);
     detail::check_read_stop(stop);
     return std::move(head.id);
 }
@@ -6123,14 +6130,20 @@ std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backu
 
 std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
     std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
+    return verify_backup_graph_with_count(backup, graph, expected_archive_id, stop).archive_id;
+}
+
+DatasetStore::BackupGraphVerification DatasetStore::verify_backup_graph_with_count(
+    const std::filesystem::path& backup, std::string_view graph,
+    std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(backup);
     auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown graph in backup archive");
-    detail::verified_dataset_graph(root, found->second, stop);
+    const auto count = detail::verified_dataset_graph_count(root, found->second, stop);
     detail::check_read_stop(stop);
-    return std::move(head.id);
+    return {std::move(head.id), count};
 }
 
 Store DatasetStore::open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
@@ -6197,8 +6210,8 @@ DatasetStore::BackupArchiveReceiptUsage verify_backup_contents(const std::filesy
     detail::verify_all_receipts(root, head, stop);
     if (counts) counts->reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
-        const auto view = detail::verified_dataset_graph(root, entry, stop);
-        if (counts) counts->push_back({name, view.size(), 0});
+        const auto count = detail::verified_dataset_graph_count(root, entry, stop);
+        if (counts) counts->push_back({name, count, 0});
     }
     detail::check_read_stop(stop);
     // The ID alone does not verify component integrity.

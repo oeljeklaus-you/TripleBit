@@ -3968,8 +3968,9 @@ int main(int argc, char** argv) {
                 std::string id;
                 verify([&](std::stop_token stop) {
                     if (with_count) {
-                        count = triplebit::DatasetStore::open_backup_graph(argv[2], name, expected, stop).size();
-                        id = *expected;
+                        auto checked = triplebit::DatasetStore::verify_backup_graph_with_count(argv[2], name, expected, stop);
+                        count = checked.triples;
+                        id = std::move(checked.archive_id);
                     } else {
                         id = triplebit::DatasetStore::verify_backup_graph(argv[2], name, expected, stop);
                     }

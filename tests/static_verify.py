@@ -159,14 +159,19 @@ def check_corruption(binaries, root, version):
 
 
 def verify(binary, root, version, cap=None):
-    args = ["--graph", "DEFAULT", "--expect-version", version]
+    return measured_verify(binary, root, "dataset-verify",
+                           ["--graph", "DEFAULT", "--expect-version", version], cap)
+
+
+def measured_verify(binary, root, command, args, cap=None):
+    args = list(args)
     if cap is not None:
         args += ["--address-space-mib", str(cap)]
     # wait4 can count pre-exec inherited RSS on Linux. Also sample the
     # executable's VmHWM after exec; the latter excludes the Python builder.
     # Very short processes may exit before any post-exec sample.
     with tempfile.TemporaryFile(mode="w+b") as stdout, tempfile.TemporaryFile(mode="w+b") as stderr:
-        cmd = [str(binary), "dataset-verify", str(root), *args]
+        cmd = [str(binary), command, str(root), *args]
         start = time.perf_counter()
         observed_hwm = None
         with subprocess.Popen(cmd, stdout=stdout, stderr=stderr) as proc:

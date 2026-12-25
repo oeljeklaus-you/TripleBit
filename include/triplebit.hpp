@@ -1123,6 +1123,15 @@ public:
         std::optional<std::string_view> expected_archive_id = {});
     static std::string verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id, std::stop_token stop);
+    struct BackupGraphVerification {
+        std::string archive_id;
+        std::uint64_t triples;
+    };
+    // Verify one graph and return its exact checked count without materializing
+    // a query store. The archive identity and count describe the same check.
+    static BackupGraphVerification verify_backup_graph_with_count(const std::filesystem::path& backup,
+        std::string_view graph, std::optional<std::string_view> expected_archive_id = {},
+        std::stop_token stop = {});
     // Materialize one integrity-checked archive graph without restoring a dataset.
     static Store open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id = {});
