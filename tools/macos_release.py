@@ -202,8 +202,15 @@ def qualify(tree, package, arch, target, env, revision):
     run(python, "-I", "-c", check_version, version, env=env, cwd=work)
     # Real installed-service, exact named/default graphs, receipt replay,
     # backup/restore, read-only and guarded operations from this source cut.
+    launcher = virtual / "bin/triplebit-serve"
     run(python, "-I", tree / "tests/installed_operator_workflow.py", binary,
-        virtual / "bin/triplebit-serve", wheel, revision, env=env, cwd=work)
+        launcher, wheel, revision, env=env, cwd=work)
+    # Use the exact product source's installed crash qualification. Both
+    # writer modes must recover durable confirmed receipts, refuse/retry
+    # pre-dispatch busy correctly, and preserve the complete catalog.
+    for extra in ((), ("--bounded",)):
+        run(python, "-I", tree / "tests/installed_http_crash_receipts.py",
+            binary, launcher, "64", *extra, env=env, cwd=work)
 
 
 def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):

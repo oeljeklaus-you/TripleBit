@@ -41,6 +41,8 @@ dynamic library or runtime search path. The packaged CLI and matching
 embedded Python wheel are unpacked into a fresh directory and tested with
 Unicode regular expressions, CommonCrypto SHA256, actual HTTP and SDK
 operations, version-pinned integrity checks, backup, restore and receipts.
+Both unbounded and bounded installed HTTP crash/replay fixtures run against
+the same extracted CLI and installed wheel, not a source-tree server.
 The runtime test uses a limited environment without Homebrew library paths
 or a source-tree Python import. The manifest records the exact product
 `source` commit and `source_tree`, alongside the independent
