@@ -284,12 +284,24 @@ def main():
     refuse(f.attach, "digest")
     assert not f.uploads
     f = Fake()
+    prior = deepcopy(f.contents)
+    prior_meta = deepcopy(f.items)
     f.fail_upload_at = 2
-    refuse(f.attach, "synthetic upload failed")
+    try:
+        f.attach()
+    except ValueError as error:
+        assert "synthetic upload failed" in str(error)
+        assert "partial Mac attachment verified" in str(error)
+        assert "prior Linux and other assets verified unchanged" in str(error)
+        assert "no deletion or automatic mutation retry" in str(error)
+    else:
+        raise AssertionError("second upload failure accepted")
     assert f.uploads == [NAME, SUMFILE] and NAME in f.contents and SUMFILE not in f.contents
+    assert {n: v for n, v in f.contents.items() if n != NAME} == prior
+    assert {n: a for n, a in f.items.items() if n != NAME} == prior_meta
     f.uploads.clear()
     refuse(f.attach, "partial")
-    assert not f.uploads
+    assert not f.uploads and {n: v for n, v in f.contents.items() if n != NAME} == prior
     print("Mac attachment fake tests passed: exact stable public tag, annotated tag, file integrity, "
           "immutable Linux assets, idempotent readback, conflict/partial/race refusal")
 

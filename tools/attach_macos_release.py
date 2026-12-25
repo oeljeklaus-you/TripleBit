@@ -280,18 +280,43 @@ def attach(client, repo, tag, source, desired):
         return "already-attached"
 
     published = set()
-    for n in (name, sums):
-        checked_inventory(published)
-        new = client.upload(rid, n, desired[n])
-        if (new.get("name") != n or new.get("state") != "uploaded"
-                or type(new.get("id")) is not int or new["id"] <= 0
-                or new.get("size") != len(desired[n])
-                or new.get("digest") not in (None, "sha256:" + hashlib.sha256(desired[n]).hexdigest())):
-            raise ValueError("upload acknowledgement does not match requested asset")
-        published.add(n)
-        inventory = checked_inventory(published)
-        if inventory[n]["id"] != new["id"]:
-            raise ValueError("uploaded asset ID changed during attachment")
+    try:
+        for n in (name, sums):
+            checked_inventory(published)
+            new = client.upload(rid, n, desired[n])
+            if (new.get("name") != n or new.get("state") != "uploaded"
+                    or type(new.get("id")) is not int or new["id"] <= 0
+                    or new.get("size") != len(desired[n])
+                    or new.get("digest") not in (None, "sha256:" + hashlib.sha256(desired[n]).hexdigest())):
+                raise ValueError("upload acknowledgement does not match requested asset")
+            next_set = published | {n}
+            inventory = checked_inventory(next_set)
+            if inventory[n]["id"] != new["id"]:
+                raise ValueError("uploaded asset ID changed during attachment")
+            published = next_set
+    except (ValueError, OSError) as error:
+        # An interrupted POST can be committed, rejected, or unknown.
+        # Diagnose only through fresh readback; never remove a starter or
+        # already accepted asset, and never automatically retry a mutation.
+        try:
+            current_id, current = live_release(client, repo, tag, source)
+            if current_id != rid or {n: a for n, a in current.items() if n not in desired} != preserved:
+                raise ValueError("release identity or prior asset inventory changed")
+            read_exact(client, current[SUMS], linux_before)
+            observed = set(current) & set(desired)
+            for n in observed:
+                read_exact(client, current[n], desired[n])
+            if observed == set(desired):
+                state = "both Mac assets byte-exact after interruption"
+            elif observed:
+                state = "partial Mac attachment verified"
+            else:
+                state = "no Mac assets observed after interruption"
+            detail = state + "; prior Linux and other assets verified unchanged"
+        except (ValueError, OSError):
+            detail = ("remote outcome could not be independently verified; "
+                      f"{len(published)} Mac asset(s) had passed readback before interruption")
+        raise ValueError(f"{error}; {detail}; no deletion or automatic mutation retry") from None
     print(f"{tag}: attached native Mac archive and independent checksum; all readback verified")
     return "attached"
 
