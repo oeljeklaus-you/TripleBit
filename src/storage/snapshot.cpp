@@ -725,8 +725,14 @@ std::uint64_t journal_head(const Journal& journal) {
     return sequence;
 }
 
+class OverlayBudgetExceeded : public std::runtime_error {
+public:
+    OverlayBudgetExceeded() : std::runtime_error(
+        "committed WAL exceeds disk query budget; increase the budget or checkpoint") {}
+};
+
 [[noreturn]] void overlay_budget() {
-    throw std::runtime_error("committed WAL exceeds disk query budget; increase the budget or checkpoint");
+    throw OverlayBudgetExceeded();
 }
 
 std::size_t catalogue_bytes(const std::filesystem::path& path) {
@@ -988,7 +994,9 @@ struct Snapshot {
                            bool paired_writer_cache = false);
     static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
                                    std::stop_token stop = {}, PinnedWal* pins = nullptr, bool buffered_wal = false,
-                                   bool paired_writer_cache = false);
+                                   bool paired_writer_cache = false, bool verify_set_effects = false);
+    static std::uint64_t verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
+        const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop);
     static void replay_managed_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
                                            std::stop_token stop, PinnedWal& pins) {
         // Managed disk dictionaries retain physical labels. Disable the
@@ -3201,8 +3209,26 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
     return graph;
 }
 
+std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
+    const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop) {
+    check_read_stop(stop);
+    auto disk = open_disk_layout(path);
+    if (disk->triples != checked_base_count) invalid("verified base count changed during WAL replay");
+    Graph graph;
+    graph.triple_count_ = checked_base_count;
+    graph.disk_ = std::move(disk);
+    graph.memory_budget_ = budget;
+    // This proof applies the same set union/difference semantics as the
+    // eager verifier, including duplicate insertions and absent deletions.
+    // Ordinary disk readers and writers keep their original fast path.
+    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true);
+    check_read_stop(stop);
+    return graph.size();
+}
+
 void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
-                                  std::stop_token stop, PinnedWal* pins, bool buffered_wal, bool paired_writer_cache) {
+                                  std::stop_token stop, PinnedWal* pins, bool buffered_wal,
+                                  bool paired_writer_cache, bool verify_set_effects) {
     // A reused graph has already charged its verified prefix.
     if (skip > journal.segments.size()) invalid("invalid disk replay range");
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
@@ -3230,6 +3256,8 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
         resolved.emplace();
         probes.emplace();
     }
+    std::optional<Graph::Cursor> verifier;
+    if (verify_set_effects) verifier.emplace();
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t batch_bytes) {
         // Even a single published segment can contain a large ingest batch.
         // Enable the same replay-local scratch for such managed canonical
@@ -3265,7 +3293,13 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 };
                 auto id = lookup();
                 if (id == 0) {
-                    if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
+                    if (edit == Store::Edit::Delete) {
+                        if (!verifier) invalid("unknown WAL deletion term");
+                        // Eager read_triples ignores deletions containing an
+                        // unbound term. It does not intern the missing ID.
+                        remaining += lexical_workspace;
+                        return;
+                    }
                     charge(graph.wal_terms_.append_workspace());
                     id = add_disk_term(graph, term);
                 }
@@ -3276,7 +3310,24 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 }
                 triple[i] = id;
             }
-            apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
+            const bool inserted = edit == Store::Edit::Insert;
+            if (verifier) {
+                // A WAL record is not itself proof of an effective change.
+                // The first tag must be compared with the validated base;
+                // subsequent operations compare with the exact pending state.
+                bool present;
+                if (const auto pending = graph.disk_changes_.find(triple)) present = *pending;
+                else {
+                    verifier->reset(graph, triple);
+                    Triple found{};
+                    present = verifier->next(found);
+                }
+                if (present == inserted) {
+                    remaining += lexical_workspace;
+                    return;
+                }
+            }
+            apply_overlay(graph, triple, inserted, charge);
             remaining += lexical_workspace;
         };
         const auto budget = [&] {
@@ -4249,13 +4300,24 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
     return graph;
 }
 
-// Verification callers needing only a count do not materialize a graph
-// when the pinned immutable v5 base has no active WAL.
+// Verification callers needing only a count do not materialize the immutable
+// v5 base. Active WAL is replayed with exact set semantics and bounded overlay
+// workspace after the complete base proof. Compatibility stays eager for
+// unsupported snapshots, large terms or genuinely exhausted overlay budget.
 std::uint64_t verified_dataset_graph_count(const std::filesystem::path& root, const DatasetGraph& entry,
                                           std::stop_token stop = {}) {
-    if (entry.segments.empty()) {
-        if (const auto result = Snapshot::verify_static_index(dataset_base(root, entry), stop))
-            return *result;
+    const auto base = dataset_base(root, entry);
+    if (const auto result = Snapshot::verify_static_index(base, stop)) {
+        if (entry.segments.empty()) return *result;
+        constexpr std::size_t replay_workspace = 32 * 1024 * 1024;
+        try {
+            auto journal = dataset_journal(root, entry, replay_workspace, stop);
+            return Snapshot::verify_live_wal_count(base, replay_workspace, journal, *result, stop);
+        } catch (const OverlayBudgetExceeded&) {
+            // Capacity is not corruption. Fall back only on this explicit
+            // resource condition, retaining the process address-space cap.
+            check_read_stop(stop);
+        }
     }
     return verified_dataset_graph(root, entry, stop).size();
 }
@@ -6102,6 +6164,12 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
 
 std::string DatasetStore::verify_graph(const std::filesystem::path& directory, std::string_view graph,
                                        std::optional<std::string_view> expected_version, std::stop_token stop) {
+    return verify_graph_with_count(directory, graph, expected_version, stop).version;
+}
+
+DatasetStore::GraphVerification DatasetStore::verify_graph_with_count(
+    const std::filesystem::path& directory, std::string_view graph,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
@@ -6114,9 +6182,9 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
     if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
     // Keep the reader pin until integrity checking and replay finish, so vacuum
     // cannot reclaim any component of this published generation mid-check.
-    (void)detail::verified_dataset_graph_count(root, entry, stop);
+    const auto count = detail::verified_dataset_graph_count(root, entry, stop);
     detail::check_read_stop(stop);
-    return std::move(head.id);
+    return {std::move(head.id), count};
 }
 
 std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {

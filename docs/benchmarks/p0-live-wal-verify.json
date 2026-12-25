@@ -1,0 +1,268 @@
+{
+  "wide-250000": {
+    "rows": 250006,
+    "wal_segments": 2,
+    "version": "11658016176398659732-259340937596550884",
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 1.8357205680003972,
+          "wait4_rss_kib": 196904,
+          "sampled_executable_hwm_kib": 196984,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "11658016176398659732-259340937596550884",
+            "graph": null
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 2.3681520459995227,
+          "wait4_rss_kib": 196896,
+          "sampled_executable_hwm_kib": 196920,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "11658016176398659732-259340937596550884",
+            "graph": null
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate": [
+        {
+          "seconds": 0.7409701579999819,
+          "wait4_rss_kib": 15232,
+          "sampled_executable_hwm_kib": 13756,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "11658016176398659732-259340937596550884",
+            "graph": null,
+            "triples": 250006
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 0.6175246130005689,
+          "wait4_rss_kib": 15232,
+          "sampled_executable_hwm_kib": 13780,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "11658016176398659732-259340937596550884",
+            "graph": null,
+            "triples": 250006
+          },
+          "stderr": ""
+        }
+      ],
+      "baseline_128mib": {
+        "seconds": 1.1662504949999857,
+        "wait4_rss_kib": 117436,
+        "sampled_executable_hwm_kib": 117476,
+        "code": 1,
+        "receipt": null,
+        "stderr": "triplebit: dataset verification allocation failed under address-space limit"
+      },
+      "candidate_128mib": {
+        "seconds": 0.6529671699991013,
+        "wait4_rss_kib": 15232,
+        "sampled_executable_hwm_kib": 13980,
+        "code": 0,
+        "receipt": {
+          "status": "verified",
+          "scope": "single_graph",
+          "version": "11658016176398659732-259340937596550884",
+          "graph": null,
+          "triples": 250006
+        },
+        "stderr": ""
+      }
+    }
+  },
+  "dense-1000000": {
+    "rows": 1000006,
+    "wal_segments": 2,
+    "version": "17245651829309575690-4562955883356075859",
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 0.5722171329998673,
+          "wait4_rss_kib": 33424,
+          "sampled_executable_hwm_kib": 33600,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "17245651829309575690-4562955883356075859",
+            "graph": null
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 0.4726777100004256,
+          "wait4_rss_kib": 33240,
+          "sampled_executable_hwm_kib": 33448,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "17245651829309575690-4562955883356075859",
+            "graph": null
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate": [
+        {
+          "seconds": 0.08475728000121308,
+          "wait4_rss_kib": 16256,
+          "sampled_executable_hwm_kib": 6032,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "17245651829309575690-4562955883356075859",
+            "graph": null,
+            "triples": 1000006
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 0.0672015559994179,
+          "wait4_rss_kib": 16256,
+          "sampled_executable_hwm_kib": 5836,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "17245651829309575690-4562955883356075859",
+            "graph": null,
+            "triples": 1000006
+          },
+          "stderr": ""
+        }
+      ],
+      "baseline_128mib": {
+        "seconds": 0.8212085180002759,
+        "wait4_rss_kib": 33328,
+        "sampled_executable_hwm_kib": 33528,
+        "code": 0,
+        "receipt": {
+          "status": "verified",
+          "scope": "single_graph",
+          "version": "17245651829309575690-4562955883356075859",
+          "graph": null
+        },
+        "stderr": ""
+      },
+      "candidate_128mib": {
+        "seconds": 0.10817409300034342,
+        "wait4_rss_kib": 16256,
+        "sampled_executable_hwm_kib": 5956,
+        "code": 0,
+        "receipt": {
+          "status": "verified",
+          "scope": "single_graph",
+          "version": "17245651829309575690-4562955883356075859",
+          "graph": null,
+          "triples": 1000006
+        },
+        "stderr": ""
+      }
+    }
+  },
+  "wide-1000000": {
+    "rows": 1000006,
+    "wal_segments": 2,
+    "version": "8531724380161357744-9225055571655922906",
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 7.224462645999665,
+          "wait4_rss_kib": 773764,
+          "sampled_executable_hwm_kib": 773948,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "8531724380161357744-9225055571655922906",
+            "graph": null
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 8.370627256999796,
+          "wait4_rss_kib": 774068,
+          "sampled_executable_hwm_kib": 774172,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "8531724380161357744-9225055571655922906",
+            "graph": null
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate": [
+        {
+          "seconds": 4.017898146999869,
+          "wait4_rss_kib": 16904,
+          "sampled_executable_hwm_kib": 13824,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "8531724380161357744-9225055571655922906",
+            "graph": null,
+            "triples": 1000006
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 4.337522992000231,
+          "wait4_rss_kib": 16904,
+          "sampled_executable_hwm_kib": 13812,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "version": "8531724380161357744-9225055571655922906",
+            "graph": null,
+            "triples": 1000006
+          },
+          "stderr": ""
+        }
+      ],
+      "baseline_128mib": {
+        "seconds": 1.103603400000793,
+        "wait4_rss_kib": 109136,
+        "sampled_executable_hwm_kib": 109260,
+        "code": 1,
+        "receipt": null,
+        "stderr": "triplebit: dataset verification allocation failed under address-space limit"
+      },
+      "candidate_128mib": {
+        "seconds": 3.29009387699989,
+        "wait4_rss_kib": 16904,
+        "sampled_executable_hwm_kib": 13988,
+        "code": 0,
+        "receipt": {
+          "status": "verified",
+          "scope": "single_graph",
+          "version": "8531724380161357744-9225055571655922906",
+          "graph": null,
+          "triples": 1000006
+        },
+        "stderr": ""
+      }
+    }
+  }
+}

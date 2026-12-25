@@ -1047,6 +1047,14 @@ public:
                                     std::optional<std::string_view> expected_version = {});
     static std::string verify_graph(const std::filesystem::path& directory, std::string_view graph,
                                     std::optional<std::string_view> expected_version, std::stop_token stop);
+    struct GraphVerification {
+        std::string version;
+        std::uint64_t triples;
+    };
+    // Exact post-WAL count from the same pinned verification, not a later read.
+    static GraphVerification verify_graph_with_count(const std::filesystem::path& directory,
+        std::string_view graph, std::optional<std::string_view> expected_version = {},
+        std::stop_token stop = {});
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
     struct VacuumProgress {

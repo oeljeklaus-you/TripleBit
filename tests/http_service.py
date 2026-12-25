@@ -3995,9 +3995,25 @@ def managed_verification_http(binary, directory):
                 client.cancel("verify-active")
                 expect_error(lambda: pending.result(timeout=5), 409, "query_cancelled")
         assert request(url, target) == (200, "no-store", expected_graph)
+    # Bounded exact live-WAL verification now handles the original workload
+    # at 64 MiB. Retain a genuine memory refusal using the lexical fallback,
+    # not a stale assumption that this earlier graph must exhaust memory.
     with serving(binary, base, False, dataset_verify_address_space_mib=64, **opts) as url:
-        status, cache, problem = request(url, whole)
-        assert (status, cache, problem["code"]) == (422, "no-store", "memory_budget"), (status,problem)
+        assert request(url, whole) == (200, "no-store", expected_whole)
+        assert request(url, target) == (200, "no-store", expected_graph)
+    from live_wal_verify import replace_batches
+    original_wal = wal.read_bytes()
+    large = replace_batches(original_wal, [(1, '<urn:large> <urn:p> "' + "x"*(12*1024*1024) + '" .\n')])
+    try:
+        wal.write_bytes(large)
+        with serving(binary, base, False, dataset_verify_address_space_mib=256, **opts) as url:
+            assert request(url, target) == (200, "no-store", expected_graph)
+        with serving(binary, base, False, dataset_verify_address_space_mib=32, **opts) as url:
+            status, cache, problem = request(url, whole)
+            assert (status, cache, problem.get("code")) == (422, "no-store", "memory_budget"), (status,problem)
+            assert request(url, default)[0] == 200
+    finally:
+        wal.write_bytes(original_wal)
     with serving(binary, base, False, dataset_verify_address_space_mib=256, timeout_ms=100, **opts) as url:
         with (base / "READERS").open("rb") as pin:
             fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)

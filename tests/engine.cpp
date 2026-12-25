@@ -8058,6 +8058,46 @@ void live_verification_cancels_during_index_check() {
                   "already cancelled whole verification is refused");
     require_error([&] { (void)DatasetStore::verify_graph(root, "", version, stopped.get_token()); },
                   "already cancelled scoped verification is refused");
+    // Real managed WAL containing several refill blocks, with a version pin
+    // on the checked snapshot. Cancel the active replay rather than the index.
+    const auto walroot = temp.path / "verify-live-wal";
+    DatasetStore::create(walroot, triplebit::Dataset(store));
+    {
+        auto tx = DatasetStore::begin(walroot);
+        std::ostringstream edits;
+        edits << "DELETE DATA { <urn:verify:0> <urn:p> <urn:o> }; INSERT DATA { ";
+        for (unsigned i = 0; i < 800; ++i)
+            edits << "<urn:wal:" << i << "> <urn:q> <urn:new> .\n";
+        edits << "}";
+        std::istringstream update(edits.str());
+        tx.apply_sparql(update);
+        tx.commit();
+    }
+    const auto walversion = DatasetStore::committed_version(walroot);
+    for (const bool scoped : {false, true}) {
+        std::stop_source stop;
+        cancellation = &stop;
+        batches = 0;
+        struct Reset {
+            decltype(triplebit::detail::recovery_test_hook) previous;
+            ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+        } reset{triplebit::detail::recovery_test_hook};
+        triplebit::detail::recovery_test_hook = [](Stage stage) {
+            if (stage == Stage::WalReplayPayloadRefill && ++batches == 2) cancellation->request_stop();
+        };
+        bool cancelled = false;
+        try {
+            if (scoped) (void)DatasetStore::verify_graph_with_count(walroot, "", walversion, stop.get_token());
+            else (void)DatasetStore::verify_versioned(walroot, walversion, stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && batches == 2, "live WAL verification cancels mid-payload without a success receipt");
+    }
+    const auto walreceipt = DatasetStore::verify_graph_with_count(walroot, "", walversion);
+    require(walreceipt.version == walversion && walreceipt.triples == 1499 &&
+            DatasetStore::verify_versioned(walroot, walversion).graphs == 1,
+            "cancelled WAL proof releases the pin and preserves the exact checked count");
     std::cout << "Live verification cancels at an index batch boundary and reopens unchanged\n";
 }
 

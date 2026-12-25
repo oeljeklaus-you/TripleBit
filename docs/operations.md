@@ -930,7 +930,9 @@ Scoped success reports `status: verified`, `scope: single_graph`, the checked
 catalog `version` and the raw graph IRI (or `null` for the default graph).
 To check the same version you got from `dataset-list --json`, append
 `--expect-version <token>`. A changed catalog exits 4 before opening graph
-payloads, even if only an unrelated graph changed. Missing or invalid selected
+payloads, even if only an unrelated graph changed. With the version pin, append
+`--with-triple-count` to include the exact post-WAL count from that same check;
+this is not a second read of a later HEAD. Missing or invalid selected
 data exits 1; failures write no success record. The whole-dataset command
 with no flags keeps its original text output. A successful single-graph
 check is not a healthy dataset or verified backup; keep the whole-dataset
@@ -948,13 +950,18 @@ bin/triplebit dataset-verify data/managed --expect-version "$version" --timeout-
 bin/triplebit dataset-verify data/managed --graph '<urn:orders>' --expect-version "$version" --timeout-ms 30000
 ```
 
-Full verification checks one graph at a time. For a checkpointed v5 managed
-graph without a live WAL, or a v5 portable archive graph, the verifier streams the sequential snapshot,
+Full verification checks one graph at a time. For a v5 managed graph
+or a v5 portable archive graph, the verifier streams the sequential snapshot,
 checks every index record and checksum against it, and compares both Triple
 Matrix directions and every posting exactly using bounded sort/bitmap
 workspace. Wide predicates can spill to anonymous scratch files; insufficient
-scratch space fails the check. Legacy snapshots, active WAL and exceptionally
-large lexical values still use the eager compatibility path. Backup creation,
+scratch space fails the check. For a managed graph with live WAL, the verifier
+then checks each committed generation, sequence, batch and checksum and applies
+exact set insert/delete effects to the verified base, with a 32 MiB charged
+replay workspace. Redundant inserts and absent deletes preserve their existing
+set semantics. A genuinely exhausted replay workspace, legacy snapshot or
+exceptionally large base lexical value uses the eager compatibility path;
+corruption and cancellation never trigger a successful fallback. Backup creation,
 restore and materialized archive graph queries retain their eager path. Those paths may use
 substantially more memory than the encoded file size. No data is modified.
 On Linux, a separate optional trailing `--address-space-mib N` limits the

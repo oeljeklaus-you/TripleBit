@@ -67,7 +67,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]\n"
         << "  triplebit dataset-write-receipt <dataset-dir> <request-id>\n"
         << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>] [--timeout-ms N] [--address-space-mib N (Linux)]\n"
-        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>] [--timeout-ms N] [--address-space-mib N (Linux)]\n"
+        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token> [--with-triple-count]] [--timeout-ms N] [--address-space-mib N (Linux)]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs [--timeout-ms <N>]]\n"
@@ -3590,16 +3590,20 @@ int main(int argc, char** argv) {
                 json_string(std::cout, receipt.version);
                 std::cout << ",\"graphs\":" << receipt.graphs << "}\n";
             } else {
-                const auto [name, expected] = graph_maintenance_scope(limit, argv);
-                std::string version;
+                const bool with_count = limit >= 6 && std::string_view(argv[limit - 1]) == "--with-triple-count";
+                const auto [name, expected] = graph_maintenance_scope(limit - (with_count ? 1 : 0), argv);
+                if (with_count && !expected)
+                    throw std::invalid_argument("--with-triple-count requires --expect-version");
+                triplebit::DatasetStore::GraphVerification receipt{};
                 verify([&](std::stop_token stop) {
-                    version = triplebit::DatasetStore::verify_graph(argv[2], name, expected, stop);
+                    receipt = triplebit::DatasetStore::verify_graph_with_count(argv[2], name, expected, stop);
                 });
                 std::ostringstream result;
                 result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"version\":";
-                json_string(result, version);
+                json_string(result, receipt.version);
                 result << ",\"graph\":";
                 json_graph_name(result, name);
+                if (with_count) result << ",\"triples\":" << receipt.triples;
                 std::cout << result.str() << "}\n";
             }
         } else if (command == "dataset-validate" && argc >= 5) {
