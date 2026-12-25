@@ -13,11 +13,17 @@ from threading import Event, Thread
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
+ROOT = Path(__file__).resolve().parents[1]
+# Standalone source invocation selects this checkout just like http_service.
+# When imported by javascript_sdk.py, preserve its selected python_root so
+# installed-package and source-package fixture runs test their intended SDK.
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT / "python"))
+
 from triplebit_http import Client, ServiceError
 from http_service import serving
 from javascript_graph_creation import local_trap
 
-ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "SELECT ?o WHERE { <urn:a> <urn:label> ?o }"
 PLAN = "query_executed=false\nstrategy=Ω\n"
 
