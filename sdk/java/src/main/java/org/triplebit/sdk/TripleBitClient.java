@@ -272,6 +272,21 @@ public final class TripleBitClient {
                 GraphCreationTransport.body(rdf, contentType), tlsContext);
     }
 
+    /** Open an explicit staged transaction on the original authenticated local API. */
+    public StagedTransaction beginStagedTransaction(StagedUpdatePlan plan) throws IOException {
+        return beginStagedTransaction(plan, false);
+    }
+
+    /**
+     * Reconcile an earlier uncertain commit using the original exact plan.
+     * No automatic retry, refresh, rebase, or commit.
+     */
+    public StagedTransaction beginStagedTransaction(StagedUpdatePlan plan, boolean reconcile) throws IOException {
+        if (token == null || !validLocalOrigin())
+            throw new IllegalArgumentException("Staged transactions require the original authenticated local API");
+        return StagedTransaction.begin(base.getPort(), timeout, token, tlsContext, plan, reconcile);
+    }
+
     private boolean validLocalOrigin() {
         var pattern = tlsContext == null ? LOCAL_ORIGIN : LOCAL_TLS_ORIGIN;
         return pattern.matcher(base.resolve("/").toString()).matches()

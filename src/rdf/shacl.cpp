@@ -243,13 +243,18 @@ detail::Text pattern_parameter(std::string_view term, std::string_view rule) {
     return detail::unescape(value.lexical, std::pmr::get_default_resource());
 }
 
+bool calendar_datatype(std::string_view term) {
+    return term == "<http://www.w3.org/2001/XMLSchema#dateTime>" ||
+           term == "<http://www.w3.org/2001/XMLSchema#date>";
+}
+
 bool supported_datatype(std::string_view term) {
     if (!iri(term)) return false;
     const auto type = term.substr(1, term.size() - 2);
     if (type == rdf_lang_string) return true;
     if (!type.starts_with(detail::xsd)) return false;
     const auto local = type.substr(detail::xsd.size());
-    constexpr std::string_view supported[] = {"string", "boolean", "decimal", "integer",
+    constexpr std::string_view supported[] = {"string", "boolean", "decimal", "integer", "dateTime", "date",
         "nonPositiveInteger", "negativeInteger", "nonNegativeInteger", "positiveInteger",
         "byte", "short", "int", "long", "unsignedByte", "unsignedShort", "unsignedInt", "unsignedLong"};
     return std::find(std::begin(supported), std::end(supported), local) != std::end(supported);
@@ -259,7 +264,8 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
     using detail::RdfKind;
     const auto rdf = detail::rdf_value(term);
     if (rdf.kind != RdfKind::String && rdf.kind != RdfKind::Language &&
-        rdf.kind != RdfKind::Boolean && rdf.kind != RdfKind::Integer && rdf.kind != RdfKind::Decimal)
+        rdf.kind != RdfKind::Boolean && rdf.kind != RdfKind::Integer && rdf.kind != RdfKind::Decimal &&
+        rdf.kind != RdfKind::Date && rdf.kind != RdfKind::DateTime)
         return false;  // Includes an ill-typed literal carrying the right datatype IRI.
     const auto actual = rdf.kind == RdfKind::String && rdf.datatype.empty() ? xsd_string : rdf.datatype;
     return actual == expected.substr(1, expected.size() - 2);
@@ -396,9 +402,14 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         } else if (numeric) {
             const auto label = std::string("sh:") + std::string(key.substr(0, key.size() - 1));
             const auto value = detail::rdf_value(object);
-            if (!detail::is_numeric(value.kind) ||
-                (value.kind >= detail::RdfKind::Float && std::isnan(value.number)))
-                shape_error(label + " requires a supported numeric literal other than NaN");
+            const bool numeric_value = detail::is_numeric(value.kind) &&
+                (value.kind < detail::RdfKind::Float || !std::isnan(value.number));
+            const bool calendar_value = (value.kind == detail::RdfKind::Date ||
+                value.kind == detail::RdfKind::DateTime) &&
+                (value.datatype == "http://www.w3.org/2001/XMLSchema#dateTime" ||
+                 value.datatype == "http://www.w3.org/2001/XMLSchema#date");
+            if (!numeric_value && !calendar_value)
+                shape_error(label + " requires a supported numeric literal other than NaN or a valid xsd:dateTime/xsd:date literal");
             if (std::any_of(shape.numeric_bounds.begin(), shape.numeric_bounds.end(),
                             [&](const NumericBound& prior) { return prior.constraint == numeric; }))
                 shape_error(label + " must be a single value");
@@ -863,6 +874,12 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 visit(row[0]);
             }, 1, stop);
         };
+        const auto charge_range_bytes = [&](std::string_view value, std::string_view bound = {}) {
+            const auto remaining = numeric_bytes_budget - numeric_bytes;
+            if (value.size() > remaining || bound.size() > remaining - value.size())
+                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range and calendar datatype checks)");
+            numeric_bytes += value.size() + bound.size();
+        };
         const auto check_value = [&](std::string_view value) {
             shacl_stop(stop);
             // On a property shape sh:property validates each value node.
@@ -874,12 +891,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             for (const auto& bound : shape.numeric_bounds) {
                 step();
                 // Charge both terms per comparison, including valid values.
-                const auto remaining = numeric_bytes_budget - numeric_bytes;
-                if (value.size() > remaining || bound.term.size() > remaining - value.size())
-                    throw std::length_error("SHACL numeric checks exceed the supported byte budget");
-                numeric_bytes += value.size() + bound.term.size();
+                charge_range_bytes(value, bound.term);
                 const auto order = detail::compare_values(value, bound.term, false, std::pmr::get_default_resource());
-                // Shared SPARQL comparison keeps integer/decimal digits exact.
+                // Shared SPARQL comparison keeps integer/decimal and calendar
+                // fractional digits exact, normalizing explicit timezones.
                 // Return code 2 is unordered (NaN), never a relational success.
                 const auto& rule = *bound.constraint;
                 const bool matches = order && *order != 2 &&
@@ -888,6 +903,9 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             }
             if (!shape.datatype.empty()) {
                 step();
+                // Calendar lexical parsing may scan arbitrarily long fractions,
+                // including valid inputs; share the range token budget.
+                if (calendar_datatype(shape.datatype)) charge_range_bytes(value);
                 if (!matches_datatype(value, shape.datatype)) append(Kind::Datatype, 0, 0, value, shape.datatype);
             }
             for (const auto& required : shape.classes) {

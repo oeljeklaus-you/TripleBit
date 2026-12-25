@@ -730,3 +730,63 @@ full RDFS/OWL entailment.
 
 
 `operator.equivalentClassMembership("urn:orders", "urn:classes", reviewedVersion)` returns an immutable `EquivalentClassMembership` with profile `equivalent_class_subclass`. Explicit named-IRI types, symmetric equivalentClass and directed subClassOf only; no general OWL inference or stored changes.
+
+### Explicit staged transaction plans
+
+With the matching authenticated local server's
+[staged transaction feature](../../docs/http.md#java-sdk-explicit-staged-plans)
+enabled, a write-role client can assemble a script before a single atomic,
+version-fenced recorded commit. Keep the original ID, version and exact
+fragments durably in your application **before** issuing any request.
+
+```java
+var plan = StagedUpdatePlan.fromStrings(requestId, originalVersion, List.of(
+    "INSERT DATA { <urn:a> <urn:p> <urn:b> };\n",
+    "INSERT DATA { GRAPH <urn:g> { <urn:b> <urn:p> <urn:c> } }"));
+var tx = client.beginStagedTransaction(plan);
+tx.append(0);
+tx.append(1);
+StagedTransactionStatus status = tx.status();
+tx.commit();
+```
+
+Use `fromBytes` to rebuild the plan directly from persisted UTF-8
+fragments. Both factories make defensive copies; `fragments()` returns
+fresh copies. The SDK inserts no separator or normalization. The original
+catalog version, ID, whole-script hash and each prefix are verified.
+Limits are 1–32 fragments, 64 KiB each, 1 MiB total. The handle exposes
+no session credential or script in its diagnostic representation.
+
+Each explicit action makes at most one direct socket request. Both
+`withToken` and `withTlsToken` support this profile; anonymous and
+non-local clients are rejected. Concurrent operations on a single
+handle are rejected before a second dispatch. There is no automatic
+retry, catalog refresh, auto-commit, context manager or downgrade to
+plain HTTP. The same nonblocking, bounded TLS transport and certificate
+provider deadline caveat apply as above.
+
+* `StagedTransactionRejected` is a verified refusal of this attempt.
+* `StagedTransactionStateUnknown` means an append/begin/status/rollback
+  acknowledgement was unverified. Inspect or explicitly repeat the
+  exact action.
+* `StagedTransactionOutcomeUnknown` means commit may have published.
+  Preserve the original plan; neither a later refusal nor rollback
+  can prove whether an earlier commit happened.
+
+For recovery after an unknown commit (including after process restart),
+create a new authenticated client for the same service, set
+`reconcile=true`, explicitly restage the original fragments and commit:
+
+```java
+var recovery = client.beginStagedTransaction(plan, true);
+for (int i = 0; i < plan.fragmentCount(); i++) recovery.append(i);
+recovery.commit();
+```
+
+Staging is volatile, not a durable transaction session. Status is
+metadata, not a native receipt. No session-scoped reads or
+read-your-writes are provided. Rollback only discards unsubmitted
+staging and is blocked while a prior commit is unresolved. The
+native-backed packaged fixture tests lost append/commit acknowledgements,
+exact replay after service restart, role/owner isolation, malformed
+replies and both approved local transports on Linux.

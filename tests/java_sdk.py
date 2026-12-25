@@ -955,6 +955,8 @@ def run(binary):
         if sys.platform.startswith("linux"):
             from java_sdk_https import check as check_java_https
             check_java_https(binary, package_classpath)
+        from java_staged_sdk import check as check_java_staged
+        check_java_staged(binary, package_classpath)
         export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)

@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from shacl_calendar_reference import shacl_calendar
+
 
 def exercise(binary, root):
     def call(command, sparql=None, *options, check=True):
@@ -5286,6 +5288,7 @@ if __name__ == "__main__":
         shacl_patterns(binary, Path(temp) / "pattern-rules")
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
         shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
+        shacl_calendar(binary, Path(temp) / "calendar-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")

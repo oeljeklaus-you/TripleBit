@@ -1973,6 +1973,30 @@ qualifies strict wire parsing, owner/token isolation, actual lost append and
 commit acknowledgements and exact replay after restart on HTTP and verified
 HTTPS, with no duplicate data.
 
+### Java SDK: explicit staged plans
+
+With the matching source client, authenticated `TripleBitClient.withToken`
+or `withTlsToken`, create an immutable `StagedUpdatePlan.fromStrings` or
+`fromBytes` with the original request ID, exact catalog fence and UTF-8
+fragments. Call `beginStagedTransaction(plan)`, then each `append(index)`,
+`status()`, `commit()` or `rollback()` explicitly. The Java client uses
+the existing bounded one-shot direct nonblocking socket (verified TLS
+when selected), not JDK HttpClient mutation retry. A concurrent action
+on the same handle is rejected before dispatch. No automatic commit,
+retry, refresh, public host selection or insecure TLS fallback.
+
+An unverified staging acknowledgement raises
+`StagedTransactionStateUnknown`; a potentially published commit raises
+`StagedTransactionOutcomeUnknown`. A known refusal
+(`StagedTransactionRejected`) is attempt-only; prior uncertainty is not
+cleared by a refusal. After an unknown commit, explicitly invoke
+`beginStagedTransaction(plan, true)` and restage the exact original
+fragments before committing. No session-scoped query, durable staging
+session, or read-your-writes is claimed. See the
+[Java SDK guide](../sdk/java/README.md#explicit-staged-transaction-plans)
+and [packaged native tests](../tests/java_staged_sdk.py).
+
+
 ## Service metrics
 
 Scrape `GET /v1/metrics` in Prometheus text format. Counters and latency

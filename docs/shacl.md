@@ -442,7 +442,10 @@ The original cardinality-only C++ entry point is unchanged.
 node shape's focus. The datatype check requires the exact RDF datatype and
 a well-formed literal in the engine's supported lexical range:
 `xsd:string`, `rdf:langString`, `xsd:boolean`, `xsd:decimal`, and
-`xsd:integer` plus its bounded and signed/unsigned integer derivatives.
+`xsd:integer` plus its bounded and signed/unsigned integer derivatives;
+`xsd:dateTime` and the engine-supported `xsd:date` extension. Calendar
+lexical forms use years 0001–9999, valid Gregorian dates, and offsets up to
+±14:00. `xsd:dateTimeStamp` is not accepted as the exact `xsd:dateTime` datatype.
 Plain strings are `xsd:string`, and language-tagged strings are
 `rdf:langString`. A literal carrying the right IRI but an invalid spelling
 or range is a violation. Other datatypes are rejected as unsupported,
@@ -674,7 +677,7 @@ Exceeding the byte, work or report budget fails validation rather than
 returning a partial result. Read-only checks and opt-in guarded commits
 use the same rules; a rejected guard publishes no changes.
 
-### Numeric ranges
+### Numeric and calendar ranges
 
 Use [the SHACL value range constraints](https://www.w3.org/TR/shacl/#core-components-range)
 to verify quantities and amounts. For example, this allows a purchase price
@@ -695,13 +698,24 @@ the engine's SPARQL numeric ordering: integer/decimal comparisons preserve
 all lexical digits without binary floating-point rounding; float/double use
 SPARQL type promotion. A string such as `"42"`, malformed numeric literal,
 IRI, blank node, or unordered NaN value fails the numeric constraint.
-This does not implement date, string or other nonnumeric range parameters.
+The same constraints accept valid `xsd:dateTime` bounds (for example a
+delivery deadline); the existing engine's same-type `xsd:date` comparison
+is also available as an explicit extension. Zoned values normalize offsets,
+including exact fractional-second ordering. Unzoned values compare only
+with other unzoned values; a mixed zoned/unzoned pair is a comparison error
+and therefore a violation, without guessing a local timezone. Ill-typed
+literals and incomparable types violate the constraint. A valid
+`xsd:dateTimeStamp` value can compare as a zoned date-time but is not a supported
+bound datatype or an exact `sh:datatype xsd:dateTime` match. String and other
+nonnumeric range parameters remain unsupported.
 
 Violation JSON contains the original bad RDF term in `value` and the exact
 limit literal in `expected`. A missing property value does not violate the
 range itself; use `sh:minCount` if it is required. The checks share the
 existing value-work and report budgets and charge both input terms against
-a 16 MiB total numeric-token budget, even on passing comparisons. Budget
+a 16 MiB shared numeric/calendar-token budget, even on passing comparisons.
+Calendar datatype checks also charge the value token before parsing within
+this budget, including passing lexical values. Budget
 exhaustion aborts validation (exit 1), and an explicitly guarded commit
 publishes no edits on either error or violation.
 

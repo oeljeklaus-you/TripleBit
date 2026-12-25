@@ -8247,16 +8247,22 @@ void dataset_shacl_read_cancellation() {
         auto tx = DatasetStore::begin(path);
         std::istringstream update(
             "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+            "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
             "INSERT DATA { <urn:a> <urn:p> <urn:o> . "
+            "<urn:a> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
+            "<urn:b> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
+            "<urn:c> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
             "GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:required> ; sh:minCount 1 . } }");
+            "sh:path <urn:required> ; sh:minCount 1 . "
+            "<urn:calendar> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
+            "sh:path <urn:time> ; sh:minInclusive \"2026-12-25T00:00:00Z\"^^xsd:dateTime . } }");
         tx.apply_sparql(update);
         tx.commit();
     }
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 3, "fixture has three violations");
+    require(exact.violations.size() == 6, "fixture has three cardinality and three calendar violations");
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;

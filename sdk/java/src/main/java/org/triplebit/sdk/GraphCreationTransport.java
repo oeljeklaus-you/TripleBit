@@ -85,7 +85,7 @@ final class GraphCreationTransport {
     private enum Mode {
         CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql"),
         RECORDED_APPEND("/v1/recorded-append-graph"), RECORDED_UPDATE("/v1/sparql"),
-        FENCED_UPDATE("/v1/recorded-sparql");
+        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions");
         final String path;
         Mode(String path) { this.path = path; }
         boolean recordedUpdate() { return this == RECORDED_UPDATE || this == FENCED_UPDATE; }
@@ -97,6 +97,7 @@ final class GraphCreationTransport {
                         guard.id(), guard.version(), status, cause);
                 case GUARDED -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Guarded recorded write outcome unknown"));
+                case STAGED -> new ServiceException(status, cause, "Unverified staged transport");
                 case RECORDED_UPDATE, FENCED_UPDATE -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Recorded write outcome unknown"));
             };
@@ -248,6 +249,68 @@ final class GraphCreationTransport {
         }
     }
 
+    // A separate fixed-route staged mode shares the same deadline-bound socket
+    // and verified TLS wire, without changing any existing write parser.
+    record StagedReply(int status, com.fasterxml.jackson.databind.JsonNode body, boolean retryAfterOne) {}
+
+    static StagedReply staged(int port, Duration timeout, String bearer, String session,
+                              StagedUpdatePlan plan, StagedTransactionException.Phase phase,
+                              Integer sequence, SSLContext tls) throws IOException {
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException("Staged timeout out of range"); }
+        if (nanos <= 0) throw new IllegalArgumentException("Expected a positive staged timeout");
+        Exchange exchange = null;
+        try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
+            channel.configureBlocking(false);
+            exchange = new Exchange(channel, selector, nanos, Mode.STAGED, null);
+            var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
+            if (!channel.connect(address)) {
+                while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
+            }
+            if (tls != null) exchange.enableTls(tls, port);
+            String path = Mode.STAGED.path, method = "POST", media = "application/json";
+            String extra = "";
+            byte[] body = null;
+            if (phase != StagedTransactionException.Phase.BEGIN) {
+                path += "/" + plan.requestId();
+                extra = "X-TripleBit-Transaction-Token: " + session + "\r\n";
+            }
+            switch (phase) {
+                case BEGIN -> body = ("{\"request_id\":\"" + plan.requestId() + "\",\"expected_version\":\""
+                        + plan.expectedVersion() + "\"}").getBytes(StandardCharsets.US_ASCII);
+                case APPEND -> {
+                    path += "/operations";
+                    media = "application/sparql-update";
+                    body = plan.fragment(sequence);
+                    extra += "X-TripleBit-Transaction-Sequence: " + sequence + "\r\n";
+                }
+                case COMMIT -> {
+                    path += "/commit";
+                    body = ("{\"operations\":" + plan.fragmentCount() + ",\"script_sha256\":\""
+                            + plan.scriptSha256() + "\"}").getBytes(StandardCharsets.US_ASCII);
+                }
+                case STATUS -> method = "GET";
+                case ROLLBACK -> method = "DELETE";
+            }
+            String headers = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nAccept: application/json\r\nConnection: close\r\nAuthorization: Bearer " + bearer + "\r\n"
+                    + extra + (body == null ? "" : "Content-Type: " + media + "\r\nContent-Length: " + body.length + "\r\n") + "\r\n";
+            exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
+            if (body != null) exchange.send(ByteBuffer.wrap(body));
+            return exchange.stagedResponse(phase);
+        } catch (ServiceException invalid) {
+            throw invalid;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ServiceException(exchange == null ? 0 : exchange.status, "interrupted", "Unverified staged transport");
+        } catch (IOException failure) {
+            throw new ServiceException(exchange == null ? 0 : exchange.status,
+                    Thread.currentThread().isInterrupted() ? "interrupted"
+                            : exchange != null && exchange.expired() ? "timeout" : "transport_error", "Unverified staged transport");
+        }
+    }
+
     private static final class Exchange implements LocalTlsWire.Raw {
         private final SocketChannel channel;
         private final Selector selector;
@@ -364,6 +427,69 @@ final class GraphCreationTransport {
         private String only(Map<String, List<String>> headers, String name) {
             var entries = headers.get(name);
             return entries != null && entries.size() == 1 ? entries.get(0) : null;
+        }
+
+        StagedReply stagedResponse(StagedTransactionException.Phase phase) throws IOException, InterruptedException {
+            var statusLine = STATUS.matcher(line());
+            if (!statusLine.matches()) throw unknown("response_format");
+            status = Integer.parseInt(statusLine.group(1));
+            Map<String, List<String>> headers = new HashMap<>();
+            while (true) {
+                String line = line();
+                if (line.isEmpty()) break;
+                int colon = line.indexOf(':');
+                if (colon <= 0 || !FIELD.matcher(line.substring(0, colon)).matches()) throw unknown("response_format");
+                String name = line.substring(0, colon).toLowerCase(Locale.ROOT);
+                String value = line.substring(colon + 1).replaceAll("^[ \\t]+|[ \\t]+$", "");
+                headers.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+            }
+            if (!"1".equals(only(headers, "x-triplebit-api-version"))) throw unknown("version_mismatch");
+            if (status >= 300 && status < 400) throw unknown("redirect_refused");
+            if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding")
+                    || headers.containsKey("location")) throw unknown("response_format");
+            boolean expected = switch (phase) {
+                case BEGIN -> status == 200 || status == 201;
+                case APPEND, STATUS -> status == 200;
+                case COMMIT, ROLLBACK -> status == 204;
+            };
+            String length = only(headers, "content-length");
+            boolean noStore = "no-store".equals(only(headers, "cache-control"));
+            boolean retryOne = "1".equals(only(headers, "retry-after"));
+            if (status == 204 && expected) {
+                if (!noStore || headers.containsKey("content-type")
+                        || headers.containsKey("content-length") && !"0".equals(length)
+                        || hasBufferedPlaintext()) throw unknown("response_format");
+                return new StagedReply(status, null, retryOne);
+            }
+            if (!expected && status < 400) throw unknown("unexpected_status");
+            if (length == null || !length.matches("[1-9][0-9]{0,3}")
+                    || Integer.parseInt(length) > MAX_ERROR
+                    || !"application/json".equals(only(headers, "content-type"))) throw unknown("response_format");
+            byte[] bytes = new byte[Integer.parseInt(length)];
+            for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) nextByte();
+            if (hasBufferedPlaintext()) throw unknown("response_format");
+            com.fasterxml.jackson.databind.JsonNode json;
+            try {
+                String encoded = utf8(bytes);
+                // The wire manifest uses canonical unsigned integer tokens only.
+                // Inspect the lexical token before Jackson can normalize -0.
+                try (var parser = JSON.getFactory().createParser(encoded)) {
+                    for (var token = parser.nextToken(); token != null; token = parser.nextToken()) {
+                        if (token == com.fasterxml.jackson.core.JsonToken.VALUE_NUMBER_FLOAT
+                                || token == com.fasterxml.jackson.core.JsonToken.VALUE_NUMBER_INT
+                                && !parser.getText().matches("0|[1-9][0-9]*"))
+                            throw unknown("response_format");
+                    }
+                }
+                json = JSON.readTree(encoded);
+            } catch (IOException | RuntimeException invalid) { throw unknown("response_format"); }
+            if (json == null || !json.isObject()) throw unknown("response_format");
+            // Admission-level busy has no Cache-Control; accept only the exact body.
+            if (!noStore && !(status == 503 && !headers.containsKey("cache-control") && retryOne
+                    && json.size() == 2 && json.path("code").isTextual() && "busy".equals(json.path("code").textValue())
+                    && json.path("message").isTextual() && "service queue is full".equals(json.path("message").textValue())))
+                throw unknown("response_format");
+            return new StagedReply(status, json, retryOne);
         }
 
         Reply response() throws IOException, InterruptedException {
