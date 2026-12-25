@@ -164,6 +164,8 @@ jobs:
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
+      - name: Verify same-shipment pair and OPTIONAL against an independent SQL oracle
+        run: PYTHONPATH=python python3 -B tests/shipment_pair_semantics.py build/triplebit
       - run: python3 tests/recorded_write_races.py build/triplebit
       - run: python3 tests/managed_default_read_cache.py build/triplebit
       - run: python3 tests/python_shortest_path.py build/triplebit
