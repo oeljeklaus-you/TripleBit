@@ -30,6 +30,11 @@ class LiveServiceTest {
         assertFalse(reader.ask("ASK { <urn:beijing> <urn:name> ?label }"));
         assertEquals("<urn:beijing> <urn:name> \"北京\"@zh .",
                 reader.graph("CONSTRUCT { ?s <urn:name> ?o } WHERE { GRAPH <urn:places> { ?s <urn:name> ?o } }").strip());
+        var invalidGraph = assertThrows(ServiceException.class, () ->
+                writer.graphWithId("INSERT DATA { <urn:java-graph-write-escape> <urn:p> <urn:o> }", "graph-write-escape"));
+        assertEquals(400, invalidGraph.status());
+        assertEquals("invalid_sparql", invalidGraph.code());
+        assertFalse(reader.ask("ASK { <urn:java-graph-write-escape> <urn:p> <urn:o> }"));
         assertFalse(reader.explain("SELECT ?s { ?s ?p ?o }").isBlank());
         var readOnly = assertThrows(ServiceException.class, () -> reader.update("CLEAR GRAPH <urn:places>"));
         assertEquals(403, readOnly.status());
@@ -130,6 +135,15 @@ class LiveServiceTest {
                     reader.graph("CONSTRUCT { <urn:a> <urn:scope-p> ?o } WHERE { <urn:a> <urn:scope-p> ?o }",
                             left).strip(), endpoint);
             assertEquals("<urn:a> <urn:scope-p> <urn:o> .", reader.graph("DESCRIBE <urn:a>", left).strip(), endpoint);
+            String construct = "CONSTRUCT { ?s <urn:scope-p> ?o } FROM <urn:scoped:right> WHERE { ?s <urn:scope-p> ?o }";
+            assertEquals(reader.graph(construct,left),reader.graphWithId(construct,left,"java-graph-scope"),endpoint);
+            assertFalse(reader.graphWithId(construct,left,"java-graph-scope2").contains("<urn:b>"),endpoint);
+            assertEquals(reader.graph("DESCRIBE <urn:a>",left),reader.graphWithId("DESCRIBE <urn:a>",left,"java-graph-describe"),endpoint);
+            assertEquals("",reader.graphWithId("CONSTRUCT { ?s ?p ?o } WHERE { ?s <urn:missing> ?o }","java-graph-empty"),endpoint);
+            var wrongMedia=assertThrows(ServiceException.class,()->reader.graphWithId("ASK {}","java-graph-wrong"));
+            assertEquals("not_acceptable",wrongMedia.code(),endpoint);
+            assertEquals(406,wrongMedia.status(),endpoint);
+
             var missing = assertThrows(ServiceException.class,
                     () -> reader.select(select, new ReadDataset(List.of(), List.of("urn:scoped:missing"))));
             assertEquals(400, missing.status(), endpoint);

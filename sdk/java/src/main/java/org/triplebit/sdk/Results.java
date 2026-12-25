@@ -51,8 +51,13 @@ final class Results {
             }
             String code = error.get("code").textValue();
             boolean known = switch (status) {
-                case 400 -> "query_id".equals(code);
+                case 400 -> Set.of("query_id", "invalid_sparql", "dataset_parameters",
+                        "unsupported_dataset", "unregistered_dataset_graph").contains(code);
+                case 401 -> "unauthenticated".equals(code);
+                case 403 -> "forbidden".equals(code);
+                case 406 -> "not_acceptable".equals(code);
                 case 409 -> "duplicate_query".equals(code) || "query_cancelled".equals(code);
+                case 413 -> "result_too_large".equals(code);
                 case 503 -> "busy".equals(code);
                 case 504 -> "timeout".equals(code);
                 default -> false;

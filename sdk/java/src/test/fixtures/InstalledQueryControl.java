@@ -42,11 +42,32 @@ class InstalledQueryControl {
             }
             check(reader.askWithId("ASK {}","java-long"));
             check(operator.listQueries().isEmpty());
+            String graphSlow="CONSTRUCT { <urn:r> <urn:p> <urn:o> } WHERE { ?s <p> ?x . ?t <p> ?y . ?u <p> ?z }";
+            var graph=executor.submit(()->reader.graphWithId(graphSlow,"java-graph-long"));
+            long graphLimit=System.nanoTime()+5_000_000_000L;
+            while(operator.listQueries().stream().noneMatch(q->q.id().equals("java-graph-long")&&q.state().equals("running"))) {
+                check(System.nanoTime()<graphLimit);Thread.sleep(10);
+            }
+            String fast="CONSTRUCT { <urn:r> <urn:p> <urn:o> } WHERE {}";
+            try {reader.graphWithId(fast,"java-graph-long");throw new AssertionError("duplicate graph ID accepted");}
+            catch(ServiceException e){check(e.status()==409&&e.code().equals("duplicate_query"));}
+            operator.cancelQuery("java-graph-long");
+            try {graph.get(5,java.util.concurrent.TimeUnit.SECONDS);throw new AssertionError("graph query was not cancelled");}
+            catch(java.util.concurrent.ExecutionException e){
+                check(e.getCause() instanceof ServiceException failure && failure.status()==409 && failure.code().equals("query_cancelled"));
+            }
+            check(reader.graphWithId(fast,"java-graph-long").equals("<urn:r> <urn:p> <urn:o> .\n"));
+            check(operator.listQueries().isEmpty());
         } finally {executor.shutdownNow();}
         var scoped=new TripleBitClient(URI.create(args[1]));
         String query="ASK { <urn:only> <urn:p> <urn:o> }";
         check(scoped.askWithId(query,new org.triplebit.sdk.ReadDataset(List.of("urn:scope"),List.of()),"java-scope-A"));
         check(!scoped.askWithId(query,"java-scope-B"));
-        System.out.println("Installed Java operator cancelled real queued and running reads; identified SELECT and ASK duplicate, cancellation, reuse");
+        var scope=new org.triplebit.sdk.ReadDataset(List.of("urn:scope"),List.of());
+        check(scoped.graphWithId("DESCRIBE <urn:only>",scope,"java-graph-scope").equals("<urn:only> <urn:p> <urn:o> .\n"));
+        String construct="CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }";
+        check(scoped.graphWithId(construct,"java-graph-default").isEmpty());
+        check(scoped.graphWithId(construct,scope,"java-graph-construct").equals("<urn:only> <urn:p> <urn:o> .\n"));
+        System.out.println("Installed Java operator cancelled real queued and running reads; identified SELECT, ASK and graph duplicate, cancellation, reuse");
     }
 }

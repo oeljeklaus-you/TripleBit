@@ -10,6 +10,8 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -140,6 +142,25 @@ public final class TripleBitClient {
     /** Return CONSTRUCT or DESCRIBE as UTF-8 N-Triples from an explicit managed read dataset. */
     public String graph(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
         return new String(post(scopedQuery(dataset), QUERY, sparql, TRIPLES), StandardCharsets.UTF_8);
+    }
+
+    /** Run CONSTRUCT or DESCRIBE under a caller-supplied local query identifier. */
+    public String graphWithId(String sparql, String queryId) throws IOException, InterruptedException {
+        return decode(identifiedRead("sparql", sparql, queryId, TRIPLES), TripleBitClient::graphDocument);
+    }
+
+    /** Run an identified graph query against an explicit managed read dataset. */
+    public String graphWithId(String sparql, ReadDataset dataset, String queryId)
+            throws IOException, InterruptedException {
+        return decode(identifiedRead(scopedQuery(dataset), sparql, queryId, TRIPLES), TripleBitClient::graphDocument);
+    }
+
+    private static String graphDocument(byte[] body) throws ServiceException {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString();
+        } catch (CharacterCodingException invalid) {
+            throw new ServiceException(200, "response_format", "Invalid UTF-8 graph query response");
+        }
     }
 
     /** Read the entire default graph using the managed Graph Store Protocol, as N-Triples. */
