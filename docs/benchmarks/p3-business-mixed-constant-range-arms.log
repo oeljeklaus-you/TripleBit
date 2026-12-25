@@ -1,0 +1,12 @@
+BEGIN B1 2026-12-25T14:16:42Z
+fictional business workload exact; private fixture cleaned
+END B1 exit=0 2026-12-25T14:17:06Z
+BEGIN C1 2026-12-25T14:17:06Z
+fictional business workload exact; private fixture cleaned
+END C1 exit=0 2026-12-25T14:17:38Z
+BEGIN C2 2026-12-25T14:17:38Z
+fictional business workload exact; private fixture cleaned
+END C2 exit=0 2026-12-25T14:18:01Z
+BEGIN B2 2026-12-25T14:18:01Z
+fictional business workload exact; private fixture cleaned
+END B2 exit=0 2026-12-25T14:18:21Z
