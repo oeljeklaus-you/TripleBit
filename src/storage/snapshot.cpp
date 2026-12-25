@@ -57,6 +57,7 @@ constexpr std::size_t identity_bytes = 28;
 constexpr std::uint64_t backup_flag = std::uint64_t{1} << 63;
 constexpr std::string_view disk_footer = "TBDISK04";
 constexpr std::size_t minimum_disk_budget = 65536;
+constexpr std::size_t verified_replay_workspace = 32 * 1024 * 1024;
 constexpr std::size_t minimum_build_budget = 128 * 1024;
 
 [[noreturn]] void io_error(const char* operation) {
@@ -455,11 +456,12 @@ public:
 
     std::uint64_t size() const { return count_; }
 
-    void append_to(Writer& output) {
+    void append_to(Writer& output, std::stop_token stop = {}) {
         if (::fseeko(file_.get(), 0, SEEK_SET) != 0) io_error("rewind snapshot index");
         std::array<char, 4096> buffer;
         auto remaining = count_ * (width_ * 8 + 4);
         while (remaining != 0) {
+            check_read_stop(stop);
             const auto length = std::min<std::uint64_t>(remaining, buffer.size());
             if (std::fread(buffer.data(), 1, length, file_.get()) != length) {
                 if (std::ferror(file_.get())) io_error("read snapshot index");
@@ -568,20 +570,23 @@ public:
         return cache_[i - first_];
     }
 
-    void sort(Triple columns, std::size_t workspace) {
+    void sort(Triple columns, std::size_t workspace, std::stop_token stop = {}) {
+        check_read_stop(stop);
         const auto key = [&](const Triple& t) { return Triple{t[columns[0]], t[columns[1]], t[columns[2]]}; };
         if (!file_) {
             std::sort(rows_.begin(), rows_.end(), [&](const auto& a, const auto& b) {
                 return key(a.triple) < key(b.triple);
             });
+            check_read_stop(stop);
             return;
         }
         Budget memory(workspace, nullptr);
         SortBuffer sorter(memory, workspace, true, std::nullopt, [&](const SortRow& a, const SortRow& b) {
             return key(bulk_key(a)) < key(bulk_key(b));
-        }, {}, {}, {});
+        }, {}, {}, stop);
         file_->rewind();
         for (std::size_t i = 0; i < size_; ++i) {
+            check_read_stop(stop);
             const auto change = file_->next<CheckpointChange>();
             auto row = bulk_key(change.triple, memory, change.delta > 0);
             sorter.add(row);
@@ -1006,7 +1011,10 @@ struct Snapshot {
     static bool copy_verified_static(const std::filesystem::path& source, Identity source_identity,
                                      const DatasetBlanks& blanks, const std::filesystem::path& destination,
                                      Identity destination_identity, int parent_fd, std::stop_token stop);
-    static void verify_base_checksum(const Graph& graph);
+    static bool copy_verified_wal(const std::filesystem::path& source, const Journal& journal,
+                                  const DatasetBlanks& blanks, const std::filesystem::path& destination,
+                                  Identity destination_identity, int parent_fd, std::stop_token stop);
+    static void verify_base_checksum(const Graph& graph, std::stop_token stop = {});
     static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
                                std::vector<JournalBatch>& batches) {
         return apply_encoded(graph, input, edit, batches, {});
@@ -1047,13 +1055,13 @@ struct Snapshot {
                         Identity identity = new_identity(), bool create_only = false,
                         bool bounded_checkpoint = false, Store::CheckpointTiming* timing = nullptr);
     static void stage_snapshot(const Graph& graph, TemporaryPath& temporary, Identity identity,
-                               bool bounded_checkpoint, Store::CheckpointTiming* timing);
+                               bool bounded_checkpoint, Store::CheckpointTiming* timing, std::stop_token stop = {});
     static void publish_staged(TemporaryPath& temporary, const std::filesystem::path& path, int parent_fd,
                                bool create_only, Store::CheckpointTiming* timing);
     static void write_graph(const Graph& graph, Writer& out, Identity identity);
     static void write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed);
     static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget);
-    static void write_checkpoint(const Graph& graph, Writer& out, Identity identity);
+    static void write_checkpoint(const Graph& graph, Writer& out, Identity identity, std::stop_token stop = {});
     static std::vector<JournalBatch> stage_net_wal(const Graph& graph, std::uint64_t& bytes_left,
                                                   std::stop_token stop);
     static Store::UpdateResult edit(const std::filesystem::path& path,
@@ -2239,14 +2247,14 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
 }
 
 void Snapshot::stage_snapshot(const Graph& graph, TemporaryPath& temporary, Identity identity,
-                              bool bounded_checkpoint, Store::CheckpointTiming* timing) {
+                              bool bounded_checkpoint, Store::CheckpointTiming* timing, std::stop_token stop) {
     const auto begin = checkpoint_mark(timing);
     Descriptor fd(temporary.create(), "create temporary snapshot");
     auto file = stream(fd, "wb");
     {
         Writer out(file.get());
         if (bounded_checkpoint) {
-            write_checkpoint(graph, out, identity);
+            write_checkpoint(graph, out, identity, stop);
         } else if (graph.disk_) {
             Graph materialized;
             std::pmr::string term;
@@ -2566,13 +2574,14 @@ std::uint64_t Snapshot::write_bulk(std::istream& input, Writer& out, Identity id
     return triple_count;
 }
 
-void Snapshot::verify_base_checksum(const Graph& graph) {
+void Snapshot::verify_base_checksum(const Graph& graph, std::stop_token stop) {
     const auto& disk = *graph.disk_;
     Checksum checksum;
     std::array<char, 4096> buffer;
     std::array<unsigned char, 4> expected{};
     const auto end = disk.base_end - expected.size();
     for (std::uint64_t offset = 0; offset < end;) {
+        check_read_stop(stop);
         const auto size = std::min<std::uint64_t>(buffer.size(), end - offset);
         disk.read(offset, buffer.data(), size);
         checksum.update(buffer.data(), size);
@@ -2653,14 +2662,19 @@ std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint6
     return batches;
 }
 
-void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identity) {
+class CheckpointBudgetExceeded final : public std::runtime_error {
+public:
+    CheckpointBudgetExceeded() : std::runtime_error("disk checkpoint memory budget exceeded") {}
+};
+
+void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identity, std::stop_token stop) {
     using Disk = Graph::Disk;
     using Record = Disk::Record;
 
     const auto& disk = *graph.disk_;
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
     const auto charge = [&](std::size_t count, std::size_t bytes) {
-        if (count > remaining / bytes) throw std::runtime_error("disk checkpoint memory budget exceeded");
+        if (count > remaining / bytes) throw CheckpointBudgetExceeded();
         remaining -= count * bytes;
     };
     const auto new_terms = graph.wal_terms_.size();
@@ -2670,7 +2684,8 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     if (!spill) charge(capacity, 2 * sizeof(CheckpointChange));
 
     // Validate the old sequential payload before using its dictionary and indexes.
-    verify_base_checksum(graph);
+    verify_base_checksum(graph, stop);
+    check_read_stop(stop);
     // One shared fixed-size buffer from the disk working reserve. Only
     // sequential checkpoint scans use it; sparse probes retain record().
     std::array<unsigned char, 4096> bytes;
@@ -2680,6 +2695,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         if (index >= disk.count(table)) invalid("disk index record out of range");
         const auto stride = Disk::record_size(table);
         if (table != buffered_table || index < first_record || index >= end_record) {
+            check_read_stop(stop);
             buffered_table = table;
             first_record = index;
             end_record = index + std::min<std::uint64_t>(bytes.size() / stride, disk.count(table) - index);
@@ -2691,6 +2707,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     };
     const auto read_range = [&](std::uint64_t first, std::uint64_t end, const auto& consume) {
         while (first < end) {
+            check_read_stop(stop);
             const auto size = std::min<std::uint64_t>(bytes.size(), end - first);
             disk.read(first, bytes.data(), size);
             consume(reinterpret_cast<const char*>(bytes.data()), size);
@@ -2717,6 +2734,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     Triple triple{};
     bool inserted;
     while (pending.next(triple, inserted)) {
+        check_read_stop(stop);
         cursor.reset(base, triple);
         Triple found{};
         if (cursor.next(found) == inserted) continue;
@@ -2724,11 +2742,12 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         changes.append(change);
         reverse.append(change);
     }
-    changes.sort({1, 0, 2}, remaining);
-    reverse.sort({1, 2, 0}, remaining);
+    changes.sort({1, 0, 2}, remaining, stop);
+    reverse.sort({1, 2, 0}, remaining, stop);
     const auto group = [&](std::size_t first, Id predicate) {
         std::int64_t delta = 0;
         while (first < changes.size()) {
+            check_read_stop(stop);
             const auto change = changes.at(first);
             if (change.triple[1] != predicate) break;
             delta += change.delta;
@@ -2738,6 +2757,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     };
     auto predicates = disk.count(Disk::Buckets);
     for (std::size_t i = 0; i < changes.size();) {
+        check_read_stop(stop);
         const auto predicate = changes.at(i).triple[1];
         const auto [end, delta] = group(i, predicate);
         const auto before = disk.bucket(predicate)[1];
@@ -2772,6 +2792,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         terms.append(record);  // v5 header size and base dictionary offsets have not changed.
     }
     for (std::size_t i = 1; i <= new_terms; ++i) {
+        check_read_stop(stop);
         std::pmr::string term;
         graph.wal_terms_.read(static_cast<Id>(i), term);
         out.varint(0);
@@ -2784,10 +2805,17 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
 
     std::vector<Pair> pairs;
     pairs.reserve(Graph::block_rows);
+    bool merge_observed = false;
     const auto write_lane = [&](Id predicate, std::uint64_t count, std::size_t first, std::size_t end, bool reversed) {
         const auto flush = [&] {
+            check_read_stop(stop);
             write_chunk(out, chunks, pairs, reversed);
             pairs.clear();
+            if (!merge_observed && stop.stop_possible()) {
+                merge_observed = true;
+                observe_recovery_stage(RecoveryStage::DatasetCopyWalCheckpoint);
+                check_read_stop(stop);
+            }
         };
         cursor.reset(base, {0, predicate, 0}, reversed);
         Triple triple{};
@@ -2834,6 +2862,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     Id previous_predicate = 0;
     std::uint64_t total = 0;
     for (std::size_t first = 0; bucket_index < disk.count(Disk::Buckets) || first < changes.size();) {
+        check_read_stop(stop);
         const auto next = first < changes.size() ? changes.at(first).triple[1] : std::numeric_limits<Id>::max();
         if (bucket_index < disk.count(Disk::Buckets) && (record[0] == 0 || record[0] > base_terms ||
             record[1] == 0 || record[1] > disk.triples)) invalid("invalid checkpoint input bucket");
@@ -2868,13 +2897,14 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         footer[2 + 2 * index] = out.position();
         footer[3 + 2 * index] = write();
     };
-    table(Disk::Terms, [&] { terms.append_to(out); return terms.size(); });
+    table(Disk::Terms, [&] { terms.append_to(out, stop); return terms.size(); });
     table(Disk::Lexical, [&] {
         Budget memory(remaining, nullptr);
         SortBuffer lexical(memory, remaining, true, std::nullopt, [&](const SortRow& a, const SortRow& b) {
             return graph.wal_terms_.less(static_cast<Id>(a.ordinal), static_cast<Id>(b.ordinal));
-        }, {}, {}, {});
+        }, {}, {}, stop);
         for (std::uint64_t i = 1; i <= new_terms; ++i) {
+            check_read_stop(stop);
             // A run stores only the local ID, even if a spelling is larger than the sort workspace.
             SortRow row{Text(&memory), i};
             lexical.add(row);
@@ -2901,12 +2931,12 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         copy_base(base_terms);
         return term_count;
     });
-    table(Disk::Buckets, [&] { buckets.append_to(out); return buckets.size(); });
-    table(Disk::Chunks, [&] { chunks.append_to(out); return chunks.size(); });
+    table(Disk::Buckets, [&] { buckets.append_to(out, stop); return buckets.size(); });
+    table(Disk::Chunks, [&] { chunks.append_to(out, stop); return chunks.size(); });
 
     const auto postings = [&](Disk::Table index, std::size_t endpoint) {
         const auto key = [&](const CheckpointChange& change) { return Pair{change.triple[endpoint], change.triple[1]}; };
-        changes.sort(endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0}, remaining);
+        changes.sort(endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0}, remaining, stop);
         const Pair sentinel{0, 0};
         auto read = [&](std::uint64_t i) { return i < disk.count(index) ? scan_record(index, i) : Record{}; };
         auto previous = sentinel;
@@ -2923,6 +2953,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
             const auto before = current == old ? existing[2] : 0;
             std::int64_t delta = 0;
             while (fresh < changes.size()) {
+                check_read_stop(stop);
                 const auto change = changes.at(fresh);
                 if (key(change) != current) break;
                 delta += change.delta;
@@ -2945,6 +2976,51 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     table(Disk::Incoming, [&] { return postings(Disk::Incoming, 2); });
     out.record(footer.data(), footer.size());
     out.bytes(disk_footer.data(), disk_footer.size(), false);
+    check_read_stop(stop);
+}
+
+bool Snapshot::copy_verified_wal(const std::filesystem::path& source, const Journal& journal,
+                                const DatasetBlanks& blanks, const std::filesystem::path& destination,
+                                Identity destination_identity, int parent_fd, std::stop_token stop) {
+    std::shared_ptr<Graph::Disk> checked;
+    const auto* physical = blanks.escape.empty() ? nullptr : &blanks;
+    const auto count = verify_static_index(source, stop, physical, &checked);
+    if (!count) return false;
+    // Like a static copy, use the verified FD, not a reopened snapshot
+    // pathname. The caller holds its original managed reader pin across
+    // the entire replay and private publication.
+    constexpr auto prefix_bytes = magic.size() + 1;
+    std::array<unsigned char, prefix_bytes + identity_bytes> header{};
+    checked->read(0, header.data(), header.size());
+    if (std::string_view(reinterpret_cast<const char*>(header.data()), magic.size()) != magic ||
+        header[magic.size()] != snapshot_version || !journal.identity || journal.segments.empty() ||
+        decode_identity(header.data() + prefix_bytes) != *journal.identity || checked->triples != *count)
+        invalid("verified WAL copy base identity changed");
+    Graph graph;
+    graph.triple_count_ = *count;
+    graph.disk_ = std::move(checked);
+    graph.memory_budget_ = verified_replay_workspace;
+    // A committed WAL tag need not be an effective set change, even in
+    // a valid-CRC segment. Replay exact set effects and new physical
+    // blank spellings, never expose dataset-visible labels to checkpoint.
+    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true, physical);
+    check_read_stop(stop);
+
+    TemporaryPath temporary(parent_of(destination), identity_generation(destination_identity));
+    try {
+        stage_snapshot(graph, temporary, destination_identity, true, nullptr, stop);
+    } catch (const CheckpointBudgetExceeded&) {
+        // A genuine bounded checkpoint capacity miss, unlike malformed
+        // input, I/O or general allocation failure, retains compatibility.
+        check_read_stop(stop);
+        return false;
+    } catch (const BudgetExceeded&) {
+        check_read_stop(stop);
+        return false;
+    }
+    check_read_stop(stop);
+    publish_staged(temporary, destination, parent_fd, true, nullptr);
+    return true;
 }
 
 Graph Snapshot::read(const std::filesystem::path& path, Access access, std::stop_token stop) {
@@ -4493,10 +4569,9 @@ std::uint64_t verified_dataset_graph_count(const std::filesystem::path& root, co
     const auto* blanks = entry.blanks.escape.empty() ? nullptr : &entry.blanks;
     if (const auto result = Snapshot::verify_static_index(base, stop, blanks)) {
         if (entry.segments.empty()) return *result;
-        constexpr std::size_t replay_workspace = 32 * 1024 * 1024;
         try {
-            auto journal = dataset_journal(root, entry, replay_workspace, stop);
-            return Snapshot::verify_live_wal_count(base, replay_workspace, journal, *result, stop, blanks);
+            auto journal = dataset_journal(root, entry, verified_replay_workspace, stop);
+            return Snapshot::verify_live_wal_count(base, verified_replay_workspace, journal, *result, stop, blanks);
         } catch (const OverlayBudgetExceeded&) {
             // Capacity is not corruption. Fall back only on this explicit
             // resource condition, retaining the process address-space cap.
@@ -4570,12 +4645,24 @@ DatasetCopyResult write_dataset_copy(
         auto identity = new_identity();
         if (!restore) identity.version |= backup_flag;
         const auto filename = "graph-" + output.component_stem(identity, output.graphs.size()) + ".tb";
-        // For a fully verified WAL-free v5 graph, streaming is sufficient.
-        // Keep the existing eager compatibility path for WAL replay and
-        // static proof limits (older/oversized lexical formats).
-        const bool copied = entry.segments.empty() &&
-            Snapshot::copy_verified_static(dataset_base(source, entry), entry.identity, entry.blanks,
-                                           staging / filename, identity, dir.get(), stop);
+        // Verified WAL-free v5 copies stream exact physical bytes; active
+        // WAL uses the same bounded proof plus exact set replay and private
+        // checkpoint merge. Unsupported formats and explicit workspace
+        // misses retain eager compatibility, not failed integrity checks.
+        const auto base = dataset_base(source, entry);
+        bool copied = false;
+        if (entry.segments.empty()) {
+            copied = Snapshot::copy_verified_static(base, entry.identity, entry.blanks,
+                                                    staging / filename, identity, dir.get(), stop);
+        } else {
+            try {
+                auto journal = dataset_journal(source, entry, verified_replay_workspace, stop);
+                copied = Snapshot::copy_verified_wal(base, journal, entry.blanks,
+                                                    staging / filename, identity, dir.get(), stop);
+            } catch (const OverlayBudgetExceeded&) {
+                check_read_stop(stop);
+            }
+        }
         if (!copied) {
             auto graph = verified_dataset_graph(source, entry, stop);
             Snapshot::publish(graph, staging / filename, dir.get(), identity, true);

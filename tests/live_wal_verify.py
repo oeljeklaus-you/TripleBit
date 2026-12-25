@@ -2,6 +2,7 @@
 import argparse
 import math
 import random
+import subprocess
 import json
 from pathlib import Path
 import struct
@@ -54,6 +55,52 @@ def exact(binary, root, expected):
     return info["version"]
 
 
+def exact_copy(binary, root, scratch, expected, version):
+    scratch.mkdir()
+    archive = scratch / "archive"
+    restored = scratch / "restored"
+    before = manifest(root)
+    def limit():
+        import resource
+        amount = 128 * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (amount, amount))
+    def run(command, *args, code=0):
+        result = subprocess.run([str(binary), command, *map(str, args)], capture_output=True,
+                                timeout=45, preexec_fn=limit if sys.platform.startswith("linux") else None)
+        assert result.returncode == code and (code == 0 or not result.stdout), result
+        return result.stdout
+    archive_id = json.loads(run("dataset-backup", root, archive, "--expect-version", version,
+                                "--with-archive-id"))["archive_id"]
+    inventory = json.loads(run("dataset-backup-verify", archive, "--expect-archive-id", archive_id,
+                               "--with-graph-counts"))
+    counts = {row["graph"]: row["triples"] for row in inventory["graph_counts"]}
+    assert counts == {None: len(expected), "urn:other": 1}, counts
+    archived = manifest(archive)
+    restored_id = json.loads(run("dataset-restore", archive, restored, "--expect-archive-id",
+                                 archive_id, "--with-receipt"))["restored_version"]
+    assert restored_id not in (version, archive_id)
+    assert exact(binary, restored, expected) == restored_id
+    assert sorted(call(binary, restored, "dataset-export", "nquads").stdout.splitlines()) == sorted(
+        call(binary, root, "dataset-export", "nquads").stdout.splitlines())
+    assert not any(archive.glob("*.txn")) and not any(restored.glob("*.txn"))
+    assert manifest(root) == before and manifest(archive) == archived
+    stable = manifest(restored)
+    # Existing final directories are never replaced by a competing copy.
+    run("dataset-backup", root, archive, code=1)
+    run("dataset-restore", archive, restored, code=1)
+    assert manifest(root) == before and manifest(archive) == archived and manifest(restored) == stable
+    return 2
+
+
+def refused_copy(binary, root, target):
+    before = manifest(root)
+    result = subprocess.run([str(binary), "dataset-backup", str(root), str(target)],
+                            capture_output=True, timeout=45)
+    assert result.returncode == 1 and not result.stdout, result
+    assert manifest(root) == before and not target.exists()
+    assert not list(target.parent.glob(".triplebit-copy-*"))
+
+
 def exercise(candidate, baseline, root):
     reference = baseline or candidate
     call(reference, root, "dataset-create")
@@ -73,6 +120,7 @@ def exercise(candidate, baseline, root):
     # Real writer-generated multi-segment mixed update.
     assert json.loads(call(candidate, root, "dataset-verify", *receipt_args(version, True)).stdout) == receipt(version, len(expected))
     original = manifest(root)
+    copies = exact_copy(candidate, root, root.parent / "real-copy", expected, version)
     segments = sorted(active(root), key=lambda p: wal_sequence(p.read_bytes())[0])
     assert len(segments) == 2, segments
     raw1, raw2 = [p.read_bytes() for p in segments]
@@ -96,12 +144,14 @@ def exercise(candidate, baseline, root):
         segments[1].write_bytes(second)
         version = exact(reference, root, expected)
         assert json.loads(call(candidate, root, "dataset-verify", *receipt_args(version, True)).stdout) == receipt(version, len(expected))
+        copies += exact_copy(candidate, root, root.parent / "redundant-copy", expected, version)
         # A different count catches naive tag arithmetic and wrong no-op handling.
         only = replace_batches(raw2, [(2, join(a, unknown, d, d, e)), (1, join(f, f, alias))])
         segments[1].write_bytes(only)
         alternate = {b, c, f}
         assert exact(reference, root, alternate) == version
         assert json.loads(call(candidate, root, "dataset-verify", *receipt_args(version, True)).stdout) == receipt(version, len(alternate))
+        copies += exact_copy(candidate, root, root.parent / "alternate-copy", alternate, version)
         _, sequence_pos = wal_sequence(second)
         wrong_seq = bytearray(second[:-4])
         struct.pack_into("<Q", wrong_seq, sequence_pos, 99)
@@ -124,6 +174,8 @@ def exercise(candidate, baseline, root):
                     assert bad.returncode == 1 and not bad.stdout, (label, bad)
                     refusals += 1
             assert json.loads(call(candidate, root, "dataset-verify", *other).stdout)["triples"] == 1
+            refused_copy(candidate, root, root.parent / "must-not-publish")
+            refusals += 1
         # Exceed both inline WAL dictionaries/overlays and vary both base
         # membership and repeated edits of previously spilled keys.
         rng = random.Random(20261225)
@@ -144,6 +196,7 @@ def exercise(candidate, baseline, root):
         segments[1].write_bytes(replace_batches(raw2,batches[16:]))
         assert exact(reference,root,model) == version
         assert json.loads(call(candidate,root,"dataset-verify",*receipt_args(version,True)).stdout) == receipt(version,len(model))
+        copies += exact_copy(candidate, root, root.parent / "spilled-copy", model, version)
         segments[0].write_bytes(first)
         segments[1].write_bytes(second)
         # Corruption of the validated base must also prevent replay success.
@@ -153,6 +206,8 @@ def exercise(candidate, baseline, root):
             base.write_bytes(base_raw[:-8])
             bad = call(candidate, root, "dataset-verify", *receipt_args(version, True), check=False)
             assert bad.returncode == 1 and not bad.stdout, bad
+            refusals += 1
+            refused_copy(candidate, root, root.parent / "must-not-publish")
             refusals += 1
         finally:
             base.write_bytes(base_raw)
@@ -168,7 +223,43 @@ def exercise(candidate, baseline, root):
         segments[1].write_bytes(raw2)
     assert manifest(root) == original
     assert exact(reference, root, expected) == version
+    print("exact active WAL backup/restore and no-clobber checks:", copies, flush=True)
     return refusals
+
+
+def compatibility(binary, root):
+    # A single oversized but valid-CRC WAL term exhausts the existing
+    # 32 MiB replay charge. The explicit compatibility path must still
+    # produce the exact archive, never change source or bless bad CRC.
+    root.mkdir()
+    source = root / "oversized-source"
+    call(binary, source, "dataset-create")
+    base = '<urn:base> <urn:p> <urn:o> .'
+    call(binary, source, "dataset-update", "-", data=f"INSERT DATA {{ {base} }}")
+    call(binary, source, "dataset-checkpoint")
+    call(binary, source, "dataset-update", "-", data="INSERT DATA { <urn:s> <urn:p> <urn:o> }")
+    segment, = active(source)
+    huge = '<urn:huge> <urn:p> "' + "x" * (12 * 1024 * 1024) + '" .'
+    original = segment.read_bytes()
+    valid = replace_batches(original, [(1, huge + "\n")])
+    try:
+        segment.write_bytes(valid)
+        wanted = {base, huge}
+        version = exact(binary, source, wanted)
+        before = manifest(source)
+        archive = root / "archive"
+        aid = json.loads(call(binary, source, "dataset-backup", archive, "--expect-version", version,
+                              "--with-archive-id").stdout)["archive_id"]
+        checked = manifest(archive)
+        restored = root / "restored"
+        call(binary, archive, "dataset-restore", restored, "--expect-archive-id", aid)
+        exact(binary, restored, wanted)
+        assert manifest(source) == before and manifest(archive) == checked
+        segment.write_bytes(valid[:-1] + bytes([valid[-1] ^ 1]))
+        refused_copy(binary, source, root / "must-not-publish")
+    finally:
+        segment.write_bytes(original)
+    print("Explicit oversized-WAL resource compatibility and checksum refusal passed", flush=True)
 
 
 def scale(candidate, baseline, root, rows, mode):
@@ -226,6 +317,7 @@ if __name__ == "__main__":
         if not a.scale:
             results["semantic_refusals"]=exercise(candidate,baseline,root/"semantic")
             print(json.dumps(results),flush=True)
+            compatibility(candidate, root / "compatibility")
         for mode,n in (a.scale or [("dense",70000),("wide",70000)]):
             label=f"{mode}-{n}"
             results[label]=scale(candidate,baseline,root/label,int(n),mode)

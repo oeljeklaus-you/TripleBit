@@ -137,8 +137,8 @@ def exercise(binary, scratch):
     body2 = b"INSERT DATA { GRAPH <urn:other> { <urn:two> <urn:p> <urn:o> } }"
     first = write(binary, source, key1, body1, start)
 
-    # WAL-backed compatibility path remains eager. Archive one receipt
-    # before the later clean-graph copy, proving both cold and active sets.
+    # Archive one receipt from a WAL-backed copy before the later
+    # clean-graph copy, proving both cold and active sets.
     wal_archive = scratch / "wal-archive"
     wal_candidate = scratch / "wal-candidate"
     checked = version(binary, source)
@@ -151,6 +151,36 @@ def exercise(binary, scratch):
     segment = json.loads(ok(binary, "dataset-write-receipt-segment-stage", source, *args))["segment_id"]
     ok(binary, "dataset-write-receipt-rotate", source, *args, "--expect-segment-id", segment)
     second = write(binary, source, key2, body2, version(binary, source))
+    # The bounded active-WAL copy must retain both receipt stores and
+    # global/local physical blank identity without rescanning live HEAD.
+    active_expected = triples(binary, source)
+    active_before = manifest(source)
+    active_archive = scratch / "active-receipts-archive"
+    active_id = json.loads(ok(binary, "dataset-backup", source, active_archive, "--with-archive-id"))["archive_id"]
+    active_restored = scratch / "active-receipts-restored"
+    active_manifest = manifest(active_archive)
+    ok(binary, "dataset-restore", active_archive, active_restored, "--expect-archive-id", active_id)
+    assert manifest(source) == active_before and manifest(active_archive) == active_manifest
+    assert triples(binary, active_restored) == active_expected
+    sv, sg = graph_catalog(source)
+    av, ag = graph_catalog(active_archive, archive=True)
+    rv, rg = graph_catalog(active_restored)
+    assert len({sv, av, rv}) == 3 and set(sg) == set(ag) == set(rg)
+    assert any(row[-1] > 0 for row in sg.values())
+    for name in sg:
+        assert len({sg[name][1], ag[name][1], rg[name][1]}) == 3
+        assert sg[name][2:4] == ag[name][2:4] == rg[name][2:4]
+        assert ag[name][-1] == rg[name][-1] == 0
+    assert receipt(binary, active_restored, key1) == first and receipt(binary, active_restored, key2) == second
+    active_status = json.loads(ok(binary, "dataset-write-receipt-segment-status", active_restored))
+    assert active_status["segment_ids"] == [segment] and active_status["cold_usage"]["archived_receipts"] == 1
+    active_stable = manifest(active_restored)
+    assert write(binary, active_restored, key1, body1, first["previous_version"]) == first
+    assert write(binary, active_restored, key2, body2, second["previous_version"]) == second
+    assert manifest(active_restored) == active_stable
+    if sys.platform.startswith("linux"):
+        failure(binary, "dataset-backup", source, scratch / "must-not-publish", file_limit=True)
+        assert manifest(source) == active_before
     ok(binary, "dataset-checkpoint", source)
     expected = triples(binary, source)
     assert len(expected) == 6
@@ -189,7 +219,7 @@ def exercise(binary, scratch):
         failure(binary, "dataset-backup", source, target, file_limit=True)
         failure(binary, "dataset-restore", archive, target, file_limit=True)
     assert manifest(source) == source_manifest and manifest(archive) == archive_manifest
-    print("WAL fallback, exact active/cold replay, stale pins, CRC-resigned index and payload damage refused; failed bounded-file copy leaves no destination")
+    print("Verified WAL copy, exact active/cold replay, stale pins, CRC-resigned index and payload damage refused; failed bounded-file copy leaves no destination")
 
 
 if __name__ == "__main__":

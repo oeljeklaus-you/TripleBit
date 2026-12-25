@@ -8172,6 +8172,38 @@ void cancelled_dataset_copy_never_publishes_partial_destination() {
         tx.apply_sparql(insert);
         tx.commit();
     }
+    // Stop after the first actual merged checkpoint chunk has been written
+    // to private staging, not merely before reading or publishing input.
+    const auto source_head = read(source / "HEAD");
+    static std::stop_source* merging;
+    static bool merged_chunk;
+    std::stop_source merge_stop;
+    merging = &merge_stop;
+    merged_chunk = false;
+    {
+        struct Reset { ~Reset() { triplebit::detail::recovery_test_hook = nullptr; } } reset;
+        triplebit::detail::recovery_test_hook = [](triplebit::detail::RecoveryStage stage) {
+            if (stage == triplebit::detail::RecoveryStage::DatasetCopyWalCheckpoint) {
+                merged_chunk = true;
+                merging->request_stop();
+            }
+        };
+        bool cancelled = false;
+        try {
+            (void)DatasetStore::backup_with_archive_id(source, archive, {}, {}, merge_stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && merged_chunk && merge_stop.stop_requested() &&
+                !std::filesystem::exists(archive) && read(source / "HEAD") == source_head &&
+                DatasetStore::health(source).wal_segments == 1 &&
+                DatasetStore::open(source).ask(parse("ASK { <urn:s> <urn:p> <urn:o> }")),
+                "cancellation during bounded WAL copy leaves exact live generation and no archive");
+        require(std::distance(std::filesystem::directory_iterator(temp.path),
+                              std::filesystem::directory_iterator{}) == 1,
+                "cancelled checkpoint staging was cleaned up");
+    }
+    merging = nullptr;
     std::stop_source backing;
     bool complete = false;
     require_error([&] {

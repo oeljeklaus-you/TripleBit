@@ -21,6 +21,8 @@ parser.add_argument("binary", type=Path)
 parser.add_argument("source", type=Path, help="existing synthetic managed dataset; never modified")
 parser.add_argument("scratch", type=Path, help="new directory for private clone and outputs")
 parser.add_argument("--cap-mib", type=int, default=128)
+parser.add_argument("--seed-small-wal", action="store_true",
+                    help="fixture setup only: add two real bounded edit commits to a private one-graph checkpoint seed")
 args = parser.parse_args()
 binary = args.binary.resolve()
 original = args.source.resolve()
@@ -88,6 +90,52 @@ def clean_failure(target):
     assert not target.exists(), f"partial destination: {target}"
     assert not list(scratch.glob(".triplebit-copy-*")), "failed copy left process-owned private stage"
 
+
+if args.seed_small_wal:
+    # Fixture setup only. Require a nonempty, WAL-free default graph,
+    # preserve the supplied seed, and demonstrate two actual committed
+    # segments with a real deletion, a new predicate, and a duplicate no-op.
+    info = run("private WAL fixture inventory SETUP ONLY", "dataset-info", source,
+               "--graph-memory-mib", min(32, cap // 2))
+    assert info.returncode == 0
+    state = json.loads(info.stdout)
+    graph, = state["graphs"]
+    assert graph["graph"] is None and graph["wal_segments"] == 0 and graph["triples"] > 0
+    initial = graph["triples"]
+    v = state["version"]
+    exported = scratch / "setup.nq"
+    out = run("private WAL fixture export SETUP ONLY", "dataset-export", source, "nquads",
+              "--expect-version", v, "--graph-memory-mib", min(32, cap // 2),
+              "--sequential-graphs", "--output", exported)
+    assert out.returncode == 0
+    with exported.open("rb") as f:
+        old = next((row for row in f if row.startswith(b"<") and
+                    row.split(b" ", 2)[-1].startswith((b"<", b'"'))), None)
+    assert old is not None and old.rstrip().endswith(b" ."), "fixture requires a ground IRI-subject row"
+    exported.unlink()
+    delete, insert = scratch / "setup-delete.nt", scratch / "setup-insert.nt"
+    a = b'<urn:tb-bounded-wal-added-a> <urn:tb-bounded-wal-new-p> "fresh a" .\n'
+    b = b'<urn:tb-bounded-wal-added-b> <urn:tb-bounded-wal-new-p> "fresh b" .\n'
+    c = b'<urn:tb-bounded-wal-added-c> <urn:tb-bounded-wal-new-p2> "fresh c" .\n'
+    # Use a local graph-edits file rather than buffering data on stdout.
+    script = scratch / "setup.edits"
+    script.write_text(f"BEGIN GRAPH EDITS\nDELETE DEFAULT {delete.name}\nINSERT DEFAULT {insert.name}\nCOMMIT\n")
+    for label, deleted, inserted, counts in (
+            ("first", old, a + b, (2, 1)),
+            ("second", b, a + c, (1, 1))):
+        delete.write_bytes(deleted)
+        insert.write_bytes(inserted)
+        changed = run("private WAL fixture " + label + " edit SETUP ONLY", "dataset-transaction",
+                      source, script, "--graph-memory-mib", min(32, cap // 2),
+                      "--expect-version", v, "--with-receipt")
+        assert changed.returncode == 0, changed
+        receipt = json.loads(changed.stdout)
+        assert (receipt["inserted"], receipt["deleted"]) == counts, receipt
+        v = receipt["committed_version"]
+    info = run("private active WAL fixture inventory SETUP ONLY", "dataset-info", source,
+               "--graph-memory-mib", min(32, cap // 2), "--expect-version", v)
+    assert info.returncode == 0
+    assert json.loads(info.stdout)["graphs"] == [{"graph": None, "triples": initial + 1, "wal_segments": 2}]
 
 before = manifest(source)
 verification = run("source verify fixed cap", "dataset-verify", source, "--with-version",

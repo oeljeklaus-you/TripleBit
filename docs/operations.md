@@ -1312,18 +1312,29 @@ For a WAL-free v5 graph that passes the complete bounded static proof,
 backup and restore stream its physical snapshot rather than materialize the
 whole graph. Each copy receives a fresh identity and sequential checksum;
 dictionary, index offsets, physical blank labels and receipt bindings are
-preserved. The existing eager compatibility path remains for active WAL,
-unsupported snapshots or lexical terms outside the static proof's limit.
-This is not a whole-process memory cap for every archive: catalog metadata,
-receipts, verification workspace and those compatibility paths still need
-memory. Checkpoint large WAL-backed graphs before a low-memory copy.
+preserved. A verified v5 graph with committed WAL can instead replay exact
+set changes and merge a new WAL-free backup snapshot in the private staging
+directory. This uses the existing 32 MiB bounded replay/checkpoint workspace
+and temporary disk scratch; the source checkpoint and WAL remain unchanged.
+The eager compatibility path remains for unsupported snapshots, lexical
+terms outside the static proof's limit and explicit replay/checkpoint capacity
+misses. Integrity failures, I/O errors and general allocation failures do
+not trigger successful fallback. A newly appended oversized lexical term
+may also place the resulting archive outside the bounded static proof's
+limit. This is not a whole-process memory cap for every archive: catalog
+metadata, receipts, verification workspace and compatibility paths still
+need memory. Checkpoint very large WAL overlays before a low-memory copy.
 
 The optional Linux resource qualification clones a supplied synthetic
 managed dataset into a new scratch directory and runs verification,
 backup and restore under one explicit virtual address-space cap. If backup
 fails, an uncapped reference archive is generated solely to exercise the
 independent capped restore, not counted as a bounded backup success.
-Successful copies compare exact sorted N-Quads under the same cap.
+Successful copies compare exact sorted N-Quads under the same cap. To
+qualify a small active WAL without modifying a supplied nonempty,
+single-default-graph checkpoint seed with a ground IRI-subject row, add
+`--seed-small-wal`; the two bounded edit commits in the private clone are
+fixture setup only.
 
 ```sh
 python3 tests/benchmark_static_copy.py build/triplebit data/synthetic /tmp/copy-check --cap-mib 128

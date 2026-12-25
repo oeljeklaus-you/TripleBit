@@ -183,6 +183,17 @@ def positive(binary, scratch, creator):
     version = field((root / "HEAD").read_bytes(), 9)[0].decode()
     assert json.loads(call(binary, root, "dataset-verify", "--graph", "DEFAULT",
                            "--expect-version", version, "--with-triple-count").stdout)["triples"] == 3
+    # Before the original writer folds its WAL, exercise the new verified
+    # active-WAL copy against both current and actual older creator files.
+    live_before = manifest(root)
+    live_archive = scratch / "positive-live-archive"
+    live_id = json.loads(call(binary, root, "dataset-backup", live_archive,
+                              "--expect-version", version, "--with-archive-id").stdout)["archive_id"]
+    live_restored = scratch / "positive-live-restored"
+    live_archive_before = manifest(live_archive)
+    call(binary, live_archive, "dataset-restore", live_restored, "--expect-archive-id", live_id)
+    assert manifest(root) == live_before and manifest(live_archive) == live_archive_before
+    assert sorted(call(binary, live_restored, "dataset-export", "nquads").stdout.splitlines()) == original
     call(creator, root, "dataset-checkpoint")
     call(binary, root, "dataset-verify", "--with-version")
     assert sorted(call(binary, root, "dataset-export", "nquads").stdout.splitlines()) == original

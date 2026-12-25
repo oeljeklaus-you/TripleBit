@@ -1,0 +1,41 @@
+65536 order 0: 560 exact requests across same persistent native frames/HTTP stages
+65536 order 1: 560 exact requests across same persistent native frames/HTTP stages
+222222 order 0: 560 exact requests across same persistent native frames/HTTP stages
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-http-phase-diagnostic/tests/benchmark_http_phases.py", line 253, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-phase-diagnostic/tests/benchmark_http_phases.py", line 251, in main
+    paired(Path(tmp),a.base.resolve(),a.diagnostic.resolve(),n,a.samples,a.warmup,out)
+  File "/workspace/scratch/9738645c5be5/tb-http-phase-diagnostic/tests/benchmark_http_phases.py", line 203, in paired
+    for mode in orders[i%len(orders)]:query(mode,shape,text,i<warmup)
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-phase-diagnostic/tests/benchmark_http_phases.py", line 186, in query
+    values=http(target_url,target_opener,text,oracle[name],request_id,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-http-phase-diagnostic/tests/benchmark_http_phases.py", line 138, in http
+    with opener.open(req,timeout=60) as r:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 515, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 1386, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/urllib/request.py", line 1361, in do_open
+    r = h.getresponse()
+        ^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1478, in getresponse
+    response.begin()
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
