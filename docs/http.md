@@ -777,6 +777,10 @@ turtle = reader.export_bound_graph()  # No graph argument; the credential select
 The Python SDK issues the fixed GET on the original numeric loopback
 origin, without redirects or proxies. It checks media type and refuses
 oversized or incomplete documents.
+The [Node.js source-preview graph exporter](../sdk/javascript/README.md#export-the-credential-selected-graph-as-turtle)
+supports the same fixed credential-bound route over HTTP or explicitly
+verified numeric-loopback HTTPS, with exact Turtle output, a bounded
+response and no redirect, proxy, retry or plaintext fallback.
 
 If configured, the private audit uses the same fields as version 2. An
 authenticated call outside this profile's route records a read denial with

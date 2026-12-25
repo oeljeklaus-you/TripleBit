@@ -1756,7 +1756,7 @@ export class TripleBitGraphReader {
       return requestFixedReadDocument(this.#address, this.#token, {
         path: '/v1/query-graph', method: 'POST', mediaType: media, name: 'Bound graph query',
         problems: BOUND_QUERY_PROBLEMS, body: Buffer.from(sparql, 'utf8'), nonempty: true,
-        boundQueryFraming: true,
+        boundGraphFraming: true,
       }).then(text => {
         if (media === TSV) return text;
         try { return parseDistinctJson(text); }
@@ -1852,7 +1852,7 @@ function requestExplain(address, token, sparql) {
 }
 
 function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {path, method, mediaType, name, problems,
-                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion, rankFraming = false, boundQueryFraming = false}) {
+                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion, rankFraming = false, boundGraphFraming = false}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
@@ -1896,7 +1896,7 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
       const declared = Number(length);
       if (rankFraming && (media !== JSON_MEDIA || length !== String(declared) ||
           (only('cache-control') !== 'no-store' && !(status === 503 && !fields['cache-control'])))) return format();
-      if (boundQueryFraming && ((media !== expectedMedia && media !== expectedMedia + '; charset=utf-8') ||
+      if (boundGraphFraming && ((media !== expectedMedia && media !== expectedMedia + '; charset=utf-8') ||
           length !== String(declared) ||
           (only('cache-control') !== 'no-store' && !(status === 503 && !fields['cache-control'])))) return format();
       if (status === 200 && nonempty && declared === 0) return format();
@@ -1921,7 +1921,7 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
           // Only a known status/code pair escapes. Never expose the peer's
           // message (it could contain graph identifiers or a credential).
           if (own(problem, 'write_outcome')) return format();
-          if ((rankFraming || boundQueryFraming) && only('cache-control') !== 'no-store' && problem.code !== 'busy') return format();
+          if ((rankFraming || boundGraphFraming) && only('cache-control') !== 'no-store' && problem.code !== 'busy') return format();
           if (problems.get(status).has(problem.code))
             return fail(problem.code, name + ' failed: ' + problem.code);
           return fail('http_status', 'Unexpected HTTP status ' + status);
@@ -1944,10 +1944,10 @@ export class TripleBitGraphExporter {
   #token;
 
   constructor(options) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key)))
       throw new TypeError('Expected local graph exporter options');
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token))
       throw new TypeError('Expected a 43-character base64url graph export token');
     this.#token = token;
@@ -1958,6 +1958,7 @@ export class TripleBitGraphExporter {
     return requestFixedReadDocument(this.#address, this.#token, {
       path: '/v1/export-graph', method: 'GET', mediaType: 'text/turtle',
       name: 'Bound graph export', problems: BOUND_EXPORT_PROBLEMS,
+      boundGraphFraming: this.#address.tls,
     });
   }
 }

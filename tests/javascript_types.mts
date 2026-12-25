@@ -102,6 +102,13 @@ import {TripleBitGraphExporter} from '../sdk/javascript/client.mjs';
 const exporter = new TripleBitGraphExporter({token:'compile-only'});
 const turtle: string = await exporter.exportBoundGraph();
 void turtle;
+const secureGraphExporter = new TripleBitGraphExporter({token:'compile-only',tls:true,ca:'CA PEM'});
+const secureExportTurtle: string = await secureGraphExporter.exportBoundGraph();
+void secureExportTurtle;
+// @ts-expect-error No insecure TLS bypass on credential-bound export.
+new TripleBitGraphExporter({token:'compile-only',tls:true,rejectUnauthorized:false});
+// @ts-expect-error TLS does not enable graph selectors.
+await secureGraphExporter.exportBoundGraph('urn:other');
 // @ts-expect-error Exporter requires a dedicated credential.
 new TripleBitGraphExporter({port:7878});
 // @ts-expect-error No graph selector on bound export.

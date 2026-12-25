@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {createServer as createTlsServer} from 'node:https';
+import {readFileSync} from 'node:fs';
+import {inspect} from 'node:util';
 import {TripleBitGraphExporter, TripleBitReadError, TripleBitGraphReader, TripleBitReader,
   TripleBitBoundGraphWriter, TripleBitGraphWriter} from '../sdk/javascript/client.mjs';
 
-const [mode, portText, trapPort] = process.argv.slice(2);
+const [mode, portText, trapPort, caPath, keyPath] = process.argv.slice(2);
+const tls=caPath!==undefined;
+const tlsOptions=tls?{tls:true,...(caPath==='-'?{}:{ca:readFileSync(caPath,'utf8')})}:{};
 const token = process.env.TB_SYNTHETIC_EXPORT_ALPHA;
 const turtle = '<urn:a> <urn:p> "Ω" .\n';
 const errorIs = (code, status) => err => err instanceof TripleBitReadError &&
   (code === undefined || err.code === code) && (status === undefined || err.status === status) &&
-  !err.message.includes(token) && !err.message.includes(turtle);
+  !inspect(err).includes(token) && !inspect(err).includes(turtle);
 if (mode === 'fake') {
   const seen = [];
   let response;
-  const server = createServer((req,res) => {
+  const handler = (req,res) => {
     const chunks = [];
     req.on('data',chunk=>chunks.push(chunk));
     req.on('end',()=>{
@@ -23,15 +28,17 @@ if (mode === 'fake') {
         'HTTP/1.1 '+response.status+' Test','Connection: close',...response.headers,'',''
       ].join('\r\n')),response.body]));
     });
-  });
+  };
+  const server=tls?createTlsServer({cert:readFileSync(caPath),key:readFileSync(keyPath)},handler):createServer(handler);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const config={port:server.address().port,token};
+  const config={port:server.address().port,token,...tlsOptions};
   const client=new TripleBitGraphExporter(config);
-  const run=async (data, expected, {status=200,headers,drop=false,slow=false,exporter=client}={})=>{
+  const run=async (data, expected, {status=200,headers,drop=false,slow=false,exporter=client,cache=true}={})=>{
     const body=typeof data==='string'||data instanceof Uint8Array?Buffer.from(data):Buffer.from(JSON.stringify(data));
     response={status,headers:headers??['X-TripleBit-API-Version: 1',
       'Content-Type: '+(status===200?'text/turtle; charset=utf-8':'application/json'),
       'Content-Length: '+body.length],body,drop,slow};
+    if(tls && cache) response.headers=[...response.headers,'Cache-Control: no-store'];
     const before=seen.length;
     const promise=exporter.exportBoundGraph();
     if(typeof expected==='function') await assert.rejects(promise,expected);
@@ -68,6 +75,16 @@ if (mode === 'fake') {
       errorIs('response_format',503),{status:503});
     await run({code:'graph_unavailable',message:token,extra:1},errorIs('response_format',503),{status:503});
     await run({code:'graph_unavailable',message:token,write_outcome:'unknown'},errorIs('response_format',503),{status:503});
+    if(tls){
+      await run(turtle,errorIs('response_format',200),{cache:false});
+      await run(turtle,errorIs('response_format',200),{headers:[...headers,'Cache-Control: no-store']});
+      await run(turtle,errorIs('response_format',200),{headers:headers.map(h=>h.replace('text/turtle','text/turtle; charset=latin1'))});
+      await run({code:'busy',message:token},errorIs('busy',503),{status:503,cache:false});
+      await run({code:'graph_unavailable',message:token},errorIs('response_format',503),{status:503,cache:false});
+      assert.throws(()=>new TripleBitGraphExporter({...config,rejectUnauthorized:false}),TypeError);
+      assert.throws(()=>new TripleBitGraphExporter({...config,tls:false}),TypeError);
+      assert(!inspect(client).includes(token));
+    }
     await run('x'.repeat(8193),errorIs('response_too_large',503),{status:503});
     const prior=seen.length;
     for(const invalid of [{port:config.port},{...config,token:'bad'},{...config,graph:'urn:b'},{...config,host:'example.com'}])
@@ -86,7 +103,7 @@ if (mode === 'fake') {
   console.log('Node graph exporter: malformed framing, typed sanitized denials and fixed GET contract passed');
 } else if(mode==='live') {
   const port=Number(portText);
-  const make=key=>new TripleBitGraphExporter({port,token:process.env['TB_SYNTHETIC_EXPORT_'+key.toUpperCase()]});
+  const make=key=>new TripleBitGraphExporter({port,...tlsOptions,token:process.env['TB_SYNTHETIC_EXPORT_'+key.toUpperCase()]});
   const a=await make('alpha').exportBoundGraph(), b=await make('beta').exportBoundGraph();
   assert(a.includes('alpha-allowed')&&!a.includes('beta-denied')&&!a.includes('default-denied'));
   assert(b.includes('beta-denied')&&!b.includes('alpha-allowed')&&!b.includes('default-denied'));
@@ -94,4 +111,9 @@ if (mode === 'fake') {
   for(const [key,status,code] of [['missing',503,'graph_unavailable'],['large',413,'result_too_large'],['invalid',401,'unauthenticated']])
     await assert.rejects(make(key).exportBoundGraph(),errorIs(code,status));
   console.log(JSON.stringify({alpha:a,beta:b}));
+} else if(mode==='wrong'||mode==='untrusted'){
+  await assert.rejects(new TripleBitGraphExporter({port:Number(portText),token,...tlsOptions}).exportBoundGraph(),errorIs('transport',null));
+} else if(mode==='role-deny'||mode==='broad-deny'){
+  await assert.rejects(new TripleBitGraphExporter({port:Number(portText),token,...tlsOptions}).exportBoundGraph(),
+    mode==='role-deny'?errorIs('forbidden',403):errorIs('not_found',404));
 } else throw new Error('Unknown mode');

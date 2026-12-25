@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from contextlib import contextmanager
 
 from http_service import serving
 from javascript_graph_creation import local_trap
@@ -64,6 +65,48 @@ def check_bound_export(binary):
         assert (db / "HEAD").read_bytes() == head
         log = journal.read_text()
         assert all(x not in log for x in (*tokens.values(), *graphs.values(), "alpha-allowed", "beta-denied"))
+        if sys.platform.startswith("linux"):
+            from http_tls import generate_certificate
+            from sdk_https import synthetic_peer, wrong_hostname_certificate
+            from triplebit_http.auth import Credential
+            from triplebit_http.transport_tls import local_tls_context
+
+            cert,key=generate_certificate(work,"v3-tls")
+            wrong_cert,wrong_key=wrong_hostname_certificate(work)
+            tls_env={**env,"NODE_TLS_REJECT_UNAUTHORIZED":"0"}
+            tls_env.pop("NODE_EXTRA_CA_CERTS",None)
+            def secure_node(mode,port=0,trust=cert):
+                return subprocess.check_output(["node",ROOT/"tests/javascript_bound_export.mjs",mode,str(port),
+                    str(urlsplit(trap).port),str(trust),str(key)],env=tls_env,timeout=60).decode().strip()
+
+            @contextmanager
+            def tls_service(policy,updates=False,**extra):
+                with serving(binary,db,updates,dataset=True,auth_policy=policy,
+                        tls_context=local_tls_context(cert,key,authenticated=True),**extra) as url:
+                    yield urlsplit(url).port
+
+            def digest():
+                return {str(p.relative_to(db)):sha256(p.read_bytes()).hexdigest() for p in db.rglob("*") if p.is_file()}
+            before=digest()
+            print(secure_node("fake"))
+            with synthetic_peer(wrong_cert,wrong_key) as (port,wrong_visits):
+                secure_node("wrong",port,wrong_cert)
+                assert not wrong_visits
+            with synthetic_peer(cert,key) as (port,untrusted_visits):
+                secure_node("untrusted",port,"-")
+                assert not untrusted_visits
+            tls_log=work/"audit-tls.jsonl"
+            with AuthorizationAudit(tls_log,version=2) as audit,tls_service(AuthPolicy.load(cfg),auth_audit=audit) as port:
+                assert json.loads(secure_node("live",port))==actual
+            for profile,role in ((2,"read"),(4,"read"),(5,"write")):
+                scoped=AuthPolicy(profile,((sha256(tokens["alpha"].encode()).digest(),
+                    Credential(role,"tls-role",None if profile==2 else graphs["alpha"])),))
+                with AuthorizationAudit(work/f"role-{profile}.jsonl",version=2) as audit,tls_service(
+                        scoped,profile==5,auth_audit=audit) as port:
+                    secure_node("broad-deny" if profile==2 else "role-deny",port)
+            assert digest()==before
+            assert all(x not in tls_log.read_text() for x in (*tokens.values(),*graphs.values(),"alpha-allowed","beta-denied"))
+            print("Node verified v3 HTTPS: exact native/HTTP Turtle, 1 MiB bound and scope, wrong CA/SAN zero visits, no proxy/redirect or mutation")
         assert not visits, visits
         print("Node graph exporter: exact Turtle documents, empty/missing/oversized graph, graph isolation and no proxy/audit leak")
 

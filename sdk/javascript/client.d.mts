@@ -421,7 +421,7 @@ export class TripleBitGraphReader {
   selectTsv(sparql: string, dataset?: undefined): Promise<string>;
 }
 
-export interface GraphExporterOptions extends LocalConnection {
+export interface GraphExporterOptions extends LocalConnection, VerifiedLocalTlsOptions {
   token: string;
 }
 /** Version-3 export-only credential. No graph selector, query or write method. */

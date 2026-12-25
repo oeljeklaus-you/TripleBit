@@ -531,6 +531,24 @@ authorization, unavailable graph, size and timeout failures have typed
 `TripleBitReadError` codes. The peer's raw error message is not exposed.
 No graph selectors, general reads or writes are available through this class.
 
+For verified local HTTPS, use the same dedicated exporter with explicit
+`tls: true` and optional CA PEM text:
+
+```js
+import {readFileSync} from 'node:fs';
+const secureExporter = new TripleBitGraphExporter({
+  port: 7878, token: exportToken, tls: true,
+  ca: readFileSync('trusted-ca.pem', 'utf8')
+});
+const secureTurtle = await secureExporter.exportBoundGraph();
+```
+
+The certificate must identify 127.0.0.1. The fixed GET retains the exact
+Turtle document, including empty output, with a 1 MiB response bound.
+The reader verifies TLS and response framing, does not follow redirects,
+use proxies, retry or fall back to plaintext, and exposes no graph selector
+or query/write method.
+
 This graph-bound reader has no updates or general roles; the source preview has no browser/WASM client,
 npm package, or remote deployment support. The regular `TripleBitReader`
 does not send credentials.
@@ -541,6 +559,7 @@ Run the actual managed dataset smoke from the repository root:
 make -j4 all
 PYTHONPATH=python python3 tests/javascript_sdk.py build/triplebit
 ```
+
 
 ### Read committed WAL inventory with an operator credential
 
