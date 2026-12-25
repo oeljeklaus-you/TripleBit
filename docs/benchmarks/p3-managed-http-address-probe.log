@@ -1,0 +1,5 @@
+0-cap512-default failed thread-start errors 3 VmSize peak MiB 509.1 RSS MiB 25.3 tasks 11 arena signatures 6
+1-cap768-default failed thread-start errors 2 VmSize peak MiB 764.9 RSS MiB 25.2 tasks 11 arena signatures 10
+2-cap512-arena2 passed thread-start errors 0 VmSize peak MiB 196.9 RSS MiB 24.3 tasks 12 arena signatures 1
+3-cap768-arena2 passed thread-start errors 0 VmSize peak MiB 204.9 RSS MiB 24.3 tasks 13 arena signatures 1
+4-cap512-arena2 passed thread-start errors 0 VmSize peak MiB 196.9 RSS MiB 24.3 tasks 12 arena signatures 1

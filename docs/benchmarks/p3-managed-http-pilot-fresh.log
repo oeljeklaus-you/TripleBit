@@ -1,0 +1,71 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 534, in execute
+    self.prewrite_concurrent_smoke(url,initial,version,cap)
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 388, in prewrite_concurrent_smoke
+    for f in futures:f.result(timeout=self.remaining())
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 376, in read
+    assert self.pinned(url,token)[:2]==(200,0)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 235, in pinned
+    status,h,body,ns=self.request(url,"GET",path,"read",headers={
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 204, in request
+    response=conn.getresponse()
+             ^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1478, in getresponse
+    response.begin()
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 604, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 597, in main
+    try:pilot.execute()
+        ^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 546, in execute
+    self.prewrite_concurrent_smoke(url,initial,version,cap)
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 388, in prewrite_concurrent_smoke
+    for f in futures:f.result(timeout=self.remaining())
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 376, in read
+    assert self.pinned(url,token)[:2]==(200,0)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 235, in pinned
+    status,h,body,ns=self.request(url,"GET",path,"read",headers={
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 204, in request
+    response=conn.getresponse()
+             ^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 1478, in getresponse
+    response.begin()
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+http.client.RemoteDisconnected: Remote end closed connection without response

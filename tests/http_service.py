@@ -10004,6 +10004,9 @@ if __name__ == "__main__":
         check_numeric_loopback(args.binary.resolve(), Path(temp))
         exercise(args.binary.resolve(), Path(temp))
         api_authentication(args.binary.resolve(), Path(temp))
+        if sys.platform.startswith("linux"):
+            from http_tls import check as http_tls
+            http_tls(args.binary.resolve(), Path(temp))
         api_authorization_audit(args.binary.resolve(), Path(temp))
         bounded_authorization_audit(args.binary.resolve(), Path(temp))
         audit_capacity_metrics(args.binary.resolve(), Path(temp))
@@ -10023,6 +10026,8 @@ if __name__ == "__main__":
         process_peak_rss_test()
         metrics_test(args.binary.resolve(), Path(temp))
         protocol_worker_stage_metrics(args.binary.resolve(), Path(temp))
+        from sparql_observability import sparql_observability
+        sparql_observability(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))
         client_cancellation(args.binary.resolve(), Path(temp))

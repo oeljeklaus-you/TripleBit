@@ -585,9 +585,73 @@ when a credential is set. Without a credential their existing connection
 behavior is unchanged. The browser workbench remains unavailable in the
 protected profile.
 
-The service is intentionally loopback-only and does not terminate TLS.
-Do not expose it remotely as if this were a complete production
-access-control setup.
+The service is intentionally loopback-only. TLS is disabled by default;
+the optional local HTTPS profile below protects this transport without
+adding network binding, tenancy or remote SDK support. Do not expose the
+service remotely as if this were a complete production access-control setup.
+
+### Optional TLS for the authenticated local listener
+
+For applications that can use a verifying HTTPS client, explicitly supply
+both PEM files along with an API credential configuration:
+
+```sh
+triplebit-serve managed-catalog --dataset --binary bin/triplebit \
+  --auth-config roles.json --tls-certificate server-chain.pem \
+  --tls-private-key server-key.pem --port 7878
+```
+
+The service prints `https://127.0.0.1:7878` and binds only numeric
+loopback, exactly as in its ordinary HTTP mode. There is no simultaneous
+plaintext listener, fallback, public bind flag or anonymous API mode.
+Bare liveness remains available without a token but only after TLS.
+Existing broad and scoped authorization profiles retain their permissions;
+writes still require `--allow-update`. TLS authenticates the server to a
+verifying client, not the client to the server; retain bearer credentials.
+
+Use a certificate whose IP subject alternative name is `127.0.0.1`
+and a chain trusted by the application. Install the certificate chain and
+matching **unencrypted** PEM private key as regular files owned by the
+service account. The key must have no group/other permissions (e.g. mode
+600); the certificate must not be group/other writable. The startup loader
+checks bounded file sizes and loads the exact verified descriptors, refusing
+symlinks, FIFOs, unsafe permissions, unavailable descriptor aliases,
+missing or mismatched PEM files and encrypted keys without prompting.
+Replace the certificate/key and restart to rotate; the client must still
+check hostname, chain and validity dates. TLS 1.2 and newer are accepted.
+
+For a synthetic local read, use an HTTPS client with explicit trust and
+a protected Authorization header file prepared from its secret store:
+
+```sh
+curl --cacert trusted-ca.pem --header @private-api-header.txt \
+  -H 'Content-Type: application/sparql-query' --data-binary 'ASK {}' \
+  https://127.0.0.1:7878/v1/sparql
+```
+
+Do not disable certificate verification. Keep the header file owner-only
+and never log or place the bearer token in a URL. The existing authenticated
+Python, Java and Node SDK contracts remain HTTP numeric-loopback only;
+a generic HTTPS client is needed for this opt-in mode. Direct Graph Store
+HTTP identities (`--dataset-direct-graph-store`) are incompatible and
+startup rejects this combination instead of changing stored RDF IRIs.
+Ordinary indirect Graph Store names and credential scopes are unchanged.
+
+TLS handshakes consume the existing bounded connection slots and run in
+their workers, not on the accept thread. A handshake has a total timeout
+of at most ten seconds or the configured header budget, whichever is
+shorter. Incomplete or invalid handshakes are closed without parsing an HTTP
+request. At pre-handshake overload the service closes the connection
+rather than returning a plaintext HTTP 503; a transport loss is not an
+explicit rejection or permission to retry a non-idempotent write. The
+normal admitted HTTP request permissions and limits still apply inside TLS.
+
+This source profile is qualified on Linux by the native-backed
+[`tests/http_tls.py`](../tests/http_tls.py) fixture (requires the OpenSSL
+CLI to generate disposable certificates). Other POSIX runtime combinations
+must pass the same descriptor, transport and authorization checks before
+use. No mutual TLS, public network deployment, shared production
+authorization or availability guarantee is claimed.
 
 ### Named local credentials
 
@@ -1733,6 +1797,34 @@ blocks reserved from the service account. Filesystems mounted separately
 for backups, audit journals or other locations need their own monitoring.
 With credentials enabled, these gauges inherit the existing operator-only
 metrics authorization and audit gate; no path or filesystem name is exposed.
+
+### SPARQL execution outcomes
+
+`triplebit_sparql_completions_total` counts completions of admitted, decoded
+SPARQL GET and POST query/update execution, including form POST and the fenced
+recorded update route. Fixed labels are `operation="read"|"update"` and
+`outcome`: `success`, `timeout` (including write admission timeout),
+`cancelled` (explicit query cancellation), `memory_budget`, `result_too_large`,
+`invalid_request` (other 4xx), `conflict` (other 409), `unavailable` (503/507),
+`internal_error` (other errors), or `disconnect` (connection lost while replying).
+A disconnect or error does not establish a write outcome; use the write receipt
+contract before retrying.
+
+`triplebit_sparql_slow_completions_total` counts the subset whose elapsed
+time is at least `triplebit_sparql_slow_threshold_seconds` (currently 1).
+Time begins at SPARQL execution after authorization, request decoding and
+admission, and includes queue wait, native processing, result encoding and
+successful response send. Failures end at error classification before the
+error reply is sent. It is not an end-to-end client latency or native-only
+measure. Early transport/auth/admission failures, other endpoints and
+unfinished calls are excluded. Both counters are process-local, reset with
+the service, and use only fixed server labels; no query text, graph names,
+request IDs, tokens or error messages are retained.
+
+For example, use `sum by (operation, outcome)
+(rate(triplebit_sparql_slow_completions_total[5m]))` to see slow completion
+rates by cause. Compare against the corresponding total completion rate and
+the stage histograms below.
 
 ### Native protocol-worker stages
 

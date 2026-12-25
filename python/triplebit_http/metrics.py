@@ -58,6 +58,14 @@ class _Histogram:
         yield f"{prefix}_count{suffix} {self.count}"
 
 
+# Fixed labels only: never derive a label from query text, request IDs or
+# raw engine errors. Slow observations are a subset of completions.
+SPARQL_OUTCOMES = ("success", "timeout", "cancelled", "memory_budget",
+                   "result_too_large", "invalid_request", "conflict",
+                   "unavailable", "internal_error", "disconnect")
+SPARQL_SLOW_SECONDS = 1
+
+
 class Metrics:
     def __init__(self, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None, recorded_cold_warning_segments=None):
         self._lock = Lock()
@@ -71,6 +79,9 @@ class Metrics:
         self.rejected_connections = 0
         self.header_timeouts = 0
         self.request_duration = _Histogram()
+        self.sparql_completions = {(operation, outcome): 0
+                                   for operation in ("read", "update") for outcome in SPARQL_OUTCOMES}
+        self.sparql_slow_completions = dict.fromkeys(self.sparql_completions, 0)
         self.worker_queue = {operation: _Histogram() for operation in ("read", "update")}
         self.worker_duration = {operation: _Histogram() for operation in ("read", "update")}
         self.worker_wal_overlap_duration = {
@@ -90,6 +101,14 @@ class Metrics:
             self.requests += 1
             self.errors += status >= 400
             self.request_duration.observe(elapsed)
+
+    def sparql_completion(self, update, outcome, elapsed):
+        key = ("update" if update else "read", outcome)
+        with self._lock:
+            # Unknown caller supplied values must not create new series.
+            self.sparql_completions[key] += 1
+            if elapsed >= SPARQL_SLOW_SECONDS:
+                self.sparql_slow_completions[key] += 1
 
     def protocol_worker_start(self):
         # A sequence, not merely the active gauge at finish, detects
@@ -285,6 +304,14 @@ class Metrics:
         prefix = "triplebit_request_duration_seconds"
         lines.append(f"# TYPE {prefix} histogram")
         lines.extend(self.request_duration.samples(prefix))
+        lines.extend(["# TYPE triplebit_sparql_slow_threshold_seconds gauge",
+                      f"triplebit_sparql_slow_threshold_seconds {SPARQL_SLOW_SECONDS}"])
+        for name, counts in (("completions", self.sparql_completions),
+                             ("slow_completions", self.sparql_slow_completions)):
+            prefix = f"triplebit_sparql_{name}_total"
+            lines.append(f"# TYPE {prefix} counter")
+            lines.extend(f'{prefix}{{operation="{operation}",outcome="{outcome}"}} {count}'
+                         for (operation, outcome), count in counts.items())
         for stage, histograms in (("queue", self.worker_queue), ("duration", self.worker_duration)):
             prefix = f"triplebit_protocol_worker_{stage}_seconds"
             lines.append(f"# TYPE {prefix} histogram")

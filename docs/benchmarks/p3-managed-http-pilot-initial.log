@@ -1,0 +1,34 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 559, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 552, in main
+    try:pilot.execute()
+        ^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 504, in execute
+    with self.server(cap,2,"mixed") as url:chain,current=self.mixed(url,initial)
+                                                         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 398, in mixed
+    final=future_writer.result(timeout=self.remaining())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 367, in writer
+    receipt=self.accept(url,i,current)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 282, in accept
+    s,h,b,ns=self.post(url,id,token,update(i))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 264, in post
+    return self.request(url,"POST","/v1/recorded-sparql","write",body=body.encode(),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/9738645c5be5/tb-managed-http-pilot/tests/managed_http_pilot.py", line 208, in request
+    assert 0<=amount==len(payload)<=MIB,(method,path,amount,len(payload))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('POST', '/v1/recorded-sparql', -1, 0)

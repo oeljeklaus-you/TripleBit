@@ -1,7 +1,8 @@
 # Reporting security issues
 
-The current HTTP endpoint is for trusted loopback use. Do not expose it as
-an authenticated or multi-tenant service. Inspect the [deployment
+The current endpoint is for trusted loopback use, including its optional
+[local TLS profile](docs/http.md#optional-tls-for-the-authenticated-local-listener).
+Do not expose it as a remote authenticated or multi-tenant service. Inspect the [deployment
 boundary](docs/http.md) before forwarding ports or using a proxy.
 
 Use the repository’s [Security tab](https://github.com/oeljeklaus-you/TripleBit/security)

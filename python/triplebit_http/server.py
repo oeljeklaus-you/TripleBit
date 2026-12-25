@@ -11,6 +11,7 @@ import os
 import re
 import selectors
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from uuid import uuid4
 
 from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
+from .transport_tls import local_tls_context
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .update_preview import decode_update_preview
 from .guarded_write import GuardedWriteDeadline, GuardedWriteStale, GuardedWriteStorageRefused, GuardedWriteUnknown, run_guarded_write
@@ -697,7 +699,15 @@ class Endpoint(HTTPServer):
                  dataset_verify_address_space_mib=None, dataset_update_preview_address_space_mib=None, dataset_guarded_write_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
                  recorded_cold_warning_segments=None, dataset_recorded_append_address_space_mib=None,
                  recorded_append_min_free_bytes=None,
-                 dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
+                 dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False,
+                 tls_context=None):
+        if tls_context is not None and (auth_policy is None or dataset_direct_graph_store
+                                        or not isinstance(tls_context, ssl.SSLContext)
+                                        or tls_context.protocol != ssl.PROTOCOL_TLS_SERVER
+                                        or tls_context.minimum_version < ssl.TLSVersion.TLSv1_2):
+            raise ValueError("local TLS requires authenticated server TLS 1.2+ without direct Graph Store")
+        self.tls_context = tls_context
+        self.scheme = "https" if tls_context is not None else "http"
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -925,7 +935,8 @@ class Endpoint(HTTPServer):
         self._refusal_drain = None
         super().__init__(("127.0.0.1", port), Handler)
         try:
-            self._refusal_drain = RefusalDrain()
+            if self.tls_context is None:
+                self._refusal_drain = RefusalDrain()
         except (OSError, RuntimeError):
             # No optional drain resources: retain immediate bounded
             # refusal behavior rather than failing service startup.
@@ -953,6 +964,11 @@ class Endpoint(HTTPServer):
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
             self.metrics.reject_connection()
+            if self.tls_context is not None:
+                # No plaintext busy response before a verified TLS handshake.
+                # Do not admit extra handshakes on the accept thread.
+                self.shutdown_request(request)
+                return
             drain = self._refusal_drain
             if drain is not None and drain.offer(request):
                 return
@@ -975,7 +991,24 @@ class Endpoint(HTTPServer):
 
     def _handle_connection(self, request, address):
         try:
+            if self.tls_context is not None:
+                try:
+                    request = self.tls_context.wrap_socket(request, server_side=True,
+                                                           do_handshake_on_connect=False)
+                    # Python's do_handshake uses a total socket timeout.
+                    request.settimeout(min(10, self.request_header_timeout_ms / 1000))
+                    request.do_handshake()
+                    request.settimeout(10)
+                except OSError:
+                    # No HTTP parsing, peer text or plaintext error on
+                    # incomplete/invalid TLS. Always release this slot.
+                    return
             self.finish_request(request, address)
+        except (ConnectionError, TimeoutError, ssl.SSLError):
+            if self.tls_context is None:
+                self.handle_error(request, address)
+            # A TLS peer can disconnect just after negotiating, including
+            # while OpenSSL writes session tickets. No HTTP reply is owed.
         except Exception:
             self.handle_error(request, address)
         finally:
@@ -2004,7 +2037,7 @@ class Handler(BaseHTTPRequestHandler):
         if host not in (f"localhost:{self.server.server_port}", f"127.0.0.1:{self.server.server_port}"):
             raise Problem(403, "host", "use the local service address")
         origin = self.headers.get("Origin")
-        if origin and origin != "http://" + host:
+        if origin and origin != self.server.scheme + "://" + host:
             raise Problem(403, "origin", "cross-origin requests are disabled")
 
     def graph_store_path(self, path):
@@ -2329,6 +2362,36 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def sparql_execute(self, update, body, selectors=(), *, request_id=None, write_version=None):
+        # Measure only admitted SPARQL execution, not transport/header errors,
+        # auth or admission refusals. All outcomes are fixed service enums.
+        started = time.monotonic()
+        outcome = "internal_error"
+        try:
+            status = self._sparql_execute(update, body, selectors,
+                                          request_id=request_id, write_version=write_version)
+            outcome = "success"
+            return status
+        except Problem as error:
+            if error.code == "query_cancelled":
+                outcome = "cancelled"
+            elif error.status == 504:
+                outcome = "timeout"
+            elif error.code in ("memory_budget", "result_too_large"):
+                outcome = error.code
+            elif error.status == 409:
+                outcome = "conflict"
+            elif error.status in (503, 507):
+                outcome = "unavailable"
+            elif 400 <= error.status < 500:
+                outcome = "invalid_request"
+            raise
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            outcome = "disconnect"
+            raise
+        finally:
+            self.server.metrics.sparql_completion(update, outcome, time.monotonic() - started)
+
+    def _sparql_execute(self, update, body, selectors=(), *, request_id=None, write_version=None):
         if selectors and not self.server.dataset:
             raise Problem(400, "unsupported_dataset", "protocol selection requires a managed dataset")
         body = self.server.with_service_base(body)
@@ -3340,6 +3403,10 @@ def main():
                         help="refuse to start a recorded-write service unless N receipt slots are free")
     parser.add_argument("--expect-startup-version", metavar="TOKEN",
                         help="refuse to start recorded writes unless the native catalog matches TOKEN")
+    parser.add_argument("--tls-certificate", type=Path, metavar="PEM",
+                        help="opt in to authenticated local HTTPS; requires a private key and --auth-config")
+    parser.add_argument("--tls-private-key", type=Path, metavar="PEM",
+                        help="service-owned owner-only unencrypted PEM TLS key")
     parser.add_argument("--auth-config", type=Path, metavar="FILE",
                         help="require API credentials from an owner-only role and digest file")
     parser.add_argument("--auth-audit-log", type=Path, metavar="NEW_FILE",
@@ -3457,6 +3524,9 @@ def main():
         try:
             service_base_prologue(args.service_base)
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
+            tls_context = local_tls_context(args.tls_certificate, args.tls_private_key,
+                                            authenticated=policy is not None,
+                                            direct_graph_store=args.dataset_direct_graph_store)
             validate_default_read_scope(args.dataset_scope_default_reads, dataset=args.dataset,
                                         disk=args.dataset_disk_reads, auth_policy=policy)
             validate_named_read_scope(args.dataset_scope_named_reads, dataset=args.dataset,
@@ -3527,7 +3597,8 @@ def main():
                                 recorded_append_min_free_bytes=args.recorded_append_min_free_bytes,
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
-                                recorded_cold_warning_segments=args.recorded_cold_warning_segments)
+                                recorded_cold_warning_segments=args.recorded_cold_warning_segments,
+                                tls_context=tls_context)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
                     and args.dataset_verify_address_space_mib is None and args.dataset_update_preview_address_space_mib is None
@@ -3539,7 +3610,7 @@ def main():
                 raise
             parser.error(str(error))
         with endpoint as server:
-            print(f"http://127.0.0.1:{server.server_port}", flush=True)
+            print(f"{server.scheme}://127.0.0.1:{server.server_port}", flush=True)
             server.serve_forever()
 
 
