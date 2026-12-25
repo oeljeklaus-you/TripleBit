@@ -24,6 +24,7 @@ PCRE2_SOURCE_SHA256 = "6b82c13aec938cc8187e31d067277160ebd2262524c3ecd2dbf392511
 ARCHES = ("arm64", "x86_64")
 DOCS = ("docs/operations.md", "docs/http.md", "docs/snapshot-format.md")
 NOTICES = ("licenses/UNICODE-LICENSE.txt", "licenses/PCRE2-LICENCE.md")
+PACKAGER_FILES = ("tools/macos_release.py", "tools/release.py")
 
 
 def sha256(path):
@@ -37,6 +38,19 @@ def run(*args, cwd=None, env=None):
 
 def capture(*args, cwd=None, env=None):
     return subprocess.check_output(args, cwd=cwd, env=env, text=True).strip()
+
+
+def packager_provenance(repo):
+    """The pinned product source may be older than the packager checkout."""
+    revision = capture("git", "rev-parse", "--verify", "HEAD^{commit}", cwd=repo)
+    script_hashes = {}
+    for name in PACKAGER_FILES:
+        tracked = subprocess.check_output(["git", "show", f"{revision}:{name}"], cwd=repo)
+        actual = (repo / name).read_bytes()
+        if actual != tracked:
+            raise ValueError(f"packager file differs from its recorded Git revision: {name}")
+        script_hashes[name] = hashlib.sha256(actual).hexdigest()
+    return {"packager_source": revision, "packager_files_sha256": script_hashes}
 
 
 def version_tuple(value):
@@ -112,7 +126,7 @@ def artifact_names(version, arch):
             f"triplebit_http-{version}-py3-none-any.whl")
 
 
-def check_archive(bundle, sums, revision, version, arch, output):
+def check_archive(bundle, sums, revision, version, arch, output, *, source_tree, packager):
     name, checks, wheel = artifact_names(version, arch)
     if bundle.name != name or sums.name != checks:
         raise ValueError("unexpected macOS artifact filename")
@@ -134,7 +148,8 @@ def check_archive(bundle, sums, revision, version, arch, output):
     if not isinstance(manifest, dict) or type(manifest.get("api_major")) is not int:
         raise ValueError("invalid macOS package manifest")
     binary = output / "bin/triplebit"
-    expected_meta = {"source": revision, "version": version, "target": "macos-" + arch,
+    expected_meta = {"source": revision, "source_tree": source_tree, "version": version,
+                     "target": "macos-" + arch, **packager,
                      "api_major": 1, "pcre2": PCRE2_VERSION,
                      "pcre2_source_sha256": PCRE2_SOURCE_SHA256,
                      "binary_sha256": sha256(binary), "wheel_sha256": sha256(output / wheel),
@@ -211,6 +226,8 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
     if sha256(pcre_source) != PCRE2_SOURCE_SHA256:
         raise ValueError("PCRE2 source checksum mismatch")
     revision = capture("git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}", cwd=repo)
+    source_tree = capture("git", "rev-parse", "--verify", revision + "^{tree}", cwd=repo)
+    packager = packager_provenance(repo)
     epoch = int(capture("git", "show", "-s", "--format=%ct", revision, cwd=repo))
     with tempfile.TemporaryDirectory(prefix="triplebit-macos-") as temporary:
         base = Path(temporary)
@@ -262,8 +279,8 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
         license_file = pcre / "LICENCE.md"
         unicode_file = tree / "src/rdf/UNICODE-LICENSE.txt"
         manifest = {
-            "version": version, "source": revision, "api_major": 1,
-            "target": "macos-" + arch, "source_date_epoch": epoch,
+            "version": version, "source": revision, "source_tree": source_tree, "api_major": 1,
+            **packager, "target": "macos-" + arch, "source_date_epoch": epoch,
             "minimum_os": target, "qualified_host_os": host,
             "compiler": capture("/usr/bin/clang++", "--version").splitlines()[0],
             "sdk_version": capture("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"),
@@ -288,7 +305,8 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
         archive(bundle, files, epoch)
         sums.write_text(f"{sha256(bundle)}  {name}\n", encoding="ascii")
         package = base / "extracted"
-        checked = check_archive(bundle, sums, revision, version, arch, package)
+        checked = check_archive(bundle, sums, revision, version, arch, package,
+                                source_tree=source_tree, packager=packager)
         if checked != manifest:
             raise ValueError("manifest changed during packaging")
         qualify(tree, package, arch, target, env, revision)
@@ -301,7 +319,8 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
             if sha256(delivered) != sha256(item):
                 raise ValueError("macOS candidate copy checksum mismatch")
         print(sums.read_text(), end="")
-        print(f"Qualified native macOS {arch} candidate on macOS {host}: {revision}")
+        print(f"Qualified native macOS {arch} candidate on macOS {host}: "
+              f"source={revision} tree={source_tree} packager={packager['packager_source']}")
 
 
 if __name__ == "__main__":

@@ -4,11 +4,12 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from macos_release import (
     ARCHES, DOCS, NOTICES, PCRE2_SOURCE_SHA256, PCRE2_VERSION, artifact_names,
-    check_archive, minimum_os, sha256, system_libraries,
+    check_archive, minimum_os, packager_provenance, sha256, system_libraries, PACKAGER_FILES,
 )
 from release import archive
 
@@ -27,14 +28,22 @@ def digest(value):
 
 
 VERSION, SOURCE, ARCH = "0.14.0", "f" * 40, "arm64"
+TREE = "a" * 40
+PACKAGER = {"packager_source": "b" * 40, "packager_files_sha256": {name: "c" * 64 for name in PACKAGER_FILES}}
 NAME, SUMS, WHEEL = artifact_names(VERSION, ARCH)
+
+
+def check(bundle, sums, source, version, arch, out, *, tree=TREE, packager=PACKAGER):
+    return check_archive(bundle, sums, source, version, arch, out,
+                         source_tree=tree, packager=packager)
 
 
 def archive_case(root):
     bin_bytes, whl_bytes = b"synthetic binary, not a real Mac package", b"synthetic wheel"
     pcre, unicode = b"synthetic PCRE notice", b"synthetic Unicode notice"
     meta = {
-        "source": SOURCE, "version": VERSION, "target": "macos-" + ARCH, "api_major": 1,
+        "source": SOURCE, "source_tree": TREE, **PACKAGER, "version": VERSION,
+        "target": "macos-" + ARCH, "api_major": 1,
         "pcre2": PCRE2_VERSION, "pcre2_source_sha256": PCRE2_SOURCE_SHA256,
         "binary_sha256": digest(bin_bytes), "wheel_sha256": digest(whl_bytes),
         "pcre2_license_sha256": digest(pcre), "unicode_license_sha256": digest(unicode),
@@ -51,26 +60,54 @@ def archive_case(root):
 
     rebuild(files)
     out = root / "valid"
-    assert check_archive(bundle, sums, SOURCE, VERSION, ARCH, out) == meta
+    assert check(bundle, sums, SOURCE, VERSION, ARCH, out) == meta
     assert (out / "bin/triplebit").read_bytes() == bin_bytes
     assert (out / WHEEL).read_bytes() == whl_bytes
     assert {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()} == set(files)
     sums.write_text("0" * 64 + "  " + NAME + "\n")
-    refuse(lambda: check_archive(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-sha"), "checksum mismatch")
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-sha"), "checksum mismatch")
     missing = dict(files)
     del missing[NOTICES[1]]
     rebuild(missing)
-    refuse(lambda: check_archive(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-inventory"), "archive asset")
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-inventory"), "archive asset")
     assert not (root / "bad-inventory").exists()
     rebuild({**files, "../unexpected": (b"escape", 0o644)})
-    refuse(lambda: check_archive(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-path"), "archive asset")
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-path"), "archive asset")
     assert not (root / "unexpected").exists()
     rebuild({**files, "bin/triplebit": (bin_bytes, 0o644)})
-    refuse(lambda: check_archive(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-mode"), "exact permissions")
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-mode"), "exact permissions")
     rebuild({**files, WHEEL: (b"changed wheel", 0o644)})
-    refuse(lambda: check_archive(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-meta"), "provenance")
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-meta"), "provenance")
     rebuild(files)
-    refuse(lambda: check_archive(bundle, sums, "0" * 40, VERSION, ARCH, root / "wrong-source"), "provenance")
+    refuse(lambda: check(bundle, sums, "0" * 40, VERSION, ARCH, root / "wrong-source"), "provenance")
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "wrong-tree", tree="0" * 40), "provenance")
+    wrong_packager = dict(PACKAGER, packager_source="0" * 40)
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "wrong-packager",
+                         packager=wrong_packager), "provenance")
+    wrong_hash = dict(PACKAGER, packager_files_sha256={**PACKAGER["packager_files_sha256"],
+                                                    PACKAGER_FILES[0]: "0" * 64})
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "wrong-tool-hash",
+                         packager=wrong_hash), "provenance")
+
+
+def packager_case(root):
+    repo = root / "packager-checkout"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    for i, name in enumerate(PACKAGER_FILES):
+        file = repo / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(f"fake tool executable {i}".encode())
+    subprocess.run(["git", "add", *PACKAGER_FILES], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "first packager"], cwd=repo, check=True)
+    got = packager_provenance(repo)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    assert got == {"packager_source": revision,
+                   "packager_files_sha256": {name: sha256(repo / name) for name in PACKAGER_FILES}}
+    (repo / PACKAGER_FILES[0]).write_bytes(b"unauthenticated modification")
+    refuse(lambda: packager_provenance(repo), "differs from its recorded Git revision")
+
 
 
 def main():
@@ -101,6 +138,7 @@ def main():
     refuse(lambda: minimum_os(modern + "Load command 2\n      cmd LC_DYLD_ENVIRONMENT\n"), "loader search path")
     with tempfile.TemporaryDirectory() as temporary:
         archive_case(Path(temporary))
+        packager_case(Path(temporary))
     print("macOS packaging: native target, loader paths, fixed inventory, notices, checksum and provenance gates passed")
 
 

@@ -31,15 +31,23 @@ python3 tools/macos_release.py --ref HEAD --pcre2-source "$pcre_archive" \
   --output "$PWD/build-macos-candidate" --jobs 2
 ```
 
-The output directory must not already exist. The build pins one Git commit,
-does not consume uncommitted source or executables from an old checkout,
+The output directory must not already exist. The build pins one **product**
+Git commit (the argument to `--ref`), does not consume uncommitted product
+source or executables from an old checkout,
 runs upstream PCRE2 and TripleBit native tests, and refuses any non-system
 dynamic library or runtime search path. The packaged CLI and matching
 embedded Python wheel are unpacked into a fresh directory and tested with
 Unicode regular expressions, CommonCrypto SHA256, actual HTTP and SDK
 operations, version-pinned integrity checks, backup, restore and receipts.
 The runtime test uses a limited environment without Homebrew library paths
-or a source-tree Python import.
+or a source-tree Python import. The manifest records the exact product
+`source` commit and `source_tree`, alongside the independent
+`packager_source` and SHA256s of both tracked packaging scripts. The
+packager is allowed to be newer than the product commit but must match its
+own Git revision byte for byte. To qualify a release revision, pass its
+full Git commit ID or tag to `--ref`; never infer a release identity just
+from the version in the archive filename. Packaging an official release
+requires checking its tag resolves to the exact manifest `source`.
 
 The default linker deployment target is the build host's major/minor
 macOS version. An explicit `--deployment-target 15.0` is a requested linker
