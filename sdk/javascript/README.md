@@ -363,6 +363,25 @@ cells); it does not convert it to JSON. Both methods have the same caps and
 deadline as the uncredentialed reader. The reader does not include raw
 response bodies or credential values in errors.
 
+### Export the credential-selected graph as Turtle
+
+A dedicated version-3 **graph export** credential is distinct from a
+version-4 graph query credential. The server chooses its sole named graph:
+
+```js
+import {TripleBitGraphExporter} from './sdk/javascript/client.mjs';
+const exporter = new TripleBitGraphExporter({port: 7878, token: exportToken});
+const turtle = await exporter.exportBoundGraph();
+```
+
+The SDK sends one authenticated GET to the fixed loopback route
+`/v1/export-graph`. It returns the exact UTF-8 Turtle document, including an
+empty string for an empty graph, within the service's 1 MiB limit. It rejects
+redirects, ambiguous or truncated response framing and malformed UTF-8;
+authorization, unavailable graph, size and timeout failures have typed
+`TripleBitReadError` codes. The peer's raw error message is not exposed.
+No graph selectors, general reads or writes are available through this class.
+
 This source preview has no updates, general roles, browser/WASM client,
 npm package, or remote deployment support. The regular `TripleBitReader`
 does not send credentials.

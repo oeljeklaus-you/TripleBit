@@ -1404,6 +1404,109 @@ export class TripleBitGraphReader {
   }
 }
 
+// The version-3 export credential authorizes exactly one fixed graph, not
+// the Graph Store Protocol, SPARQL, the catalog or other graph scopes.
+const BOUND_EXPORT_PROBLEMS = new Map([
+  [401, new Set(['unauthenticated'])],
+  [403, new Set(['forbidden', 'host', 'origin'])],
+  [404, new Set(['not_found'])],
+  [413, new Set(['result_too_large'])],
+  [503, new Set(['busy', 'graph_unavailable', 'audit_unavailable'])],
+  [504, new Set(['timeout'])],
+]);
+
+function requestBoundGraphExport({port, timeoutMs}, token) {
+  return new Promise((resolve, reject) => {
+    // Direct numeric loopback with a private agent, even when the caller
+    // enables Node's environment proxy support. No redirect or socket reuse.
+    const agent = new Agent({keepAlive: false, proxyEnv: {}});
+    const signal = AbortSignal.timeout(timeoutMs);
+    let settled = false, status = null;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      agent.destroy();
+      if (error) reject(error); else resolve(value);
+    };
+    const fail = (code, message) => finish(new TripleBitReadError(code, message, status));
+    const format = () => fail('response_format', 'Invalid bound graph export response');
+    const transport = () => signal.aborted ? fail('timeout', 'Bound graph export deadline exceeded') :
+      fail('transport', 'Bound graph export connection failed');
+    const req = request({hostname: '127.0.0.1', port, path: '/v1/export-graph', method: 'GET', agent, signal,
+      headers: {Accept: 'text/turtle', Authorization: 'Bearer ' + token, Connection: 'close', 'Cache-Control': 'no-cache'}}, res => {
+      status = res.statusCode ?? null;
+      const fields = res.headersDistinct;
+      const only = k => fields[k]?.length === 1 ? fields[k][0] : undefined;
+      res.on('error', transport);
+      res.on('close', () => { if (!res.complete) transport(); });
+      if (only('x-triplebit-api-version') !== '1')
+        return fail('version_mismatch', 'Expected TripleBit HTTP API v1');
+      if (status !== 200 && !BOUND_EXPORT_PROBLEMS.has(status))
+        return fail('http_status', 'Unexpected HTTP status ' + status);
+      if (fields.location || fields['transfer-encoding'] || fields['content-encoding']) return format();
+      const length = only('content-length'), media = only('content-type');
+      const expectedMedia = status === 200 ? 'text/turtle' : JSON_MEDIA;
+      if (!length || !/^[0-9]{1,10}$/u.test(length) ||
+          media?.split(';', 1)[0].trim().toLowerCase() !== expectedMedia) return format();
+      const declared = Number(length);
+      const bound = status === 200 ? REPLY_LIMIT : 8192;
+      if (declared > bound) return fail('response_too_large',
+        status === 200 ? 'Bound graph export exceeds 1 MiB' : 'Bound graph export problem exceeds 8 KiB');
+      let received = 0;
+      const parts = [];
+      res.on('data', chunk => {
+        received += chunk.length;
+        if (received > declared) format();
+        else parts.push(chunk);
+      });
+      res.on('end', () => {
+        if (settled) return;
+        if (!res.complete || received !== declared) return format();
+        try {
+          const bytes = Buffer.concat(parts);
+          if (status === 200)
+            return finish(null, new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes));
+          const problem = decodeCreationProblem(bytes);
+          // Only a known status/code pair escapes. Never expose the peer's
+          // message (it could contain graph identifiers or a credential).
+          if (own(problem, 'write_outcome')) return format();
+          if (BOUND_EXPORT_PROBLEMS.get(status).has(problem.code))
+            return fail(problem.code, 'Bound graph export failed: ' + problem.code);
+          return fail('http_status', 'Unexpected HTTP status ' + status);
+        } catch { return format(); }
+      });
+    });
+    req.on('error', transport);
+    req.on('close', () => { if (!settled) transport(); });
+    req.on('upgrade', (res, socket) => {
+      status = res.statusCode ?? null;
+      socket.destroy();
+      fail('http_status', 'Unexpected HTTP status ' + status);
+    });
+    req.end();
+  });
+}
+
+export class TripleBitGraphExporter {
+  #address;
+  #token;
+
+  constructor(options) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
+      throw new TypeError('Expected local graph exporter options');
+    const {port = 7878, timeoutMs = 10000, token} = options;
+    this.#address = localAddress(port, timeoutMs);
+    if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token))
+      throw new TypeError('Expected a 43-character base64url graph export token');
+    this.#token = token;
+  }
+
+  async exportBoundGraph() {
+    if (arguments.length !== 0) throw new TypeError('The credential fixes the graph; no selector is permitted');
+    return requestBoundGraphExport(this.#address, this.#token);
+  }
+}
+
 // Graph creation is an explicitly separate, non-idempotent write API. The
 // reader classes above retain exactly their read-only method sets.
 const GRAPH_CREATE_LIMIT = 1024 * 1024;

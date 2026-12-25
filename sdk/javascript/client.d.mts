@@ -366,6 +366,17 @@ export class TripleBitGraphReader {
   selectTsv(sparql: string, dataset?: undefined): Promise<string>;
 }
 
+export interface GraphExporterOptions extends LocalConnection {
+  token: string;
+}
+/** Version-3 export-only credential. No graph selector, query or write method. */
+export class TripleBitGraphExporter {
+  #private;
+  constructor(options: GraphExporterOptions);
+  /** Exact UTF-8 Turtle text, including the empty document, bounded to 1 MiB. */
+  exportBoundGraph(): Promise<string>;
+}
+
 /** Broad write credential, if the local server requires one. No remote host option. */
 export interface GraphWriterOptions extends LocalConnection {
   token?: string;

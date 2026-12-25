@@ -98,6 +98,21 @@ try {
   }
 }
 
+import {TripleBitGraphExporter} from '../sdk/javascript/client.mjs';
+const exporter = new TripleBitGraphExporter({token:'compile-only'});
+const turtle: string = await exporter.exportBoundGraph();
+void turtle;
+// @ts-expect-error Exporter requires a dedicated credential.
+new TripleBitGraphExporter({port:7878});
+// @ts-expect-error No graph selector on bound export.
+await exporter.exportBoundGraph('urn:unrelated');
+// @ts-expect-error Export-only credential does not query.
+await exporter.ask('ASK {}');
+// @ts-expect-error Export-only credential does not write.
+await exporter.appendBoundGraph('');
+// @ts-expect-error Uncredentialed reader cannot export a bound graph.
+await db.exportBoundGraph();
+
 // @ts-expect-error Projection variables can be absent.
 const alwaysBound: string = selected.bindings[0].s.value;
 // @ts-expect-error An explicit dataset must select a graph.
