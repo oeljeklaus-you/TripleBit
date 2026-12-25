@@ -8,6 +8,11 @@ namespace triplebit::detail {
 std::string create_private_dataset_stage(
     const std::filesystem::path& parent, std::string_view template_name);
 
+// Atomically rename a fully staged directory to a new target. Never replace
+// an existing object; callers sync the destination parent after publication.
+void publish_new_dataset_directory(const std::filesystem::path& staging,
+                                   const std::filesystem::path& target);
+
 enum class DatasetCopy { Backup, Restore };
 
 struct DatasetCopyResult {

@@ -4522,28 +4522,55 @@ struct DatasetStore::Transaction::State {
 };
 
 void DatasetStore::create(const std::filesystem::path& directory, const Dataset& initial) {
-    auto root = std::filesystem::absolute(directory);
-    if (root.filename().empty() && root.has_relative_path()) root = root.parent_path();
-    const detail::Descriptor parent(::open(detail::parent_of(root).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
+    namespace fs = std::filesystem;
+    auto target = fs::absolute(directory);
+    if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
+    if (fs::exists(fs::symlink_status(target)))
+        throw std::system_error(EEXIST, std::generic_category(), "create dataset directory");
+    const auto parent_path = fs::canonical(detail::parent_of(target));
+    target = parent_path / target.filename();
+    const detail::Descriptor parent(::open(parent_path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
                                     "open dataset parent");
-    if (::mkdir(root.c_str(), 0700) != 0) detail::io_error("create dataset directory");
-    if (::fsync(parent.get()) != 0) detail::io_error("sync dataset parent");
-    const auto path = root / "HEAD";
-    const detail::SnapshotWriterLock lock(path);
-    detail::DatasetReaderLock::create(root);
-    const detail::DatasetWriteAdmission admission(root);
-    detail::DatasetHead head{detail::dataset_id(), {}};
-    const auto add = [&](const std::string& name, const Store& store) {
-        const auto identity = detail::new_identity();
-        const auto filename = "graph-" + head.component_stem(identity, head.graphs.size()) + ".tb";
-        detail::DatasetGraph entry{filename, identity, {}};
-        auto physical = detail::Snapshot::dataset_physical_copy(*store.graph_, entry.blanks);
-        detail::Snapshot::publish(physical ? *physical : *store.graph_, root / filename, lock.parent_fd(), identity, true);
-        head.graphs.emplace(name, std::move(entry));
-    };
-    add({}, initial.default_);
-    for (const auto& [name, store] : initial.named_) add(name, store);
-    detail::publish_dataset_head(path, head, lock.parent_fd(), true);
+
+    // The final path is absent until all initial graphs, permanent locks
+    // and HEAD are durable in an owner-only sibling stage. As for backup
+    // and restore, a crash may leave a private stage but cannot obstruct
+    // another attempt at the same destination.
+    const fs::path root = detail::create_private_dataset_stage(parent_path, ".triplebit-create-XXXXXX");
+    bool published = false;
+    try {
+        const auto path = root / "HEAD";
+        const detail::SnapshotWriterLock lock(path);
+        detail::DatasetReaderLock::create(root);
+        const detail::DatasetWriteAdmission admission(root);
+        detail::DatasetHead head{detail::dataset_id(), {}};
+        const auto add = [&](const std::string& name, const Store& store) {
+            const auto identity = detail::new_identity();
+            const auto filename = "graph-" + head.component_stem(identity, head.graphs.size()) + ".tb";
+            detail::DatasetGraph entry{filename, identity, {}};
+            auto physical = detail::Snapshot::dataset_physical_copy(*store.graph_, entry.blanks);
+            detail::Snapshot::publish(physical ? *physical : *store.graph_, root / filename, lock.parent_fd(), identity, true);
+            head.graphs.emplace(name, std::move(entry));
+        };
+        add({}, initial.default_);
+        for (const auto& [name, store] : initial.named_) add(name, store);
+        detail::publish_dataset_head(path, head, lock.parent_fd(), true);
+        // Same no-replacement publish boundary used for backup/restore.
+        // An independent creator may win the name while we stage.
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
+        detail::publish_new_dataset_directory(root, target);
+        published = true;
+        if (::fsync(parent.get()) != 0) detail::io_error("sync published dataset parent");
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyPublished);
+    } catch (...) {
+        if (!published) {
+            std::error_code ignored;
+            fs::remove_all(root, ignored);
+        }
+        // A sync failure after rename has an uncertain durability outcome.
+        // Never delete an already visible final dataset in that case.
+        throw;
+    }
 }
 
 Dataset DatasetStore::open(const std::filesystem::path& directory) {

@@ -239,6 +239,19 @@ when scheduling checkpoints.
 
 ### Managed datasets
 
+Create a new managed dataset with `bin/triplebit dataset-create data/managed`.
+The destination must not exist. Initial graph snapshots, coordination files
+and HEAD are synced in an owner-only sibling staging directory, then the
+complete directory is published without replacing another creator's target.
+This requires the same atomic no-replace directory rename supported by
+backup and restore; creation fails rather than use a clobbering fallback.
+An interruption before directory publication leaves the destination free for
+a retry; a crash can leave an unbound `.triplebit-create-*` sibling. Such a
+directory is not an authoritative dataset. Do not reuse or delete another
+operator's staging directory while a creator may still be active. If a
+failure occurs after rename, verify the final target before deciding whether
+a retry is appropriate; creation never replaces an existing target.
+
 Use `bin/triplebit dataset-health data/managed` for a read-only metadata
 probe. Success exits 0 and returns a single JSON `ready` record with the
 graph, named graph, and committed WAL segment counts. A failed probe

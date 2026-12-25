@@ -24,14 +24,8 @@ std::string create_private_dataset_stage(
     return staging;
 }
 
-}  // namespace triplebit::detail
-
-namespace triplebit {
-namespace {
-
-namespace fs = std::filesystem;
-
-void publish_directory(const fs::path& staging, const fs::path& target) {
+void publish_new_dataset_directory(const std::filesystem::path& staging,
+                                   const std::filesystem::path& target) {
 #ifdef __APPLE__
     const auto result = ::renamex_np(staging.c_str(), target.c_str(), RENAME_EXCL);
 #else
@@ -40,6 +34,13 @@ void publish_directory(const fs::path& staging, const fs::path& target) {
 #endif
     if (result != 0) throw std::system_error(errno, std::generic_category(), "publish new dataset directory");
 }
+
+}  // namespace triplebit::detail
+
+namespace triplebit {
+namespace {
+
+namespace fs = std::filesystem;
 
 detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& destination,
                                       detail::DatasetCopy operation,
@@ -77,7 +78,7 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
         // Last cancellation point. After entering publication, report the
         // actual rename/sync outcome, even if the deadline expires.
         check();
-        publish_directory(staging, target);
+        detail::publish_new_dataset_directory(staging, target);
     } catch (...) {
         std::error_code ignored;
         fs::remove_all(staging, ignored);
