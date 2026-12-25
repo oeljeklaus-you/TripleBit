@@ -10,13 +10,14 @@ if (state==='disabled') {
   assert.deepEqual(await operator.graphInfo({version}),{graph:null,version,triples:0n,walSegments:0n});
   const good='{"status":"verified","scope":"dataset","version":"1-2","graphs":18446744073709551615}';
   let body=good,status=200,api='1',media='application/json',calls=0;
+  let verifyTarget='/v1/maintenance/verify?version=1-2';
   const fixture=createServer((req,res)=>{
     calls++;
     assert.equal(req.method,'GET');
     assert.equal(req.headers.authorization,'Bearer '+token);
     assert.equal(req.headers['cache-control'],'no-cache');
     assert.equal(req.headers['x-triplebit-query-id'],'verify-A');
-    assert.equal(req.url,'/v1/maintenance/verify?version=1-2');
+    assert.equal(req.url,verifyTarget);
     res.writeHead(status,{'Content-Type':media,'X-TripleBit-API-Version':api});res.end(body);
   });
   await new Promise(r=>fixture.listen(0,'127.0.0.1',r));
@@ -46,6 +47,37 @@ if (state==='disabled') {
     body=good;media='text/plain';await assert.rejects(verify(),code('response_format',200));
     media='application/json';api='2';await assert.rejects(verify(),code('version_mismatch',200));
     api='1';status=307;await assert.rejects(verify(),code('http_status',307));
+    status=200; api='1'; media='application/json';
+    const verifiedCount='{"status":"verified","scope":"single_graph","version":"1-2","graph":null,"triples":18446744073709551615}';
+    body=verifiedCount;
+    verifyTarget='/v1/maintenance/verify?version=1-2&graph=DEFAULT&with_triple_count=true';
+    const verified=()=>local.verifyDataset({version:'1-2',graph:'DEFAULT',withTripleCount:true,queryId:'verify-A'});
+    const proof=await verified();assert(Object.isFrozen(proof));
+    assert.deepEqual(proof,{scope:'single_graph',version:'1-2',graph:null,triples:18446744073709551615n});
+    body=verifiedCount.replace('18446744073709551615','0');
+    assert.equal((await verified()).triples,0n);
+    for(const bad of [verifiedCount.replace('18446744073709551615','18446744073709551616'),
+      verifiedCount.replace('18446744073709551615','-1'),verifiedCount.replace('18446744073709551615','1.0'),
+      verifiedCount.replace('18446744073709551615','true'),verifiedCount.replace('18446744073709551615','null'),
+      verifiedCount.replace('"triples":','"triples":0,"triples":'),verifiedCount.replace('1-2','1-3'),
+      verifiedCount.replace(',"triples":18446744073709551615',''),verifiedCount.slice(0,-1)+',"extra":0}']){
+      body=bad;await assert.rejects(verified(),code('response_format',200));
+    }
+    const before=calls;
+    for(const options of [{version:'1-2',withTripleCount:true},{version:'1-2',graph:'DEFAULT',withTripleCount:'true'},
+      {version:'1-2',graph:'DEFAULT',withTripleCount:null},{version:'1-2',graph:'DEFAULT',withTripleCount:undefined}])
+      await assert.rejects(local.verifyDataset(options),TypeError);
+    assert.equal(calls,before);
+    body=verifiedCount.replace('"graph":null','"graph":"urn:x%2F+"');
+    verifyTarget='/v1/maintenance/verify?version=1-2&graph=urn%3Ax%252F%2B&with_triple_count=true';
+    assert.equal((await local.verifyDataset({version:'1-2',graph:'urn:x%2F+',queryId:'verify-A',withTripleCount:true})).triples,18446744073709551615n);
+    verifyTarget='/v1/maintenance/verify?version=1-2&graph=DEFAULT';
+    body=verifiedCount;
+    const old=()=>local.verifyDataset({version:'1-2',graph:'DEFAULT',queryId:'verify-A',withTripleCount:false});
+    await assert.rejects(old(),code('response_format',200));
+    body=verifiedCount.replace(',"triples":18446744073709551615','');
+    assert.deepEqual(await old(),{scope:'single_graph',version:'1-2',graph:null});
+
   } finally { await new Promise(r=>fixture.close(r)); }
   const goodInfo='{"scope":"single_graph","graph":null,"version":"1-2","triples":9007199254740993,"wal_segments":18446744073709551615}';
   body=goodInfo;status=200;api='1';media='application/json';calls=0;
@@ -99,6 +131,9 @@ if (state==='disabled') {
   assert.deepEqual(await operator.verifyDataset({version}),{scope:'dataset',version,graphs:2n});
   assert.deepEqual(await operator.verifyDataset({version,graph:iri}),{scope:'single_graph',version,graph:iri});
   assert.deepEqual(await operator.verifyDataset({version,graph:'DEFAULT'}),{scope:'single_graph',version,graph:null});
+  assert.deepEqual(await operator.verifyDataset({version,graph:iri,withTripleCount:true}),{scope:'single_graph',version,graph:iri,triples:65537n});
+  assert.deepEqual(await operator.verifyDataset({version,graph:'DEFAULT',withTripleCount:true}),{scope:'single_graph',version,graph:null,triples:0n});
+  await assert.rejects(operator.verifyDataset({version:stale,graph:iri,withTripleCount:true}),code('stale_dataset',409));
   await assert.rejects(operator.verifyDataset({version:stale}),code('stale_dataset',409));
   await assert.rejects(operator.verifyDataset({version,graph:'urn:missing'}),code('graph_not_found',404));
   await assert.rejects(new TripleBitOperator({port:Number(port),token:process.env.TB_SYNTHETIC_READ}).verifyDataset({version}),code('forbidden',403));
@@ -110,12 +145,16 @@ if (state==='disabled') {
 } else if(state==='damaged') {
   await assert.rejects(operator.verifyDataset({version}),code('verification_failed',500));
   await assert.rejects(operator.verifyDataset({version,graph:iri}),code('verification_failed',500));
+  await assert.rejects(operator.verifyDataset({version,graph:iri,withTripleCount:true}),code('verification_failed',500));
+  assert.equal((await operator.verifyDataset({version,graph:'DEFAULT',withTripleCount:true})).triples,0n);
   assert.deepEqual(await operator.verifyDataset({version,graph:'DEFAULT'}),{scope:'single_graph',version,graph:null});
   await assert.rejects(operator.graphInfo({version,graph:iri}),code('engine_error',500));
   assert.deepEqual(await operator.graphInfo({version}),{graph:null,version,triples:0n,walSegments:0n});
   await assert.rejects(operator.graphInfo({version:stale,graph:iri}),code('stale_dataset',409));
 } else if(state==='memory') {
   await assert.rejects(operator.verifyDataset({version}),code('memory_budget',422));
+  await assert.rejects(operator.verifyDataset({version,graph:iri,withTripleCount:true}),code('memory_budget',422));
+  assert.equal((await operator.verifyDataset({version,graph:'DEFAULT',withTripleCount:true})).triples,0n);
 } else if(state==='timeout') {
   await assert.rejects(operator.verifyDataset({version}),code('timeout',504));
   await assert.rejects(operator.graphInfo({version,graph:iri}),code('timeout',504));

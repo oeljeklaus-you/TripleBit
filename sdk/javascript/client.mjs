@@ -720,28 +720,37 @@ function decodeCheckpointPlan(result, requested) {
 }
 
 function verificationParameters(options) {
-  if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['graph','version','queryId'].includes(k)) ||
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['graph','version','queryId','withTripleCount'].includes(k)) ||
       !own(options, 'version')) throw new TypeError('Expected exact catalog version and optional graph/queryId');
   const version = options.version;
   const graph = own(options, 'graph') ? options.graph : undefined;
   const queryId = own(options, 'queryId') ? options.queryId : undefined;
+  const withTripleCount = own(options,'withTripleCount') ? options.withTripleCount : false;
+  if (typeof withTripleCount !== 'boolean' || (withTripleCount && graph === undefined)) throw new TypeError('withTripleCount requires a single graph and a boolean flag');
   if (!catalogVersion(version)) throw new TypeError('Invalid catalog version');
   if (graph !== undefined && graph !== 'DEFAULT' && !checkpointIri(graph)) throw new TypeError('Expected DEFAULT or raw named graph IRI');
   if (queryId !== undefined && !queryIdentifier(queryId)) throw new TypeError('Invalid query identifier');
   const params=new URLSearchParams({version});
   if (graph !== undefined) params.set('graph',graph);
-  return {params,graph:graph === 'DEFAULT' ? null : graph,version,queryId};
+  if (withTripleCount) params.set('with_triple_count','true');
+  return {params,graph:graph === 'DEFAULT' ? null : graph,version,queryId,withTripleCount};
 }
 
 function decodeVerification(result, requested) {
   const invalid=()=>new TripleBitReadError('response_format','Invalid verification receipt',200);
-  if (!isRecord(result) || Object.keys(result).length !== 4 || !['status','scope','version', requested.graph === undefined ? 'graphs' : 'graph'].every(key => own(result,key)) || result.status !== 'verified' || result.version !== requested.version) throw invalid();
+  const fields=['status','scope','version',requested.graph === undefined ? 'graphs' : 'graph'];
+  if (requested.withTripleCount) fields.push('triples');
+  if (!isRecord(result) || Object.keys(result).length !== fields.length || !fields.every(key => own(result,key)) || result.status !== 'verified' || result.version !== requested.version) throw invalid();
   if (requested.graph === undefined) {
     if (result.scope !== 'dataset' || typeof result.graphs !== 'bigint' || result.graphs < 1n ||
         result.graphs > 18446744073709551615n) throw invalid();
     return Object.freeze({scope:'dataset',version:result.version,graphs:result.graphs});
   }
   if (result.scope !== 'single_graph' || !own(result,'graph') || result.graph !== requested.graph) throw invalid();
+  if (requested.withTripleCount) {
+    if (typeof result.triples !== 'bigint' || result.triples < 0n || result.triples > 18446744073709551615n) throw invalid();
+    return Object.freeze({scope:'single_graph',version:result.version,graph:result.graph,triples:result.triples});
+  }
   return Object.freeze({scope:'single_graph',version:result.version,graph:result.graph});
 }
 

@@ -574,13 +574,16 @@ exact reviewed catalog version (not metadata readiness):
 
 ```js
 const receipt = await operator.verifyDataset({version: page.version, graph: 'urn:orders',
-  queryId: 'verify-orders-1'});
+  queryId: 'verify-orders-1', withTripleCount: true});
+console.log(receipt.triples); // exact bigint for a selected graph
 ```
 
 Omit `graph` for whole-dataset verification, or use `DEFAULT` for the
 default graph. A whole-dataset receipt carries an exact `bigint` graph
 count. A single-graph receipt carries the raw graph IRI (or `null` for
-default). Stale versions, cancellation, memory refusal, deadlines and
+default). Set `withTripleCount: true` only with a selected graph to return
+its exact post-WAL triple count as part of the same pinned integrity proof;
+zero is valid. Without the opt-in, the response shape is unchanged. Stale versions, cancellation, memory refusal, deadlines and
 verification failure are typed errors, never partial success. The optional
 query identifier can be cancelled via `cancelQuery`.
 

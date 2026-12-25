@@ -276,8 +276,12 @@ import type {DatasetVerification} from '../sdk/javascript/client.mjs';
 const verified: DatasetVerification = await operator.verifyDataset({version:'1-2',queryId:'verify-id'});
 if (verified.scope==='dataset') { const exactCount:bigint=verified.graphs; void exactCount; }
 else { const name:string|null=verified.graph; void name; }
+const counted: DatasetVerification = await operator.verifyDataset({version:'1-2',graph:'DEFAULT',withTripleCount:true});
+if (counted.scope === 'single_graph') { const triples: bigint|undefined = counted.triples; void triples; }
 // @ts-expect-error exact version required
 await operator.verifyDataset({graph:'DEFAULT'});
+// @ts-expect-error flag is boolean, not a string
+await operator.verifyDataset({version:'1-2',graph:'DEFAULT',withTripleCount:'true'});
 
 
 import {TripleBitBoundGraphWriter, GraphAppendOutcomeUnknown, GraphAppendRejected} from '../sdk/javascript/client.mjs';

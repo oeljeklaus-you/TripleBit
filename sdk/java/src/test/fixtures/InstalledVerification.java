@@ -29,6 +29,9 @@ class InstalledVerification {
                 check(client.verifyDataset(version).equals(new DatasetVerification(version,"dataset",null,BigInteger.TWO)));
                 check(client.verifyDataset(version,iri,null).equals(new DatasetVerification(version,"single_graph",iri,null)));
                 check(client.verifyDataset(version,"DEFAULT",null).equals(new DatasetVerification(version,"single_graph",null,null)));
+                check(client.verifyDataset(version,iri,null,true).equals(new DatasetVerification(version,"single_graph",iri,null,BigInteger.valueOf(65537))));
+                check(client.verifyDataset(version,"DEFAULT",null,true).equals(new DatasetVerification(version,"single_graph",null,null,BigInteger.ZERO)));
+                failure(()->client.verifyDataset(stale,iri,null,true),409,"stale_dataset");
                 failure(()->client.verifyDataset(stale),409,"stale_dataset");
                 failure(()->client.verifyDataset(version,"urn:missing",null),404,"graph_not_found");
                 var read=TripleBitClient.withToken(base,System.getenv("TB_SYNTHETIC_READ"));
@@ -42,12 +45,18 @@ class InstalledVerification {
             case "damaged" -> {
                 failure(()->client.verifyDataset(version),500,"verification_failed");
                 failure(()->client.verifyDataset(version,iri,null),500,"verification_failed");
+                failure(()->client.verifyDataset(version,iri,null,true),500,"verification_failed");
+                check(client.verifyDataset(version,"DEFAULT",null,true).triples().equals(BigInteger.ZERO));
                 check(client.verifyDataset(version,"DEFAULT",null).graph()==null);
                 failure(()->client.graphInfo(iri,version),500,"engine_error");
                 check(client.graphInfo(version).triples().equals(BigInteger.ZERO));
                 failure(()->client.graphInfo(iri,stale),409,"stale_dataset");
             }
-            case "memory" -> failure(()->client.verifyDataset(version),422,"memory_budget");
+            case "memory" -> {
+                failure(()->client.verifyDataset(version),422,"memory_budget");
+                failure(()->client.verifyDataset(version,iri,null,true),422,"memory_budget");
+                check(client.verifyDataset(version,"DEFAULT",null,true).triples().equals(BigInteger.ZERO));
+            }
             case "timeout" -> {
                 failure(()->client.verifyDataset(version),504,"timeout");
                 failure(()->client.graphInfo(iri,version),504,"timeout");

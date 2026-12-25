@@ -3878,6 +3878,8 @@ def managed_verification_http(binary, directory):
     whole = route + "?" + urlencode({"version": version})
     target = route + "?" + urlencode({"graph": iri, "version": version})
     default = route + "?" + urlencode({"graph": "DEFAULT", "version": version})
+    target_count = target + "&with_triple_count=true"
+    default_count = default + "&with_triple_count=true"
 
     def request_once(url, path=target, role="operator", method="GET", body=None, ident=None):
         c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=12)
@@ -3947,19 +3949,27 @@ def managed_verification_http(binary, directory):
         for query in ("", "graph=DEFAULT", "version=bad", "version="+version+"&version="+version,
                       "version="+version+"&graph=relative", "version="+version+"&unknown=1"):
             assert request(url, route + "?" + query)[0] == 400, query
+        for path in (whole + "&with_triple_count=true",target + "&with_triple_count=false",
+                     target_count + "&with_triple_count=true",target + "&with_triple_count=",
+                     "/v1/maintenance/receipt-preflight?version=" + version + "&with_triple_count=true",
+                     "/v1/maintenance/receipt-segment-status?version=" + version + "&with_triple_count=true"):
+            assert request(url,path)[0] == 400,path
         assert request(url, whole) == (200, "no-store", expected_whole)
         assert request(url, target) == (200, "no-store", expected_graph)
         assert request(url, default) == (200, "no-store", {**expected_graph, "graph": None})
+        assert request(url, target_count) == (200,"no-store",{**expected_graph,"triples":65537})
+        assert request(url, default_count) == (200,"no-store",{**expected_graph,"graph":None,"triples":0})
+        assert request(url, target_count, role="read")[0] == 403
         assert request(url, route + "?" + urlencode({"version": stale}))[2]["code"] == "stale_dataset"
         assert request(url, route + "?" + urlencode({"version": version, "graph": "urn:missing"}))[2]["code"] == "graph_not_found"
         raw = wal.read_bytes()
         wal.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
         try:
-            for path in (whole, target):
+            for path in (whole, target, target_count):
                 status, cache, problem = request(url, path)
                 assert (status, cache, problem["code"]) == (500, "no-store", "verification_failed")
                 assert str(base) not in json.dumps(problem)
-            assert request(url, default)[0] == 200
+            assert request(url, default_count) == (200,"no-store",{**expected_graph,"graph":None,"triples":0})
             assert request(url, route + "?" + urlencode({"version": stale, "graph": iri}))[0] == 409
         finally:
             wal.write_bytes(raw)
@@ -3969,10 +3979,14 @@ def managed_verification_http(binary, directory):
         assert verify(client, version=version) == DatasetVerification(version, "dataset", graphs=2)
         assert verify(client, version=version, graph=iri) == DatasetVerification(version, "single_graph", iri)
         assert verify(client, version=version, graph="DEFAULT") == DatasetVerification(version, "single_graph")
+        assert verify(client, version=version, graph=iri, with_triple_count=True) == DatasetVerification(version,"single_graph",iri,triples=65537)
+        assert verify(client, version=version, graph="DEFAULT", with_triple_count=True).triples == 0
         expect_error(lambda: Client(url, token=tokens["read"]).verify_dataset(version=version), 403, "forbidden")
         expect_error(lambda: verify(client, version=stale), 409, "stale_dataset")
         for bad in ({"version": "bad"}, {"version": version, "graph": "relative"},
-                    {"version": version, "query_id": "invalid/id"}):
+                    {"version": version, "query_id": "invalid/id"},
+                    {"version": version,"with_triple_count":True},
+                    {"version": version,"graph":iri,"with_triple_count":1}):
             with patch.object(client, "_request", side_effect=AssertionError("invalid argument reached transport")):
                 try:
                     client.verify_dataset(**bad)
@@ -4028,6 +4042,16 @@ def managed_verification_http(binary, directory):
             assert error.status == 500 and error.code == "engine_error"
         else:
             raise AssertionError("malformed verification receipt accepted")
+    with_count = {**expected_graph,"triples":2**64-1}
+    assert decode_verification_receipt(json.dumps(with_count),iri,version,True)==with_count
+    for value in (-1,2**64,True,1.0,"1"):
+        try:decode_verification_receipt(json.dumps({**with_count,"triples":value}),iri,version,True)
+        except Problem as error:assert error.code=="engine_error"
+        else:raise AssertionError("invalid exact count accepted")
+    for malformed in (json.dumps(expected_graph),json.dumps({**with_count,"extra":1})):
+        try:decode_verification_receipt(malformed,iri,version,True)
+        except Problem as error:assert error.code=="engine_error"
+        else:raise AssertionError("missing or extra count receipt field accepted")
     print("Opt-in operator verification enforces process memory, deadline, scope, exact version and cancellable admission without writes")
 
 

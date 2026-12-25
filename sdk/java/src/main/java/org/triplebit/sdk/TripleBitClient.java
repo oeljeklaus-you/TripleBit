@@ -538,6 +538,14 @@ public final class TripleBitClient {
      */
     public DatasetVerification verifyDataset(String version, String graph, String queryId)
             throws IOException, InterruptedException {
+        return verifyDataset(version, graph, queryId, false);
+    }
+
+    /** Request an exact triple count from the same single-graph integrity proof. */
+    public DatasetVerification verifyDataset(String version, String graph, String queryId, boolean withTripleCount)
+            throws IOException, InterruptedException {
+        if (withTripleCount && graph == null)
+            throw new IllegalArgumentException("withTripleCount requires a single graph");
         if (token == null) throw new IllegalArgumentException("Verification requires an operator credential");
         validateQueryControlOrigin();
         checkedGraphVersion(version);
@@ -547,6 +555,7 @@ public final class TripleBitClient {
             throw new IllegalArgumentException("Invalid query identifier");
         String route = "maintenance/verify?version=" + version;
         if (graph != null) route += "&graph=" + URLEncoder.encode(graph, StandardCharsets.UTF_8);
+        if (withTripleCount) route += "&with_triple_count=true";
         var request = request(route).header("Accept", "application/json").header("Cache-Control", "no-cache");
         if (queryId != null) request.header("X-TripleBit-Query-ID", queryId);
         HttpResponse<byte[]> response;
@@ -567,7 +576,7 @@ public final class TripleBitClient {
                     !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].trim()))
                 throw new ServiceException(status, "response_format", "Invalid verification media or API version");
             if (status != 200) throw Results.verificationError(status, response.body());
-            return Results.datasetVerification(response.body(), graph, version);
+            return Results.datasetVerification(response.body(), graph, version, withTripleCount);
         } catch (ServiceException error) { throw protectedError(error); }
     }
 
