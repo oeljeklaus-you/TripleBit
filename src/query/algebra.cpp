@@ -884,6 +884,63 @@ private:
                           static_cast<std::size_t>(center - columns.begin()), *upper, *lower};
     }
 
+    struct ConstantIntegerWindow {
+        std::size_t slot = 0;
+        std::optional<std::int32_t> lower, upper;
+    };
+
+    // Accept only the exact canonical lexical form of xsd:integer in an
+    // int32 range. Do not reinterpret leading zeros, + prefixes, -0,
+    // derived datatypes, floating/decimal values or malformed terms.
+    static std::optional<std::int32_t> canonical_integer32(std::string_view term) {
+        constexpr std::string_view suffix = "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+        if (!term.starts_with('"') || !term.ends_with(suffix) || term.size() <= 1 + suffix.size())
+            return std::nullopt;
+        const auto lexical = term.substr(1, term.size() - 1 - suffix.size());
+        const auto digits = lexical.front() == '-' ? lexical.substr(1) : lexical;
+        if (digits.empty() || digits.front() == '+' || (digits.front() == '0' && lexical != "0"))
+            return std::nullopt;
+        std::int32_t value;
+        const auto [end, error] = std::from_chars(lexical.data(), lexical.data() + lexical.size(), value);
+        if (error != std::errc{} || end != lexical.data() + lexical.size()) return std::nullopt;
+        return value;
+    }
+
+    static std::size_t constant_integer_windows(const Query::Group& group,
+            const std::vector<std::string_view>& columns, std::array<ConstantIntegerWindow, 4>& windows) {
+        // All leaves must be precisely ?var >= constant or ?var < constant,
+        // and every variable must have one complete nonempty window. The
+        // original final FILTER still evaluates surviving full rows. Any
+        // additional expression or unsupported shape disables the shortcut.
+        std::size_t count = 0;
+        const auto compile = [&](auto&& self, const Query::Expression& expr) -> bool {
+            if (expr.op == Op::And && expr.args.size() == 2)
+                return self(self, expr.args[0]) && self(self, expr.args[1]);
+            if ((expr.op != Op::GreaterEqual && expr.op != Op::Less) || expr.args.size() != 2 ||
+                !variable(expr.args[0]) || expr.args[1].op != Op::Term || expr.args[1].term.variable)
+                return false;
+            const auto bound = canonical_integer32(expr.args[1].term.text);
+            const auto column = std::find(columns.begin(), columns.end(), expr.args[0].term.text);
+            if (!bound || column == columns.end()) return false;
+            const auto slot = static_cast<std::size_t>(column - columns.begin());
+            auto at = std::find_if(windows.begin(), windows.begin() + count,
+                                   [&](const auto& window) { return window.slot == slot; });
+            if (at == windows.begin() + count) {
+                if (count == windows.size()) return false;
+                at = windows.begin() + count++;
+                at->slot = slot;
+            }
+            auto& endpoint = expr.op == Op::GreaterEqual ? at->lower : at->upper;
+            if (endpoint) return false;
+            endpoint = *bound;
+            return true;
+        };
+        for (const auto& filter : group.filters) if (!compile(compile, filter)) return 0;
+        for (std::size_t i = 0; i < count; ++i)
+            if (!windows[i].lower || !windows[i].upper || *windows[i].lower >= *windows[i].upper) return 0;
+        return count;
+    }
+
     bool disk_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit,
                     const Query::Group* filtered) {
         std::vector<JoinPattern> patterns;
@@ -953,6 +1010,11 @@ private:
             }
             if (!safe) range_count = 0;
         }
+        // The existing variable-relative optimizer is unchanged; only try
+        // constant windows when no relative guard was compiled.
+        std::array<ConstantIntegerWindow, 4> constant_windows{};
+        const auto constant_count = filtered && !range_count
+            ? constant_integer_windows(*filtered, columns, constant_windows) : std::size_t{0};
         // One immutable graph view and mandatory BGP only. Numeric values
         // (including out-of-profile terms) often repeat across joined
         // subjects. Cache exact dictionary IDs, never textual approximations;
@@ -999,6 +1061,22 @@ private:
             }
             return true;
         };
+        if (constant_count) guard = [&](std::span<const Id> bound_ids, std::span<const std::size_t> introduced) {
+            for (std::size_t i = 0; i < constant_count; ++i) {
+                const auto& window = constant_windows[i];
+                const auto value_id = bound_ids[window.slot];
+                if (!value_id || std::find(introduced.begin(), introduced.end(), window.slot) == introduced.end())
+                    continue;
+                auto work = clock_.measure(Phase::Filter);
+                auto& cached = value_cache[value_id % value_cache.size()];
+                if (cached.id != value_id) cached = {value_id, canonical_integer32(name(source, value_id))};
+                // Only proven outside canonical integers can reject a
+                // partial binding. Every unknown/error/noncanonical value
+                // reaches the unchanged complete-row FILTER evaluator.
+                if (cached.value && (*cached.value < *window.lower || *cached.value >= *window.upper)) return false;
+            }
+            return true;
+        };
         if (profile_) ++profile_->bgp_subplans;
         return execute_index_join(source.graph, patterns, columns.size(), [&](std::span<const Id> matched) {
             if (profile_) ++profile_->bgp_rows;
@@ -1007,7 +1085,7 @@ private:
                 next.try_emplace(columns[i], name(source, matched[i]));
             }
             return emit(next);
-        }, stop_, scan_stats(), range_count ? &guard : nullptr);
+        }, stop_, scan_stats(), (range_count || constant_count) ? &guard : nullptr);
     }
 
     bool basic_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit,

@@ -1,0 +1,77 @@
+=== build: exit 0 ===
+g++ -Iinclude -pthread  -Isrc -O2 -std=c++20 -Wall -Wextra -Wpedantic -MMD -MP -c src/query/algebra.cpp -o build/src/query/algebra.o
+In file included from src/query/algebra.cpp:6:
+src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]
+  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+      |                                                                   ^
+src/query/algebra.cpp: In static member function ‘static std::optional<triplebit::detail::{anonymous}::Evaluator::RangeGuard> triplebit::detail::{anonymous}::Evaluator::compile_range(const triplebit::Query::Expression&, const triplebit::Query::Expression&, const std::vector<std::basic_string_view<char> >&)’:
+src/query/algebra.cpp:884:93: warning: missing initializer for member ‘triplebit::detail::{anonymous}::Evaluator::RangeGuard::cached_center’ [-Wmissing-field-initializers]
+  884 |                           static_cast<std::size_t>(center - columns.begin()), *upper, *lower};
+      |                                                                                             ^
+g++ -O2 -std=c++20 -Wall -Wextra -Wpedantic  build/src/retrieval/hybrid.o build/src/retrieval/text.o build/src/retrieval/vector.o build/src/rdf/regex.o build/src/rdf/digest.o build/src/rdf/rdf_value.o build/src/rdf/shacl.o build/src/sparql/syntax.o build/src/sparql/sparql_update.o build/src/query/algebra.o build/src/query/execution.o build/src/query/explore.o build/src/query/parallel/parallel_scan.o build/src/query/parallel/query_workers.o build/src/storage/storage.o build/src/storage/wal_changes.o build/src/storage/wal_dictionary.o build/src/storage/scan.o build/src/storage/snapshot.o build/src/storage/dataset_backup.o build/src/storage/dataset_vacuum.o build/src/cli/main.o -pthread -lcrypto -lpcre2-8  -o build/triplebit
+8f7ee3b9cc956e5bc1b894a93bd06d6692a21069a40fc9805175c0c8c9410f8e  build/triplebit
+
+=== engine-test: exit 0 ===
+g++ -Iinclude -pthread  -Isrc -O2 -std=c++20 -Wall -Wextra -Wpedantic -MMD -MP -c tests/engine.cpp -o build/tests/engine.o
+g++ -O2 -std=c++20 -Wall -Wextra -Wpedantic  build/src/retrieval/hybrid.o build/src/retrieval/text.o build/src/retrieval/vector.o build/src/rdf/regex.o build/src/rdf/digest.o build/src/rdf/rdf_value.o build/src/rdf/shacl.o build/src/sparql/syntax.o build/src/sparql/sparql_update.o build/src/query/algebra.o build/src/query/execution.o build/src/query/explore.o build/src/query/parallel/parallel_scan.o build/src/query/parallel/query_workers.o build/src/storage/storage.o build/src/storage/wal_changes.o build/src/storage/wal_dictionary.o build/src/storage/scan.o build/src/storage/snapshot.o build/src/storage/dataset_backup.o build/src/storage/dataset_vacuum.o build/tests/engine.o -pthread -lcrypto -lpcre2-8  -o build/triplebit_tests
+Portable IEEE CRC-32 matches scalar reference, known vector and arbitrary chunking
+Named Graph Store status is transaction-local and conflicts never publish
+Managed version guard rejects disjoint commits and checkpoint-stale no-ops
+Guarded managed SPARQL Update rejects a stale staged derived write and no-op
+Guarded graph edit receipts keep each transaction's own committed catalog version
+Managed durable write receipts co-publish with graph data and survive copy/reopen
+Eager WAL folds canonical small batches, preserving cancels, aliases and large fallback
+Managed recorded payloads preserve multi-batch offsets across inline spill and retries
+Bounded recorded WAL, receipt and HEAD pre-staging preserve crash, reader and duplicate semantics
+Managed receipt pages split, share untouched pages, append full tails, and survive backup/migration; missing pages fail closed
+Managed protocol update isolates WHERE sources and rolls back rejected requests
+Managed checkpoint progress watchdog preserves concurrent writer and reader assertions
+Managed WAL replay preserves two colliding terms, bounded eviction and fallback
+Indexed writer cache matches 100000 exact LRU reference operations and mode transitions
+Versioned whole-dataset verification rejects stale catalogs before replay and detects live corruption
+Sequential disk graph visitor retains the old WAL while checkpoint advances HEAD
+Sequential export cancellation after staging preserves prior destination and releases reader pin
+Versioned backup retains its pinned source across a concurrent write and checkpoint
+Restore receipt matches a newly verified catalog and the selected archive after publication
+Streaming runtime profile preserves results, accounting and explicit plans
+Disk integer range precheck preserves bags, arithmetic and optional fallback
+Disk basic and algebra constant lookup reuse preserves positive, negative and graph-scoped results
+Disk exact predicate prebinding preserves RDF terms, bags and OPTIONAL fallback
+Disk exact object prebinding preserves IRI identity, result bags and left-join fallback
+Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes
+Ordered final disk pair preserves exact raw rows, bounds, CRC scope and WAL fallback
+Disk overlay negative proofs skip untouched lookups and preserve collisions and cancelled tags
+Disk write batch term cache preserves positive IDs, misses, canonical terms and managed blanks
+Restart-anchor SO/OS seeks preserve sparse, skewed and pinned WAL results
+Indexed single-graph paths preserve exact BFS witnesses, bounds, CRC and pinned WAL
+Guarded recorded SHACL writes reject atomically, fence races and recover receipts
+Recorded bounded ground append fences scope and recovers exact durable receipt
+SHACL language constraints report duplicate tags and roll back the managed batch
+SHACL compiled pattern checks enforce regex budgets and roll back the managed batch
+SHACL closed shapes count permitted edges and abort guarded batches over the limit
+SHACL numeric bounds retain decimal precision and roll back the entire guarded batch
+SHACL property pair checks compare staged values and roll back the entire guarded batch
+Named scope preserves version, cancellation, missing graphs and pinned view
+Named cache suffix, switching, retained view, cancellation, stale and drop/recreate verified
+Managed cached default view honours cancellation and fixed-version freshness
+Managed default replay suffix preserves blanks, old views, cancellation, CRC and fixed version
+Live verification cancels at an index batch boundary and reopens unchanged
+Static verification preserves long shared prefixes and oversized lexical compatibility
+Scoped statistics analysis yields to writers and rejects stale staged files
+Scoped statistics analysis yields to writers and rejects stale staged files
+Scoped statistics cancel during collection and before publication, without sidecar changes
+Disk statistics stream exact bytes and cancel safely with WAL mode 0
+Disk statistics stream exact bytes and cancel safely with WAL mode 1
+Disk statistics stream exact bytes and cancel safely with WAL mode 2
+WAL statistics folds final tags without base probes, with a tight-workspace fallback
+WAL statistics folds final tags without base probes, with a tight-workspace fallback
+TripleBit engine tests passed
+
+=== paired-profile: exit 0 ===
+constant integer paired profiles exact
+
+=== abba: exit 0 ===
+constant integer ABBA exact
+
+=== replication: exit 0 ===
+constant integer replication exact

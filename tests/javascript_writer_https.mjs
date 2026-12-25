@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {TripleBitRecordedWriter, TripleBitBoundGraphWriter, TripleBitReceiptReader,
-  TripleBitReceiptMonitor, TripleBitGraphWriter, TripleBitOperator,
+  TripleBitReceiptMonitor, TripleBitGraphWriter,
   TripleBitRecordedWriter as Writer, TripleBitReadError,
   RecordedWriteRejected, RecordedWriteOutcomeUnknown, RecordedGraphAppendRejected,
   RecordedGraphAppendOutcomeUnknown} from '../sdk/javascript/client.mjs';
@@ -39,7 +39,7 @@ const readError = (code,status) => error => error instanceof TripleBitReadError 
 const guard = (requestId, expectedVersion) => ({requestId, expectedVersion, dataGraph:'DEFAULT', shapesGraph:'urn:rules'});
 
 if (mode === 'live') {
-  for (const klass of [TripleBitGraphWriter, TripleBitOperator]) assert.throws(() => new klass(options), TypeError);
+  assert.throws(() => new TripleBitGraphWriter(options), TypeError);
   for (const klass of [TripleBitRecordedWriter, TripleBitBoundGraphWriter, TripleBitReceiptMonitor, TripleBitReceiptReader]) {
     assert.throws(() => new klass({...options, token:undefined}), TypeError);
     assert.throws(() => new klass({...options, tls:false}), TypeError);

@@ -1,7 +1,7 @@
 """Optional loopback HTTP endpoint backed by the installed TripleBit CLI."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
-from threading import BoundedSemaphore, Lock, get_ident
+from threading import BoundedSemaphore, Event, Lock, Thread, get_ident
 import argparse
 from hashlib import sha256
 from importlib.resources import files
@@ -11,6 +11,7 @@ import os
 import re
 import selectors
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
@@ -963,6 +964,7 @@ class Endpoint(HTTPServer):
         self._write_engine = ThreadPoolExecutor(max_workers=1, thread_name_prefix="triplebit-writer") if split else None
         self._engines = ThreadPoolExecutor(max_workers=workers - int(split), thread_name_prefix="triplebit-engine")
         self._refusal_drain = None
+        self._stop_accepting = False
         super().__init__(("127.0.0.1", port), Handler)
         try:
             if self.tls_context is None:
@@ -992,6 +994,11 @@ class Endpoint(HTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
     def process_request(self, request, client_address):
+        # SIGTERM can arrive after the main accept loop checks its stop flag.
+        # Do not admit a connection observed after the stop request.
+        if self._stop_accepting:
+            self.shutdown_request(request)
+            return
         if not self._slots.acquire(blocking=False):
             self.metrics.reject_connection()
             if self.tls_context is not None:
@@ -1048,10 +1055,11 @@ class Endpoint(HTTPServer):
                 self._slots.release()
 
     def server_close(self):
+        # Stop listening before waiting for maintenance or admitted work.
+        super().server_close()
         if self.wal_maintenance is not None:
             self.wal_maintenance.close()
             self.wal_maintenance = None
-        super().server_close()
         if self._refusal_drain is not None:
             self._refusal_drain.close()
             self._refusal_drain = None
@@ -3671,6 +3679,51 @@ def require_receipt_headroom(binary, dataset, minimum=None, expected_version=Non
         raise ValueError(f"insufficient write receipt headroom at startup: {remaining} available, {minimum} required")
 
 
+def serve_cli(server):
+    """Gracefully stop the CLI listener on SIGTERM and drain admitted work.
+
+    The main-thread signal handler only records the stop request; another
+    thread owns the ordinary persistent-selector accept loop. Therefore the
+    main thread can use BaseServer.shutdown() without deadlocking or adding
+    a new selector per accepted connection. Existing server_close retains
+    ownership of admitted work and native subprocess cleanup.
+    """
+    def stop(_signum, _frame):
+        server._stop_accepting = True
+
+    finished = Event()
+    failures = []
+
+    def accept_connections():
+        try:
+            server.serve_forever(poll_interval=0.1)
+        except BaseException as error:
+            failures.append(error)
+        finally:
+            finished.set()
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        with server:
+            acceptor = Thread(target=accept_connections, name="triplebit-accept")
+            acceptor.start()
+            try:
+                if not server._stop_accepting:
+                    print(f"{server.scheme}://127.0.0.1:{server.server_port}", flush=True)
+                while not server._stop_accepting and not finished.wait(0.1):
+                    pass
+            finally:
+                # BaseServer.shutdown must be called from a different thread
+                # while serve_forever is active; it also returns after normal
+                # or exceptional completion of that loop.
+                server.shutdown()
+                acceptor.join()
+            if failures:
+                raise failures[0]
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot")
@@ -3902,9 +3955,7 @@ def main():
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):
                 raise
             parser.error(str(error))
-        with endpoint as server:
-            print(f"{server.scheme}://127.0.0.1:{server.server_port}", flush=True)
-            server.serve_forever()
+        serve_cli(endpoint)
 
 
 if __name__ == "__main__":

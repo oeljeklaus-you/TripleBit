@@ -228,6 +228,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
                       graphVersion,queryId,tls = false,ca}, body) {
   const jsonService = media === JSON_MEDIA;
   const graphDocument = media === NTRIPLES;
+  const verifiedCancellation = tls && jsonService && jsonKind === 'queryCancel';
   const formatMessage = jsonService ? localJson[jsonKind][0]
     : media === RESULTS ? 'Expected SPARQL Results JSON'
     : graphDocument ? 'Expected a UTF-8 N-Triples graph' : 'Expected SPARQL Results TSV';
@@ -239,7 +240,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
     const connectionError = () => signal.aborted
       ? new TripleBitReadError('timeout', 'Query deadline exceeded')
       : new TripleBitReadError('transport', 'Query connection failed');
-    let req;
+    let req, confirmedCancellation = false;
     try { req = (tls ? httpsRequest : request)({
       hostname: '127.0.0.1', port, path, method, agent, signal, headers
     }, res => {
@@ -285,6 +286,20 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           return rejectResponse('response_format', 'Missing or mismatched graph dataset version');
         }
       }
+      if (verifiedCancellation && (cancelled || unknownQuery)) {
+        // A credentialed cancellation acknowledgement is fixed metadata, not
+        // a redirect, compressed document, prefetched body or cache response.
+        // Keep existing plain HTTP parsing behavior unchanged.
+        const fields = res.headersDistinct;
+        const only = (name, value) => fields[name]?.length === 1 && fields[name][0] === value;
+        const length = fields['content-length'];
+        if (!only('x-triplebit-api-version', '1') || !only('cache-control', 'no-store') ||
+            own(fields,'transfer-encoding') || own(fields,'content-encoding') || own(fields,'location') ||
+            (cancelled ? own(fields,'content-type') || (length !== undefined && !only('content-length','0'))
+              : !only('content-type',JSON_MEDIA) || !length || length.length !== 1 ||
+                !/^[1-9][0-9]{0,3}$/u.test(length[0]) || Number(length[0]) > 4096))
+          return rejectResponse('response_format', formatMessage);
+      }
       if(cancelled && (res.headers['transfer-encoding'] || res.headers['content-encoding'] ||
           (res.headers['content-length'] !== undefined && res.headers['content-length'] !== '0'))) {
         return rejectResponse('response_format',formatMessage);
@@ -313,6 +328,12 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           if (cancelled) {
             if (received !== 0 || !res.complete) throw new Error('nonempty or incomplete cancel response');
+            if (verifiedCancellation) {
+              // Wait for the request lifecycle to finish; a parser/transport
+              // error following the header acknowledgement remains unconfirmed.
+              confirmedCancellation = true;
+              return;
+            }
             return resolve();
           }
           const raw = !namedQueryProblem && (media === TSV || (graphDocument && !graphProblem));
@@ -343,6 +364,9 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
               ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
           } else if (unknownQuery) {
+            if (verifiedCancellation && (!isRecord(decoded) || Reflect.ownKeys(decoded).length !== 2 ||
+                typeof decoded.code !== 'string' || typeof decoded.message !== 'string'))
+              throw new Error('invalid cancellation problem');
             reject(isRecord(decoded) && decoded.code === 'unknown_query'
               ? new TripleBitReadError('unknown_query','Query no longer active',404)
               : new TripleBitReadError('http_status','Unexpected HTTP status 404',404));
@@ -368,7 +392,10 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       return;
     }
     req.on('error', () => reject(connectionError()));
-    req.on('close', () => agent.destroy());
+    req.on('close', () => {
+      agent.destroy();
+      if (verifiedCancellation && confirmedCancellation) resolve();
+    });
     try { req.end(body, 'utf8'); }
     catch { req.destroy(); agent.destroy(); reject(connectionError()); }
   });
@@ -1335,10 +1362,10 @@ export class TripleBitOperator {
   #token;
 
   constructor(options = {}) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key)))
-      throw new TypeError('Expected local HTTP-only client options');
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key)))
+      throw new TypeError('Expected local operator options');
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
       throw new TypeError('Expected a 43-character base64url operator token');
     }

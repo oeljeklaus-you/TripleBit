@@ -663,9 +663,12 @@ Ordinary client behavior without explicit HTTPS opt-in is unchanged.
 The Node source SDK supports this mode on the
 [authenticated broad reader](../sdk/javascript/README.md#query-an-authenticated-local-database)
 and the [recorded, guarded and bound-append writers and fixed receipt readers](../sdk/javascript/README.md#verified-https-for-recorded-writes)
-with `tls: true`, a credential and optional `ca` PEM text. The other Node
-client classes (including generated graph creation and general operator
-clients) reject these options rather than falling back to plaintext. The Java
+with `tls: true`, a credential and optional `ca` PEM text. The existing
+[operator client](../sdk/javascript/README.md#verified-https-for-operator-inspection-and-cancellation)
+also accepts this opt-in profile for its fixed inspection, preview and
+query-control routes. Other Node classes (including generated graph creation
+and graph-scoped readers) reject these options rather than falling back to
+plaintext. The Java
 source SDK offers explicit [`withTlsToken`](../sdk/java/README.md#opt-in-verified-local-https)
 with runtime-default or explicit PEM CA trust, reads plus its one-shot
 graph/recorded write methods; unrecorded `update()` and `cancelQuery()`
@@ -683,6 +686,15 @@ the same fixed recorded/guarded/bound-append routes and receipt reads over
 verified TLS, including exact same-ID replay after a committed lost
 acknowledgement and the distinction between admitted HTTP busy and an
 unconfirmed transport loss.
+
+The [Node operator TLS fixture](../tests/javascript_operator_https.py)
+qualifies native read-only inspection, exact stale-version refusal,
+bound-role isolation, strict cancellation acknowledgement parsing and
+a single DELETE whose real cancellation succeeds but acknowledgement
+is deliberately lost. A lost cancellation response cannot prove whether
+a query stopped; inspect active query state and only explicitly cancel a
+still-active query. The SDK never repeats a cancellation automatically.
+No maintenance execution or unrestricted mutation route is added.
 The [packaged Java SDK fixture](../tests/java_sdk_https.py) additionally
 exercises authenticated reads, actual native committed/uncertain writes,
 bounded handshake and response framing, interruption and encrypted busy
@@ -1996,6 +2008,23 @@ session, or read-your-writes is claimed. See the
 [Java SDK guide](../sdk/java/README.md#explicit-staged-transaction-plans)
 and [packaged native tests](../tests/java_staged_sdk.py).
 
+
+## Graceful service stop (POSIX)
+
+After `triplebit-serve` prints its ready URL, SIGTERM to its service PID requests
+an orderly stop. The listener stops accepting new connections and closes before
+waiting for existing maintenance and admitted requests. Existing request and
+native-child ownership/timeout behavior remains in force; a connection already
+admitted may finish. Repeated SIGTERM during this drain is idempotent. No new
+maintenance passes are started after the maintenance controller is stopped.
+
+Configure the supervisor/container grace to cover the configured work and
+header timeouts, admitted queue and any maintenance in flight. These are not
+a hard wall-clock shutdown guarantee. Startup before readiness and forced kill
+still require crash recovery; lost write acknowledgements are not proof of
+rollback. For recorded writes, reconcile the original durable receipt and use
+only the existing exact-ID replay contract. Embedded `Endpoint.serve_forever`
+keeps its explicit `shutdown()` API.
 
 ## Service metrics
 

@@ -724,8 +724,10 @@ server-authorized graph scope.
 
 The same TLS options apply to `TripleBitBoundGraphWriter` with the
 dedicated append credential; that credential cannot read dataset-wide
-receipts. Other Node writer/operator/graph-query classes remain HTTP-only;
-the generated graph-creation class does not silently switch transports.
+receipts. General operator inspection and query control also support verified
+HTTPS as described below. Other Node writer/graph-query classes remain
+HTTP-only; the generated graph-creation class does not silently switch
+transports.
 The `javascript_writer_https.py` integration fixture validates these
 scopes, transport failures and real native recorded replay.
 
@@ -820,6 +822,49 @@ fence, stages or commits automatically, redirects, downgrades HTTPS, or
 performs a separate digestless receipt query. The optional verified local
 TLS profile uses the same credential and CA options as the recorded
 writer; no public host or insecure override is accepted.
+
+## Verified HTTPS for operator inspection and cancellation
+
+The operator client accepts the same explicit local TLS connection options
+as the authenticated reader. Use an operator credential; the server still
+authorizes each fixed route and rejects read, write, monitor and graph-bound
+roles for operator-only actions.
+
+```js
+import {readFileSync} from 'node:fs';
+import {TripleBitOperator} from './sdk/javascript/client.mjs';
+
+const operator = new TripleBitOperator({
+  port: 7878, token: process.env.TRIPLEBIT_OPERATOR_TOKEN,
+  tls: true, ca: readFileSync('trusted-ca.pem', 'utf8')
+});
+const readiness = await operator.datasetReadiness();
+const running = await operator.listQueries();
+// Cancel the specific caller-owned ID if still active.
+await operator.cancelQuery('read-1');
+```
+
+Omit `ca` to use runtime-standard trust. The client accepts only the fixed
+numeric-loopback destination, verifies TLS 1.2+ and the exact IP SAN,
+and never follows redirects or uses inherited proxies. Existing metadata,
+verification, receipt inspection, SHACL, simulated update-preview and
+query-control methods keep their existing limits, version fences and
+server roles. No new mutation, checkpoint execution or maintenance
+operation is exposed.
+
+A TLS cancellation requires the API-v1 bodyless acknowledgement. A
+connection loss or unverified response is not proof that cancellation
+failed: inspect the active query list and, if needed, explicitly cancel
+the same still-active caller-owned ID. Never assume a later unknown-query
+response proves who cancelled the earlier one. The client sends only one
+DELETE per explicit call and does not automatically retry.
+
+**中文说明：** Node.js 运维客户端支持显式开启本地 HTTPS（`tls: true`，
+可指定 CA），继续使用原有 operator 权限。健康检查、WAL/写入回执校验、
+SHACL、更新预览、查询列表和取消查询仍遵循原有范围、版本与资源限制，
+不会新增执行维护或写数据库接口。取消查询只有收到合法确认才算成功；
+连接中断不能证明取消失败，应先查看活动查询，再显式取消仍运行中的原
+查询 ID。SDK 不自动重试，也不会降级到 HTTP。
 
 ## Inspect and cancel active reads
 

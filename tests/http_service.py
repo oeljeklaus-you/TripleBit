@@ -10072,6 +10072,8 @@ if __name__ == "__main__":
         receipt_cache_read_http(args.binary.resolve(), Path(temp))
         recorded_managed_http_write(args.binary.resolve(), Path(temp))
         fenced_recorded_http_write(args.binary.resolve(), Path(temp))
+        from http_shutdown import test_stop
+        test_stop(args.binary.resolve(), Path(temp))
         from staged_transactions_http import registry_checks, staged_transactions_http
         registry_checks()
         staged_transactions_http(args.binary.resolve(), Path(temp))

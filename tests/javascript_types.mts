@@ -240,6 +240,18 @@ await writer.createGraph(42);
 import {TripleBitOperator} from '../sdk/javascript/client.mjs';
 import type {GraphWalPage} from '../sdk/javascript/client.mjs';
 const operator = new TripleBitOperator({port: 7878, token: 'compile-only'});
+const secureOperator = new TripleBitOperator({port:7878,token:'compile-only',tls:true,ca:'PEM'});
+await secureOperator.listQueries();
+await secureOperator.cancelQuery('read-1');
+// @ts-expect-error TLS operator requires a credential.
+new TripleBitOperator({tls:true});
+// @ts-expect-error CA requires explicit TLS.
+new TripleBitOperator({token:'compile-only',tls:false,ca:'PEM'});
+// @ts-expect-error An operator may not override peer verification.
+new TripleBitOperator({token:'compile-only',tls:true,rejectUnauthorized:false});
+// @ts-expect-error Fixed numeric loopback only.
+new TripleBitOperator({token:'compile-only',tls:true,host:'example.invalid'});
+
 const operatorPlan: string = await operator.explain('ASK {}'); void operatorPlan;
 const walPage: GraphWalPage = await operator.walInventory({limit: 1});
 if (walPage.graphs[0]) {

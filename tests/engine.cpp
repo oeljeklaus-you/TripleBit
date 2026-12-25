@@ -6277,6 +6277,135 @@ void bounded_disk_range_guards() {
     std::cout << "Disk integer range precheck preserves bags, arithmetic and optional fallback\n";
 }
 
+void bounded_constant_integer_windows() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "constant-integer-window.tb";
+    constexpr std::string_view xsd = "http://www.w3.org/2001/XMLSchema#";
+    std::ostringstream source;
+    const auto item = [&](std::string_view node, std::string_view value, std::string_view datatype,
+                          std::string_view due = "1") {
+        source << "<urn:" << node << "> <urn:supplier> <urn:factory> .\n"
+               << "<urn:" << node << "> <urn:tag> <urn:a> .\n"
+               << "<urn:" << node << "> <urn:tag> <urn:b> .\n"
+               << "<urn:" << node << "> <urn:due> \"" << due << "\"^^<" << xsd << "integer> .\n";
+        if (!datatype.empty()) source << "<urn:" << node << "> <urn:qty> \"" << value << "\"^^<" << xsd << datatype << "> .\n";
+    };
+    item("lower", "-2", "integer", "0");
+    item("zero", "0", "integer", "3");
+    item("negative", "-1", "integer");
+    item("upper", "2", "integer");
+    item("below", "-3", "integer");
+    item("max", "2147483647", "integer");
+    item("min", "-2147483648", "integer");
+    item("plus", "+01", "integer");
+    item("leading", "01", "integer");
+    item("negative_zero", "-0", "integer");
+    item("plus_outside", "+2", "integer");
+    item("decimal", "1.25", "decimal");
+    item("float", "1.5E0", "float");
+    item("nan", "NaN", "double");
+    item("derived", "1", "int");
+    item("derived_invalid", "-1", "unsignedByte");
+    item("wide", "2147483648", "integer");
+    item("invalid", "oops", "integer");
+    item("unbound", "", "");
+    source << "<urn:plain> <urn:supplier> <urn:factory> .\n"
+           << "<urn:plain> <urn:qty> \"text\" .\n"
+           << "<urn:plain> <urn:tag> <urn:a> .\n"
+           << "<urn:plain> <urn:tag> <urn:b> .\n";
+    const auto eager = build(source.str());
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const std::string body = "?s <urn:supplier> <urn:factory> ; <urn:qty> ?v ; <urn:tag> ?tag . ";
+    const auto query = [&](std::string_view filter) {
+        return parse("SELECT ?s ?v { " + body + std::string(filter) + " } ORDER BY ?s ?v");
+    };
+    const auto profile = [&](const triplebit::Query& q, Rows& rows) {
+        return disk.profile(q, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    };
+    const auto eligible = query("FILTER(?v >= -2 && ?v < 2)");
+    const auto separate = query("FILTER(?v >= -2) FILTER(?v < 2)");
+    Rows opt, original;
+    const auto a = profile(eligible, opt), b = profile(separate, original);
+    require(opt == original && run(disk, eligible) == run(eager, eligible) &&
+            opt.size() == 18 && b.bgp_rows - a.bgp_rows == 8,
+            "constant integer window prunes only four canonical outside values, retains duplicate/typed lexical fallback");
+    for (const auto& filter : {"FILTER(?v < 2 && ?v >= -2)",
+                               "FILTER(?v >= -2 && (?v < 2))"}) {
+        Rows rows;
+        const auto p = profile(query(filter), rows);
+        require(rows == opt && p.bgp_rows == a.bgp_rows, "constant integer bounds order and conjunction preserve bag");
+    }
+    // Unsupported bounds or conjunction leaves cannot trigger the new guard.
+    for (const auto& filter : {"FILTER((?v >= -2 && ?v < 2) || false)",
+                               "FILTER(!(?v < -2) && ?v < 2)",
+                               "FILTER(?v >= -2.0 && ?v < 2.0)",
+                               "FILTER(?v >= \"-02\"^^<http://www.w3.org/2001/XMLSchema#integer> && ?v < 2)",
+                               "FILTER(?v >= -2 && ?v < 2 && ?s != <urn:never>)",
+                               "FILTER(?v >= -2 && ?v >= -2 && ?v < 2)",
+                               "FILTER(?v >= 2 && ?v < 2)"}) {
+        auto q = query(filter);
+        Rows rows;
+        const auto p = profile(q, rows);
+        require(run(disk, q) == run(eager, q) && p.bgp_rows == b.bgp_rows,
+                "unsupported constant-window syntax or lexical bounds keep original complete-row evaluation");
+    }
+    const auto extreme = query("FILTER(?v >= -2147483648 && ?v < 2147483647)");
+    Rows extreme_rows;
+    const auto extreme_profile = profile(extreme, extreme_rows);
+    require(run(disk, extreme) == run(eager, extreme) && b.bgp_rows - extreme_profile.bgp_rows == 2,
+            "checked int32 inclusive minimum and exclusive maximum without overflow");
+    const auto two = parse("SELECT ?s ?v ?d { ?s <urn:supplier> <urn:factory> ; <urn:qty> ?v ; <urn:due> ?d . "
+                           "FILTER(?v >= -2 && ?v < 2 && ?d >= 0 && ?d < 3) } ORDER BY ?d ?s LIMIT 5");
+    Rows two_rows, eager_two;
+    auto actual_two = disk.profile(two, [&](const auto& row) { two_rows.emplace_back(row.begin(), row.end()); });
+    eager.select(two, [&](const auto& row) { eager_two.emplace_back(row.begin(), row.end()); });
+    require(two_rows == eager_two && actual_two.bgp_rows < b.bgp_rows / 2 && two_rows.size() == 5,
+            "multiple complete constant windows preserve exact ordered LIMIT results");
+    const auto aggregate = parse("SELECT ?tag (COUNT(?s) AS ?n) (SUM(?v) AS ?total) { " + body +
+                                 "FILTER(?v >= -2 && ?v < 2) } GROUP BY ?tag ORDER BY ?tag");
+    Rows aggregate_rows, eager_aggregate;
+    const auto aggregate_profile = profile(aggregate, aggregate_rows);
+    eager.select(aggregate, [&](const auto& row) { eager_aggregate.emplace_back(row.begin(), row.end()); });
+    require(aggregate_rows == eager_aggregate && aggregate_profile.bgp_rows == a.bgp_rows &&
+            aggregate_profile.algebra.aggregate_input_rows == opt.size(),
+            "constant integer window preserves ordered COUNT, SUM, grouping and bag multiplicity");
+    const auto optional = parse("SELECT ?s ?v { VALUES ?s { <urn:lower> <urn:upper> <urn:unbound> } OPTIONAL { " +
+        body + "FILTER(?v >= -2 && ?v < 2) } } ORDER BY ?s ?v");
+    require(run(disk, optional) == run(eager, optional) && run(disk, optional).size() == 4,
+            "OPTIONAL retains original unbound fallback and duplicate rows");
+    triplebit::Dataset named_disk(disk), named_eager(eager);
+    named_disk.add_graph("<urn:scope>", disk);
+    named_eager.add_graph("<urn:scope>", eager);
+    const auto scoped = parse("SELECT ?s ?v { GRAPH <urn:scope> { " + body +
+        "FILTER(?v >= -2 && ?v < 2) } } ORDER BY ?s ?v");
+    Rows scoped_disk, scoped_eager;
+    named_disk.select(scoped, [&](const auto& row) { scoped_disk.emplace_back(row.begin(), row.end()); });
+    named_eager.select(scoped, [&](const auto& row) { scoped_eager.emplace_back(row.begin(), row.end()); });
+    require(scoped_disk == scoped_eager && scoped_disk == opt, "named mandatory BGP preserves exact source scope");
+    // A checked value used for pre-rejection must not bypass its checksum.
+    const auto broken_path = temp.path / "constant-window-broken.tb";
+    auto raw = read(path);
+    const auto at = raw.find("2147483647");
+    require(at != std::string::npos && raw.find("2147483647", at + 1) == std::string::npos,
+            "unique touched canonical integer lexical bytes in snapshot");
+    raw[at] ^= 1;
+    write(broken_path, raw);
+    const auto broken = Store::open_disk(broken_path, 1024 * 1024);
+    require_error([&] { run(broken, eligible); }, "constant integer precheck still rejects touched corrupted record");
+    std::stop_source stop;
+    std::size_t emitted = 0;
+    bool cancelled = false;
+    try {
+        disk.select_parallel(parse("SELECT ?s ?v { " + body + "FILTER(?v >= -2 && ?v < 2) }"),
+            [&](const auto&) { ++emitted; stop.request_stop(); }, 1, stop.get_token());
+    } catch (const std::runtime_error& error) {
+        cancelled = std::string_view(error.what()) == "query cancelled";
+    }
+    require(cancelled && emitted == 1, "constant integer window retains cooperative cancellation");
+}
+
 void bounded_disk_constant_reuse() {
     using triplebit::Store;
     using triplebit::detail::RecoveryStage;
@@ -9986,6 +10115,7 @@ int main(int argc, char** argv) {
         disk_queries();
         streaming_runtime_profile();
         bounded_disk_range_guards();
+        bounded_constant_integer_windows();
         bounded_disk_constant_reuse();
         disk_optional_seeded_match();
         disk_optional_subject_hint();

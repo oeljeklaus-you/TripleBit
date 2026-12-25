@@ -154,9 +154,8 @@ export type UpdatePreviewRejection = Readonly<{
 }>;
 export type UpdatePreviewResult = UpdatePreview | UpdatePreviewRejection;
 
-export interface OperatorOptions extends LocalConnection {
-  token: string;
-}
+export type OperatorOptions = LocalConnection & {token: string} &
+  ({tls?: false; ca?: never} | {tls: true; ca?: string});
 
 export interface GraphCatalogOptions {
   limit?: number;

@@ -70,6 +70,12 @@ permissions, auditing, replication, or high availability.
 
 Stopping and removing the container does not remove its named volumes. Before
 maintenance, stop the server; restore to a fresh path, not over the live data.
+After the ready URL is printed, the CLI handles SIGTERM by closing its listener
+and draining admitted requests, owned workers and maintenance. Configure the
+container stop grace to cover admitted request/header and maintenance budgets
+(including queued work); the default Docker grace may be insufficient. A forced
+kill is crash recovery, not transaction rollback. Reconcile an unknown recorded
+write using its original request ID before retrying.
 
 ```sh
 docker stop triplebit-local
