@@ -338,6 +338,32 @@ raises `GraphAppendOutcomeUnknownException`. Have the local operator
 inspect the bound graph before retrying. This API neither retries nor
 falls back to generic updates; it does not grant read permissions.
 
+### Durable append to a credential-bound graph
+
+On a managed service explicitly configured for **recorded-only bound append**
+(`--dataset-recorded-append-address-space-mib`), persist the original UTF-8
+N-Triples bytes, a unique lowercase 32-hex request ID and the operator-reviewed
+catalog version before the first submission:
+
+```java
+try {
+    WriteReceipt receipt = writer.appendBoundGraphRecordedAt(persistedRdf, persistedId, originalVersion);
+    System.out.println(receipt.committedVersion() + " " + receipt.inserted());
+} catch (RecordedGraphAppendOutcomeUnknownException error) {
+    // Reconcile only by explicitly resubmitting the exact original bytes,
+    // ID and version to the same bound scope. Never generate a new ID.
+    throw error;
+}
+```
+
+The one-shot `/v1/recorded-append-graph` route accepts 1–65536 UTF-8 bytes
+and returns a strictly verified durable receipt (including exact
+`BigInteger` counters) on commit or exact replay. A
+`RecordedGraphAppendRejectedException` describes this attempt, not earlier
+attempts whose response was lost. Both typed errors retain the original ID
+and expected catalog version. Neither redirects, retries, downgrades to an
+unrecorded append, nor grants access to global receipt inspection.
+
 ### Recorded writes and uncertain outcomes
 
 On a managed loopback service explicitly started with `--dataset --allow-update

@@ -243,6 +243,32 @@ public final class TripleBitClient {
                 GraphCreationTransport.appendBody(rdf));
     }
 
+    /**
+     * Append a nonempty ground UTF-8 N-Triples batch to the bound graph, using
+     * the original operator-reviewed catalog version and a durable request ID.
+     * Persist the exact original bytes, ID and version before dispatch. This
+     * API never retries or falls back; reconcile an unknown outcome only by
+     * explicitly replaying those original inputs to the same bound scope.
+     */
+    public WriteReceipt appendBoundGraphRecordedAt(String rdf, String requestId, String expectedVersion)
+            throws IOException, InterruptedException {
+        checkBoundAppendOrigin();
+        validateReceiptTarget(requestId);
+        checkedGraphVersion(expectedVersion);
+        return GraphCreationTransport.recordedAppend(base.getPort(), timeout, token,
+                GraphCreationTransport.appendBody(rdf), requestId, expectedVersion);
+    }
+
+    /** Recorded append with an exact, defensively copied UTF-8 byte batch. */
+    public WriteReceipt appendBoundGraphRecordedAt(byte[] rdf, String requestId, String expectedVersion)
+            throws IOException, InterruptedException {
+        checkBoundAppendOrigin();
+        validateReceiptTarget(requestId);
+        checkedGraphVersion(expectedVersion);
+        return GraphCreationTransport.recordedAppend(base.getPort(), timeout, token,
+                GraphCreationTransport.appendBody(rdf), requestId, expectedVersion);
+    }
+
     private void checkBoundAppendOrigin() {
         if (token == null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
                 || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath()))

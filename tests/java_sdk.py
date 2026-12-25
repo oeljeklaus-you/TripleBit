@@ -945,6 +945,10 @@ def run(binary):
         fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         guarded_writes(binary, work, package_classpath, sdk, policy, tokens)
         bound_graph_append(binary, work, package_classpath, sdk)
+        from javascript_recorded_bound_append import check_recorded_bound_append
+        check_recorded_bound_append(binary, java_command=[
+            "java", "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", package_classpath,
+            str(sdk / "src/test/fixtures/InstalledRecordedBoundGraphAppend.java")])
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)
         checkpoint_plan(binary, work, package_classpath, sdk)

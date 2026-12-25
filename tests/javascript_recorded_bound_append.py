@@ -1,4 +1,4 @@
-"""Node fixed-graph durable append: strict wire validation and real lost acknowledgement replay."""
+"""Shared Node/Java fixed-graph durable append: exact real lost acknowledgement replay."""
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,7 +17,7 @@ from javascript_graph_creation import local_trap
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check_recorded_bound_append(binary):
+def check_recorded_bound_append(binary, *, java_command=None):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
     from triplebit_http.server import Endpoint
@@ -32,7 +32,8 @@ def check_recorded_bound_append(binary):
             command = ["node", ROOT / "tests/javascript_recorded_bound_append.mjs", *map(str, args)]
             return subprocess.check_output(command, env=env, timeout=45).decode("utf-8").strip()
 
-        print(node("fake", 0, urlsplit(trap).port))
+        if java_command is None:
+            print(node("fake", 0, urlsplit(trap).port))
         if not sys.platform.startswith("linux"):
             assert not visits, visits
             return
@@ -88,7 +89,12 @@ def check_recorded_bound_append(binary):
                     proxy_thread = Thread(target=proxy.serve_forever, daemon=True)
                     proxy_thread.start()
                     try:
-                        answer = json.loads(node("live", service.server_port, proxy.server_port, initial))
+                        if java_command is None:
+                            answer = json.loads(node("live", service.server_port, proxy.server_port, initial))
+                        else:
+                            answer = json.loads(subprocess.check_output(
+                                [*java_command, f"http://127.0.0.1:{service.server_port}",
+                                 f"http://127.0.0.1:{proxy.server_port}", initial], env=env, timeout=90))
                     finally:
                         proxy.shutdown()
                         proxy_thread.join(timeout=5)
@@ -109,7 +115,8 @@ def check_recorded_bound_append(binary):
         log = journal.read_text()
         assert all(value not in log for value in (*tokens.values(), "urn:a", "urn:b", '"lost"'))
         assert not visits, visits
-        print("Node recorded bound append: exact lost-ack replay, no second publication, graph isolation and no proxy or audit leaks")
+        label = "Node" if java_command is None else "Java"
+        print(f"{label} recorded bound append: exact lost-ack replay, no second publication, graph isolation and no proxy or audit leaks")
 
 
 if __name__ == "__main__":
