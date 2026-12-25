@@ -1949,6 +1949,9 @@ the same [upgrade and rollback procedures](#upgrade-and-roll-back)
 on macOS source installations. Mac CI tests a separate CLI prefix and
 an offline wheel install, not a downloadable macOS native archive. The
 Linux release job runs the same operator workflow using the built archive.
+A separate [macOS native package qualification candidate](macos-package.md)
+can be built for a native Mac; it is not part of the Linux release publisher
+and requires its own exact extracted-runtime acceptance.
 
 ## L4 acceptance evidence
 
