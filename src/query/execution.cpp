@@ -4,6 +4,7 @@
 #include "rdf/rdf_value.hpp"
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
+#include "storage/ordered_probe_test.hpp"
 
 #include <algorithm>
 #include <array>
@@ -380,6 +381,9 @@ public:
     bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
              std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr) {
         if (stop.stop_requested()) return true;
+        if (frames_.size() - first == 2 && !groups) {
+            if (auto done = ordered_pair(emit, stop, first, guard, first_pattern)) return *done;
+        }
         if (!start(frames_[first], groups, first_pattern)) return false;
         auto depth = first;
         while (!stop.stop_requested()) {
@@ -400,6 +404,12 @@ public:
                 if (emit()) return true;
             } else {
                 if (frame.stats) ++frame.stats->intermediate_rows;
+                if (depth + 3 == frames_.size() && !groups) {
+                    if (auto done = ordered_pair(emit, stop, depth + 1, guard)) {
+                        if (*done) return true;
+                        continue;
+                    }
+                }
                 if (start(frames_[depth + 1], groups)) ++depth;
             }
         }
@@ -415,6 +425,107 @@ private:
         std::array<std::size_t, 3> introduced{};
         std::size_t introduced_count = 0;
     };
+
+    // A broad final two-pattern star/chain can stream one ordered seed
+    // through exact monotone target probes instead of replanning and
+    // opening a random point cursor for every seed. This is narrowly
+    // eligible on immutable disk bases; WAL overlays retain the original
+    // order and indexed join. Both existing frames are reused, not buffered.
+    template<class Emit, class Guard>
+    std::optional<bool> ordered_pair(Emit& emit, std::stop_token stop, std::size_t first,
+                                    Guard& guard, std::optional<std::size_t> forced = {}) {
+        if (base_predicate_rows_.empty() || !storage_.has_exact_degrees() || !domains_.empty())
+            return {};
+        std::array<std::size_t,2> remaining{};
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < patterns_.size(); ++i) {
+            if (!chosen_[i]) {
+                if (count == remaining.size()) return {};
+                remaining[count++] = i;
+            }
+        }
+        if (count != 2) return {};
+        struct OrderedPair {
+            std::size_t left, right, key_slot, right_key_pos;
+            Triple left_values;
+        };
+        const auto eligible = [&](std::size_t a, std::size_t b) -> std::optional<OrderedPair> {
+            const auto& left = patterns_[a];
+            const auto& right = patterns_[b];
+            Triple values{};
+            for (std::size_t i=0; i<values.size(); ++i)
+                values[i] = left[i].variable ? bindings[left[i].slot] : left[i].constant;
+            // Opposite endpoint must already be bound, so every returned
+            // triple has a unique shared-key ID in ascending index order.
+            if ((values[0] == 0) == (values[2] == 0) || !values[1]) return {};
+            const auto key_pos = values[0] == 0 ? 0U : 2U;
+            if (!left[key_pos].variable || !right[0].variable || !right[2].variable ||
+                right[0].slot == right[2].slot || bindings[right[0].slot] ||
+                bindings[right[2].slot]) return {};
+            const auto key_slot = left[key_pos].slot;
+            if (right[0].slot != key_slot && right[2].slot != key_slot) return {};
+            return OrderedPair{a,b,key_slot,right[2].slot == key_slot ? 2U : 0U,values};
+        };
+        auto candidate = eligible(remaining[0], remaining[1]);
+        if (!candidate) candidate = eligible(remaining[1], remaining[0]);
+        if (!candidate || (forced && *forced != candidate->left)) return {};
+        const auto [a,b,key_slot,right_key_pos,left_values] = *candidate;
+        const auto target_predicate = patterns_[b][1].constant;
+        // Same exact estimates and tie-break as choose_pattern when these
+        // two patterns remain: the seed has two bound fields, target only
+        // one. Avoid altering selective probes or choosing a new seed.
+        const auto rows = [&](std::size_t i, Triple v) {
+            auto& base = base_predicate_rows_[i];
+            if (!base) base = storage_.disk_base_predicate_rows(v[1]);
+            return storage_.estimate(v[0], v[1], v[2], base, degrees_ ? &*degrees_ : nullptr);
+        };
+        const auto seed_rows = rows(a,left_values);
+        // Keep the existing selective index path below one full chunk;
+        // the measured reference candidate sets contain 1024–3472 keys.
+        if (seed_rows < 1024 || seed_rows > rows(b,{0,target_predicate,0})) return {};
+
+        detail::observe_ordered_probe(detail::OrderedProbeStage::Pair);
+        auto& left = frames_[first];
+        auto& right = frames_[first+1];
+        left.pattern = a;
+        right.pattern = b;
+        left.stats = stats_ ? &(*stats_)[a] : nullptr;
+        right.stats = stats_ ? &(*stats_)[b] : nullptr;
+        const auto accepted = [&](const Frame& frame) {
+            if constexpr (!std::is_same_v<Guard,std::nullptr_t>)
+                return guard(bindings, std::span(frame.introduced).first(frame.introduced_count));
+            else return true;
+        };
+        left.cursor.reset(storage_, left_values, false, left.stats ? &left.stats->probe : probe_,
+                          degrees_ ? &*degrees_ : nullptr);
+        Graph::Cursor::OrderedProbe seek;
+        while (!stop.stop_requested()) {
+            clear(left);
+            Triple seed{};
+            if (!left.cursor.next(seed)) break;
+            if (!bind(left,seed) || !accepted(left)) continue;
+            if (left.stats) ++left.stats->intermediate_rows;
+            if (!seek.initialized)
+                right.cursor.reset(storage_, {0,target_predicate,0}, right_key_pos == 2,
+                                   right.stats ? &right.stats->probe : probe_);
+            detail::observe_ordered_probe(detail::OrderedProbeStage::Key);
+            right.cursor.seek_ordered_key(seek,bindings[key_slot]);
+            while (!stop.stop_requested()) {
+                clear(right);
+                Triple target{};
+                if (!right.cursor.next(target)) break;
+                if (!bind(right,target) || !accepted(right)) continue;
+                if (emit()) {
+                    clear(right);
+                    clear(left);
+                    return true;
+                }
+            }
+            clear(right);
+        }
+        clear(left);
+        return stop.stop_requested();
+    }
 
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
         const auto [index, values] = first

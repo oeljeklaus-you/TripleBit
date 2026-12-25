@@ -1,5 +1,6 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
+#include "ordered_probe_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -204,6 +205,55 @@ bool Graph::Cursor::next_batch(Batch& batch, std::size_t limit) {
     }
     batch.selected = batch.size == Batch::capacity ? ~std::uint64_t{0} : (std::uint64_t{1} << batch.size) - 1;
     return batch.size != 0;
+}
+
+void Graph::Cursor::seek_ordered_key(OrderedProbe& probe, Id key) {
+    // This is an index access path, not an estimate: derive exact candidate
+    // chunk bounds from the fixed, sorted bucket. Never use it for overlay
+    // cursors (base and WAL are not a globally ordered stream).
+    if (!graph_ || !graph_->on_disk() || !graph_->has_exact_degrees() ||
+        filter[0] || !filter[1] || filter[2] || key == 0 || key <= probe.previous)
+        throw std::invalid_argument("invalid ordered disk key probe");
+    const auto& disk = *graph_->disk_;
+    if (!probe.initialized) {
+        probe.initialized = true;
+        if (next_disk_bucket()) {
+            probe.first = block_index;
+            probe.last = block_end;
+        }
+    }
+    probe.previous = key;
+    key_filter = key;
+    row = end = offset = 0;
+    if (probe.first == probe.last) {
+        block_index = block_end = probe.last;
+        return;
+    }
+    // Previously drained key ranges are monotonic. A checked last block
+    // may already cover this new key; strict bounds preserve duplicate-key
+    // continuations across adjacent blocks at either boundary. On a fresh
+    // ordered interval, reset may retain a checked block from a prior key.
+    if (cached_block_ && *cached_block_ >= probe.first && *cached_block_ < probe.last &&
+        disk_block_.object_first == reversed) {
+        if (disk_block_.max_key < key) {
+            probe.first = *cached_block_ + 1;
+        } else if (disk_block_.min_key < key && key < disk_block_.max_key) {
+            block_index = *cached_block_;
+            block_end = block_index + 1;
+            probe.first = block_index;
+            observe_ordered_probe(OrderedProbeStage::BlockReuse);
+            return;
+        } else if (disk_block_.min_key < key) {
+            probe.first = *cached_block_;
+        }
+    }
+    // The checked chunk descriptors still define the exact range; no
+    // broad predicate scan or unchecked degree/row-count hint. An absent
+    // key may lie inside a candidate chunk, which is checked normally.
+    observe_ordered_probe(OrderedProbeStage::ChunkSeek);
+    block_index = disk.lower(Disk::Chunks, probe.first, probe.last, 1, key);
+    probe.first = block_index;
+    block_end = disk.lower(Disk::Chunks, block_index, probe.last, 0, std::uint64_t{key} + 1);
 }
 
 QueryPlan::PatternPlan Graph::Cursor::describe() && {

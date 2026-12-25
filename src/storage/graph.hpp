@@ -238,6 +238,17 @@ public:
     };
     bool next_batch(Batch& batch, std::size_t limit);
     bool next(Triple& triple);
+    // Ordered exact-key probes for one fixed predicate in an immutable
+    // disk base. Caller resets with both endpoints unbound and selects the
+    // desired S/O order. Each subsequent key must be strictly increasing;
+    // drain next() for that key before seeking the next. No overlay is
+    // supported by this access path.
+    struct OrderedProbe {
+        bool initialized = false;
+        Id previous = 0;
+        std::uint64_t first = 0, last = 0;
+    };
+    void seek_ordered_key(OrderedProbe& probe, Id key);
     QueryPlan::PatternPlan describe() &&;
 
 private:
