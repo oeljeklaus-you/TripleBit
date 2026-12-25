@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Single socket, single non-idempotent POST. Deliberately not HttpClient,
+/** Single socket, single explicit mutation or control request. Deliberately not HttpClient,
  * whose retry behavior can be changed by JVM-wide properties. */
 final class GraphCreationTransport {
     private static final int MAX_DOCUMENT = 1024 * 1024;
@@ -85,7 +85,7 @@ final class GraphCreationTransport {
     private enum Mode {
         CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql"),
         RECORDED_APPEND("/v1/recorded-append-graph"), RECORDED_UPDATE("/v1/sparql"),
-        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions");
+        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries");
         final String path;
         Mode(String path) { this.path = path; }
         boolean recordedUpdate() { return this == RECORDED_UPDATE || this == FENCED_UPDATE; }
@@ -98,6 +98,7 @@ final class GraphCreationTransport {
                 case GUARDED -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Guarded recorded write outcome unknown"));
                 case STAGED -> new ServiceException(status, cause, "Unverified staged transport");
+                case CANCEL -> new ServiceException(status, cause, "Unverified query cancellation transport");
                 case RECORDED_UPDATE, FENCED_UPDATE -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Recorded write outcome unknown"));
             };
@@ -251,9 +252,9 @@ final class GraphCreationTransport {
 
     // A separate fixed-route staged mode shares the same deadline-bound socket
     // and verified TLS wire, without changing any existing write parser.
-    record StagedReply(int status, com.fasterxml.jackson.databind.JsonNode body, boolean retryAfterOne) {}
+    record ControlReply(int status, com.fasterxml.jackson.databind.JsonNode body, boolean retryAfterOne) {}
 
-    static StagedReply staged(int port, Duration timeout, String bearer, String session,
+    static ControlReply staged(int port, Duration timeout, String bearer, String session,
                               StagedUpdatePlan plan, StagedTransactionException.Phase phase,
                               Integer sequence, SSLContext tls) throws IOException {
         long nanos;
@@ -298,7 +299,11 @@ final class GraphCreationTransport {
                     + extra + (body == null ? "" : "Content-Type: " + media + "\r\nContent-Length: " + body.length + "\r\n") + "\r\n";
             exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
             if (body != null) exchange.send(ByteBuffer.wrap(body));
-            return exchange.stagedResponse(phase);
+            return exchange.fixedControlResponse(switch (phase) {
+                case BEGIN -> Set.of(200, 201);
+                case APPEND, STATUS -> Set.of(200);
+                case COMMIT, ROLLBACK -> Set.of(204);
+            });
         } catch (ServiceException invalid) {
             throw invalid;
         } catch (InterruptedException interrupted) {
@@ -309,6 +314,54 @@ final class GraphCreationTransport {
                     Thread.currentThread().isInterrupted() ? "interrupted"
                             : exchange != null && exchange.expired() ? "timeout" : "transport_error", "Unverified staged transport");
         }
+    }
+
+    private static final Set<String> CANCEL_REFUSALS = Set.of(
+            "401:unauthenticated", "403:forbidden", "403:host", "403:origin",
+            "404:not_found", "404:unknown_query", "503:busy", "503:audit_unavailable");
+
+    static void cancelQuery(int port, Duration timeout, String bearer, String id, SSLContext tls)
+            throws IOException {
+        if (tls == null || bearer == null || !bearer.matches("[A-Za-z0-9_-]{43}")
+                || id == null || !id.matches("[A-Za-z0-9_-]{1,64}") || port < 1 || port > 65535)
+            throw new IllegalArgumentException("Expected authenticated local TLS query cancellation");
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException("Query cancellation timeout out of range"); }
+        if (nanos <= 0) throw new IllegalArgumentException("Expected a positive query cancellation timeout");
+        Exchange exchange = null;
+        ControlReply reply;
+        try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
+            channel.configureBlocking(false);
+            exchange = new Exchange(channel, selector, nanos, Mode.CANCEL, null);
+            var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
+            if (!channel.connect(address)) {
+                while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
+            }
+            exchange.enableTls(tls, port);
+            String headers = "DELETE " + Mode.CANCEL.path + "/" + id + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nAccept: application/json\r\nCache-Control: no-cache\r\nConnection: close\r\nAuthorization: Bearer "
+                    + bearer + "\r\n\r\n";
+            exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
+            reply = exchange.fixedControlResponse(Set.of(204));
+        } catch (ServiceException invalid) {
+            throw new QueryCancellationOutcomeUnknownException(id, invalid.status(), invalid.code());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new QueryCancellationOutcomeUnknownException(id, exchange == null ? 0 : exchange.status, "interrupted");
+        } catch (IOException failure) {
+            throw new QueryCancellationOutcomeUnknownException(id, exchange == null ? 0 : exchange.status,
+                    Thread.currentThread().isInterrupted() ? "interrupted"
+                            : exchange != null && exchange.expired() ? "timeout" : "transport_error");
+        }
+        if (reply.status() == 204) return;
+        var body = reply.body();
+        if (body == null || body.size() != 2 || !body.path("code").isTextual() || !body.path("message").isTextual())
+            throw new QueryCancellationOutcomeUnknownException(id, reply.status(), "response_format");
+        String code = body.get("code").textValue(), key = reply.status() + ":" + code;
+        if (CANCEL_REFUSALS.contains(key) && (!key.equals("503:busy") || reply.retryAfterOne()))
+            throw new ServiceException(reply.status(), code, "Query cancellation attempt refused");
+        throw new QueryCancellationOutcomeUnknownException(id, reply.status(), "unconfirmed_rejection");
     }
 
     private static final class Exchange implements LocalTlsWire.Raw {
@@ -429,7 +482,7 @@ final class GraphCreationTransport {
             return entries != null && entries.size() == 1 ? entries.get(0) : null;
         }
 
-        StagedReply stagedResponse(StagedTransactionException.Phase phase) throws IOException, InterruptedException {
+        ControlReply fixedControlResponse(Set<Integer> successStatuses) throws IOException, InterruptedException {
             var statusLine = STATUS.matcher(line());
             if (!statusLine.matches()) throw unknown("response_format");
             status = Integer.parseInt(statusLine.group(1));
@@ -447,11 +500,7 @@ final class GraphCreationTransport {
             if (status >= 300 && status < 400) throw unknown("redirect_refused");
             if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding")
                     || headers.containsKey("location")) throw unknown("response_format");
-            boolean expected = switch (phase) {
-                case BEGIN -> status == 200 || status == 201;
-                case APPEND, STATUS -> status == 200;
-                case COMMIT, ROLLBACK -> status == 204;
-            };
+            boolean expected = successStatuses.contains(status);
             String length = only(headers, "content-length");
             boolean noStore = "no-store".equals(only(headers, "cache-control"));
             boolean retryOne = "1".equals(only(headers, "retry-after"));
@@ -459,7 +508,7 @@ final class GraphCreationTransport {
                 if (!noStore || headers.containsKey("content-type")
                         || headers.containsKey("content-length") && !"0".equals(length)
                         || hasBufferedPlaintext()) throw unknown("response_format");
-                return new StagedReply(status, null, retryOne);
+                return new ControlReply(status, null, retryOne);
             }
             if (!expected && status < 400) throw unknown("unexpected_status");
             if (length == null || !length.matches("[1-9][0-9]{0,3}")
@@ -489,7 +538,7 @@ final class GraphCreationTransport {
                     && json.size() == 2 && json.path("code").isTextual() && "busy".equals(json.path("code").textValue())
                     && json.path("message").isTextual() && "service queue is full".equals(json.path("message").textValue())))
                 throw unknown("response_format");
-            return new StagedReply(status, json, retryOne);
+            return new ControlReply(status, json, retryOne);
         }
 
         Reply response() throws IOException, InterruptedException {

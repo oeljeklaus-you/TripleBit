@@ -671,9 +671,11 @@ and graph-scoped readers) reject these options rather than falling back to
 plaintext. The Java
 source SDK offers explicit [`withTlsToken`](../sdk/java/README.md#opt-in-verified-local-https)
 with runtime-default or explicit PEM CA trust, reads plus its one-shot
-graph/recorded write methods; unrecorded `update()` and `cancelQuery()`
-reject TLS dispatch rather than use JVM-configurable mutation retries.
-No public-host support is added.
+graph/recorded write methods; unrecorded `update()` rejects TLS dispatch
+rather than use JVM-configurable mutation retries. Operator `cancelQuery()`
+uses the same verified one-shot nonblocking transport and reports
+`QueryCancellationOutcomeUnknownException` if the cancellation
+acknowledgement is unverified. No public-host support is added.
 
 The native-backed [SDK transport fixture](../tests/sdk_https.py) verifies
 Python and Node exact reads, explicit/default trust, rejection of wrong
@@ -695,6 +697,14 @@ is deliberately lost. A lost cancellation response cannot prove whether
 a query stopped; inspect active query state and only explicitly cancel a
 still-active query. The SDK never repeats a cancellation automatically.
 No maintenance execution or unrestricted mutation route is added.
+
+The [Java cancellation fixture](../tests/java_cancellation_https.py)
+qualifies the packaged Java SDK's same fixed operator cancellation route
+under verified TLS, including actual queued/running native cancellation,
+lost acknowledgement with one authorized DELETE, malformed framing,
+timeout and unchanged native files. The typed unknown outcome preserves
+only the caller's original query ID and sanitized transport reason; it
+does not prove a later refusal resolves the earlier request.
 The [packaged Java SDK fixture](../tests/java_sdk_https.py) additionally
 exercises authenticated reads, actual native committed/uncertain writes,
 bounded handshake and response framing, interruption and encrypted busy

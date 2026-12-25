@@ -556,12 +556,14 @@ public final class TripleBitClient {
 
     /** Request cancellation of a single active read; a completed ID returns 404. */
     public void cancelQuery(String id) throws IOException, InterruptedException {
-        if (tlsContext != null)
-            throw new IllegalArgumentException("TLS query cancellation is not supported");
         if (id == null || !QUERY_ID.matcher(id).matches()) {
             throw new IllegalArgumentException("Expected 1–64 ASCII query identifier characters");
         }
         validateQueryControlOrigin();
+        if (tlsContext != null) {
+            GraphCreationTransport.cancelQuery(base.getPort(), timeout, token, id, tlsContext);
+            return;
+        }
         var req = request("queries/" + id).header("Accept", "application/json")
                 .header("Cache-Control", "no-cache").DELETE().build();
         byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Query cancellation", 8192),

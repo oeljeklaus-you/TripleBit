@@ -60,7 +60,7 @@ public final class StagedTransaction {
                 : new StagedTransactionStateUnknown(plan, phase, status, cause, sequence);
     }
 
-    private StagedTransactionException rejection(GraphCreationTransport.StagedReply reply,
+    private StagedTransactionException rejection(GraphCreationTransport.ControlReply reply,
                                                   StagedTransactionException.Phase phase, Integer sequence) {
         JsonNode obj = reply.body();
         int status = reply.status();
@@ -87,7 +87,7 @@ public final class StagedTransaction {
     }
 
     private StagedTransactionStatus exchange(StagedTransactionException.Phase phase, Integer sequence) throws IOException {
-        GraphCreationTransport.StagedReply reply;
+        GraphCreationTransport.ControlReply reply;
         try {
             reply = GraphCreationTransport.staged(port, timeout, bearer, session, plan, phase, sequence, tls);
         } catch (ServiceException transport) {

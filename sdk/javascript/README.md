@@ -1011,3 +1011,30 @@ it does not enable general RDFS/OWL inference or materialization.
 
 
 Use `operator.equivalentClassMembership({dataGraph:"urn:orders", schemaGraph:"urn:classes", version:page.version})` for the separate frozen `EquivalentClassMembership` receipt (`equivalent_class_subclass`). Explicit named-IRI types, equivalentClass and subClassOf only; no general OWL inference or stored changes.
+
+
+### Optional authenticated local personalized rank
+
+When the managed disk-read service explicitly enables
+`--dataset-personalized-rank`, use the broad authenticated reader with a
+read or operator credential on numeric loopback HTTP:
+
+```javascript
+const local = new TripleBitAuthenticatedReader({port: 7878, token: readToken});
+const result = await local.personalizedRank('urn:part:42', {
+  graph: 'urn:inventory', predicates: ['urn:compatibleWith', 'urn:belongsTo'],
+  maxHops: 3, maxNodes: 512, maxEdges: 1000, iterations: 20, topK: 20,
+});
+for (const node of result.ranks) console.log(node.iri, node.hop, node.score);
+```
+
+The typed immutable result includes version, scope, limits, examined edges,
+reached nodes and finite-iteration scores. Pin a later request with the
+returned `version`; a stale version returns HTTP 409 with no automatic retry.
+An optional `queryId` supports the existing operator cancellation surface.
+The one-graph, one-to-eight predicate subset matches Python's HTTP bounds:
+8 hops, 1024 discovered nodes, 1000 examined edges, 32 iterations and top-k,
+1 MiB response, and no partial scores on limit. This method is deliberately
+not offered on anonymous, graph-scoped, write or receipt reader classes;
+TLS rank is not yet independently qualified by this SDK and fails closed.
+See [the local model and service limits](../../docs/personalized-rank.md).

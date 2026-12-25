@@ -150,6 +150,16 @@ const authenticatedPath: ShortestPathResult = await authenticated.shortestPath('
   {graph:'urn:local',version:authenticatedPage.version});
 const authenticatedNeighbors: NeighborhoodResult = await authenticated.neighborhood('urn:a',{allGraphs:true});
 void authenticatedPath; void authenticatedNeighbors;
+import type {PersonalizedRankResult} from '../sdk/javascript/client.mjs';
+const personalized: PersonalizedRankResult = await authenticated.personalizedRank('urn:a',
+  {predicates:['urn:p'],graph:'urn:g',version:authenticatedPage.version,queryId:'rank-1'});
+void personalized;
+// @ts-expect-error Predicate list is required.
+await authenticated.personalizedRank('urn:a',{graph:'urn:g'});
+// @ts-expect-error The model only ranks one graph.
+await authenticated.personalizedRank('urn:a',{predicates:['urn:p'],allGraphs:true});
+// @ts-expect-error Anonymous reader does not expose rank.
+await db.personalizedRank('urn:a',{predicates:['urn:p']});
 // @ts-expect-error Explicit graph scope is exclusive with all graph scope.
 await authenticated.shortestPath('urn:a','urn:b',{graph:'urn:g',allGraphs:true});
 // @ts-expect-error Caller cannot choose a raw route or add per-call credential.

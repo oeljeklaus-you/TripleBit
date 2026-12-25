@@ -1259,6 +1259,127 @@ export class TripleBitReader {
   }
 }
 
+
+const RANK_LIMITS = Object.freeze({maxHops:[3,8,'max_hops'],maxNodes:[512,1024,'max_nodes'],
+  maxEdges:[1000,1000,'max_edges'],iterations:[20,32,'iterations'],topK:[20,32,'top_k']});
+const RANK_STATUSES = new Set(['complete','unknown_seed','node_limit','edge_limit','term_limit','label_limit','workspace_limit']);
+const RANK_IRI_WHITESPACE = /[\u0000-\u0020\u007F-\u009F\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000<>"{}|^\x60]/u;
+const utf8Compare = (a,b) => Buffer.compare(Buffer.from(a,'utf8'),Buffer.from(b,'utf8'));
+
+function rankIri(value) {
+  if (!wireString(value)) throw new TypeError('Expected rank IRI');
+  const raw = value.startsWith('<') && value.endsWith('>') ? value.slice(1,-1) : value;
+  const term = '<'+raw+'>';
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:.+/u.test(raw) || RANK_IRI_WHITESPACE.test(raw) ||
+      raw.includes('\\') || /%(?![0-9A-Fa-f]{2})/u.test(raw) || Buffer.byteLength(term)>2048)
+    throw new TypeError('Expected an absolute rank IRI up to 2048 UTF-8 bytes');
+  return term;
+}
+function rankTerm(value) {
+  if (!wireString(value) || !value.startsWith('<') || !value.endsWith('>') ||
+      value.length<3 || Buffer.byteLength(value)>4096) return false;
+  const raw=value.slice(1,-1);
+  for (let i=0;i<raw.length;) {
+    if (raw[i]==='\\') {
+      const escape=/^\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})/u.exec(raw.slice(i));
+      if (!escape) return false;
+      const cp=parseInt(escape[0].slice(2),16);
+      if (cp>0x10ffff || (cp>=0xd800 && cp<=0xdfff)) return false;
+      i+=escape[0].length;
+    } else {
+      const cp=raw.codePointAt(i), c=String.fromCodePoint(cp);
+      if(RANK_IRI_WHITESPACE.test(c)) return false;
+      i+=c.length;
+    }
+  }
+  return true;
+}
+function rankParameters(seed, options) {
+  const keys=['predicates','graph','version','queryId',...Object.keys(RANK_LIMITS)];
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k=>!keys.includes(k)))
+    throw new TypeError('Expected personalized rank options');
+  seed=rankIri(seed);
+  const {graph=null,version,queryId}=options;
+  const selectedGraph=graph===null?null:rankIri(graph);
+  if (!Array.isArray(options.predicates)||options.predicates.length<1||options.predicates.length>8)
+    throw new TypeError('Expected one to eight distinct rank predicate IRIs');
+  const predicates=Array.from(options.predicates,rankIri).sort(utf8Compare);
+  if(new Set(predicates).size!==predicates.length) throw new TypeError('Duplicate rank predicate');
+  if(version!==undefined&&!catalogVersion(version)) throw new TypeError('Invalid catalog version');
+  if(queryId!==undefined&&(!queryIdentifier(queryId)||/[^A-Za-z0-9_-]/u.test(queryId)))
+    throw new TypeError('Invalid query identifier');
+  const bounds={};
+  const pairs=[['seed',seed]];
+  if(selectedGraph!==null) pairs.push(['graph',selectedGraph]);
+  for(const p of predicates) pairs.push(['predicate',p]);
+  for(const [key,[fallback,max,wire]] of Object.entries(RANK_LIMITS)) {
+    const n=options[key]===undefined?fallback:options[key];
+    if(!Number.isInteger(n)||n<1||n>max) throw new RangeError('Invalid '+key+' rank bound');
+    bounds[key]=n; pairs.push([wire,String(n)]);
+  }
+  if(version!==undefined) pairs.push(['version',version]);
+  // Python urlencode / quote_plus spelling, including ASCII ~.
+  const encode=v=>encodeURIComponent(v).replace(/[!'()*]/gu,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()).replace(/%20/gu,'+');
+  const query=pairs.map(([k,v])=>encode(k)+'='+encode(v)).join('&');
+  if(Buffer.byteLength(query)>8192) throw new RangeError('Rank parameters exceed 8192 bytes');
+  return {seed,graph:selectedGraph,predicates,version,queryId,query,...bounds};
+}
+function decodeRank(data, req) {
+  const invalid=()=>new TripleBitReadError('response_format','Invalid personalized rank response',200);
+  const fields=['status','seed','graph','predicates','max_hops','max_nodes','max_edges','top_k','requested_iterations',
+    'damping','examined_edges','transition_edges','discovered_nodes','expanded_nodes','iterations','total_mass','ranks','version'];
+  const exact=(obj,keys)=>isRecord(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>own(obj,k));
+  if(!exact(data,fields)) throw invalid();
+  // Retain exact JSON integer syntax, rather than accepting 1.0 or a
+  // rounded fractional counter merely because JavaScript has one Number type.
+  const counter=n=>typeof n==='bigint'&&n<=10000n ? Number(n) : NaN;
+  const numeric=n=>typeof n==='bigint' ? Number(n) : n;
+  data={...data};
+  for(const key of ['max_hops','max_nodes','max_edges','top_k','requested_iterations',
+    'examined_edges','transition_edges','discovered_nodes','expanded_nodes','iterations']) data[key]=counter(data[key]);
+  data.total_mass=numeric(data.total_mass);
+  if(Array.isArray(data.ranks)) data.ranks=data.ranks.map(row=>exact(row,['iri','hop','score'])?
+      {...row,hop:counter(row.hop),score:numeric(row.score)}:row);
+  if(!exact(data,fields)||!RANK_STATUSES.has(data.status)||!catalogVersion(data.version)||
+     (req.version!==undefined&&data.version!==req.version)||data.seed!==req.seed||data.graph!==req.graph||
+     !Array.isArray(data.predicates)||data.predicates.length!==req.predicates.length||
+     data.predicates.some((p,i)=>p!==req.predicates[i])||
+     data.max_hops!==req.maxHops||data.max_nodes!==req.maxNodes||data.max_edges!==req.maxEdges||
+     data.top_k!==req.topK||data.requested_iterations!==req.iterations||data.damping!==0.85) throw invalid();
+  const {status,version,examined_edges:examinedEdges,transition_edges:transitionEdges,
+    discovered_nodes:discoveredNodes,expanded_nodes:expandedNodes,iterations,total_mass:totalMass,ranks}=data;
+  const bounded=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
+  const finite=n=>typeof n==='number'&&Number.isFinite(n);
+  const tolerance=1e-9;
+  if(!bounded(examinedEdges,req.maxEdges)||!bounded(transitionEdges,examinedEdges)||
+     !bounded(discoveredNodes,req.maxNodes)||!bounded(expandedNodes,discoveredNodes)||
+     !bounded(iterations,req.iterations)||!finite(totalMass)||!Array.isArray(ranks)) throw invalid();
+  let result=[];
+  if(status!=='complete') {
+    if(ranks.length||iterations!==0||totalMass!==0||
+       (status==='unknown_seed'&&(examinedEdges||transitionEdges||discoveredNodes||expandedNodes))||
+       (status==='edge_limit'&&examinedEdges!==req.maxEdges)||(status==='node_limit'&&discoveredNodes!==req.maxNodes)) throw invalid();
+  } else {
+    if(iterations!==req.iterations||expandedNodes<1||transitionEdges<discoveredNodes-1||
+       Math.abs(totalMass-1)>tolerance||ranks.length!==Math.min(req.topK,discoveredNodes)) throw invalid();
+    const seen=new Set(); let previous=null,mass=0,interior=0;
+    result=ranks.map(row=>{
+      if(!exact(row,['iri','hop','score'])||!rankTerm(row.iri)||seen.has(row.iri)||
+         !bounded(row.hop,req.maxHops)||((row.hop===0)!==(row.iri===req.seed))||
+         !finite(row.score)||row.score<0||row.score>1+tolerance||
+         (previous&&(row.score>previous.score||(row.score===previous.score&&
+            utf8Compare(row.iri.slice(1,-1),previous.iri.slice(1,-1))<0)))) throw invalid();
+      previous=row;seen.add(row.iri);mass+=row.score;interior+=Number(row.hop<req.maxHops);
+      return Object.freeze({iri:row.iri,hop:row.hop,score:row.score});
+    });
+    if(mass>totalMass+tolerance||(result.length===discoveredNodes&&
+       (!seen.has(req.seed)||Math.abs(mass-totalMass)>tolerance||interior!==expandedNodes))) throw invalid();
+  }
+  return Object.freeze({status,seed:req.seed,graph:req.graph,predicates:Object.freeze(req.predicates.slice()),version,
+    maxHops:req.maxHops,maxNodes:req.maxNodes,maxEdges:req.maxEdges,topK:req.topK,requestedIterations:req.iterations,
+    damping:0.85,examinedEdges,transitionEdges,discoveredNodes,expandedNodes,iterations,totalMass,ranks:Object.freeze(result)});
+}
+
 // A broad (v1/v2) credential authorizes the configured database, not a sole
 // graph. Keep this separate from the anonymous and graph-bound readers,
 // and never expose arbitrary routes or mutation operations.
@@ -1334,6 +1455,21 @@ export class TripleBitAuthenticatedReader {
     if (arguments.length > 3) throw new TypeError('Expected two nodes and traversal options');
     const scope = explorationParameters({source, target}, options, 'Shortest path');
     return decodeShortestPath(await this.#explore('/v1/shortest-path', scope, 'Shortest path'), scope);
+  }
+
+  async personalizedRank(seed, options) {
+    if (arguments.length !== 2) throw new TypeError('Expected a seed and rank options');
+    if (this.#address.tls) throw new TypeError('Personalized rank is qualified only over local HTTP');
+    const scope = rankParameters(seed, options);
+    const text = await requestFixedReadDocument(this.#address, this.#token, {
+      path: '/v1/personalized-rank?' + scope.query, method: 'GET', mediaType: JSON_MEDIA,
+      name: 'Personalized rank', problems: AUTH_RANK_PROBLEMS, nonempty: true,
+      queryId: scope.queryId, rankFraming: true,
+    });
+    let parsed;
+    try { parsed = parseDistinctJson(text,true); }
+    catch { throw new TripleBitReadError('response_format', 'Invalid personalized rank JSON', 200); }
+    return decodeRank(parsed, scope);
   }
 
   async #explore(path, scope, name) {
@@ -1668,6 +1804,11 @@ AUTH_GRAPH_CATALOG_PROBLEMS.set(400, new Set(['graph_catalog_parameters', 'reque
 
 const AUTH_TRAVERSAL_PROBLEMS = new Map(AUTH_GRAPH_DOWNLOAD_PROBLEMS);
 AUTH_TRAVERSAL_PROBLEMS.set(400, new Set(['exploration_parameters', 'query_id']));
+const AUTH_RANK_PROBLEMS = new Map(AUTH_GRAPH_DOWNLOAD_PROBLEMS);
+AUTH_RANK_PROBLEMS.set(400,new Set(['rank_parameters','query_id']));
+AUTH_RANK_PROBLEMS.set(409,new Set(['stale_dataset','query_cancelled','duplicate_query']));
+AUTH_RANK_PROBLEMS.set(503,new Set(['busy','audit_unavailable']));
+AUTH_RANK_PROBLEMS.delete(406);
 
 function requestExplain(address, token, sparql) {
   if (typeof sparql !== 'string' || !sparql.isWellFormed()) throw new TypeError('Expected valid UTF-8 SPARQL query');
@@ -1680,7 +1821,7 @@ function requestExplain(address, token, sparql) {
 }
 
 function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {path, method, mediaType, name, problems,
-                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion}) {
+                                                          body, nonempty = false, contentType = QUERY_MEDIA, queryId, graphVersion, rankFraming = false}) {
   return new Promise((resolve, reject) => {
     // Direct numeric loopback with a private agent, even when the caller
     // enables Node's environment proxy support. No redirect or socket reuse.
@@ -1722,6 +1863,8 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
       if (!length || !/^[0-9]{1,10}$/u.test(length) ||
           media?.split(';', 1)[0].trim().toLowerCase() !== expectedMedia) return format();
       const declared = Number(length);
+      if (rankFraming && (media !== JSON_MEDIA || length !== String(declared) ||
+          (only('cache-control') !== 'no-store' && !(status === 503 && !fields['cache-control'])))) return format();
       if (status === 200 && nonempty && declared === 0) return format();
       const bound = status === 200 ? REPLY_LIMIT : 8192;
       if (declared > bound) return fail('response_too_large',
@@ -1744,6 +1887,7 @@ function requestFixedReadDocument({port, timeoutMs, tls = false, ca}, token, {pa
           // Only a known status/code pair escapes. Never expose the peer's
           // message (it could contain graph identifiers or a credential).
           if (own(problem, 'write_outcome')) return format();
+          if (rankFraming && only('cache-control') !== 'no-store' && problem.code !== 'busy') return format();
           if (problems.get(status).has(problem.code))
             return fail(problem.code, name + ' failed: ' + problem.code);
           return fail('http_status', 'Unexpected HTTP status ' + status);

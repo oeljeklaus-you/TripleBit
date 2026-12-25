@@ -212,11 +212,13 @@ original request ID, body and pinned catalog version and reconcile the
 receipt. A well-formed API 503/busy is a refusal, not the same as a
 connection loss before an authenticated API response.
 
-This source profile rejects `update()` (use a recorded update instead)
-and `cancelQuery()` before dispatch, because those older HTTP methods
-use JVM-configurable transport retry behavior. Read-only query listing
-is available. Ordinary HTTP constructors and behavior are unchanged.
-No public deployment, mutual TLS or complete TLS parity is claimed.
+This source profile rejects unrecorded `update()` (use a recorded update
+instead) before dispatch, because that older HTTP method uses JVM-configurable
+transport retry behavior. Authenticated operator `cancelQuery(id)` now uses
+the verified single nonblocking TLS socket, separate from the JDK
+HttpClient retry machinery. The original plaintext HTTP behavior and other
+TLS role restrictions remain unchanged. No public deployment, mutual TLS or
+complete TLS parity is claimed.
 
 ## Query with an explicit graph scope
 
@@ -580,6 +582,44 @@ separate immutable result containing the typed SHACL report, never success
 counts. Review the version and input before a separate actual commit:
 this operation never publishes or obtains a receipt. Authorization, stale
 version and resource/deadline errors are exceptions; no retry is implied.
+
+### Verified HTTPS query cancellation
+
+Use an operator credential with `TripleBitClient.withTlsToken` and inspect
+`listQueries()` before cancelling an exact active ID. Each call to
+`cancelQuery(id)` sends one bodyless DELETE via the existing bounded,
+verified direct TLS wire. Its API-v1 204 acknowledgement must have the
+expected no-store and bodyless framing. A known authenticated refusal
+(such as an inactive ID or forbidden role) returns a sanitized
+`ServiceException`. A missing, malformed or unverified acknowledgement
+raises `QueryCancellationOutcomeUnknownException` with the exact
+original `queryId()`, HTTP status when observed, and safe `causeCode()`.
+No automatic replay, proxy, redirect, TLS downgrade or trust override.
+An interrupt preserves thread interruption and reports an unverified
+outcome.
+
+```java
+try {
+    operator.cancelQuery("read-1");
+} catch (QueryCancellationOutcomeUnknownException uncertain) {
+    // Do not blindly repeat DELETE. Inspect active state and explicitly
+    // decide whether the same caller-owned query still needs cancellation.
+    var active = operator.listQueries();
+}
+```
+
+The authenticated server authorizes every operation. The native-backed
+[packaged fixture](../../tests/java_cancellation_https.py) tests queued and
+running queries, actual successful cancellation with a dropped reply,
+one network attempt, role and scoped-token restriction, certificate
+identity, malformed framing and timeout. This does not enable unrecorded
+writes.
+
+**中文说明：** Java 运维客户端的本地 HTTPS 取消查询走单次、安全验证的
+TLS 连接，不受 JVM HTTP 自动重试配置影响。只有收到合法的 204 确认才
+算成功；中断、超时或无确认时返回保留原查询 ID 的不确定异常，应该先
+查看活动查询，再决定是否针对相同 ID 显式取消。不会放宽现有权限、
+启用无回执写入，也不会自动重试。
 
 ## Inspect and cancel active reads
 

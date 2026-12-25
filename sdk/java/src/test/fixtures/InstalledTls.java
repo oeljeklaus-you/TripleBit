@@ -62,7 +62,8 @@ public class InstalledTls {
                 illegal(() -> TripleBitClient.withToken(URI.create(url), token));
                 illegal(() -> TripleBitClient.withTlsToken(URI.create(url), null, ca));
                 illegal(() -> writer.update(BODY));
-                illegal(() -> writer.cancelQuery("unsafe"));
+                error(403, "forbidden", () -> writer.cancelQuery("unsafe"));
+                illegal(() -> writer.cancelQuery("../unsafe"));
                 require(reader.ask("ASK { <urn:default> <urn:p> \"default\" }"));
                 var page = reader.listGraphs();
                 require(page.graphs().contains("urn:orders"));

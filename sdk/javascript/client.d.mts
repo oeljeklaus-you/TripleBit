@@ -297,6 +297,26 @@ export interface AuthenticatedReaderOptions extends LocalConnection, VerifiedLoc
   token: string;
 }
 
+export interface PersonalizedRankOptions {
+  predicates: readonly string[];
+  graph?: string | null;
+  version?: string;
+  queryId?: string;
+  maxHops?: number;
+  maxNodes?: number;
+  maxEdges?: number;
+  iterations?: number;
+  topK?: number;
+}
+export type PersonalizedRankNode = Readonly<{iri:string;hop:number;score:number}>;
+export type PersonalizedRankResult = Readonly<{
+  status: 'complete' | 'unknown_seed' | 'node_limit' | 'edge_limit' | 'term_limit' | 'label_limit' | 'workspace_limit';
+  seed:string;graph:string|null;predicates:readonly string[];version:string;
+  maxHops:number;maxNodes:number;maxEdges:number;topK:number;requestedIterations:number;damping:0.85;
+  examinedEdges:number;transitionEdges:number;discoveredNodes:number;expandedNodes:number;
+  iterations:number;totalMass:number;ranks:readonly PersonalizedRankNode[];
+}>;
+
 export class TripleBitAuthenticatedReader {
   #private;
   constructor(options: AuthenticatedReaderOptions);
@@ -310,6 +330,8 @@ export class TripleBitAuthenticatedReader {
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
   neighborhood(node: string, options?: NeighborhoodOptions): Promise<NeighborhoodResult>;
   shortestPath(source: string, target: string, options?: ShortestPathOptions): Promise<ShortestPathResult>;
+  /** Opt-in authenticated loopback HTTP, one graph and selected predicates only. */
+  personalizedRank(seed: string, options: PersonalizedRankOptions): Promise<PersonalizedRankResult>;
 }
 
 export interface ActiveQuery {
