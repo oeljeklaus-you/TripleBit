@@ -1729,6 +1729,8 @@ broad read or operator credential and managed disk reads. It is disabled
 by default, shares the existing local read admission/deadline/cancellation,
 and rejects graph-scoped and write-only credentials. See
 [the local ranking model, HTTP limits and Python SDK example](personalized-rank.md#optional-authenticated-httppython-preview).
+The Java SDK also exposes typed immutable rank reads on the same authenticated
+numeric-loopback HTTP origin; see [Java personalized rank](../sdk/java/README.md#read-bounded-personalized-pagerank).
 
 ### Local graph workbench
 

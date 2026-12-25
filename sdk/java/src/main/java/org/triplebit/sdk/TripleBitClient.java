@@ -1089,6 +1089,20 @@ public final class TripleBitClient {
         return decode(body, value -> Results.shortestPath(value, start, end, options));
     }
 
+    /**
+     * Read bounded personalized PageRank scores from one graph. Requires the
+     * opt-in authenticated numeric-loopback HTTP service; no partial ranks,
+     * automatic retry, remote transport or TLS qualification.
+     */
+    public PersonalizedRankResult personalizedRank(String seed, PersonalizedRankOptions options)
+            throws IOException, InterruptedException {
+        if (token == null || tlsContext != null || !validLocalOrigin())
+            throw new IllegalArgumentException("Personalized rank requires authenticated local HTTP");
+        if (options == null) throw new IllegalArgumentException("Expected personalized rank options");
+        return GraphCreationTransport.rank(base.getPort(), timeout, token,
+                PersonalizedRankOptions.iri(seed), options);
+    }
+
     /** Read ranked evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
     public EvidenceResult retrieve(EvidenceQuery query) throws IOException, InterruptedException {
         Objects.requireNonNull(query, "query");

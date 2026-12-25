@@ -319,6 +319,41 @@ from an IRI; the client does not retry on a different version or switch
 to the one-hop endpoint. Set `allGraphs=true` for explicit cross-graph
 discovery.
 
+## Read bounded personalized PageRank
+
+Run the opt-in authenticated local rank service with managed disk reads
+(see [rank model and HTTP limits](../../docs/personalized-rank.md#optional-authenticated-httppython-preview)).
+Use a broad read or operator token and an explicit numeric loopback HTTP
+origin. TLS, anonymous, write-only and graph-bound readers do not gain this
+feature.
+
+```java
+var db = TripleBitClient.withToken(URI.create("http://127.0.0.1:7878"), readToken);
+var options = new PersonalizedRankOptions(
+    List.of("urn:related"), null, 3, 512, 1000, 20, 20, null, "rank_1");
+PersonalizedRankResult rank = db.personalizedRank("urn:seed", options);
+if (rank.status().equals("complete")) {
+    for (var node : rank.ranks()) {
+        System.out.println(node.iri() + " " + node.score());
+    }
+}
+```
+
+Choose 1–8 distinct absolute predicate IRIs, an optional single named graph
+(null selects default), 1–8 hops, 1–1024 nodes, 1–1000 examined edges,
+1–32 iterations, and 1–32 returned ranks. The request's optional exact
+catalog version pins the selected dataset; use a fresh query ID for a new
+read. Counters, echoed scope and bounds, ranking order and mass, version,
+and the 1 MiB response are checked before returning immutable records.
+Noncomplete limit and unknown-seed results have no scores or partial mass.
+Returned lexical RDF IRI tokens are data, not URLs to fetch. The query
+uses one direct, deadline-bound HTTP GET, never redirects or retries
+automatically, and typed errors retain documented status/code but no
+untrusted response message. A stale version or duplicate/cancelled query
+must be handled explicitly. Existing operator query cancellation can
+cancel a caller-supplied active query ID; no TLS qualification is claimed
+for this endpoint.
+
 ## Integration test
 
 Run `python3 tests/java_sdk.py build/triplebit` with the CLI built, JDK 17+ and

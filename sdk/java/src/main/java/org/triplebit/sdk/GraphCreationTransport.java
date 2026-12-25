@@ -85,7 +85,7 @@ final class GraphCreationTransport {
     private enum Mode {
         CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql"),
         RECORDED_APPEND("/v1/recorded-append-graph"), RECORDED_UPDATE("/v1/sparql"),
-        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries");
+        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries"), RANK("/v1/personalized-rank");
         final String path;
         Mode(String path) { this.path = path; }
         boolean recordedUpdate() { return this == RECORDED_UPDATE || this == FENCED_UPDATE; }
@@ -99,6 +99,7 @@ final class GraphCreationTransport {
                         new ServiceException(status, cause, "Guarded recorded write outcome unknown"));
                 case STAGED -> new ServiceException(status, cause, "Unverified staged transport");
                 case CANCEL -> new ServiceException(status, cause, "Unverified query cancellation transport");
+                case RANK -> new ServiceException(status, cause, "Invalid or unavailable personalized rank response");
                 case RECORDED_UPDATE, FENCED_UPDATE -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Recorded write outcome unknown"));
             };
@@ -316,6 +317,46 @@ final class GraphCreationTransport {
         }
     }
 
+    private static final Set<String> RANK_REFUSALS = Set.of(
+            "400:rank_parameters", "400:query_id", "401:unauthenticated",
+            "403:forbidden", "403:host", "403:origin", "404:not_found", "404:graph_not_found",
+            "409:stale_dataset", "409:query_cancelled", "409:duplicate_query", "413:result_too_large",
+            "422:memory_budget", "500:engine_error", "503:busy", "503:audit_unavailable", "504:timeout");
+    private static final Set<Integer> RANK_STATUSES = Set.of(200, 400, 401, 403, 404, 409, 413, 422, 500, 503, 504);
+
+    /** One direct HTTP GET; no JVM retry policy, redirects, proxies or TLS widening. */
+    static PersonalizedRankResult rank(int port, Duration timeout, String bearer, String seed,
+                                       PersonalizedRankOptions options) throws IOException, InterruptedException {
+        // Construct and bound the encoded query before opening a socket.
+        String query = options.query(seed);
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException("Rank timeout out of range"); }
+        if (nanos <= 0) throw new IllegalArgumentException("Expected a positive rank timeout");
+        Exchange exchange = null;
+        try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
+            channel.configureBlocking(false);
+            exchange = new Exchange(channel, selector, nanos, Mode.RANK, null);
+            var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
+            if (!channel.connect(address)) {
+                while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
+            }
+            String headers = "GET " + Mode.RANK.path + "?" + query + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nAccept: application/json\r\nCache-Control: no-cache\r\nConnection: close\r\nAuthorization: Bearer "
+                    + bearer + "\r\n" + (options.queryId() == null ? "" :
+                    "X-TripleBit-Query-ID: " + options.queryId() + "\r\n") + "\r\n";
+            exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
+            return PersonalizedRankJson.decode(exchange.rankResponse(), seed, options);
+        } catch (ServiceException invalid) {
+            throw invalid;
+        } catch (IOException failure) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Rank interrupted");
+            throw new ServiceException(exchange == null ? 0 : exchange.status,
+                    exchange != null && exchange.expired() ? "timeout" : "transport_error",
+                    "Personalized rank transport failed");
+        }
+    }
+
     private static final Set<String> CANCEL_REFUSALS = Set.of(
             "401:unauthenticated", "403:forbidden", "403:host", "403:origin",
             "404:not_found", "404:unknown_query", "503:busy", "503:audit_unavailable");
@@ -480,6 +521,56 @@ final class GraphCreationTransport {
         private String only(Map<String, List<String>> headers, String name) {
             var entries = headers.get(name);
             return entries != null && entries.size() == 1 ? entries.get(0) : null;
+        }
+
+        com.fasterxml.jackson.databind.JsonNode rankResponse() throws IOException, InterruptedException {
+            var statusLine = STATUS.matcher(line());
+            if (!statusLine.matches()) throw unknown("response_format");
+            status = Integer.parseInt(statusLine.group(1));
+            Map<String, List<String>> headers = new HashMap<>();
+            while (true) {
+                String line = line();
+                if (line.isEmpty()) break;
+                int colon = line.indexOf(':');
+                if (colon <= 0 || !FIELD.matcher(line.substring(0, colon)).matches()) throw unknown("response_format");
+                String name = line.substring(0, colon).toLowerCase(Locale.ROOT);
+                String value = line.substring(colon + 1).replaceAll("^[ \\t]+|[ \\t]+$", "");
+                headers.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+            }
+            if (!"1".equals(only(headers, "x-triplebit-api-version"))) throw unknown("version_mismatch");
+            if (!RANK_STATUSES.contains(status)) throw unknown("http_status");
+            if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding")
+                    || headers.containsKey("location") || !"application/json".equals(only(headers, "content-type")))
+                throw unknown("response_format");
+            String length = only(headers, "content-length");
+            if (length == null || !length.matches("[1-9][0-9]{0,9}")) throw unknown("response_format");
+            long declared = Long.parseLong(length);
+            if (declared > (status == 200 ? MAX_DOCUMENT : MAX_ERROR)) throw unknown("response_too_large");
+            boolean noStore = "no-store".equals(only(headers, "cache-control"));
+            boolean possibleBusy = status == 503 && !headers.containsKey("cache-control")
+                    && "1".equals(only(headers, "retry-after"));
+            if (!noStore && !possibleBusy) throw unknown("response_format");
+            byte[] bytes = new byte[(int) declared];
+            for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) nextByte();
+            if (hasBufferedPlaintext()) throw unknown("response_format");
+            com.fasterxml.jackson.databind.JsonNode json;
+            try {
+                json = JSON.readTree(utf8(bytes)); // strict UTF-8, duplicate and trailing JSON rejected
+            } catch (IOException | RuntimeException invalid) {
+                throw unknown("response_format");
+            }
+            if (json == null || !json.isObject()) throw unknown("response_format");
+            if (status == 200) return json;
+            if (json.size() != 2 || !json.path("code").isTextual() || !json.path("message").isTextual())
+                throw unknown("response_format");
+            String code = json.get("code").textValue();
+            if (!noStore && !(possibleBusy && "busy".equals(code) &&
+                    "service queue is full".equals(json.get("message").textValue())))
+                throw unknown("response_format");
+            // Never expose an untrusted peer message or unknown code to the caller.
+            if (RANK_REFUSALS.contains(status + ":" + code))
+                throw new ServiceException(status, code, "Personalized rank failed: " + code);
+            throw unknown("http_status");
         }
 
         ControlReply fixedControlResponse(Set<Integer> successStatuses) throws IOException, InterruptedException {
