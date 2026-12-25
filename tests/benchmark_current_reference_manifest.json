@@ -1,0 +1,111 @@
+{
+  "source": "0b95865c0cde05df898c6035ef038b4acf13bc33",
+  "native_sha256": "bd8935ef2ef6497bb25b76026a5511f37d0a906a37300c839dfa7b723a10ab75",
+  "oxigraph_version": "0.5.4",
+  "oxigraph_sha256": "439261bc61c033e3c7621ce7d6071ac4679541eb8024fff0ae310cd72fb46fa2",
+  "jena_version": "5.4.0",
+  "jena_archive_sha256": "290a0128f01eb4a237c925afb119f9cabb5fe53e657568aa286ad10caf0eff84",
+  "jena_role": "untimed independent exact oracle",
+  "cpus": [
+    4,
+    5,
+    6,
+    7
+  ],
+  "samples_per_cell": 100,
+  "warmups_per_cell": 2,
+  "startup_orders": [
+    [
+      "triplebit",
+      "oxigraph"
+    ],
+    [
+      "oxigraph",
+      "triplebit"
+    ]
+  ],
+  "engine_rss_sample_guard_bytes": 805306368,
+  "pair_rss_sample_guard_bytes": 1073741824,
+  "disk_guard_bytes": 1342177280,
+  "min_free_bytes": 2147483648,
+  "fixture_guard_seconds": 360,
+  "fixtures": {
+    "million": {
+      "source_sha256": "567656dd02ec2379b465b3595049e004a86e46269a9a06ae0031284d6641eef0",
+      "triples": 999999,
+      "timed_calls": 2800,
+      "warm_calls": 56,
+      "cases": {
+        "point": {
+          "query": "SELECT ?value WHERE { <urn:reference:item:42> <urn:reference:value> ?value }",
+          "query_sha256": "c8b80915b3047b52bd6db7f1d10420a87330550978c793ac843d799425a2673f"
+        },
+        "properties": {
+          "query": "SELECT ?name ?value ?peer ?tag WHERE {\n      <urn:reference:item:42> <urn:reference:name> ?name ;\n        <urn:reference:value> ?value ; <urn:reference:peer> ?peer .\n      OPTIONAL { <urn:reference:item:42> <urn:reference:tag> ?tag }\n    }",
+          "query_sha256": "1f4ec56e8c4aa6fff109a7a3113f417ff8038d4e1fc56c97023b4a9b835d72d8"
+        },
+        "three_hop": {
+          "query": "SELECT ?target ?value WHERE {\n      <urn:reference:item:42> <urn:reference:peer> ?a .\n      ?a <urn:reference:peer> ?b .\n      ?b <urn:reference:peer> ?target .\n      ?target <urn:reference:value> ?value\n    }",
+          "query_sha256": "6de1dcef3e69d801951ba30481e8b790b98aba6a57ad547157af8cc9b9940e77"
+        },
+        "numeric_42": {
+          "query": "SELECT ?other ?value WHERE {\n      <urn:reference:item:42> <urn:reference:category> ?cat ;\n        <urn:reference:value> ?middle .\n      ?other <urn:reference:category> ?cat ; <urn:reference:value> ?value .\n      FILTER (?other != <urn:reference:item:42> && ?value > (?middle - 100)\n          && ?value < (?middle + 100))\n    }",
+          "query_sha256": "2c1dce8045fcea102d7064d8363c5f17e36fce6ea19a8fc092ec53b30e273ffb"
+        },
+        "numeric_996": {
+          "query": "SELECT ?other ?value WHERE {\n      <urn:reference:item:996> <urn:reference:category> ?cat ;\n        <urn:reference:value> ?middle .\n      ?other <urn:reference:category> ?cat ; <urn:reference:value> ?value .\n      FILTER (?other != <urn:reference:item:996> && ?value > (?middle - 100)\n          && ?value < (?middle + 100))\n    }",
+          "query_sha256": "0c3fabf8f9e4ba0267542c2d1ab0520486e8861d557a14352959d18c5bbf635a"
+        },
+        "category_pair": {
+          "query": "SELECT ?s ?v WHERE {\n      ?s <urn:reference:category> <urn:reference:group:42> . ?s <urn:reference:value> ?v\n    }",
+          "query_sha256": "bffceaf5097e0a707e4ec000e1398d35402c91b25ddabc8397534c1daa8fbc10"
+        },
+        "group_count": {
+          "query": "SELECT ?category (COUNT(?item) AS ?n) WHERE {\n      ?item <urn:reference:category> ?category\n    } GROUP BY ?category",
+          "query_sha256": "0e9719559e81be142e3b54d80891e3d490ab27bed1ce9853e1ae8f309d215838"
+        }
+      }
+    },
+    "business": {
+      "source_sha256": "b95b95e8b5687328b52a29921d57f2e121bd9fb2292917df2fc8188688c72f3d",
+      "triples": 158625,
+      "timed_calls": 3200,
+      "warm_calls": 64,
+      "cases": {
+        "point": {
+          "query": "SELECT ?qty { <urn:tb:workload:line:00000049> <urn:tb:workload:quantity> ?qty }",
+          "query_sha256": "23137e1489cd5a9318e1b53c709aefe971a48e2e1100ba0fea11bd8d6baac66c"
+        },
+        "trace": {
+          "query": "SELECT ?line ?sku ?supplier ?region ?label WHERE { ?line <urn:tb:workload:ofOrder> <urn:tb:workload:order:00000013> ; <urn:tb:workload:sku> ?sku . GRAPH <urn:tb:workload:catalog> { ?sku <urn:tb:workload:supplier> ?supplier ; <urn:tb:workload:label> ?label . ?supplier <urn:tb:workload:region> ?region } }",
+          "query_sha256": "7fdf8e129103f31b7e8605794c744f7ffaf867eb6a1e04c019e061ff65cb0019"
+        },
+        "optional": {
+          "query": "SELECT ?line ?sku ?qty ?shipment ?sent WHERE { ?line <urn:tb:workload:ofOrder> <urn:tb:workload:order:00000013> ; <urn:tb:workload:sku> ?sku ; <urn:tb:workload:quantity> ?qty . OPTIONAL { GRAPH <urn:tb:workload:shipping> { ?shipment <urn:tb:workload:forLine> ?line ; <urn:tb:workload:shippedQuantity> ?sent } } }",
+          "query_sha256": "9567c7b4fb05f986ff38aed0160d9408886df32a6bdc8b9f28482a9b4ca1d3cf"
+        },
+        "optional_missing": {
+          "query": "SELECT ?line ?sku ?qty ?shipment ?sent WHERE { ?line <urn:tb:workload:ofOrder> <urn:tb:workload:order:00004097> ; <urn:tb:workload:sku> ?sku ; <urn:tb:workload:quantity> ?qty . OPTIONAL { GRAPH <urn:tb:workload:shipping> { ?shipment <urn:tb:workload:forLine> ?line ; <urn:tb:workload:shippedQuantity> ?sent } } }",
+          "query_sha256": "45049f369f93d8587965638166f4b385b277c26c6bd4e8d31260c6b1bc86ee98"
+        },
+        "range_hot": {
+          "query": "SELECT ?line ?qty ?due WHERE { ?line <urn:tb:workload:assignedSupplier> <urn:tb:workload:supplier:00000001> ; <urn:tb:workload:quantity> ?qty ; <urn:tb:workload:dueDay> ?due . FILTER (?qty >= 20 && ?qty < 100 && ?due >= 271 && ?due < 331) } ORDER BY ?due ?line LIMIT 40",
+          "query_sha256": "1586563ede3f0aaacfb660d2b3b1f56cda6947d940073b89858938650a69393f"
+        },
+        "group_hot": {
+          "query": "SELECT ?dest (COUNT(?line) AS ?n) (SUM(?qty) AS ?total) WHERE { ?line <urn:tb:workload:assignedSupplier> <urn:tb:workload:supplier:00000001> ; <urn:tb:workload:destination> ?dest ; <urn:tb:workload:quantity> ?qty . FILTER (?qty >= 25 && ?qty < 75) } GROUP BY ?dest ORDER BY DESC(?total) ?dest",
+          "query_sha256": "98092ebfb54aa28b66820e9b928ce87e5e65e729df65934cbf7f36b64f0bba60"
+        },
+        "bind_exists": {
+          "query": "SELECT ?line ?has WHERE { ?line <urn:tb:workload:ofOrder> <urn:tb:workload:order:00000013> . BIND(EXISTS { GRAPH <urn:tb:workload:shipping> { ?shipment <urn:tb:workload:forLine> ?line } } AS ?has) }",
+          "query_sha256": "138c965ee8e798005efb40b6c741556fb2fe7f6ab2e5aadea8343cd407857230"
+        },
+        "select_exists": {
+          "query": "SELECT ?line (EXISTS { GRAPH <urn:tb:workload:shipping> { ?shipment <urn:tb:workload:forLine> ?line } } AS ?has) WHERE { ?line <urn:tb:workload:ofOrder> <urn:tb:workload:order:00000013> . }",
+          "query_sha256": "742454f71cdb560a7768620743236e559c14ebfb0e7158894a17e45a68206941"
+        }
+      },
+      "sorted_rdf_sha256": "f1d29bec0564d0bbbbfb511511f6304f3730bed2864da04bdc5bc187edca9855"
+    }
+  }
+}
