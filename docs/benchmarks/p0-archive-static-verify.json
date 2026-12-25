@@ -1,0 +1,747 @@
+{
+  "wide-250000": {
+    "triples": 250003,
+    "archive_id": "6232059750022192243-7501484498331853963",
+    "corruption_refusals": 0,
+    "samples": {
+      "whole": {
+        "baseline": [
+          {
+            "seconds": 1.9433728799995151,
+            "wait4_rss_kib": 196716,
+            "sampled_executable_hwm_kib": 196832,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 250002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 1.5512057699997968,
+            "wait4_rss_kib": 196752,
+            "sampled_executable_hwm_kib": 196880,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 250002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 1.3525168340001983,
+            "wait4_rss_kib": 14848,
+            "sampled_executable_hwm_kib": 13672,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 250002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 0.9677246079991164,
+            "wait4_rss_kib": 14848,
+            "sampled_executable_hwm_kib": 13668,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 250002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate_128mib": {
+          "seconds": 0.9539582369998243,
+          "wait4_rss_kib": 14848,
+          "sampled_executable_hwm_kib": 13868,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "archive_id": "6232059750022192243-7501484498331853963",
+            "graphs": 2,
+            "receipt_usage_after_restore": {
+              "used": 0,
+              "limit": 1024,
+              "remaining": 1024
+            },
+            "graph_counts": [
+              {
+                "graph": null,
+                "triples": 250002
+              },
+              {
+                "graph": "urn:other",
+                "triples": 1
+              }
+            ]
+          },
+          "stderr": ""
+        },
+        "baseline_128mib": {
+          "seconds": 1.351124050999715,
+          "wait4_rss_kib": 117664,
+          "sampled_executable_hwm_kib": 117712,
+          "code": 1,
+          "receipt": null,
+          "stderr": "triplebit: backup verification allocation failed under address-space limit"
+        }
+      },
+      "scoped": {
+        "baseline": [
+          {
+            "seconds": 1.705200317001072,
+            "wait4_rss_kib": 196732,
+            "sampled_executable_hwm_kib": 196772,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graph": null,
+              "triples": 250002
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 1.5143244430000777,
+            "wait4_rss_kib": 196872,
+            "sampled_executable_hwm_kib": 196912,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graph": null,
+              "triples": 250002
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 0.911220862000846,
+            "wait4_rss_kib": 14848,
+            "sampled_executable_hwm_kib": 13820,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graph": null,
+              "triples": 250002
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 1.1082681809984933,
+            "wait4_rss_kib": 14848,
+            "sampled_executable_hwm_kib": 13796,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "6232059750022192243-7501484498331853963",
+              "graph": null,
+              "triples": 250002
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate_128mib": {
+          "seconds": 0.8969166049992054,
+          "wait4_rss_kib": 14848,
+          "sampled_executable_hwm_kib": 13836,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "archive_id": "6232059750022192243-7501484498331853963",
+            "graph": null,
+            "triples": 250002
+          },
+          "stderr": ""
+        },
+        "baseline_128mib": {
+          "seconds": 1.4026541790008196,
+          "wait4_rss_kib": 117596,
+          "sampled_executable_hwm_kib": 117636,
+          "code": 1,
+          "receipt": null,
+          "stderr": "triplebit: backup verification allocation failed under address-space limit"
+        }
+      }
+    }
+  },
+  "dense-1000000": {
+    "triples": 1000003,
+    "archive_id": "13165369987242712786-4862696487941043836",
+    "corruption_refusals": 0,
+    "samples": {
+      "whole": {
+        "baseline": [
+          {
+            "seconds": 0.1690186989999347,
+            "wait4_rss_kib": 33232,
+            "sampled_executable_hwm_kib": 33440,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4014193519997207,
+            "wait4_rss_kib": 33492,
+            "sampled_executable_hwm_kib": 33608,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 0.08850797400009469,
+            "wait4_rss_kib": 15144,
+            "sampled_executable_hwm_kib": 6052,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 0.08403887600070448,
+            "wait4_rss_kib": 15144,
+            "sampled_executable_hwm_kib": 5876,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate_128mib": {
+          "seconds": 0.07684105499902216,
+          "wait4_rss_kib": 15144,
+          "sampled_executable_hwm_kib": 5988,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "archive_id": "13165369987242712786-4862696487941043836",
+            "graphs": 2,
+            "receipt_usage_after_restore": {
+              "used": 0,
+              "limit": 1024,
+              "remaining": 1024
+            },
+            "graph_counts": [
+              {
+                "graph": null,
+                "triples": 1000002
+              },
+              {
+                "graph": "urn:other",
+                "triples": 1
+              }
+            ]
+          },
+          "stderr": ""
+        },
+        "baseline_128mib": {
+          "seconds": 0.1461337939999794,
+          "wait4_rss_kib": 33404,
+          "sampled_executable_hwm_kib": 33524,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "archive_id": "13165369987242712786-4862696487941043836",
+            "graphs": 2,
+            "receipt_usage_after_restore": {
+              "used": 0,
+              "limit": 1024,
+              "remaining": 1024
+            },
+            "graph_counts": [
+              {
+                "graph": null,
+                "triples": 1000002
+              },
+              {
+                "graph": "urn:other",
+                "triples": 1
+              }
+            ]
+          },
+          "stderr": ""
+        }
+      },
+      "scoped": {
+        "baseline": [
+          {
+            "seconds": 0.2307322420001583,
+            "wait4_rss_kib": 33192,
+            "sampled_executable_hwm_kib": 33380,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 0.1801801309993607,
+            "wait4_rss_kib": 33176,
+            "sampled_executable_hwm_kib": 33296,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 0.09279617799984408,
+            "wait4_rss_kib": 15144,
+            "sampled_executable_hwm_kib": 5908,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 0.08829814399905445,
+            "wait4_rss_kib": 15144,
+            "sampled_executable_hwm_kib": 6016,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "13165369987242712786-4862696487941043836",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate_128mib": {
+          "seconds": 0.08799283200096397,
+          "wait4_rss_kib": 15144,
+          "sampled_executable_hwm_kib": 5940,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "archive_id": "13165369987242712786-4862696487941043836",
+            "graph": null,
+            "triples": 1000002
+          },
+          "stderr": ""
+        },
+        "baseline_128mib": {
+          "seconds": 0.1925088190000679,
+          "wait4_rss_kib": 33592,
+          "sampled_executable_hwm_kib": 33708,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "archive_id": "13165369987242712786-4862696487941043836",
+            "graph": null,
+            "triples": 1000002
+          },
+          "stderr": ""
+        }
+      }
+    }
+  },
+  "wide-1000000": {
+    "triples": 1000003,
+    "archive_id": "9390182687516964720-85497521282292028",
+    "corruption_refusals": 0,
+    "samples": {
+      "whole": {
+        "baseline": [
+          {
+            "seconds": 13.735039985000185,
+            "wait4_rss_kib": 773596,
+            "sampled_executable_hwm_kib": 773692,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 11.078171445000407,
+            "wait4_rss_kib": 773068,
+            "sampled_executable_hwm_kib": 773628,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 6.372560812000302,
+            "wait4_rss_kib": 15160,
+            "sampled_executable_hwm_kib": 13708,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 6.4622066440006165,
+            "wait4_rss_kib": 15160,
+            "sampled_executable_hwm_kib": 13764,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graphs": 2,
+              "receipt_usage_after_restore": {
+                "used": 0,
+                "limit": 1024,
+                "remaining": 1024
+              },
+              "graph_counts": [
+                {
+                  "graph": null,
+                  "triples": 1000002
+                },
+                {
+                  "graph": "urn:other",
+                  "triples": 1
+                }
+              ]
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate_128mib": {
+          "seconds": 5.992216931999792,
+          "wait4_rss_kib": 15160,
+          "sampled_executable_hwm_kib": 13796,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "archive_id": "9390182687516964720-85497521282292028",
+            "graphs": 2,
+            "receipt_usage_after_restore": {
+              "used": 0,
+              "limit": 1024,
+              "remaining": 1024
+            },
+            "graph_counts": [
+              {
+                "graph": null,
+                "triples": 1000002
+              },
+              {
+                "graph": "urn:other",
+                "triples": 1
+              }
+            ]
+          },
+          "stderr": ""
+        },
+        "baseline_128mib": {
+          "seconds": 1.3042832099999941,
+          "wait4_rss_kib": 109528,
+          "sampled_executable_hwm_kib": 109540,
+          "code": 1,
+          "receipt": null,
+          "stderr": "triplebit: backup verification allocation failed under address-space limit"
+        }
+      },
+      "scoped": {
+        "baseline": [
+          {
+            "seconds": 10.350246829999378,
+            "wait4_rss_kib": 773224,
+            "sampled_executable_hwm_kib": 773576,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 12.210845026000243,
+            "wait4_rss_kib": 773312,
+            "sampled_executable_hwm_kib": 773616,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 5.12316635299976,
+            "wait4_rss_kib": 15160,
+            "sampled_executable_hwm_kib": 13828,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          },
+          {
+            "seconds": 7.39811349699994,
+            "wait4_rss_kib": 15160,
+            "sampled_executable_hwm_kib": 13768,
+            "code": 0,
+            "receipt": {
+              "status": "verified",
+              "scope": "single_graph",
+              "archive_id": "9390182687516964720-85497521282292028",
+              "graph": null,
+              "triples": 1000002
+            },
+            "stderr": ""
+          }
+        ],
+        "candidate_128mib": {
+          "seconds": 4.423823789999005,
+          "wait4_rss_kib": 15160,
+          "sampled_executable_hwm_kib": 13888,
+          "code": 0,
+          "receipt": {
+            "status": "verified",
+            "scope": "single_graph",
+            "archive_id": "9390182687516964720-85497521282292028",
+            "graph": null,
+            "triples": 1000002
+          },
+          "stderr": ""
+        },
+        "baseline_128mib": {
+          "seconds": 0.975906212001064,
+          "wait4_rss_kib": 109296,
+          "sampled_executable_hwm_kib": 109332,
+          "code": 1,
+          "receipt": null,
+          "stderr": "triplebit: backup verification allocation failed under address-space limit"
+        }
+      }
+    }
+  }
+}

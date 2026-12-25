@@ -82,10 +82,10 @@ export interface GraphHealthOptions {
   version?: string;
 }
 
-export interface VerificationOptions { version: string; graph?: string; queryId?: string; }
+export interface VerificationOptions { version: string; graph?: string; queryId?: string; withTripleCount?: boolean; }
 export type DatasetVerification =
   | Readonly<{scope: 'dataset'; version: string; graphs: bigint}>
-  | Readonly<{scope: 'single_graph'; version: string; graph: string | null}>;
+  | Readonly<{scope: 'single_graph'; version: string; graph: string | null; triples?: bigint}>;
 
 export interface ReceiptPreflightOptions { version: string; queryId?: string; }
 export type ReceiptPreflight = Readonly<{version:string; used:bigint; limit:bigint; remaining:bigint;

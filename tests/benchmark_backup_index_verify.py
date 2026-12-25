@@ -83,7 +83,7 @@ def term_payload_edges(binaries,root):
         try:
             for binary in binaries:
                 r=subprocess.run([binary,"dataset-backup-verify",archive,"--with-archive-id"],capture_output=True,timeout=60)
-                assert r.returncode==1 and not r.stdout and b"disk term checksum mismatch" in r.stderr,r.stderr
+                assert r.returncode==1 and not r.stdout and (b"disk term checksum mismatch" in r.stderr or b"disk term differs from sequential snapshot" in r.stderr),r.stderr
                 failures+=1
         finally:graph.write_bytes(original)
     assert all(verify(binary,archive)[0]==verified for binary in binaries)

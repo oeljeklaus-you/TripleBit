@@ -538,13 +538,18 @@ For an opt-in bounded Linux operator service, verify full integrity at the
 exact reviewed catalog version, as distinct from metadata readiness:
 
 ```java
-var receipt = operator.verifyDataset(reviewedVersion, "urn:orders", "verify-orders-1");
+var receipt = operator.verifyDataset(reviewedVersion, "urn:orders", "verify-orders-1", true);
+System.out.println(receipt.triples()); // exact BigInteger count
 var whole = operator.verifyDataset(reviewedVersion);
 ```
 
 A `null` graph selector means the whole dataset; `DEFAULT` selects just the
 default graph. The immutable receipt retains the version and scope, with
-an exact `BigInteger` count only for whole-dataset verification. Stale
+an exact `BigInteger` graph count for whole-dataset verification. The optional
+fourth argument `true` requests an exact post-WAL triple count from the same
+pinned integrity proof for a selected graph (including DEFAULT); zero is
+valid. Without that option, `triples()` is null and the wire response is
+unchanged. Stale
 versions, cancellation, resource refusal, deadlines and verification
 failure are service errors, not partial success. The optional identifier
 can be cancelled using `cancelQuery`.

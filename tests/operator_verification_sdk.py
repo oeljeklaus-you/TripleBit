@@ -54,8 +54,20 @@ def exercise(binary, run_fixture):
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     run(url, "cancel")
                 run(url, "healthy")
+            # The bounded live-WAL path now passes the previous 64 MiB
+            # workload. Keep a genuine typed refusal as a distinct test:
+            # one oversized lexical value falls back to the eager verifier.
             with serving(binary, db, False, dataset_verify_address_space_mib=64, **opts) as url:
-                run(url, "memory")
+                run(url, "healthy")
+            from live_wal_verify import replace_batches
+            original = wal.read_bytes()
+            large = replace_batches(original, [(1, '<urn:large> <urn:p> "' + "x"*(12*1024*1024) + '" .\n')])
+            try:
+                wal.write_bytes(large)
+                with serving(binary, db, False, dataset_verify_address_space_mib=32, **opts) as url:
+                    run(url, "memory")
+            finally:
+                wal.write_bytes(original)
             with serving(binary, db, False, dataset_verify_address_space_mib=256, timeout_ms=100, **opts) as url:
                 with (db / "READERS").open("rb") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

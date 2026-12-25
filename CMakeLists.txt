@@ -151,6 +151,26 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/recorded_storage_reserve.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(recorded_storage_reserve PROPERTIES TIMEOUT 60)
+        add_test(NAME static_verify
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/static_verify.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(static_verify PROPERTIES TIMEOUT 240)
+        add_test(NAME static_backup_verify
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/static_backup_verify.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(static_backup_verify PROPERTIES TIMEOUT 240)
+        add_test(NAME live_wal_verify
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_wal_verify.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(live_wal_verify PROPERTIES TIMEOUT 240)
+        add_test(NAME vacuum_verify
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vacuum_verify.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(vacuum_verify PROPERTIES TIMEOUT 240)
+        add_test(NAME runtime_multibgp_reference
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_multibgp_reference.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(runtime_multibgp_reference PROPERTIES TIMEOUT 120)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")

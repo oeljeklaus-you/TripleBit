@@ -333,6 +333,8 @@ public:
         remaining_ = size;
     }
 
+    std::uint64_t position() const { return position_; }
+
     void require(std::uint64_t size) const {
         if (size > remaining_) invalid("truncated payload");
     }
@@ -344,6 +346,7 @@ public:
             invalid("truncated payload");
         }
         remaining_ -= size;
+        position_ += size;
         if (checked) checksum_.update(destination, size);
     }
 
@@ -392,6 +395,7 @@ public:
 private:
     std::FILE* file_;
     std::uint64_t remaining_;
+    std::uint64_t position_ = 0;
     Checksum checksum_;
 };
 
@@ -721,8 +725,14 @@ std::uint64_t journal_head(const Journal& journal) {
     return sequence;
 }
 
+class OverlayBudgetExceeded : public std::runtime_error {
+public:
+    OverlayBudgetExceeded() : std::runtime_error(
+        "committed WAL exceeds disk query budget; increase the budget or checkpoint") {}
+};
+
 [[noreturn]] void overlay_budget() {
-    throw std::runtime_error("committed WAL exceeds disk query budget; increase the budget or checkpoint");
+    throw OverlayBudgetExceeded();
 }
 
 std::size_t catalogue_bytes(const std::filesystem::path& path) {
@@ -962,6 +972,7 @@ struct Snapshot {
                         std::stop_token stop = {});
     static Graph verified(const std::filesystem::path& path, bool standalone);
     static void verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop = {});
+    static std::optional<std::uint64_t> verify_static_index(const std::filesystem::path& path, std::stop_token stop);
     static void verify_base_checksum(const Graph& graph);
     static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
                                std::vector<JournalBatch>& batches) {
@@ -983,7 +994,9 @@ struct Snapshot {
                            bool paired_writer_cache = false);
     static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
                                    std::stop_token stop = {}, PinnedWal* pins = nullptr, bool buffered_wal = false,
-                                   bool paired_writer_cache = false);
+                                   bool paired_writer_cache = false, bool verify_set_effects = false);
+    static std::uint64_t verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
+        const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop);
     static void replay_managed_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
                                            std::stop_token stop, PinnedWal& pins) {
         // Managed disk dictionaries retain physical labels. Disable the
@@ -1717,6 +1730,269 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     verify_postings(Disk::Outgoing, graph.outgoing_);
     verify_postings(Disk::Incoming, graph.incoming_);
     check_read_stop(stop);
+}
+
+// Managed verification of immutable v5 bases with no WAL need not construct an
+// eager graph. The sequential payload is authoritative: compare every index
+// record with its decoded values, and prove SO/OS and posting coverage exactly.
+// Unsupported versions or exceptional lexical sizes use the old eager path;
+// a failed checksum/semantic proof is never converted to successful fallback.
+std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem::path& path,
+                                                          std::stop_token stop) {
+    using Disk = Graph::Disk;
+    check_read_stop(stop);
+    Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open static snapshot verification");
+    struct stat info{};
+    if (::fstat(fd.get(), &info) != 0) io_error("stat static snapshot verification");
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular file");
+    auto file = stream(fd, "rb");
+    Reader in(file.get(), static_cast<std::uint64_t>(info.st_size));
+    std::array<char, magic.size() + 1> header{};
+    // The managed writer uses v5; retain the original compatibility path.
+    if (static_cast<std::uint64_t>(info.st_size) < header.size()) return {};
+    in.bytes(header.data(), header.size());
+    if (!std::string_view(header.data(), header.size()).starts_with(magic) || header.back() != 5) return {};
+    Descriptor copy(::dup(::fileno(file.get())), "duplicate verification snapshot");
+    Disk disk(copy.get(), static_cast<std::uint64_t>(info.st_size));
+    copy.release();
+    in.limit(disk.base_end - header.size());
+    std::array<unsigned char, identity_bytes> identity{};
+    in.bytes(identity.data(), identity.size());
+    decode_identity(identity.data());
+    const auto terms = in.number<Id>(), predicates = in.number<Id>();
+    if (predicates > terms || disk.count(Disk::Terms) != terms || disk.count(Disk::Buckets) != predicates)
+        invalid("inconsistent verification dictionary counts");
+
+    // Independent pages prevent a walk of one table from evicting another.
+    struct Page {
+        std::array<unsigned char, 4096> bytes{};
+        std::uint64_t first = 0, end = 0;
+    };
+    std::array<Page, Disk::TableCount> pages{};
+    const auto record = [&](Disk::Table table, std::uint64_t index) {
+        if (index >= disk.count(table)) invalid("disk index record out of range");
+        const auto stride = Disk::record_size(table);
+        auto& page = pages[table];
+        if (index < page.first || index >= page.end) {
+            page.first = index;
+            page.end = index + std::min<std::uint64_t>(page.bytes.size() / stride, disk.count(table) - index);
+            disk.read(disk.sections[table].offset + index * stride, page.bytes.data(), (page.end - index) * stride);
+        }
+        Disk::Record value{};
+        decode_record(page.bytes.data() + (index - page.first) * stride, Disk::widths[table], value.data());
+        return value;
+    };
+    const auto check_batch = [&](std::uint64_t row) {
+        if (row % 256 == 0 && stop.stop_possible())
+            observe_recovery_stage(RecoveryStage::SnapshotIndexVerifyBatch);
+        check_read_stop(stop);
+    };
+    constexpr std::size_t max_lexical = 1024 * 1024;
+    struct Prefix { std::uint64_t position, length; };
+    const auto prefix_count = in.number<Id>();
+    if (prefix_count > terms) invalid("prefix count exceeds dictionary size");
+    const auto payload_min = std::uint64_t{terms} * 3 + std::uint64_t{predicates} * 24 + 4;
+    in.require(payload_min + std::uint64_t{prefix_count} * 3);
+    std::optional<ScratchFile> prefixes;
+    if (prefix_count) prefixes.emplace();
+    for (std::uint64_t i = 0; i < prefix_count; ++i) {
+        check_read_stop(stop);
+        const auto length = in.varint();
+        if (length > max_lexical) return {};
+        const auto position = in.position();
+        auto prefix = in.text(length);
+        if (prefix.size() < 2 || prefix.front() != '<' || prefix.back() != '/')
+            invalid("invalid dictionary prefix");
+        prefixes->append(Prefix{position, length});
+    }
+    in.require(payload_min);
+    std::uint64_t cached_id = 0;
+    Prefix cached{};
+    std::string cached_prefix;
+    if (terms && stop.stop_possible()) observe_recovery_stage(RecoveryStage::EagerSnapshotDictionary);
+    for (std::uint64_t i = 0; i < terms; ++i) {
+        check_batch(i);
+        const auto prefix_id = in.varint(), suffix_length = in.varint();
+        if (prefix_id > prefix_count) invalid("dictionary prefix ID out of range");
+        if (prefix_id != cached_id) {
+            cached_id = prefix_id;
+            cached = {};
+            cached_prefix.clear();
+            if (prefix_id) {
+                prefixes->seek(static_cast<off_t>((prefix_id - 1) * sizeof(Prefix)));
+                cached = prefixes->next<Prefix>();
+                cached_prefix.resize(static_cast<std::size_t>(cached.length));
+                disk.read(cached.position, cached_prefix.data(), cached_prefix.size());
+            }
+        }
+        if (suffix_length > max_lexical - cached_prefix.size()) return {};
+        const auto position = in.position();
+        const auto term = in.text(suffix_length, cached_prefix);
+        if (canonical_term(term)) invalid("v5 dictionary term is not canonical");
+        Checksum crc;
+        crc.update(term.data(), term.size());
+        const Disk::Record expected{cached.position, cached.length, position, suffix_length, crc.value(), 0};
+        if (record(Disk::Terms, i) != expected) invalid("disk term differs from sequential snapshot");
+    }
+    prefixes.reset();
+    // There are exactly as many lexical IDs as dictionary entries. Strict
+    // sortedness proves uniqueness and complete coverage without a term map.
+    Graph::TermPages term_pages;
+    Disk::VerificationTermPayloadPages term_payloads;
+    std::pmr::string lexical, previous_term;
+    for (std::uint64_t i = 0; i < disk.count(Disk::Lexical); ++i) {
+        check_batch(i);
+        const auto id = record(Disk::Lexical, i)[0];
+        if (!id || id > terms) invalid("lexical index term is outside dictionary");
+        disk.read_term(static_cast<Id>(id), lexical, max_lexical, &term_pages, &term_payloads);
+        if (i && previous_term >= lexical) invalid("lexical index is not strictly sorted");
+        previous_term.swap(lexical);
+    }
+
+    constexpr std::size_t posting_workspace = 12 * 1024 * 1024;
+    constexpr std::size_t reverse_workspace = 16 * 1024 * 1024;
+    const RowCompare order = [](const SortRow& a, const SortRow& b) { return bulk_key(a) < bulk_key(b); };
+    Budget posting_memory(posting_workspace, nullptr);
+    SortBuffer postings(posting_memory, posting_workspace, true, std::nullopt, order, {}, {}, stop);
+    std::uint64_t chunk = 0, total = 0;
+    Id last_predicate = 0;
+    for (std::uint64_t b = 0; b < predicates; ++b) {
+        check_batch(b);
+        const auto predicate = in.number<Id>();
+        const auto count = in.number<std::uint64_t>();
+        if (predicate <= last_predicate || predicate > terms || count == 0 ||
+            count > std::uint64_t{terms} * terms || count > disk.triples - total)
+            invalid("invalid predicate order or bucket row count");
+        last_predicate = predicate;
+        const auto blocks = (count - 1) / Graph::block_rows + 1;
+        if (record(Disk::Buckets, b) != Disk::Record{predicate, count, chunk, chunk + blocks, 0, 0})
+            invalid("disk bucket differs from snapshot");
+
+        // Prefer a small swapped-pair vector, or a dense bitmap when the
+        // dictionary is compact. For wide large predicates use exact external
+        // sort with finite memory and an anonymous scratch file.
+        const auto dense_words = (std::uint64_t{terms} * terms + 63) / 64;
+        constexpr std::uint64_t small_limit = 65536;
+        const bool small = count <= small_limit;
+        const bool dense = !small && dense_words <= reverse_workspace / sizeof(std::uint64_t);
+        std::vector<Pair> swapped;
+        std::vector<std::uint64_t> bitmap;
+        if (small) swapped.reserve(static_cast<std::size_t>(count));
+        if (dense) bitmap.resize(static_cast<std::size_t>(dense_words));
+        Budget reverse_memory(reverse_workspace, nullptr);
+        std::optional<SortBuffer> sorter;
+        std::optional<ScratchFile> sorted;
+        if (!small && !dense) {
+            sorter.emplace(reverse_memory, reverse_workspace, true, std::nullopt, order, RowCompare{}, std::nullopt, stop);
+            sorted.emplace();
+        }
+        const auto bit = [&](Pair pair, bool remove) {
+            const auto index = std::uint64_t{pair.first - 1} * terms + pair.second - 1;
+            auto& word = bitmap[static_cast<std::size_t>(index / 64)];
+            const auto mask = std::uint64_t{1} << (index % 64);
+            if (((word & mask) != 0) != remove) invalid("SO and OS contain different triples");
+            if (remove) word &= ~mask;
+            else word |= mask;
+        };
+        std::size_t compared = 0;
+        const auto lane = [&](bool object_first) {
+            Pair previous{};
+            Id endpoint = 0;
+            std::uint64_t degree = 0;
+            const auto add_posting = [&] {
+                if (!degree) return;
+                auto row = bulk_key({static_cast<Id>(object_first), endpoint, predicate}, posting_memory, degree);
+                postings.add(row);
+            };
+            Graph::Block block;
+            block.object_first = object_first;
+            for (std::uint64_t first = 0; first < count;) {
+                check_read_stop(stop);
+                const auto rows = std::min<std::uint64_t>(Graph::block_rows, count - first);
+                const auto length = in.number<std::uint32_t>();
+                if (length < rows * 2 || length > rows * 10) invalid("invalid Triple Matrix block length");
+                const auto position = in.position();
+                block.bytes.resize(length);
+                block.size = static_cast<std::size_t>(rows);
+                in.bytes(block.bytes.data(), block.bytes.size());
+                Checksum crc;
+                crc.update(block.bytes.data(), block.bytes.size());
+                std::size_t offset = 0;
+                Id min = 0, max = 0;
+                for (std::size_t i = 0; i < block.size; ++i) {
+                    const auto pair = block.decode(offset);
+                    if (pair.first > terms || pair.second > terms || pair <= previous)
+                        invalid("bucket rows are not strictly sorted or ID out of range");
+                    if (!i) min = pair.first;
+                    max = pair.first;
+                    previous = pair;
+                    if (pair.first != endpoint) {
+                        add_posting();
+                        endpoint = pair.first;
+                        degree = 0;
+                    }
+                    ++degree;
+                    if (!object_first) {
+                        const Pair reverse{pair.second, pair.first};
+                        if (small) swapped.push_back(reverse);
+                        else if (dense) bit(reverse, false);
+                        else {
+                            auto row = bulk_key({0, reverse.first, reverse.second}, reverse_memory);
+                            sorter->add(row);
+                        }
+                    } else if (small) {
+                        if (compared >= swapped.size() || swapped[compared++] != pair)
+                            invalid("SO and OS contain different triples");
+                    } else if (dense) {
+                        bit(pair, true);
+                    } else {
+                        const auto expected = sorted->next<Triple>();
+                        if (expected[1] != pair.first || expected[2] != pair.second)
+                            invalid("SO and OS contain different triples");
+                    }
+                }
+                if (offset != block.bytes.size()) invalid("unexpected bytes in Triple Matrix block");
+                if (record(Disk::Chunks, chunk++) != Disk::Record{min, max, position, length, crc.value(), rows})
+                    invalid("disk chunk differs from snapshot");
+                first += rows;
+            }
+            add_posting();
+        };
+        lane(false);
+        check_read_stop(stop);
+        if (small) std::sort(swapped.begin(), swapped.end());
+        else if (!dense) {
+            sorter->finish([&](const SortRow& row) {
+                sorted->append(bulk_key(row));
+                return false;
+            });
+            sorted->rewind();
+        }
+        check_read_stop(stop);
+        lane(true);
+        // Equal length, strict uniqueness and successful exact membership
+        // for every OS row prove no unmatched SO entries remain.
+        if (small && compared != swapped.size()) invalid("SO and OS contain different triples");
+        total += count;
+    }
+    check_read_stop(stop);
+    in.finish(true);
+    if (chunk != disk.count(Disk::Chunks) || total != disk.triples)
+        invalid("unexpected disk buckets, chunks or triple count");
+    std::array<std::uint64_t, 2> checked{};
+    postings.finish([&](const SortRow& row) {
+        const auto key = bulk_key(row);
+        const auto table = key[0] ? Disk::Incoming : Disk::Outgoing;
+        const auto position = checked[key[0]]++;
+        check_batch(position);
+        if (record(table, position) != Disk::Record{key[1], key[2], row.ordinal, 0, 0, 0})
+            invalid("disk posting differs from snapshot");
+        return false;
+    });
+    if (checked[0] != disk.count(Disk::Outgoing) || checked[1] != disk.count(Disk::Incoming))
+        invalid("unexpected disk postings");
+    check_read_stop(stop);
+    return total;
 }
 
 std::uint64_t Snapshot::apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
@@ -2933,8 +3209,26 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
     return graph;
 }
 
+std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
+    const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop) {
+    check_read_stop(stop);
+    auto disk = open_disk_layout(path);
+    if (disk->triples != checked_base_count) invalid("verified base count changed during WAL replay");
+    Graph graph;
+    graph.triple_count_ = checked_base_count;
+    graph.disk_ = std::move(disk);
+    graph.memory_budget_ = budget;
+    // This proof applies the same set union/difference semantics as the
+    // eager verifier, including duplicate insertions and absent deletions.
+    // Ordinary disk readers and writers keep their original fast path.
+    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true);
+    check_read_stop(stop);
+    return graph.size();
+}
+
 void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
-                                  std::stop_token stop, PinnedWal* pins, bool buffered_wal, bool paired_writer_cache) {
+                                  std::stop_token stop, PinnedWal* pins, bool buffered_wal,
+                                  bool paired_writer_cache, bool verify_set_effects) {
     // A reused graph has already charged its verified prefix.
     if (skip > journal.segments.size()) invalid("invalid disk replay range");
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
@@ -2962,6 +3256,8 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
         resolved.emplace();
         probes.emplace();
     }
+    std::optional<Graph::Cursor> verifier;
+    if (verify_set_effects) verifier.emplace();
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t batch_bytes) {
         // Even a single published segment can contain a large ingest batch.
         // Enable the same replay-local scratch for such managed canonical
@@ -2997,7 +3293,13 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 };
                 auto id = lookup();
                 if (id == 0) {
-                    if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
+                    if (edit == Store::Edit::Delete) {
+                        if (!verifier) invalid("unknown WAL deletion term");
+                        // Eager read_triples ignores deletions containing an
+                        // unbound term. It does not intern the missing ID.
+                        remaining += lexical_workspace;
+                        return;
+                    }
                     charge(graph.wal_terms_.append_workspace());
                     id = add_disk_term(graph, term);
                 }
@@ -3008,7 +3310,24 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 }
                 triple[i] = id;
             }
-            apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
+            const bool inserted = edit == Store::Edit::Insert;
+            if (verifier) {
+                // A WAL record is not itself proof of an effective change.
+                // The first tag must be compared with the validated base;
+                // subsequent operations compare with the exact pending state.
+                bool present;
+                if (const auto pending = graph.disk_changes_.find(triple)) present = *pending;
+                else {
+                    verifier->reset(graph, triple);
+                    Triple found{};
+                    present = verifier->next(found);
+                }
+                if (present == inserted) {
+                    remaining += lexical_workspace;
+                    return;
+                }
+            }
+            apply_overlay(graph, triple, inserted, charge);
             remaining += lexical_workspace;
         };
         const auto budget = [&] {
@@ -3979,6 +4298,28 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
     }
     check_read_stop(stop);
     return graph;
+}
+
+// Verification callers needing only a count do not materialize the immutable
+// v5 base. Active WAL is replayed with exact set semantics and bounded overlay
+// workspace after the complete base proof. Compatibility stays eager for
+// unsupported snapshots, large terms or genuinely exhausted overlay budget.
+std::uint64_t verified_dataset_graph_count(const std::filesystem::path& root, const DatasetGraph& entry,
+                                          std::stop_token stop = {}) {
+    const auto base = dataset_base(root, entry);
+    if (const auto result = Snapshot::verify_static_index(base, stop)) {
+        if (entry.segments.empty()) return *result;
+        constexpr std::size_t replay_workspace = 32 * 1024 * 1024;
+        try {
+            auto journal = dataset_journal(root, entry, replay_workspace, stop);
+            return Snapshot::verify_live_wal_count(base, replay_workspace, journal, *result, stop);
+        } catch (const OverlayBudgetExceeded&) {
+            // Capacity is not corruption. Fall back only on this explicit
+            // resource condition, retaining the process address-space cap.
+            check_read_stop(stop);
+        }
+    }
+    return verified_dataset_graph(root, entry, stop).size();
 }
 
 }  // namespace
@@ -5146,7 +5487,7 @@ DatasetStore::WriteReceiptSegmentPreparation compare_receipt_archive(
     if (matched != live.receipt_count())
         throw std::runtime_error("incomplete receipt archive comparison");
     for (const auto& [name, graph] : archive.graphs)
-        (void)detail::verified_dataset_graph(archive_root, graph, stop);
+        (void)detail::verified_dataset_graph_count(archive_root, graph, stop);
     detail::check_read_stop(stop);
     DatasetStore::WriteReceiptSegmentPreparation report{
         {{live.id, live.receipt_count(), live.receipt_limit}, archive.id, archive.graphs.size(), matched}, {}};
@@ -5810,7 +6151,7 @@ DatasetStore::VerificationResult DatasetStore::verify_versioned(
     for (const auto& [name, entry] : head.graphs) {
         detail::check_read_stop(stop);
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
-        detail::verified_dataset_graph(root, entry, stop);
+        (void)detail::verified_dataset_graph_count(root, entry, stop);
     }
     detail::check_read_stop(stop);
     return {std::move(head.id), head.graphs.size()};
@@ -5823,6 +6164,12 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
 
 std::string DatasetStore::verify_graph(const std::filesystem::path& directory, std::string_view graph,
                                        std::optional<std::string_view> expected_version, std::stop_token stop) {
+    return verify_graph_with_count(directory, graph, expected_version, stop).version;
+}
+
+DatasetStore::GraphVerification DatasetStore::verify_graph_with_count(
+    const std::filesystem::path& directory, std::string_view graph,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
@@ -5835,9 +6182,9 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
     if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
     // Keep the reader pin until integrity checking and replay finish, so vacuum
     // cannot reclaim any component of this published generation mid-check.
-    detail::verified_dataset_graph(root, entry, stop);
+    const auto count = detail::verified_dataset_graph_count(root, entry, stop);
     detail::check_read_stop(stop);
-    return std::move(head.id);
+    return {std::move(head.id), count};
 }
 
 std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
@@ -5851,14 +6198,20 @@ std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backu
 
 std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
     std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
+    return verify_backup_graph_with_count(backup, graph, expected_archive_id, stop).archive_id;
+}
+
+DatasetStore::BackupGraphVerification DatasetStore::verify_backup_graph_with_count(
+    const std::filesystem::path& backup, std::string_view graph,
+    std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(backup);
     auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown graph in backup archive");
-    detail::verified_dataset_graph(root, found->second, stop);
+    const auto count = detail::verified_dataset_graph_count(root, found->second, stop);
     detail::check_read_stop(stop);
-    return std::move(head.id);
+    return {std::move(head.id), count};
 }
 
 Store DatasetStore::open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
@@ -5925,8 +6278,8 @@ DatasetStore::BackupArchiveReceiptUsage verify_backup_contents(const std::filesy
     detail::verify_all_receipts(root, head, stop);
     if (counts) counts->reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
-        const auto view = detail::verified_dataset_graph(root, entry, stop);
-        if (counts) counts->push_back({name, view.size(), 0});
+        const auto count = detail::verified_dataset_graph_count(root, entry, stop);
+        if (counts) counts->push_back({name, count, 0});
     }
     detail::check_read_stop(stop);
     // The ID alone does not verify component integrity.
@@ -6134,7 +6487,7 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
         detail::verify_all_receipts(root, head);
         notify(Phase::Verifying);
         for (const auto& [name, entry] : head.graphs) {
-            detail::verified_dataset_graph(root, entry);
+            (void)detail::verified_dataset_graph_count(root, entry);
             ++verified;
             notify(Phase::GraphVerified, 0, name);
         }

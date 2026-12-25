@@ -335,32 +335,38 @@ def subclass_membership_args(query):
     return ["<"+data+">","<"+schema+">","--expect-version",version],data,schema,version
 
 
-def verification_args(query):
+def verification_args(query, *, allow_triple_count=False):
     def invalid():
-        raise Problem(400, "verification_parameters", "expected an exact catalog version and optional graph")
+        raise Problem(400, "verification_parameters", "expected an exact catalog version and optional graph/count")
 
     try:
         if len(query) > 8192 or _BAD_PERCENT.search(query):
             invalid()
         pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True,
-                          errors="strict", max_num_fields=2)
+                          errors="strict", max_num_fields=3 if allow_triple_count else 2)
     except ValueError:
         invalid()
     options = dict(pairs)
-    if (len(options) != len(pairs) or options.keys() - {"graph", "version"}
+    allowed = {"graph", "version", "with_triple_count"} if allow_triple_count else {"graph", "version"}
+    if (len(options) != len(pairs) or options.keys() - allowed
             or "version" not in options or not all(options.values())):
         invalid()
     version, graph = options["version"], options.get("graph")
+    with_triple_count = "with_triple_count" in options
+    if with_triple_count and (graph is None or options["with_triple_count"] != "true"):
+        invalid()
     if not _VERSION.fullmatch(version) or (graph is not None and graph != "DEFAULT" and not valid_export_graph_iri(graph)):
         invalid()
     args = [] if graph is None else ["--graph", "DEFAULT" if graph == "DEFAULT" else "<" + graph + ">"]
     args.extend(("--expect-version", version))
-    return args, graph, version
+    if with_triple_count:
+        args.append("--with-triple-count")
+    return args, graph, version, with_triple_count
 
 
-def decode_verification_receipt(output, graph, version):
+def decode_verification_receipt(output, graph, version, with_triple_count=False):
     try:
-        return parse_verification_receipt(output, graph, version)
+        return parse_verification_receipt(output, graph, version, with_triple_count)
     except (ValueError, TypeError, KeyError, RecursionError):
         raise Problem(500, "engine_error", "invalid verification receipt") from None
 
@@ -2556,7 +2562,8 @@ class Handler(BaseHTTPRequestHandler):
                     or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
                 self.close_connection = True
                 raise Problem(400, "verification_parameters", "expected a bodyless verification GET")
-            args, graph, version = verification_args(parsed.query)
+            args, graph, version, with_triple_count = verification_args(
+                parsed.query, allow_triple_count=not (receipt_preflight or receipt_segment_status))
             if (receipt_preflight or receipt_segment_status) and graph is not None:
                 raise Problem(400, "verification_parameters", "receipt inspection requires an exact catalog version only")
             identifiers = self.headers.get_all("X-TripleBit-Query-ID") or []
@@ -2588,7 +2595,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError, TypeError, KeyError, RecursionError):
                     raise Problem(500, "engine_error", "invalid receipt segment status result") from None
             else:
-                result = decode_verification_receipt(output, graph, version)
+                result = decode_verification_receipt(output, graph, version, with_triple_count)
             body = json.dumps(result, separators=(",", ":")).encode("utf-8")
             status = 200
             self.reply(status, "application/json", len(body), no_store=True)

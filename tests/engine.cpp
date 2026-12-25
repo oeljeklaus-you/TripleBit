@@ -626,16 +626,32 @@ void streaming_runtime_profile() {
         if (omit_plan) {
             require(!full.plan.patterns.empty() && runtime.plan.patterns.empty() &&
                     runtime.plan.operators.empty() &&
-                    runtime.actual_strategy == QueryPlan::Strategy::SerialScan &&
-                    full.patterns.front().probe.rows == runtime.patterns.front().probe.rows,
-                    "runtime disk single scan omits only explanatory plan");
+                    runtime.actual_strategy == full.actual_strategy &&
+                    full.patterns.size() == runtime.patterns.size(),
+                    "runtime basic disk query omits only explanatory plan");
+            for (std::size_t i = 0; i < full.patterns.size(); ++i) {
+                const auto& a = full.patterns[i].probe;
+                const auto& b = runtime.patterns[i].probe;
+                require(a.opens == b.opens && a.rows == b.rows && a.chunks == b.chunks &&
+                        a.decoded_bytes == b.decoded_bytes && a.disk_reads == b.disk_reads &&
+                        a.disk_hits == b.disk_hits &&
+                        full.patterns[i].intermediate_rows == runtime.patterns[i].intermediate_rows,
+                        "runtime join executes the same actual cursor probes and intermediate rows");
+            }
         }
     };
     for (const auto* text : {"SELECT ?o { <urn:a> <urn:p> ?o }",
                             "SELECT ?s { ?s <urn:p> <urn:b> }",
                             "SELECT ?x { ?x <urn:p> ?x }",
                             "SELECT ?o { <urn:a> <urn:p> ?o } LIMIT 1 OFFSET 1",
-                            "ASK { <urn:a> <urn:p> <urn:b> }"}) {
+                            "ASK { <urn:a> <urn:p> <urn:b> }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }",
+                            "SELECT ?s { <urn:a> <urn:p> ?s . ?s <urn:p> ?s . ?s <urn:q> ?o }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:p> ?o . ?s <urn:q> ?t } LIMIT 1",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:p> ?o } OFFSET 1",
+                            "ASK { <urn:a> <urn:p> ?s . ?s <urn:q> <urn:c> }",
+                            "ASK { <urn:a> <urn:p> ?s . ?s <urn:missing> <urn:c> }",
+                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o } LIMIT 0"}) {
         const auto query = parse(text);
         check(disk, query, true);
         check(triplebit::Dataset(disk), query, true);
@@ -645,17 +661,28 @@ void streaming_runtime_profile() {
                             "SELECT ?o { <urn:a> <urn:p> ?o } LIMIT 0",
                             "SELECT DISTINCT ?o { ?s <urn:p> ?o } ORDER BY ?o",
                             "SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?o }",
-                            "SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }",
                             "CONSTRUCT { ?s <urn:new> ?o } WHERE { ?s <urn:p> ?o }"}) {
         check(disk, parse(text), false);
     }
+    // Use a real committed WAL and compare full vs streaming on both
+    // the retained old view and the new pinned view.
+    std::istringstream append("<urn:a> <urn:p> <urn:extra> .\n<urn:extra> <urn:q> <urn:tail> .\n");
+    require(Store::edit_snapshot(path, append, Store::Edit::Insert, 1024 * 1024) == 2,
+            "streaming join fixture commits two WAL triples");
+    const auto changed = Store::open_disk(path, 1024 * 1024);
+    const auto join = parse("SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }");
+    check(disk, join, true);
+    check(changed, join, true);
+    require(run(disk, join) == Rows{{"<urn:c>"}} &&
+            run(changed, join) == Rows{{"<urn:c>"}, {"<urn:tail>"}},
+            "runtime plan omission preserves pinned old/new WAL join results");
     auto dataset = triplebit::Dataset(disk);
     dataset.add_graph("<urn:graph>", disk);
     check(dataset, parse("SELECT ?o { GRAPH <urn:graph> { <urn:a> <urn:p> ?o } }"), false);
     std::stop_source stop;
     stop.request_stop();
     require_error([&] {
-        disk.profile_runtime(parse("SELECT ?o { <urn:a> <urn:p> ?o }"),
+        disk.profile_runtime(parse("SELECT ?o { <urn:a> <urn:p> ?s . ?s <urn:q> ?o }"),
                              [](const auto&) {}, 1, stop.get_token());
     }, "runtime-only disk profile honors cancellation");
     std::cout << "Streaming runtime profile preserves results, accounting and explicit plans\n";
@@ -7933,6 +7960,85 @@ void archived_query_open_cancels_during_index_check() {
                 DatasetStore::open_backup_graph(archive, "", receipt.archive_id).ask(
                     parse("ASK { <urn:archived:699> <urn:p> <urn:o> }")),
             "cancelled verification leaves the archive unchanged and queryable");
+    // The non-materializing archive count and whole-archive paths must also
+    // stop during a real index proof. They must not return a partial receipt.
+    for (const bool scoped : {false, true}) {
+        std::stop_source verify_stop;
+        cancellation = &verify_stop;
+        batches = 0;
+        bool cancelled = false;
+        try {
+            if (scoped) (void)DatasetStore::verify_backup_graph_with_count(
+                archive, "", receipt.archive_id, verify_stop.get_token());
+            else (void)DatasetStore::verify_backup_receipt_usage(
+                archive, receipt.archive_id, verify_stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && batches == 2, "archive static verification cancels without partial success");
+    }
+    const auto checked = DatasetStore::verify_backup_graph_with_count(archive, "", receipt.archive_id);
+    require(checked.archive_id == receipt.archive_id && checked.triples == 700 &&
+                DatasetStore::verify_backup_archive(archive, receipt.archive_id).graphs == 1,
+            "archive static count preserves the exact receipt and graph after cancellation");
+}
+
+void static_verification_prefix_and_oversized_term() {
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "prefix-verify";
+    const std::string prefix = "https://example.test/" + std::string(6000, 'p') + "/";
+    const auto store = build("<" + prefix + "a> <urn:p> <" + prefix + "b> .\n<" +
+                             prefix + "c> <urn:p> \"" + std::string(12500, 'x') + "\" .\n");
+    DatasetStore::create(root, triplebit::Dataset(store));
+    std::filesystem::path base;
+    for (const auto& entry : std::filesystem::directory_iterator(root))
+        if (entry.path().extension() == ".tb") base = entry.path();
+    require(!base.empty(), "compressed prefix fixture has a snapshot");
+    const auto raw = read(base);
+    const auto field = [&](std::size_t offset, std::size_t bytes) {
+        std::uint64_t value = 0;
+        for (std::size_t i = 0; i < bytes; ++i)
+            value |= std::uint64_t{static_cast<unsigned char>(raw.at(offset + i))} << (8 * i);
+        return value;
+    };
+    require(raw.starts_with("TRIPLEBIT\x05") && field(46, 4) > 0,
+            "v5 fixture actually stores shared prefix records");
+    const auto version = DatasetStore::verify_versioned(root).version;
+    require(DatasetStore::verify_graph(root, "", version) == version,
+            "static verifier handles shared prefixes and terms spanning many pages");
+    const auto terms = field(raw.size() - 124 + 16, 8);
+    const auto nterms = field(raw.size() - 124 + 24, 8);
+    std::size_t prefixed = 0;
+    for (std::size_t i = 0; i < nterms; ++i) {
+        if (field(terms + i * 44 + 8, 8) > 4096) {
+            prefixed = terms + i * 44;
+            break;
+        }
+    }
+    require(prefixed != 0, "term descriptor contains large shared prefix");
+    auto damage = raw;
+    damage.at(prefixed + 8) ^= 1;
+    triplebit::detail::Checksum crc;
+    crc.update(damage.data() + prefixed, 40);
+    for (std::size_t i = 0; i < 4; ++i)
+        damage[prefixed + 40 + i] = static_cast<char>(crc.value() >> (8 * i));
+    write(base, damage);
+    require_error([&] { (void)DatasetStore::verify_graph(root, "", version); },
+                  "resigned wrong prefix extent fails verification");
+    write(base, raw);
+    require(DatasetStore::verify_versioned(root, version).version == version && read(base) == raw,
+            "prefix failure and retry preserve the checked generation");
+
+    // Long lexical values beyond this optimization's fixed lexical workspace
+    // retain the eager verifier rather than changing existing input support.
+    const auto big = temp.path / "oversized-verify";
+    const auto long_store = build("<urn:s> <urn:p> \"" + std::string(1024*1024 + 100, 'x') + "\" .\n");
+    DatasetStore::create(big, triplebit::Dataset(long_store));
+    const auto big_version = DatasetStore::verify_versioned(big).version;
+    require(DatasetStore::verify_graph(big, "", big_version) == big_version,
+            "oversized lexical value uses the exact compatibility path");
+    std::cout << "Static verification preserves long shared prefixes and oversized lexical compatibility\n";
 }
 
 void live_verification_cancels_during_index_check() {
@@ -7979,6 +8085,46 @@ void live_verification_cancels_during_index_check() {
                   "already cancelled whole verification is refused");
     require_error([&] { (void)DatasetStore::verify_graph(root, "", version, stopped.get_token()); },
                   "already cancelled scoped verification is refused");
+    // Real managed WAL containing several refill blocks, with a version pin
+    // on the checked snapshot. Cancel the active replay rather than the index.
+    const auto walroot = temp.path / "verify-live-wal";
+    DatasetStore::create(walroot, triplebit::Dataset(store));
+    {
+        auto tx = DatasetStore::begin(walroot);
+        std::ostringstream edits;
+        edits << "DELETE DATA { <urn:verify:0> <urn:p> <urn:o> }; INSERT DATA { ";
+        for (unsigned i = 0; i < 800; ++i)
+            edits << "<urn:wal:" << i << "> <urn:q> <urn:new> .\n";
+        edits << "}";
+        std::istringstream update(edits.str());
+        tx.apply_sparql(update);
+        tx.commit();
+    }
+    const auto walversion = DatasetStore::committed_version(walroot);
+    for (const bool scoped : {false, true}) {
+        std::stop_source stop;
+        cancellation = &stop;
+        batches = 0;
+        struct Reset {
+            decltype(triplebit::detail::recovery_test_hook) previous;
+            ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+        } reset{triplebit::detail::recovery_test_hook};
+        triplebit::detail::recovery_test_hook = [](Stage stage) {
+            if (stage == Stage::WalReplayPayloadRefill && ++batches == 2) cancellation->request_stop();
+        };
+        bool cancelled = false;
+        try {
+            if (scoped) (void)DatasetStore::verify_graph_with_count(walroot, "", walversion, stop.get_token());
+            else (void)DatasetStore::verify_versioned(walroot, walversion, stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && batches == 2, "live WAL verification cancels mid-payload without a success receipt");
+    }
+    const auto walreceipt = DatasetStore::verify_graph_with_count(walroot, "", walversion);
+    require(walreceipt.version == walversion && walreceipt.triples == 1499 &&
+            DatasetStore::verify_versioned(walroot, walversion).graphs == 1,
+            "cancelled WAL proof releases the pin and preserves the exact checked count");
     std::cout << "Live verification cancels at an index batch boundary and reopens unchanged\n";
 }
 
@@ -9251,6 +9397,7 @@ int main(int argc, char** argv) {
         dataset_shacl_read_cancellation();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
+        static_verification_prefix_and_oversized_term();
         graph_analysis_yields_to_concurrent_publication();
         graph_analysis_yields_to_concurrent_publication(true);
         scoped_statistics_analysis_cancels_without_publication();

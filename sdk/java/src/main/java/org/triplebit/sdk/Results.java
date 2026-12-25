@@ -410,15 +410,20 @@ final class Results {
     }
 
     static DatasetVerification datasetVerification(byte[] body, String graph, String version) throws ServiceException {
+        return datasetVerification(body, graph, version, false);
+    }
+
+    static DatasetVerification datasetVerification(byte[] body, String graph, String version, boolean withTripleCount) throws ServiceException {
         var invalid = invalid("Invalid verification receipt");
         JsonNode root;
         try {
             root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
         } catch (IOException cause) { throw invalid; }
-        if (root == null || !root.isObject() || root.size() != 4 ||
+        if (root == null || !root.isObject() || root.size() != (withTripleCount ? 5 : 4) ||
                 !"verified".equals(root.path("status").textValue()) ||
                 !version.equals(root.path("version").textValue())) throw invalid;
         if (graph == null) {
+            if (withTripleCount) throw invalid;
             JsonNode graphs = root.path("graphs");
             if (!"dataset".equals(root.path("scope").textValue()) || !u64(graphs) ||
                     graphs.bigIntegerValue().signum() == 0) throw invalid;
@@ -427,6 +432,11 @@ final class Results {
         JsonNode actual = root.path("graph");
         if (!"single_graph".equals(root.path("scope").textValue()) ||
                 !("DEFAULT".equals(graph) ? actual.isNull() : graph.equals(actual.textValue()))) throw invalid;
+        if (withTripleCount) {
+            JsonNode triples = root.path("triples");
+            if (!u64(triples)) throw invalid;
+            return new DatasetVerification(version, "single_graph", actual.textValue(), null, triples.bigIntegerValue());
+        }
         return new DatasetVerification(version, "single_graph", actual.textValue(), null);
     }
 

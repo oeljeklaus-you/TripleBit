@@ -3,6 +3,7 @@ import hashlib
 import fcntl
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 import secrets
 import selectors
@@ -15,6 +16,7 @@ from urllib.parse import urlsplit
 from contextlib import contextmanager
 from threading import Thread
 
+import triplebit_http
 from triplebit_http.auth import AuthPolicy
 from triplebit_http.auth_audit import AuthorizationAudit
 from triplebit_http.recorded_append import scoped_receipt_id, decode_recorded_append, RecordedAppendUnknown
@@ -33,13 +35,23 @@ def serving(binary, db, **options):
 @contextmanager
 def serving_cli(binary, db, cfg, journal, reserve):
     args=[sys.executable]
+    env=None
     if sys.flags.isolated:
+        # Preserve the installed-wheel test: isolated Python ignores PYTHONPATH.
         args.append("-I")
+    else:
+        # A source test runner can add its checkout to sys.path without
+        # exporting PYTHONPATH. A fresh Python child must import that same
+        # package, not depend on an unrelated installed copy.
+        source=str(Path(triplebit_http.__file__).resolve().parent.parent)
+        env=os.environ.copy()
+        prior=env.get("PYTHONPATH")
+        env["PYTHONPATH"]=source + (os.pathsep+prior if prior else "")
     args.extend(("-m","triplebit_http.server",str(db),"--binary",str(binary),"--dataset","--allow-update",
                  "--port","0","--memory-mib","1","--auth-config",str(cfg),"--auth-audit-log",str(journal),
                  "--dataset-recorded-append-address-space-mib","128","--recorded-append-min-free-bytes",str(reserve)))
     with tempfile.TemporaryFile() as errors, subprocess.Popen(
-            args,stdout=subprocess.PIPE,stderr=errors,text=True) as process:
+            args,stdout=subprocess.PIPE,stderr=errors,text=True,env=env) as process:
         try:
             with selectors.DefaultSelector() as ready:
                 ready.register(process.stdout,selectors.EVENT_READ)

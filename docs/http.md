@@ -1218,12 +1218,19 @@ profiles. The operator must supply the exact reviewed catalog version:
 GET /v1/maintenance/verify?version=123-456
 GET /v1/maintenance/verify?version=123-456&graph=DEFAULT
 GET /v1/maintenance/verify?version=123-456&graph=urn%3Aorders
+GET /v1/maintenance/verify?version=123-456&graph=urn%3Aorders&with_triple_count=true
 ```
 
 Omitting `graph` checks the whole dataset, including recorded receipts.
 A selected graph checks snapshot/index/WAL integrity only for that graph.
 Success (HTTP 200) reports the exact checked version and scope, with either
-a graph count or the selected raw graph IRI (null for DEFAULT). It does
+a graph count or the selected raw graph IRI (null for DEFAULT). The
+optional exact `with_triple_count=true` flag requires a selected graph
+(including DEFAULT). It adds an unsigned 64-bit `triples` count, including
+zero, computed during the same full pinned integrity check. Omit the flag
+for the original response shape; whole-dataset verification and the receipt
+maintenance routes do not accept it. This proof is distinct from graph-info
+metadata counts. It does
 not certify a later catalog, a backup, or storage power-loss durability.
 This is stronger than metadata readiness and does not repair or write data.
 
@@ -1240,7 +1247,8 @@ The Python client accepts the same exact version and scope:
 
 ```python
 proof = operator.verify_dataset(version=reviewed_version, graph="urn:orders",
-                                query_id="verify-orders-1")
+                                query_id="verify-orders-1", with_triple_count=True)
+print(proof.triples)  # exact integer; None when not requested
 ```
 
 ## Operator selected-graph health

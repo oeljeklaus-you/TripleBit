@@ -1,0 +1,275 @@
+{
+  "wide-250000": {
+    "triples": 250003,
+    "version": "14361556869828730828-403847413456631310",
+    "corruption_refusals": 0,
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 1.8298722520012234,
+          "sampled_executable_hwm_kib": 196928,
+          "wait4_rss_kib": 196812,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "14361556869828730828-403847413456631310",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 21500332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 1.9759966309993615,
+          "sampled_executable_hwm_kib": 196896,
+          "wait4_rss_kib": 196832,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "14361556869828730828-403847413456631310",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 21500332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate": [
+        {
+          "seconds": 0.9192953679994389,
+          "sampled_executable_hwm_kib": 13716,
+          "wait4_rss_kib": 14848,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "14361556869828730828-403847413456631310",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 21500332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 0.90959990599913,
+          "sampled_executable_hwm_kib": 13636,
+          "wait4_rss_kib": 14848,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "14361556869828730828-403847413456631310",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 21500332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate_inherited_128mib": {
+        "seconds": 1.1288928069989197,
+        "sampled_executable_hwm_kib": 13532,
+        "wait4_rss_kib": 13508,
+        "code": 0,
+        "receipt": {
+          "status": "preview",
+          "version": "14361556869828730828-403847413456631310",
+          "reclaimable_files": 2,
+          "reclaimable_logical_bytes": 21500332,
+          "would_remove_graph_owners": false
+        },
+        "stderr": ""
+      },
+      "baseline_inherited_128mib": {
+        "seconds": 2.1632415349995426,
+        "sampled_executable_hwm_kib": 117300,
+        "wait4_rss_kib": 116824,
+        "code": 1,
+        "receipt": null,
+        "stderr": "triplebit: std::bad_alloc"
+      }
+    }
+  },
+  "dense-1000000": {
+    "triples": 1000003,
+    "version": "1344477270023958157-3751843135372327111",
+    "corruption_refusals": 0,
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 0.19377241099937237,
+          "sampled_executable_hwm_kib": 33340,
+          "wait4_rss_kib": 33136,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "1344477270023958157-3751843135372327111",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 0.19361758200102486,
+          "sampled_executable_hwm_kib": 33328,
+          "wait4_rss_kib": 33124,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "1344477270023958157-3751843135372327111",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate": [
+        {
+          "seconds": 0.07580385899927933,
+          "sampled_executable_hwm_kib": 5768,
+          "wait4_rss_kib": 15872,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "1344477270023958157-3751843135372327111",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 0.19007230900024297,
+          "sampled_executable_hwm_kib": 5848,
+          "wait4_rss_kib": 15872,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "1344477270023958157-3751843135372327111",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000332,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate_inherited_128mib": {
+        "seconds": 0.10778061299970432,
+        "sampled_executable_hwm_kib": 5916,
+        "wait4_rss_kib": 10036,
+        "code": 0,
+        "receipt": {
+          "status": "preview",
+          "version": "1344477270023958157-3751843135372327111",
+          "reclaimable_files": 2,
+          "reclaimable_logical_bytes": 86000332,
+          "would_remove_graph_owners": false
+        },
+        "stderr": ""
+      },
+      "baseline_inherited_128mib": {
+        "seconds": 0.3387298500001634,
+        "sampled_executable_hwm_kib": 33436,
+        "wait4_rss_kib": 33240,
+        "code": 0,
+        "receipt": {
+          "status": "preview",
+          "version": "1344477270023958157-3751843135372327111",
+          "reclaimable_files": 2,
+          "reclaimable_logical_bytes": 86000332,
+          "would_remove_graph_owners": false
+        },
+        "stderr": ""
+      }
+    }
+  },
+  "wide-1000000": {
+    "triples": 1000003,
+    "version": "2766812297368201209-6282000768739427745",
+    "corruption_refusals": 0,
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 9.19444926899996,
+          "sampled_executable_hwm_kib": 773592,
+          "wait4_rss_kib": 773176,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "2766812297368201209-6282000768739427745",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000333,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 8.754576450999593,
+          "sampled_executable_hwm_kib": 773580,
+          "wait4_rss_kib": 773456,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "2766812297368201209-6282000768739427745",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000333,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate": [
+        {
+          "seconds": 3.1789590120006324,
+          "sampled_executable_hwm_kib": 13812,
+          "wait4_rss_kib": 16492,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "2766812297368201209-6282000768739427745",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000333,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        },
+        {
+          "seconds": 3.780957896000473,
+          "sampled_executable_hwm_kib": 13876,
+          "wait4_rss_kib": 16492,
+          "code": 0,
+          "receipt": {
+            "status": "preview",
+            "version": "2766812297368201209-6282000768739427745",
+            "reclaimable_files": 2,
+            "reclaimable_logical_bytes": 86000333,
+            "would_remove_graph_owners": false
+          },
+          "stderr": ""
+        }
+      ],
+      "candidate_inherited_128mib": {
+        "seconds": 3.8193112589997327,
+        "sampled_executable_hwm_kib": 13708,
+        "wait4_rss_kib": 13684,
+        "code": 0,
+        "receipt": {
+          "status": "preview",
+          "version": "2766812297368201209-6282000768739427745",
+          "reclaimable_files": 2,
+          "reclaimable_logical_bytes": 86000333,
+          "would_remove_graph_owners": false
+        },
+        "stderr": ""
+      },
+      "baseline_inherited_128mib": {
+        "seconds": 1.708963525999934,
+        "sampled_executable_hwm_kib": 109068,
+        "wait4_rss_kib": 108956,
+        "code": 1,
+        "receipt": null,
+        "stderr": "triplebit: std::bad_alloc"
+      }
+    }
+  }
+}

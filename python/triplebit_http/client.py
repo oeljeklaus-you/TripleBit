@@ -836,10 +836,11 @@ class Client:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
 
     def verify_dataset(self, *, version: str, graph: str | None = None,
-                       query_id: str | None = None) -> DatasetVerification:
+                       query_id: str | None = None, with_triple_count: bool = False) -> DatasetVerification:
         """Verify a pinned catalog via the opt-in Linux operator endpoint.
 
         Omit graph for a whole dataset, or use DEFAULT/the raw named IRI.
+        with_triple_count requests the exact count from the same selected-graph proof.
         A timeout, cancellation, resource refusal or integrity failure raises
         an error; no partial success is returned.
         """
@@ -849,12 +850,16 @@ class Client:
             raise ValueError("expected an exact catalog version")
         if graph is not None and graph != "DEFAULT" and not valid_export_graph_iri(graph):
             raise ValueError("expected DEFAULT or a named graph IRI")
+        if type(with_triple_count) is not bool or (with_triple_count and graph is None):
+            raise ValueError("with_triple_count requires a single graph and a boolean flag")
         if query_id is not None and (not isinstance(query_id, str)
                                      or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", query_id)):
             raise ValueError("invalid query identifier")
         params = {"version": version}
         if graph is not None:
             params["graph"] = graph
+        if with_triple_count:
+            params["with_triple_count"] = "true"
         url = self.endpoint.removesuffix("/sparql") + "/maintenance/verify?" + urlencode(params)
         headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
         if query_id is not None:
@@ -864,8 +869,8 @@ class Client:
                 maximum=8192, response_kind="verification", strict_document=True, expected_status=200)
             if media != "application/json":
                 raise ValueError("expected application/json")
-            result = parse_verification_receipt(content, graph, version)
-            return DatasetVerification(version, result["scope"], result.get("graph"), result.get("graphs"))
+            result = parse_verification_receipt(content, graph, version, with_triple_count)
+            return DatasetVerification(version, result["scope"], result.get("graph"), result.get("graphs"), result.get("triples"))
         except (ValueError, TypeError, KeyError, RecursionError, IncompleteRead):
             raise ServiceError(200, "response_format", "invalid verification receipt") from None
 

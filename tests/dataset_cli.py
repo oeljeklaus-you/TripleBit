@@ -579,8 +579,8 @@ def verify_address_space(binary, root):
         assert refused.returncode == 1 and not refused.stdout and "supported only on Linux" in refused.stderr
         return
 
-    # The selected graph contains enough unique terms that eager verification
-    # cannot complete inside 40 MiB, but the clean default graph still can.
+    # A wide checkpoint plus small real WAL should now verify inside 40 MiB.
+    # A much larger lexical WAL below exercises the eager fallback and cap.
     graph = "<urn:verify:large>"
     data = f"CREATE GRAPH {graph}; INSERT DATA {{ GRAPH {graph} {{ " + "".join(
         f"<urn:verify:s:{i}> <urn:verify:p> <urn:verify:o:{i}> .\n" for i in range(65536)
@@ -600,9 +600,10 @@ def verify_address_space(binary, root):
                   ("--timeout-ms", "10000", "--address-space-mib", "256")):
         assert json.loads(call("dataset-verify", "--expect-version", version, *order).stdout) == current
         assert json.loads(call("dataset-verify", "--graph", graph, "--expect-version", version, *order).stdout) == scoped
-    for scope in (("--with-version",), ("--graph", graph, "--expect-version", version)):
-        failure = call("dataset-verify", *scope, "--address-space-mib", "40", check=False)
-        assert failure.returncode == 1 and not failure.stdout and "allocation failed under address-space limit" in failure.stderr, failure
+    for scope, expected in ((("--with-version",), current), (("--graph", graph, "--expect-version", version), scoped)):
+        assert json.loads(call("dataset-verify", *scope, "--address-space-mib", "40").stdout) == expected
+    assert json.loads(call("dataset-verify", "--graph", graph, "--expect-version", version, "--with-triple-count",
+                           "--address-space-mib", "40").stdout) == {**scoped, "triples": 65537}
     default = json.loads(call("dataset-verify", "--graph", "DEFAULT", "--address-space-mib", "40").stdout)
     assert default["graph"] is None and default["version"] == version
     assert snapshot() == original
@@ -614,9 +615,26 @@ def verify_address_space(binary, root):
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
         requested = 40 * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (requested if soft == resource.RLIM_INFINITY else min(soft, requested), hard))
-    inherited = call("dataset-verify", "--with-version", "--address-space-mib", "256", check=False,
-                     preexec_fn=lower_limit)
-    assert inherited.returncode == 1 and not inherited.stdout and "allocation failed under address-space limit" in inherited.stderr, inherited
+    # 12 MiB lexical input exceeds the bounded replay parser's 32 MiB
+    # charged workspace. The valid-CRC segment uses the exact eager fallback;
+    # its count and the inherited supervisor cap must both be preserved.
+    from live_wal_verify import replace_batches
+    wal, = root.glob("*.txn")
+    old = wal.read_bytes()
+    large = replace_batches(old, [(1, '<urn:large> <urn:p> "' + "x"*(12*1024*1024) + '" .\n')])
+    try:
+        wal.write_bytes(large)
+        pinned = ("--graph", graph, "--expect-version", version, "--with-triple-count")
+        assert json.loads(call("dataset-verify", *pinned, "--address-space-mib", "256").stdout) == {**scoped, "triples": 65537}
+        inherited = call("dataset-verify", *pinned, "--address-space-mib", "256", check=False,
+                         preexec_fn=lower_limit)
+        assert inherited.returncode == 1 and not inherited.stdout and "allocation failed under address-space limit" in inherited.stderr, inherited
+        wal.write_bytes(large[:-1] + bytes([large[-1] ^ 1]))
+        corrupt = call("dataset-verify", *pinned, "--address-space-mib", "256", check=False)
+        assert corrupt.returncode == 1 and not corrupt.stdout, corrupt
+    finally:
+        wal.write_bytes(old)
+    assert snapshot() == original
     for invalid in (("--address-space-mib",), ("--address-space-mib", "0"),
                     ("--address-space-mib", "-1"), ("--address-space-mib", "18446744073709551615"),
                     ("--address-space-mib", "128", "--address-space-mib", "256"),
@@ -651,7 +669,7 @@ def verify_address_space(binary, root):
         base.write_bytes(base_bytes)
     assert snapshot() == original
     assert json.loads(call("dataset-verify", "--with-version", "--address-space-mib", "256").stdout) == current
-    print("Full Linux verification enforces an opt-in process address-space maximum, preserves receipts and refuses oversized input without writes")
+    print("Full Linux verification checks active WAL under 40 MiB, preserves exact fallback and inherited caps, and refuses corruption without writes")
 
     # Archive verification uses the same process cap, including count/receipt
     # report output. This archive intentionally includes the complete named
@@ -673,11 +691,14 @@ def verify_address_space(binary, root):
     assert json.loads(backup_verify(*scoped_backup, *options).stdout) == json.loads(backup_verify(*scoped_backup).stdout)
     assert backup_verify("--address-space-mib", "256").stdout == "verified\t2 graphs\n"
     assert json.loads(backup_verify("--graph", "DEFAULT", "--address-space-mib", "40").stdout)["graph"] is None
+    # The exact archive verifier no longer has to materialize these graphs.
+    # Preserve the cap checks (including the shared inherited-limit refusal
+    # on the live WAL path above), but require usable low-memory verification
+    # here and an actual refusal for an impossible cap.
     for scope in (whole, scoped_backup, ()):
-        missing = backup_verify(*scope, "--address-space-mib", "40", code=1)
-        assert "allocation failed under address-space limit" in missing.stderr, missing
-    failure = backup_verify(*whole, "--address-space-mib", "256", code=1, preexec_fn=lower_limit)
-    assert "allocation failed under address-space limit" in failure.stderr, failure
+        assert backup_verify(*scope, "--address-space-mib", "40").stdout == backup_verify(*scope).stdout
+        backup_verify(*scope, "--address-space-mib", "1", code=1)
+    assert backup_verify(*whole, "--address-space-mib", "256", preexec_fn=lower_limit).stdout == backup_verify(*whole).stdout
     backup_verify("--expect-archive-id", "0-0", "--address-space-mib", "256", code=4)
     backup_verify("--address-space-mib", "256", "--address-space-mib", "256", code=1)
     backup_verify("--address-space-mib", "0", code=1)
@@ -692,7 +713,7 @@ def verify_address_space(binary, root):
     assert {p.name: p.read_bytes() for p in archive.iterdir() if p.is_file()} == archive_before
     assert snapshot() == original
     assert json.loads(backup_verify(*whole, *options).stdout) == json.loads(backup_verify(*whole).stdout)
-    print("Full backup verification shares the Linux cap, preserves scoped counts and archive receipts, rejects damage and oversized input without partial success")
+    print("Exact backup verification succeeds under the 40 MiB cap, preserves scoped counts and receipts, and refuses damage/impossible caps without partial success")
 
 
 def analyze_one_graph(binary, root):

@@ -332,8 +332,8 @@ public:
     // SELECT emits rows, graph queries emit triples, and ASK reports truth via output_rows.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers = 1, std::stop_token cancellation = {}) const;
-    // Runtime metrics for stream transports. A basic single-pattern disk query
-    // does not construct an unused explanatory plan; plan may be empty.
+    // Runtime metrics for stream transports. Basic disk queries do not construct
+    // an unused explanatory plan; plan may be empty.
     QueryProfile profile_runtime(const Query& query, const std::function<void(const Row&)>& emit,
                                  std::size_t workers = 1, std::stop_token cancellation = {}) const;
     enum class JoinAlgorithm { Indexed, Merge, Candidate };
@@ -1047,6 +1047,14 @@ public:
                                     std::optional<std::string_view> expected_version = {});
     static std::string verify_graph(const std::filesystem::path& directory, std::string_view graph,
                                     std::optional<std::string_view> expected_version, std::stop_token stop);
+    struct GraphVerification {
+        std::string version;
+        std::uint64_t triples;
+    };
+    // Exact post-WAL count from the same pinned verification, not a later read.
+    static GraphVerification verify_graph_with_count(const std::filesystem::path& directory,
+        std::string_view graph, std::optional<std::string_view> expected_version = {},
+        std::stop_token stop = {});
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
     struct VacuumProgress {
@@ -1123,6 +1131,15 @@ public:
         std::optional<std::string_view> expected_archive_id = {});
     static std::string verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id, std::stop_token stop);
+    struct BackupGraphVerification {
+        std::string archive_id;
+        std::uint64_t triples;
+    };
+    // Verify one graph and return its exact checked count without materializing
+    // a query store. The archive identity and count describe the same check.
+    static BackupGraphVerification verify_backup_graph_with_count(const std::filesystem::path& backup,
+        std::string_view graph, std::optional<std::string_view> expected_archive_id = {},
+        std::stop_token stop = {});
     // Materialize one integrity-checked archive graph without restoring a dataset.
     static Store open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id = {});
