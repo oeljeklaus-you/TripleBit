@@ -1057,6 +1057,20 @@ def checked(binary, root):
     assert json.loads(run("dataset-neighbors", "neighbors", "<urn:unknown>"))["edges"] == []
     versioned = nearest("--with-version", "--all-graphs", "--direction", "both", "--predicate", "<urn:p>")
     token = versioned.pop("version")
+    # Native personalized rank must be exercised, not merely enumerated.
+    # One round on the default graph follows a->a and a->b equally;
+    # teleport 0.15 to a gives 0.575 and 0.425. The label edge is excluded.
+    rank = json.loads(run("dataset-personalized-rank", "neighbors", "<urn:a>",
+                          "--predicate", "<urn:p>", "--max-hops", "1",
+                          "--iterations", "1", "--expect-version", token))
+    assert rank["status"] == "complete" and rank["version"] == token
+    assert rank["seed"] == "<urn:a>" and rank["graph"] is None and rank["predicates"] == ["<urn:p>"]
+    assert (rank["examined_edges"], rank["transition_edges"], rank["discovered_nodes"],
+            rank["expanded_nodes"], rank["iterations"]) == (2, 2, 2, 1, 1)
+    assert rank["total_mass"] == 1.0
+    assert [(entry["iri"], entry["hop"]) for entry in rank["ranks"]] == [("<urn:a>", 0), ("<urn:b>", 1)]
+    assert all(abs(entry["score"] - expected) < 1e-12
+               for entry, expected in zip(rank["ranks"], (0.575, 0.425)))
     pinned_blank = next(e["subject"] for e in versioned["edges"] if e["subject"].startswith("_:"))
     version_cmd = ("dataset-neighbors", "neighbors", pinned_blank, "--graph", "<urn:blue>")
     same_version = json.loads(run(*version_cmd, "--expect-version", token))

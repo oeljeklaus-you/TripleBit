@@ -37,6 +37,7 @@
 | `dataset-write-receipt` | `triplebit dataset-write-receipt data 0123456789abcdef0123456789abcdef` | 按 ID 查询已提交回执。`not_observed` 不代表写入失败。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。末尾支持 `--timeout-ms N`。 |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | 返回无权最短路径及原始 RDF 边，区分搜索上限与不可达。 |
+| `dataset-personalized-rank` | `triplebit dataset-personalized-rank data '<urn:start>' --predicate '<urn:linked>' --max-hops 3` | 对单个固定版本图与指定谓词的局部 IRI 子图进行有界个性化 PageRank，超限不返回部分分数。 |
 | `dataset-neighbors` | `triplebit dataset-neighbors data '<urn:node>' --direction both` | 从同一托管快照返回有界的一跳 RDF 边，可按图与谓词筛选。 可用 `--max-hops` 按同一版本逐层展开。 |
 | `dataset-health` | `triplebit dataset-health data` | 只读检查快照元数据及 WAL 头。可用 `--graph` 只检查指定图，并可固定目录版本。两种范围均支持末尾的 `--timeout-ms N`。全库 `--with-receipt-headroom` 输出同版本的活跃回执和冷段引用余量（并非冷归档完整性校验）。数据完整性用 dataset-verify。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数；`--graph DEFAULT` 或 `--graph '<iri>'` 只打开单图、返回含目录版本的 JSON。可附 `--expect-version <版本>`。不选图时用 `--with-version` 或 `--expect-version <版本>` 输出全库 JSON。 |

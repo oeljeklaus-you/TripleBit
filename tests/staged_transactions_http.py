@@ -10,7 +10,7 @@ from secrets import token_urlsafe
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Lock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode, urlsplit
@@ -127,11 +127,13 @@ def staged_transactions_http(binary, directory):
     options = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
                    auth_policy=policy, dataset_staged_transactions=True, workers=2, queue_size=2, timeout_ms=5000)
     head = db / "HEAD"
+    lifecycle_endpoint = None
 
     def usage():
         return json.loads(subprocess.check_output([binary, "dataset-write-receipts", db], timeout=15))
 
-    def call(url, method, path, data=None, auth=a, token=None, media=None, extra=None, expected=200):
+    def call(url, method, path, data=None, auth=a, token=None, media=None, extra=None, expected=200,
+             *, delivered=None, retry_after=None):
         headers = {"Authorization": "Bearer " + auth}
         if token is not None:
             headers[stage.TOKEN_HEADER] = token
@@ -139,18 +141,42 @@ def staged_transactions_http(binary, directory):
             headers["Content-Type"] = media
         if extra:
             headers.update(extra)
-        try:
-            response = urlopen(Request(url + path, data=data, headers=headers, method=method), timeout=15)
-        except HTTPError as exc:
-            response = exc
-        with response:
+
+        def decode(response):
             assert response.status == expected, (response.status, expected, path, response.read())
             assert response.headers.get("Cache-Control") == "no-store"
+            if retry_after is not None:
+                assert response.headers.get_all("Retry-After") == [retry_after]
             raw = response.read()
             if expected == 204:
                 assert not raw
                 return None
             return json.loads(raw)
+
+        # Only the queue=0 mixed partial-body fixture uses this barrier.
+        # It associates the actual client connection's address with the
+        # server handler completion, rather than guessing from elapsed time
+        # or retrying a request whose admission was refused.
+        if lifecycle_endpoint is not None:
+            connection = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=15)
+            try:
+                connection.connect()
+                completed = lifecycle_endpoint.watch(connection.sock.getsockname())
+                connection.request(method, path, body=data, headers=headers)
+                with connection.getresponse() as response:
+                    result = decode(response)
+                if delivered is not None:
+                    delivered.set()
+            finally:
+                connection.close()
+            assert completed.wait(5), "exact HTTP handler did not complete"
+            return result
+        try:
+            response = urlopen(Request(url + path, data=data, headers=headers, method=method), timeout=15)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            return decode(response)
 
     def raw_request(url, method, path, headers, expected):
         # Deliberately malformed headers; no body is sent for rejected requests.
@@ -176,17 +202,18 @@ def staged_transactions_http(binary, directory):
     def item(ident, action=""):
         return stage.ROUTE + "/" + ident + ("/" + action if action else "")
 
-    def append(url, ident, token, seq, chunk, auth=a, expected=200):
+    def append(url, ident, token, seq, chunk, auth=a, expected=200, *, retry_after=None):
         return call(url, "POST", item(ident, "operations"), chunk, auth, token,
-                    "application/sparql-update", {stage.SEQUENCE_HEADER: str(seq)}, expected)
+                    "application/sparql-update", {stage.SEQUENCE_HEADER: str(seq)}, expected,
+                    retry_after=retry_after)
 
     def commit(url, ident, token, chunks, auth=a, expected=204):
         return call(url, "POST", item(ident, "commit"),
                     json.dumps({"operations": len(chunks), "script_sha256": sha256(b"".join(chunks)).hexdigest()}).encode(),
                     auth, token, "application/json", expected=expected)
 
-    def ask(url, query, auth=a):
-        result = call(url, "GET", "/v1/sparql?" + urlencode({"query": query}), auth=auth)
+    def ask(url, query, auth=a, *, delivered=None):
+        result = call(url, "GET", "/v1/sparql?" + urlencode({"query": query}), auth=auth, delivered=delivered)
         return result["boolean"]
 
     # Feature off and startup incompatibilities fail closed.
@@ -205,8 +232,37 @@ def staged_transactions_http(binary, directory):
     # A single native/query slot must remain available while an authenticated
     # staged BEGIN or APPEND is still receiving its bounded request body.
     # Observe the real read_body entry/exit, not a guessed timing race.
-    with serving(binary, db, True, **{**options, "workers": 1, "queue_size": 0,
-                                    "timeout_ms": 1500}) as url:
+    class LifecycleEndpoint(Endpoint):
+        def __init__(self, *args, **kwargs):
+            self._completion_lock = Lock()
+            self._completion_events = {}
+            super().__init__(*args, **kwargs)
+            nonlocal lifecycle_endpoint
+            lifecycle_endpoint = self
+
+        def watch(self, address):
+            # Register before sending any request bytes. A connection with
+            # no headers cannot complete a normal HTTP handler first.
+            with self._completion_lock:
+                assert address not in self._completion_events
+                event = Event()
+                self._completion_events[address] = event
+                return event
+
+        def _handle_connection(self, request, address):
+            try:
+                return super()._handle_connection(request, address)
+            finally:
+                # The original hook has already completed request shutdown
+                # and released the connection slot. Handler finally blocks,
+                # including general admission release, have also run.
+                with self._completion_lock:
+                    event = self._completion_events.pop(address, None)
+                if event is not None:
+                    event.set()
+
+    with serving(binary, db, True, LifecycleEndpoint,
+                 **{**options, "workers": 1, "queue_size": 0, "timeout_ms": 1500}) as url:
         version = usage()["version"]
         original_read = Handler.read_body
 
@@ -224,6 +280,8 @@ def staged_transactions_http(binary, directory):
 
             connection = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
             try:
+                connection.connect()
+                completed = lifecycle_endpoint.watch(connection.sock.getsockname())
                 with patch.object(Handler, "read_body", observe):
                     connection.putrequest("POST", path)
                     connection.putheader("Authorization", "Bearer " + a)
@@ -245,6 +303,7 @@ def staged_transactions_http(binary, directory):
                     assert finished.is_set()
             finally:
                 connection.close()
+            assert completed.wait(5), "partial-body handler did not complete"
 
         slow_begin_id = "c"*32
         other_id = "d"*32
@@ -269,11 +328,47 @@ def staged_transactions_http(binary, directory):
                 {stage.TOKEN_HEADER: token, stage.SEQUENCE_HEADER: "0"}, independent_append)
         state = call(url, "GET", item(slow_begin_id), token=token)
         assert state["operations"] == state["bytes"] == 0 and not state["ever_submitted"]
-        assert head.read_bytes() == before and not ask(url, "ASK { <urn:partial> <urn:p> <urn:o> }")
+        assert head.read_bytes() == before
+
+        # A complete ASK response can become visible before its admitted
+        # handler finishes. Reproduce that real boundary without changing
+        # production admission or assuming the client can immediately win
+        # the single slot. The precise completion barrier then makes the
+        # subsequent positive assertion deterministic on all platforms.
+        query = "ASK { <urn:partial> <urn:p> <urn:o> }"
+        original_execute = Handler.sparql_execute
+        sent, delivered, release = Event(), Event(), Event()
+
+        def pause_after_send(handler, *args, **kwargs):
+            status = original_execute(handler, *args, **kwargs)
+            if handler.path == "/v1/sparql?" + urlencode({"query": query}):
+                sent.set()
+                assert release.wait(5), "test did not release completed ASK handler"
+            return status
+
+        with ThreadPoolExecutor(max_workers=1) as callers:
+            with patch.object(Handler, "sparql_execute", pause_after_send):
+                pending = callers.submit(ask, url, query, delivered=delivered)
+                try:
+                    assert sent.wait(5) and delivered.wait(5), "ASK reply was not consumed"
+                    assert not pending.done(), "ASK handler unexpectedly completed before release"
+                    refused = append(url, slow_begin_id, token, 0, update, expected=503, retry_after="1")
+                    assert refused == {"code": "busy", "message": "service queue is full"}
+                    untouched = call(url, "GET", item(slow_begin_id), token=token)
+                    assert untouched["operations"] == untouched["bytes"] == 0
+                    assert not untouched["ever_submitted"] and head.read_bytes() == before
+                finally:
+                    release.set()
+                # call() has awaited this ASK connection's actual handler
+                # completion before the future resolves.
+                assert not pending.result(timeout=5)
         assert append(url, slow_begin_id, token, 0, update)["bytes"] == len(update)
         call(url, "DELETE", item(slow_begin_id), token=token, expected=204)
         assert ask(url, "ASK {}")
-    print("Staged partial BEGIN/APPEND: independent query and registry admission survive real body deadline")
+        with lifecycle_endpoint._completion_lock:
+            assert not lifecycle_endpoint._completion_events
+    lifecycle_endpoint = None
+    print("Staged partial BEGIN/APPEND: independent progress, exact post-reply busy boundary and handler cleanup passed")
 
     ident = "1"*32
     original = usage()["version"]

@@ -4,11 +4,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
+#include <stdlib.h>  // POSIX mkdtemp declaration
 #include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <unistd.h>  // mkdtemp on macOS, as in the native contention/recovery tests
 
 namespace {
 using namespace triplebit;
