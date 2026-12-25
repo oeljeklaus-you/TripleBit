@@ -88,6 +88,26 @@ int main() {
     }
     const auto count_objects = [&] { return std::distance(fs::directory_iterator(temp.path), fs::directory_iterator()); };
     const auto count = count_objects();
+    for (const std::string_view invalid_source : {"0-0", "0001-2", "18446744073709551616-1", "1-18446744073709551616"}) {
+        reject([&] { (void)cold::stage(temp.path, invalid_source, std::span<const page::Entry>(rows.data(), 1)); },
+               "invalid cold source identity published");
+        auto malformed = m;
+        malformed.source_version = invalid_source;
+        reject([&] { (void)cold::seal_manifest(malformed); }, "invalid cold source identity sealed");
+        // Rehash a malformed source version rather than relying on the old
+        // checksum to detect a damaged manifest.
+        std::string forged(cold::magic);
+        triplebit::index_file::append_term(forged, invalid_source);
+        triplebit::index_file::append_number(forged, m.count);
+        triplebit::index_file::append_number(forged, m.pages.size());
+        for (const auto& p : m.pages) {
+            forged.append(p.first).append(p.last).append(p.checksum);
+            triplebit::index_file::append_number(forged, p.count);
+        }
+        const auto checksum = triplebit::index_file::sha256(forged);
+        forged.append(checksum);
+        reject([&] { (void)cold::open_manifest(forged, checksum); }, "invalid cold source identity read");
+    }
     require(cold::stage(temp.path, "9-1", rows) == digest && count_objects() == count,
             "same segment did not reuse immutable objects");
     const auto other_version = cold::stage(temp.path, "9-2", rows);

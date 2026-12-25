@@ -302,7 +302,12 @@ instead of `--with-version`. A stale token exits 4 before reading graph
 payloads. Corruption or other errors exit 1. Neither emits a success report
 or changes the dataset; the bare command still prints the legacy text count.
 A matching JSON receipt is an integrity result for one version, not a
-guarantee that no new writes have happened since.
+guarantee that no new writes have happened since. Full live and archive
+verification also checks recorded-write metadata: both historical catalog
+identities must be valid and distinct, including for no-op recorded writes.
+Malformed receipt versions are integrity errors, not absent receipts or safe
+retry signals. Existing valid inline, paged and cold receipts retain their
+original identities across backup and restore.
 
 The command compares the token while pinning the committed catalog, before
 reading graph payloads. If the source has already changed, it exits 4 with

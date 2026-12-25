@@ -8,6 +8,7 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "receipt_page.hpp"
+#include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/iri_reference.hpp"
@@ -3789,20 +3790,7 @@ std::string read_dataset_id(Reader& input) {
     const auto size = input.varint();
     if (size < 3 || size > 41) invalid("invalid dataset catalog identity");
     auto id = input.text(size);
-    const auto dash = id.find('-');
-    if (dash == id.npos) invalid("invalid dataset catalog identity");
-    const auto parse = [](std::string_view part) {
-        std::uint64_t number = 0;
-        if (part.empty() || part.size() > 20 || (part.size() > 1 && part.front() == '0'))
-            invalid("invalid dataset catalog identity");
-        const auto result = std::from_chars(part.data(), part.data() + part.size(), number);
-        if (result.ec != std::errc{} || result.ptr != part.data() + part.size())
-            invalid("invalid dataset catalog identity");
-        return number;
-    };
-    const auto high = parse(std::string_view(id).substr(0, dash));
-    const auto low = parse(std::string_view(id).substr(dash + 1));
-    if (high == 0 && low == 0) invalid("invalid dataset catalog identity");
+    if (!valid_catalog_identity(id)) invalid("invalid dataset catalog identity");
     return id;
 }
 
@@ -3881,13 +3869,9 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
             (large_backup && count <= legacy_receipt_limit)) invalid("invalid dataset receipt count");
         const auto version = [&] {
             const auto size = input.varint();
-            if (size == 0 || size > 41) invalid("invalid dataset receipt version");
+            if (size < 3 || size > receipt_page::version_limit) invalid("invalid dataset receipt version");
             auto value = input.text(size);
-            const auto dash = value.find('-');
-            if (dash == value.npos || dash == 0 || dash + 1 == value.size() ||
-                value.substr(0, dash).find_first_not_of("0123456789") != value.npos ||
-                value.substr(dash + 1).find_first_not_of("0123456789") != value.npos)
-                invalid("invalid dataset receipt version");
+            if (!valid_catalog_identity(value)) invalid("invalid dataset receipt version");
             return value;
         };
         for (std::uint64_t i = 0; i < count; ++i) {
@@ -3897,6 +3881,10 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
             if (!fixed_lower_hex(id, 32) || !fixed_lower_hex(digest, 64)) invalid("invalid dataset receipt key");
             auto previous = version();
             auto committed = version();
+            // Every recorded commit, including a no-op, publishes a fresh
+            // catalog ID. Inline portable/legacy receipts must observe the
+            // same invariant enforced by immutable receipt leaves.
+            if (previous == committed) invalid("dataset receipt versions must differ");
             const auto deleted = input.varint();
             const auto inserted = input.varint();
             if (!head.receipts.emplace(std::move(id), DatasetStore::RecordedWrite{

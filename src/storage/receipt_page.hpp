@@ -1,6 +1,7 @@
 #pragma once
 
 #include "retrieval/index_file.hpp"
+#include "storage/catalog_identity.hpp"
 #include "triplebit.hpp"
 
 #include <algorithm>
@@ -37,11 +38,7 @@ inline bool hex(std::string_view value, std::size_t size) {
 }
 
 inline bool version(std::string_view value) {
-    if (value.size() > version_limit) return false;
-    const auto dash = value.find('-');
-    return dash != value.npos && dash != 0 && dash + 1 < value.size() &&
-        value.substr(0, dash).find_first_not_of("0123456789") == value.npos &&
-        value.substr(dash + 1).find_first_not_of("0123456789") == value.npos;
+    return valid_catalog_identity(value);
 }
 
 inline void check_fields(std::string_view id, std::string_view digest, std::string_view previous,

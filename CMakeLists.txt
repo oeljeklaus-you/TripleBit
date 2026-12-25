@@ -151,6 +151,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/recorded_storage_reserve.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(recorded_storage_reserve PROPERTIES TIMEOUT 60)
+        add_test(NAME receipt_identity_verify
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/receipt_identity_verify.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(receipt_identity_verify PROPERTIES TIMEOUT 60)
         add_test(NAME catalog_identity_verify
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/catalog_identity_verify.py"
                          "$<TARGET_FILE:triplebit>")
