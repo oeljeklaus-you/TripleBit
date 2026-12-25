@@ -193,6 +193,12 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_library(triplebit_post_publish_fsync_fault SHARED tests/post_publish_fsync_fault.cpp)
+            target_link_libraries(triplebit_post_publish_fsync_fault PRIVATE "${CMAKE_DL_LIBS}")
+            add_test(NAME post_publish_fsync
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/post_publish_fsync.py"
+                             "$<TARGET_FILE:triplebit>" "$<TARGET_FILE:triplebit_post_publish_fsync_fault>")
+            set_tests_properties(post_publish_fsync PROPERTIES TIMEOUT 60)
             add_test(NAME update_preview_limit
                      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/update_preview_limit.py"
                              "$<TARGET_FILE:triplebit>")
