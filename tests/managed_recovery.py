@@ -96,8 +96,13 @@ def guarded_graph_edits(binary, work):
     run(*cmd, "--expect-version", status=1, script=edits)
     run(*cmd, "--expect-version", "", status=1, script=edits)
     run(*cmd, "--expect-version", initial, "--expect-version", initial, status=1, script=edits)
-    normal = run(*cmd, "--expect-version", initial, status=1, script="BEGIN\nCOMMIT\n")
-    assert "--expect-version requires BEGIN GRAPH EDITS" in normal.stderr
+    normal = run(*cmd, "--expect-version", initial, script="BEGIN\nCOMMIT\n")
+    assert not normal.stdout and "committed: deleted 0, inserted 0 triples" in normal.stderr
+    assert fingerprint(directory) == before and current(directory) == initial
+    foreign_normal = run(*cmd, "--expect-version", foreign, status=4,
+                         script="BEGIN\nSPARQL missing.ru\nCOMMIT\n")
+    assert not foreign_normal.stdout and "dataset changed before the transaction began" in foreign_normal.stderr
+    assert "committed:" not in foreign_normal.stderr and fingerprint(directory) == before
     update = ("dataset-update", directory, "-")
     foreign_update = run(*update, "--expect-version", foreign, status=4, script="CLEAR ALL")
     assert not foreign_update.stdout and "dataset changed before the transaction began" in foreign_update.stderr
@@ -114,6 +119,9 @@ def guarded_graph_edits(binary, work):
     after = fingerprint(directory)
     stale = run(*cmd, "--expect-version", initial, status=4, script=edits)
     assert not stale.stdout and "committed:" not in stale.stderr
+    stale_normal = run(*cmd, "--expect-version", initial, status=4, script="BEGIN\nCOMMIT\n")
+    assert not stale_normal.stdout and "dataset changed before the transaction began" in stale_normal.stderr
+    assert "committed:" not in stale_normal.stderr and fingerprint(directory) == after and current(directory) == published
     stale_update = run(*update, "--expect-version", initial, status=4, script="CLEAR DEFAULT")
     assert not stale_update.stdout and fingerprint(directory) == after and current(directory) == published
     preview = json.loads(run(*update, "--expect-version", published, "--dry-run",

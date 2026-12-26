@@ -151,3 +151,64 @@ predecessor; its previous package/actual gate is retained in the
 Java package build was not run for this CLI-only transaction change.
 No new hosted CI, platform package, release or production acceptance is
 claimed.
+
+## Installed recovery fixture correction
+
+After merging the ordinary script fence, hosted source-install recovery
+and the release-operations path still contained one historical fixture
+assertion requiring an ordinary matching `BEGIN --expect-version` to
+fail. The hosted
+[Ubuntu recovery failure](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51939810138/job/160587547335)
+on public source `81e09d04f339f8b4c73f2f92c37614a3214af24b`
+was at `tests/managed_recovery.py:99`: it expected exit 1, but the new
+valid matching no-op exited 0. The same old expectation affected the
+installed recovery fixture shared by the other hosted jobs.
+
+The test-only correction
+`1053ad5fa3a97acafd0dca0df100f0bd6b94d86e`, tree
+`e9d205d6161fa63236f68ad2ab593a5e36828028`, changes only the
+installed fixture. It requires empty stdout, a successful zero-change
+diagnostic, unchanged exact file fingerprints and the same version for
+the matching ordinary no-op. The restored foreign token refuses before
+opening a deliberately missing SPARQL file; an old token after a real
+guarded graph-edit commit also refuses the ordinary no-op at BEGIN.
+Both require exit 4, no stdout, no committed marker and unchanged
+catalog/file fingerprints. All original graph-edit, receipt, recovery
+and validated-preview assertions remain intact. A tracked-source search
+found no other obsolete normal-script exclusion; receipt and workspace
+exclusions for graph-edit scripts remain intended.
+
+Independent review and local installed-path testing used the same exact
+qualified CLI SHA-256
+`81dbc951831f172c17c9df8a4c9d6a6c5ab88fdf3dfd2c61db14a47615f85c20`.
+The original, uncorrected fixture was run once unchanged and reproduced
+the old assertion failure: actual exit 0, empty stdout, zero-change
+commit diagnostic. The corrected full `managed_recovery.py` and
+`backup_read_takeover.py` both passed using a private installed-path
+layout with byte-identical CLI, project LICENSE/NOTICE, and Unicode data
+license. CMake was unavailable; this was not a fresh CMake install.
+An exact current-source Python wheel was built and installed locally
+with no index, dependencies or network access, and its LICENSE/NOTICE
+bytes were verified. The actual
+`release_operations.exercise_installed_receipt_restore` helper then
+passed its restore, timeout, exact original-ID replay, restart and
+receipt controls using that installed SDK and same CLI. This was not a
+complete hosted release-asset/manifest build or release publication.
+
+| Observed local gate | Exit | Raw local log SHA-256 |
+|---|---:|---|
+| Reproduce old fixture assertion | 1 (expected) | `a04b728f6c82791d2e9c7c54e2434c5716c66f6e4eaa98bc1bb9bfd0d3de0202` |
+| Corrected full installed-path recovery | 0 | `c75a0f3836b0fd8d3bdbb8e1c84a79b99f438ef2651a1c70ab2d2a60c6bba971` |
+| Full backup read takeover | 0 | `da9277feb84012ad5e7fce174618071e5d7f5481203fe5e40fe0b91cbd418b99` |
+| Exact source local wheel build | 0 | `6c7444acee350d209497ecec8f096d0e6c5bf9d13df4359cb7e73f1c8ab0e586` |
+| Local wheel install | 0 | `d69c8bb8e05c5623e6eea95c947f647a6d7bfea106cf3fe3c074c285b17a2346` |
+| Actual installed receipt-restore helper | 0 | `5f827a30b078ec0f08c754c1bd2d40ca4cd8c14ee5a6288223f0657dbf508bce` |
+
+Local wheel SHA-256
+`129ac48cfe9803dcb53e063b4933668088e2b45b76cb408cc8d6d0a1d8f9c35f`.
+Workspace and separate temporary filesystem retained at least 4 GiB
+free before each gate, and all private process/temporary fixture state
+was cleaned by the existing fixture scopes. No product source, binary,
+package format, threshold or hosted workflow was changed by this
+correction. New hosted CI must still confirm source-install and complete
+release operations on the fixed commit.
