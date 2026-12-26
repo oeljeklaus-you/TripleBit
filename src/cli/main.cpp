@@ -2004,6 +2004,103 @@ int subclass_membership(int argc, char** argv, bool domain_range = false, bool s
     return 0;
 }
 
+// Bulk export is not the interactive query protocol: the HTTP parent
+// verifies and freezes the complete bounded stdout spool before a response.
+// Inspect parsed scopes, including EXISTS expression patterns, not text.
+bool bulk_tsv_select_scope(const triplebit::Query&, std::size_t);
+bool bulk_tsv_group_scope(const triplebit::Query::Group&, std::size_t);
+
+bool bulk_tsv_expression_scope(const triplebit::Query::Expression& expression, std::size_t depth) {
+    if (depth >= 128) return false;
+    if (expression.pattern && !bulk_tsv_group_scope(*expression.pattern, depth + 1)) return false;
+    return std::all_of(expression.args.begin(), expression.args.end(), [&](const auto& child) {
+        return bulk_tsv_expression_scope(child, depth + 1);
+    });
+}
+
+bool bulk_tsv_group_scope(const triplebit::Query::Group& group, std::size_t depth) {
+    if (depth >= 128) return false;
+    using Kind = triplebit::Query::Step::Kind;
+    for (const auto& step : group.steps) {
+        switch (step.kind) {
+        case Kind::Triple: case Kind::Group: case Kind::Optional: case Kind::Union:
+        case Kind::Minus: case Kind::Values: case Kind::Bind: case Kind::Subquery: break;
+        case Kind::Graph: default: return false;
+        }
+        if (step.group && !bulk_tsv_group_scope(*step.group, depth + 1)) return false;
+        if (step.subquery && !bulk_tsv_select_scope(*step.subquery, depth + 1)) return false;
+        if (!bulk_tsv_expression_scope(step.assignment, depth + 1)) return false;
+        for (const auto& branch : step.branches)
+            if (!branch || !bulk_tsv_group_scope(*branch, depth + 1)) return false;
+    }
+    return std::all_of(group.filters.begin(), group.filters.end(), [&](const auto& expression) {
+        return bulk_tsv_expression_scope(expression, depth + 1);
+    });
+}
+
+bool bulk_tsv_select_scope(const triplebit::Query& query, std::size_t depth) {
+    if (depth >= 128 || query.form != triplebit::Query::Form::Select ||
+        query.has_dataset_clause() || !query.construct_template.empty() || !query.describe_iris.empty() ||
+        (query.group && !bulk_tsv_group_scope(*query.group, depth + 1))) return false;
+    const auto expression = [&](const auto& item) {
+        return bulk_tsv_expression_scope(item.expression, depth + 1);
+    };
+    return std::all_of(query.order.begin(), query.order.end(), expression) &&
+        std::all_of(query.aggregates.begin(), query.aggregates.end(), expression) &&
+        std::all_of(query.select_expressions.begin(), query.select_expressions.end(), expression) &&
+        std::all_of(query.group_expressions.begin(), query.group_expressions.end(), expression) &&
+        std::all_of(query.having.begin(), query.having.end(), [&](const auto& item) {
+            return bulk_tsv_expression_scope(item, depth + 1);
+        });
+}
+
+int bulk_tsv_query(const char* directory, const QueryOptions& options) {
+    constexpr std::size_t request_limit = 64 * 1024;
+    if (!options.read_graph || !options.read_version || !options.graph_workspace ||
+        !options.timeout.count() || options.memory || options.output) return 2;
+    const auto graph = *options.read_graph;
+    if (!graph.empty() && (graph.size() < 3 || graph.front() != '<' || graph.back() != '>' ||
+        triplebit::detail::iri_scheme(graph.substr(1, graph.size() - 2)).empty())) return 2;
+    std::string input(request_limit + 1, '\0');
+    std::cin.read(input.data(), static_cast<std::streamsize>(input.size()));
+    if (std::cin.bad() || static_cast<std::size_t>(std::cin.gcount()) > request_limit) return 2;
+    input.resize(static_cast<std::size_t>(std::cin.gcount()));
+    triplebit::Query query;
+    try {
+        std::istringstream request(std::move(input));
+        query = triplebit::parse_query(request);
+    } catch (const std::exception&) { return 2; }
+    if (!bulk_tsv_select_scope(query, 0)) return 2;
+    try {
+        with_deadline(options.timeout, [&](std::stop_token stop) {
+            // Check requested catalog and open one selected physical graph
+            // under the same reader pin. No named graph resolver exists.
+            auto [selected, version] = triplebit::DatasetStore::open_versioned_disk_graph(
+                directory, graph, options.graph_workspace, options.read_version, stop);
+            if (version != *options.read_version)
+                throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
+            print_tsv(triplebit::Dataset(std::move(selected)), query, 1, stop, std::cout);
+            std::cout.flush();
+            if (!std::cout) throw std::runtime_error("output write failed");
+        });
+    } catch (const triplebit::StaleDatasetVersion&) { return 4; }
+    catch (const std::exception& error) {
+        const std::string_view message(error.what());
+        if (message == "query timed out" || message == "query cancelled") return 6;
+        if (message == "unknown scoped graph") return 7;
+        if (message == "committed WAL exceeds disk query budget; increase the budget or checkpoint" ||
+            message == "disk query memory budget exceeded" ||
+            message == "disk query memory budget exceeded by join state" ||
+            message == "disk query memory budget exceeded by projection" ||
+            message == "query algebra memory budget exceeded" ||
+            message == "query algebra memory budget exceeded by cursors") return 8;
+        // A late failure can have written partial stdout. The parent must
+        // discard the entire spool even if the bytes happen to look valid.
+        return 1;
+    }
+    return 0;
+}
+
 int bound_graph_query(const char* directory, std::string_view name, const QueryOptions& options) {
     constexpr std::size_t request_limit = 64 * 1024, result_limit = 1024 * 1024;
     if (!options.graph_workspace || !options.timeout.count() ||
@@ -3307,6 +3404,21 @@ int main(int argc, char** argv) {
                                         command == "dataset-subproperty-membership",
                                         command == "dataset-subproperty-membership",
                                         command == "dataset-equivalent-class-membership");
+        } else if (command == "dataset-bulk-tsv-query") {
+            if (argc == 3 && std::string_view(argv[2]) == "--capabilities") {
+                std::cout << "bulk-tsv-query-v1\n";
+                return std::cout ? 0 : 1;
+            }
+            // A strict internal command with no output path or format
+            // option; parsed request only from stdin.
+            if (argc != 12 || std::string_view(argv[3]) != "-" ||
+                std::string_view(argv[4]) != "--graph" ||
+                std::string_view(argv[6]) != "--expect-version" ||
+                std::string_view(argv[8]) != "--graph-memory-mib" ||
+                std::string_view(argv[10]) != "--timeout-ms") return 2;
+            const auto options = query_options(argc, argv, 4, true, false, false,
+                                               MaintenanceDetail::None, true, CatalogReadScope::Managed);
+            return bulk_tsv_query(argv[2], options);
         } else if (command == "dataset-bound-graph-query" && argc >= 4) {
             const auto options = query_options(argc, argv, 4, true, false, false, MaintenanceDetail::None, true);
             return bound_graph_query(argv[2], argv[3], options);

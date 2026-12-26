@@ -283,12 +283,124 @@ triplebit query graph.tb query.rq --memory-mib 1 --format tsv > result.tsv
 
 Check the command's exit status before consuming the file; a failed local
 query can leave partial output. Increase the workspace if the query shape
-needs it. The managed dataset CLI still opens its graph catalog in memory.
+needs it. The managed dataset CLI can instead open one explicit version-pinned disk graph:
+`dataset-query data query.rq --graph DEFAULT --expect-version TOKEN --graph-memory-mib 4 --format tsv`.
+Use `--output result.tsv` for atomic local publication.
 CI's [bounded export fixture](../tests/bounded_result_export.py) verifies
 all 48,000 SELECT rows in a ~36 MiB result, with a 1 MiB engine workspace
 and measured CLI peak RSS below 32 MiB. The same query receives HTTP 413
 on the interactive endpoint; the service still handles the next request.
 The fixture budget is not a blanket memory ceiling for other queries.
+
+#### Opt-in managed disk bulk TSV export
+
+Current source adds a separate authenticated local-only export route:
+
+```sh
+triplebit-serve data --binary ./build/triplebit --dataset --dataset-disk-reads \
+  --auth-config /path/to/owner-only-credentials.json --dataset-bulk-export-mib 64
+```
+
+The configured result cap is **1–64 MiB** and disabled by default. The
+interactive 16 MiB cap is unchanged. This profile requires a broad `read`
+or `operator` credential in auth policy version 1 or 2; graph-scoped,
+receipt-monitor and write-only credentials cannot use it. It requires
+managed disk reads, no fixed-catalog mode and no server service base.
+Existing loopback HTTP or explicitly configured verified local HTTPS
+transport is unchanged. Do not expose it directly to remote networks.
+
+`POST /v1/export-query?default` or
+`POST /v1/export-query?graph=urn%3Ainventory`:
+
+- Exactly one explicit physical graph selector (named graph must be
+  registered); the selected graph is presented as the query default graph.
+- `Content-Type: application/sparql-query`, `Accept: text/tab-separated-values`,
+  one `X-TripleBit-Expect-Version` (from the managed graph catalog), and
+  ordinary bearer authorization. UTF-8 SELECT request ≤64 KiB.
+- Native parsed SELECT only. Dataset clauses and every GRAPH clause,
+  including those inside subqueries or expression witnesses, are refused.
+  ASK, graph results, updates, remote SERVICE, and output paths are not
+  accepted. This is not a widened graph-scoped authorization profile.
+- Optional `X-TripleBit-Query-ID` registers the operation with the existing
+  operator query listing/cancellation, including during download.
+- Shared admission, read workspace and absolute request deadline also
+  apply here. One export per process holds a separate slot from body
+  admission through native completion **and download**. Concurrent
+  export refusal is 503 `busy`; no ticket, background retry or cached
+  result is created.
+
+The server drains native stdout in bounded chunks into an anonymous
+temporary file under its local OS temporary-file facility. Output is
+bounded before writing each chunk. The complete child must exit
+successfully, with exact selected catalog version, before HTTP 200.
+Only then the response includes `Content-Length`,
+`X-TripleBit-Dataset-Version`, `X-TripleBit-Result-SHA256` (lower-case
+hex SHA-256 of the exact TSV bytes), `Cache-Control: no-store`, and
+`Content-Type: text/tab-separated-values; charset=utf-8`.
+
+Stale versions return 409 `stale_dataset`; unknown selected graph 404;
+unsupported syntax/scope 400; cap 413 `result_too_large`; recognized
+workspace refusal 422; timeout 504; spool storage exhaustion 507. Native
+integrity or other engine failure does not produce a successful response.
+The temporary file and child are cleaned up after normal completion,
+observed disconnect, cancellation, or deadline, subject to the OS
+returning from filesystem operations. Error delivery at an expired
+deadline is best effort; a client can see a transport failure instead.
+Cancellation after successful headers or a slow/failed transfer can only
+abort the connection, not send a second HTTP status. A client must verify
+both length and SHA-256 before treating any downloaded bytes as complete.
+The digest detects truncation/corruption, not authenticity on untrusted
+transport. The result is not a persisted server file and the endpoint
+never accepts a destination path.
+
+For example, a raw local client can stream the verified result into a
+temporary destination of its own choosing. No redirects or automatic
+retries:
+
+```python
+import hashlib
+import http.client
+import os
+import tempfile
+
+connection = http.client.HTTPConnection("127.0.0.1", 7878, timeout=30)
+try:
+    connection.request("POST", "/v1/export-query?default",
+                       body=b"SELECT ?s ?p ?o { ?s ?p ?o }", headers={
+        "Authorization": "Bearer " + os.environ["TRIPLEBIT_API_TOKEN"],
+        "X-TripleBit-Expect-Version": os.environ["TRIPLEBIT_CATALOG_VERSION"],
+        "Content-Type": "application/sparql-query",
+        "Accept": "text/tab-separated-values",
+    })
+    response = connection.getresponse()
+    if response.status != 200:
+        raise RuntimeError(f"export refused ({response.status})")
+    length = int(response.getheader("Content-Length"))
+    if not 0 < length <= 64 * 1024 * 1024:
+        raise RuntimeError("invalid export length")
+    if response.getheader("X-TripleBit-Dataset-Version") != os.environ["TRIPLEBIT_CATALOG_VERSION"]:
+        raise RuntimeError("unexpected catalog version")
+    digest = hashlib.sha256()
+    size = 0
+    with tempfile.TemporaryFile("w+b") as staged:
+        while piece := response.read(65536):
+            size += len(piece)
+            if size > length:
+                raise RuntimeError("oversized response")
+            digest.update(piece)
+            staged.write(piece)
+        if size != length or digest.hexdigest() != response.getheader("X-TripleBit-Result-SHA256"):
+            raise RuntimeError("incomplete or corrupt response")
+        staged.seek(0)
+        # Consume/copy only the now verified TSV bytes.
+finally:
+    connection.close()
+```
+
+For HTTPS use an `HTTPSConnection` with standard certificate trust
+(or an explicitly trusted CA) and numeric loopback identity verification.
+No SDK API expansion or release-platform qualification is implied.
+See the [local functional qualification and retained adverse observations](benchmarks/bulk-tsv-functional-qualification.md).
 
 Run this example with `PYTHONPATH=python python3 example.py`. The same
 client package can also be installed from the `python/` directory.

@@ -178,6 +178,9 @@ jobs:
       - run: python3 tests/offline_catch_up.py build/triplebit
       - run: python3 tests/offline_read_handoff.py build/triplebit
       - run: python3 tests/bounded_result_export.py build/triplebit
+      - name: Check version-pinned local bulk TSV export
+        if: runner.os == 'Linux'
+        run: python3 tests/bulk_tsv_export.py build/triplebit
       - name: Check managed RDF export formats and workspace
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

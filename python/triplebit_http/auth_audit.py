@@ -24,7 +24,7 @@ class AuthorizationAudit:
     _reasons = {
         ("authenticate", "deny"): {"invalid_host", "invalid_origin", "unauthenticated", "route_disabled"},
         ("read", "allow"): {"authorized"},
-        ("read", "deny"): {"graph_scope_required", "rank_read_required"},
+        ("read", "deny"): {"graph_scope_required", "rank_read_required", "bulk_export_read_required"},
         ("receipt_usage", "allow"): {"authorized"},
         ("receipt_usage", "deny"): {"receipt_scope_required", "route_disabled"},
         ("operator", "allow"): {"authorized"},

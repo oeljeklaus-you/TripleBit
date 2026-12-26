@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An [opt-in local managed disk bulk TSV export](docs/http.md#opt-in-managed-disk-bulk-tsv-export)
+  returns a complete version-pinned single-graph SELECT spool with an
+  independent 1–64 MiB cap, exact length and SHA-256, and bounded shared
+  admission and deadlines. Existing interactive 16 MiB responses and
+  graph-scoped credentials are unchanged. See the
+  [functional qualification](docs/benchmarks/bulk-tsv-functional-qualification.md).
+
 - An optional `dataset-write-receipt-limit --expect-version TOKEN` local
   operator fence rejects stale quota changes and same-limit no-ops before
   publication, without changing receipt retention or restore defaults.

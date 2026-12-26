@@ -41,7 +41,7 @@ from .refusal_drain import RefusalDrain, BUSY_RESPONSE
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
 from .personalized_rank import RANK_ROUTE, RANK_MAX_TIMEOUT_MS, RANK_MAX_RESULT_BYTES, parse_rank_query, decode_rank
-from . import multipart_graph, staged_transactions
+from . import bulk_export, multipart_graph, staged_transactions
 from .direct_graph import DIRECT_GRAPH_PREFIX, valid_direct_path
 from .rdf_export import GRAPH_SYNTAX
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
@@ -660,6 +660,11 @@ class CancellableRead:
                 raise Problem(409, "query_cancelled", "query was cancelled")
             self.running = True
 
+    def check(self):
+        with self.lock:
+            if self.cancelled:
+                raise Problem(409, "query_cancelled", "query was cancelled")
+
     def snapshot(self, now):
         with self.lock:
             state = "cancelling" if self.cancelled else "running" if self.running else "queued"
@@ -704,7 +709,7 @@ class Endpoint(HTTPServer):
                  recorded_append_min_free_bytes=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False,
                  tls_context=None, dataset_staged_transactions=False, dataset_personalized_rank=False,
-                 recorded_write_execution_timeout_ms=None):
+                 recorded_write_execution_timeout_ms=None, dataset_bulk_export_mib=None):
         if tls_context is not None and (auth_policy is None or dataset_direct_graph_store
                                         or not isinstance(tls_context, ssl.SSLContext)
                                         or tls_context.protocol != ssl.PROTOCOL_TLS_SERVER
@@ -738,6 +743,24 @@ class Endpoint(HTTPServer):
                     for line in native_help.stdout.splitlines()):
                 raise ValueError("native personalized rank support is unavailable")
         self.dataset_personalized_rank = dataset_personalized_rank
+        if dataset_bulk_export_mib is not None:
+            if (type(dataset_bulk_export_mib) is not int or not 1 <= dataset_bulk_export_mib <= 64
+                    or not (dataset and dataset_disk_reads) or auth_policy is None
+                    or auth_policy.version not in (1, 2) or auth_policy.graph_scoped
+                    or fixed_catalog_version is not None or service_base is not None
+                    or not any(credential.role in ("read", "operator") for _, credential in auth_policy.credentials)):
+                raise ValueError("bulk export requires authenticated unrestricted managed disk reads, "
+                                 "a broad read or operator credential, and 1..64 MiB")
+            try:
+                native_support = subprocess.run([self.binary, "dataset-bulk-tsv-query", "--capabilities"], stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             timeout=READINESS_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ValueError("native bulk TSV support is unavailable") from None
+            if native_support.returncode or native_support.stdout != b"bulk-tsv-query-v1\n":
+                raise ValueError("native bulk TSV support is unavailable")
+        self.bulk_export_limit = None if dataset_bulk_export_mib is None else dataset_bulk_export_mib * 1024 * 1024
+        self._bulk_export_slot = BoundedSemaphore(1) if self.bulk_export_limit is not None else None
         if dataset_verify_address_space_mib is not None:
             if not sys.platform.startswith("linux"):
                 raise ValueError("bounded dataset verification requires Linux")
@@ -1954,6 +1977,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
                 return False
+        if self.path.partition("?")[0] == bulk_export.ROUTE and self.command != "POST":
+            self.close_connection = True
+            self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
+            return False
         if self.path.partition("?")[0] in (RANK_ROUTE, WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE) and self.command != "GET":
             self.close_connection = True
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
@@ -2019,6 +2046,17 @@ class Handler(BaseHTTPRequestHandler):
                 path = urlsplit(self.path).path
             except ValueError:
                 raise Problem(400, "request_target", "invalid request target") from None
+            if path == bulk_export.ROUTE:
+                if (self.server.bulk_export_limit is None or self.command != "POST"
+                        or self.path.partition("?")[0] != bulk_export.ROUTE
+                        or self.requestline.split()[1] != self.path):
+                    self.audit_authorization("authenticate", "deny", "route_disabled")
+                    raise Problem(404, "not_found", "unknown endpoint")
+                if self.role not in ("read", "operator"):
+                    self.audit_authorization("read", "deny", "bulk_export_read_required")
+                    raise Problem(403, "forbidden", "a broad read or operator credential is required")
+                self.audit_authorization("read", "allow", "authorized")
+                return True
             if path == RANK_ROUTE:
                 if (not self.server.dataset_personalized_rank or self.server.fixed_catalog_version is not None
                         or self.command != "GET" or self.path.partition("?")[0] != RANK_ROUTE
@@ -2059,7 +2097,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (RANK_ROUTE, GUARDED_WRITE_ROUTE, RECORDED_APPEND_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
+                                        or self.path.partition("?")[0] in (bulk_export.ROUTE, RANK_ROUTE, GUARDED_WRITE_ROUTE, RECORDED_APPEND_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2106,7 +2144,7 @@ class Handler(BaseHTTPRequestHandler):
             super().log_error(format, *args)
 
     def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None,
-              graph_version=None, graph_location=None):
+              graph_version=None, graph_location=None, bulk_sha256=None):
         self.send_response(status)
         # This handler serves one request per connection. Tell pooled HTTP/1.1
         # clients not to reuse the socket while the HTTP/1.0 handler closes it.
@@ -2126,6 +2164,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(GRAPH_STORE_RESPONSE_VERSION, graph_version)
         if graph_location is not None:
             self.send_header("Location", graph_location)
+        if bulk_sha256 is not None:
+            self.send_header(bulk_export.DIGEST_HEADER, bulk_sha256)
         if workbench:
             self.send_header("Content-Security-Policy", WORKBENCH_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -3296,6 +3336,110 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def serve_bulk_export(self, parsed):
+        started, status = time.monotonic(), 500
+        deadline = started + self.server.timeout_ms / 1000
+        admitted = slot = registered = headers_started = False
+        control = CancellableRead()
+        query_id = None
+        self.close_connection = True
+        try:
+            if (self.server.bulk_export_limit is None or getattr(self, "role", None) not in ("read", "operator")
+                    or parsed.scheme or parsed.netloc or parsed.fragment or "#" in self.path or parsed.path != bulk_export.ROUTE
+                    or self.path.partition("?")[0] != bulk_export.ROUTE
+                    or self.requestline.split()[1] != self.path):
+                raise Problem(404, "not_found", "unknown endpoint")
+            if (self.headers.get_all("Host") not in ([f"127.0.0.1:{self.server.server_port}"],
+                                                      [f"localhost:{self.server.server_port}"])
+                    or len(self.headers.get_all("Origin") or []) > 1):
+                raise Problem(403, "host", "use the local service address")
+            if self.headers.get_all("Content-Type") != ["application/sparql-query"]:
+                raise Problem(415, "content_type", "expected application/sparql-query")
+            if self.headers.get_all("Accept") != [bulk_export.MEDIA]:
+                raise Problem(406, "accept", "bulk export requires text/tab-separated-values")
+            if any(self.headers.get_all(name) for name in (
+                    "Expect", "Transfer-Encoding", "Content-Encoding", "Range", "If-Range",
+                    "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since",
+                    WRITE_EXPECT_VERSION)):
+                raise Problem(400, "export_parameters", "unexpected bulk export request header")
+            versions = self.headers.get_all(GRAPH_STORE_VERSION_HEADER) or []
+            if len(versions) != 1 or not _VERSION.fullmatch(versions[0]):
+                raise Problem(400, "dataset_version", "bulk export requires one exact catalog version")
+            version = versions[0]
+            identifiers = self.headers.get_all("X-TripleBit-Query-ID") or []
+            if len(identifiers) > 1 or identifiers and not QUERY_ID.fullmatch(identifiers[0]):
+                raise Problem(400, "query_id", "expected at most one valid query identifier")
+            query_id = identifiers[0] if identifiers else None
+            graph = bulk_export.selector(parsed.query)
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            slot = self.server._bulk_export_slot.acquire(blocking=False)
+            if not slot:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "another bulk export is active")
+            body = self.read_body(limit=bulk_export.REQUEST_LIMIT, deadline=deadline, operation="bulk export query")
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            bulk_export.remaining(deadline)
+            if query_id is not None:
+                with self.server._query_lock:
+                    if query_id in self.server._queries:
+                        raise Problem(409, "duplicate_query", "query identifier is already active")
+                    self.server._queries[query_id] = control
+                    registered = True
+            with tempfile.TemporaryFile(mode="w+b", buffering=0) as output:
+                job = self.server._engines.submit(
+                    bulk_export.run, self.server.binary, self.server.snapshot, graph, version,
+                    self.server.memory_mib, self.server.bulk_export_limit, body, output, deadline, control)
+                size, digest = bulk_export.await_spool(job, self.connection, deadline, control)
+                control.check()
+                # Commit headers only for an exact, complete, successful
+                # child spool. A cancellation after this point aborts the
+                # transport instead of attempting a second HTTP response.
+                previous = self.connection.gettimeout()
+                try:
+                    left = bulk_export.remaining(deadline)
+                    self.connection.settimeout(min(left, previous) if previous is not None else left)
+                    # Linearize commitment with operator cancel under the
+                    # same lock, without holding it across socket I/O.
+                    with control.lock:
+                        if control.cancelled:
+                            raise Problem(409, "query_cancelled", "query was cancelled")
+                        bulk_export.remaining(deadline)
+                        headers_started = True
+                    status = 200
+                    self.reply(status, bulk_export.MEDIA + "; charset=utf-8", size,
+                               no_store=True, graph_version=version, bulk_sha256=digest)
+                finally:
+                    self.connection.settimeout(previous)
+                bulk_export.send_spool(self, output, size, deadline, control)
+        except bulk_export.PeerGone:
+            status = 499  # local accounting only; no HTTP response
+        except (Problem, bulk_export.ExportError) as error:
+            status = error.status
+            if not headers_started:
+                bulk_export.best_effort_problem(self, Problem(error.status, error.code, str(error)), deadline)
+        except (ConnectionError, TimeoutError, ssl.SSLError):
+            status = 499
+        except OSError as error:
+            err = bulk_export.io_error(error)
+            status = err.status
+            if not headers_started:
+                bulk_export.best_effort_problem(self, Problem(err.status, err.code, str(err)), deadline)
+        finally:
+            if registered:
+                with self.server._query_lock:
+                    del self.server._queries[query_id]
+            if slot:
+                self.server._bulk_export_slot.release()
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def serve_graph_query(self):
         started, status, admitted = time.monotonic(), 500, False
         try:
@@ -3589,6 +3733,9 @@ class Handler(BaseHTTPRequestHandler):
             self.serve_graph_query()
             return
         parsed = urlsplit(self.path)
+        if parsed.path == bulk_export.ROUTE:
+            self.serve_bulk_export(parsed)
+            return
         if parsed.path == "/v1/retrieve":
             self.evidence_request(parsed)
             return
@@ -3854,6 +4001,8 @@ def main():
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--fixed-catalog-readiness", action="store_true",
                         help="enable an exact-version /v1/ready in fixed-catalog mode")
+    parser.add_argument("--dataset-bulk-export-mib", type=int, metavar="N",
+                        help="opt in to one authenticated managed disk TSV export, 1..64 MiB maximum")
     parser.add_argument("--dataset-personalized-rank", action="store_true",
                         help="opt in to authenticated bounded local IRI ranking on managed disk reads")
     parser.add_argument("--dataset-bounded-data-writes", action="store_true",
@@ -4017,6 +4166,7 @@ def main():
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
                                 recorded_cold_warning_segments=args.recorded_cold_warning_segments,
                                 dataset_personalized_rank=args.dataset_personalized_rank,
+                                dataset_bulk_export_mib=args.dataset_bulk_export_mib,
                                 tls_context=tls_context)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
@@ -4024,6 +4174,7 @@ def main():
                     and args.dataset_guarded_write_address_space_mib is None
                     and args.dataset_recorded_append_address_space_mib is None
                     and not args.dataset_staged_transactions and not args.dataset_personalized_rank
+                    and args.dataset_bulk_export_mib is None
                     and args.recorded_append_min_free_bytes is None
                     and args.recorded_min_free_bytes is None
                     and args.recorded_write_execution_timeout_ms is None
