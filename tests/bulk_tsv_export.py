@@ -95,6 +95,87 @@ def denied(url, token, pin, status, code, body=SMALL, path=TARGET, extra=None):
             assert json.load(failure)["code"] == code
 
 
+def ordinary_read(url, token, query, *, selected_report=False, accept=bulk_export.MEDIA, timeout=35):
+    path = "/v1/sparql"
+    if selected_report:
+        path += "?default-graph-uri=" + quote(IRI, safe="")
+    return urlopen(Request(url + path, data=query, headers={
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/sparql-query",
+        "Accept": accept,
+    }), timeout=timeout)
+
+
+def negotiated_result_limit(endpoint, url, token):
+    # Every row has the same 768-byte lexical value (no ordering reliance)
+    # and there are 48,000 available witnesses in the existing report
+    # graph. The explicit LIMIT produces exactly 21,000 projected rows.
+    # Compute both wire lengths from the independent literal and fixed
+    # result grammar, not from the encoder being tested.
+    rows = 21000
+    query = b"""SELECT ?value {
+        ?subject <urn:p1> ?mid . ?mid <urn:p2> ?hub . ?hub <urn:payload> ?value
+    } LIMIT """
+    tsv_head = b"?value\n"
+    tsv_row = LITERAL + b"\n"
+    xml_head = (b'<?xml version="1.0" encoding="UTF-8"?>'
+                b'<sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+                b'<head><variable name="value"/></head><results>')
+    xml_row = (b'<result><binding name="value"><literal>' + LITERAL[1:-1] +
+               b'</literal></binding></result>')
+    xml_tail = b'</results></sparql>'
+    tsv_size = len(tsv_head) + rows * len(tsv_row)
+    xml_size = len(xml_head) + rows * len(xml_row) + len(xml_tail)
+    assert (tsv_size, xml_size) == (16191007, 17556158)
+    assert tsv_size < 16 * MIB < xml_size
+
+    # Real negotiated ordinary TSV: the first/native result spool is
+    # below the original cap and exactly matches every expected row.
+    soon(lambda: quiet(endpoint))
+    with ordinary_read(url, token, query + str(rows).encode("ascii"), selected_report=True) as reply:
+        assert reply.status == 200 and reply.headers.get_content_type() == bulk_export.MEDIA
+        assert reply.headers.get_all("Content-Length") == [str(tsv_size)]
+        assert reply.headers.get(bulk_export.DIGEST_HEADER) is None
+        assert reply.readline() == tsv_head
+        received = 0
+        for row in reply:
+            assert row == tsv_row
+            received += 1
+            assert received <= rows
+        assert received == rows
+
+    # A small actual request verifies the independent XML row grammar and
+    # negotiation; the same larger query exceeds only the second spool.
+    xml = "application/sparql-results+xml"
+    soon(lambda: quiet(endpoint))
+    with ordinary_read(url, token, query + b"2", selected_report=True, accept=xml) as reply:
+        assert reply.status == 200 and reply.headers.get_content_type() == xml
+        assert reply.read() == xml_head + xml_row * 2 + xml_tail
+
+    soon(lambda: quiet(endpoint))
+    try:
+        with ordinary_read(url, token, query + str(rows).encode("ascii"),
+                           selected_report=True, accept=xml):
+            raise AssertionError("negotiated XML widened the original 16 MiB result cap")
+    except HTTPError as error:
+        with error:
+            assert error.code == 413
+            assert error.headers.get_content_type() == "application/json"
+            assert error.headers["Cache-Control"] == "no-store"
+            assert error.headers.get(bulk_export.DIGEST_HEADER) is None
+            # A typed, complete small error body, never a successful XML
+            # prefix or a partial TSV response.
+            raw = error.read(4096)
+            assert len(raw) == int(error.headers["Content-Length"]) < 4096
+            assert error.read() == b""
+            assert json.loads(raw)["code"] == "result_too_large"
+    soon(lambda: quiet(endpoint))
+    with ordinary_read(url, token, SMALL) as reply:
+        assert reply.status == 200 and reply.read() == b'?v\n"default"\n'
+    soon(lambda: quiet(endpoint))
+    print(f"Ordinary TSV {tsv_size} bytes exact, negotiated XML {xml_size} bytes refused at second spool")
+
+
 def checked_download(response, destination, pin):
     # Client-side validation before consumption; intentionally no retry or
     # destination publication. A dropped connection or mismatch fails.
@@ -415,6 +496,7 @@ def check(binary, root):
                 raise AssertionError("interactive 16MiB cap was widened")
         except HTTPError as error:
             assert error.code == 413 and json.load(error)["code"] == "result_too_large"
+        negotiated_result_limit(endpoint, url, token["read"])
         with post(url, token["operator"], pin, path=bulk_export.ROUTE + "?default") as response:
             assert response.read() == b'?v\n"default"\n'
         with post(url, token["read"], pin, path=bulk_export.ROUTE + "?graph=urn%3Abulk%3Aempty") as response:
@@ -476,6 +558,13 @@ def check(binary, root):
                 assert piece
                 wire += piece
             assert wire.startswith(b"HTTP/1.0 200 ")
+            # Bulk owns only its own slot and one shared permit. Do not
+            # wait for quiet() here: an ordinary authenticated SELECT
+            # must finish while the slow bulk response is still active.
+            assert request_active(endpoint, "slow")
+            with ordinary_read(url, token["read"], SMALL, timeout=5) as reply:
+                assert reply.status == 200 and reply.read() == b'?v\n"default"\n'
+            assert request_active(endpoint, "slow")
             denied(url, token["read"], pin, 503, "busy")
             soon(lambda: quiet(endpoint), 20)
             # Under the same original deadline, a slow socket receives only

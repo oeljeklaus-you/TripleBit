@@ -1222,6 +1222,136 @@ def checked(binary, root):
     assert run("dataset-list", "tx-data") == "DEFAULT\n<urn:empty>\n<urn:left>\n<urn:right>\n"
     assert run("dataset-verify", "tx-data") == "verified\t4 graphs\n"
 
+    # Normal SPARQL scripts now optionally bind the complete reviewed
+    # catalog, without changing unversioned scripts or graph-edit receipts.
+    versioned = "versioned-script"
+    run("dataset-create", versioned)
+    run("dataset-update", versioned, "-", data="""
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        INSERT DATA {
+          <urn:input> <urn:p> <urn:old> .
+          <urn:alice> <urn:email> <urn:current> .
+          GRAPH <urn:rules> {
+            <urn:rule> sh:targetNode <urn:alice>; sh:path <urn:email>; sh:minCount 1 .
+          }
+        }; CREATE GRAPH <urn:derived>; CREATE GRAPH <urn:independent>
+    """)
+    prior = json.loads(run("dataset-write-receipts", versioned))
+    reviewed = json.loads(run("dataset-write-receipt-policy", versioned, "--require-fenced",
+                             "--expect-version", prior["version"]))["receipt_usage"]["version"]
+    # A real recorded commit after the operator review; receipt must survive
+    # all ordinary script outcomes and competing unrecorded graph commits.
+    seed_id = "8" * 32
+    seed_cmd = ("dataset-append-graph", versioned, "urn:independent", "--graph-memory-mib", "1",
+                "--expect-version", reviewed, "--request-id", seed_id)
+    seed = json.loads(run(*seed_cmd, data="<urn:seed> <urn:p> <urn:o> .\n"))
+    current = seed["committed_version"]
+    assert current != reviewed
+    version_cmd = ("dataset-transaction", versioned, "-", "--expect-version")
+    rules = ("--validate", "DEFAULT", "<urn:rules>")
+    def version_files():
+        return {p.name:p.read_bytes() for p in (root/versioned).iterdir() if p.is_file()}
+    def version_model():
+        return sorted(run("dataset-export", versioned, "nquads").splitlines())
+    def version_token():
+        return json.loads(run("dataset-list", versioned, "--json"))["version"]
+    before_versioned = version_files()
+    before_model = version_model()
+    # Missing later update proves stale admission checks before any staging
+    # or query output, including a script that would eventually roll back.
+    assert not run(*version_cmd, reviewed, data="BEGIN\nSPARQL not-present-versioned.ru\nCOMMIT\n",
+                   code=4,error="dataset changed before the transaction began")
+    assert not run(*version_cmd, reviewed, *rules, data="BEGIN\nSPARQL not-present-versioned.ru\nROLLBACK\n",
+                   code=4,error="dataset changed before the transaction began")
+    assert version_files() == before_versioned and version_model() == before_model
+
+    root.joinpath("version-derive.ru").write_text(
+        "INSERT { GRAPH <urn:derived> { <urn:derived> <urn:p> ?v } } WHERE { <urn:input> <urn:p> ?v }")
+    root.joinpath("version-repair.ru").write_text(
+        "DELETE DATA { <urn:alice> <urn:email> <urn:current> }; INSERT DATA { <urn:alice> <urn:email> <urn:replacement> }")
+    complete = ("ASK { GRAPH <urn:derived> { <urn:derived> <urn:p> <urn:old> } "
+                "<urn:alice> <urn:email> <urn:replacement> }")
+    root.joinpath("version-preview.rq").write_text(complete)
+    script = "BEGIN\nSPARQL version-derive.ru\nSPARQL version-repair.ru\nQUERY version-preview.rq\n"
+    assert not run(*version_cmd, current, "--with-receipt", data=script+"COMMIT\n", code=1,
+                   error="--with-receipt requires BEGIN GRAPH EDITS")
+    assert not run(*version_cmd, current, "--graph-memory-mib", "1", data=script+"COMMIT\n", code=1,
+                   error="--graph-memory-mib requires BEGIN GRAPH EDITS")
+    assert not run(*version_cmd, "", data=script+"COMMIT\n",code=1,error="one nonempty dataset version")
+    assert not run(*version_cmd, current, "--expect-version",current,
+                   data=script+"COMMIT\n",code=1,error="one nonempty dataset version")
+    assert not run("dataset-transaction",versioned,"-","--expect-version",
+                   data=script+"COMMIT\n",code=1,error="one nonempty dataset version")
+    assert version_files() == before_versioned
+    assert run(*version_cmd, current, *rules, data=script+"ROLLBACK\n",
+               diagnostics=("rolled back",)) == "true\n"
+    assert run(*version_cmd, current, *rules, data=script+"COMMIT\nQUERY version-preview.rq\n",
+               code=1,error="unexpected statement after COMMIT") == "true\n"
+    assert version_files() == before_versioned and version_model() == before_model
+    assert run("dataset-query",versioned,"-",data=complete) == "false\n"
+    assert run(*version_cmd,current,*rules,data=script+"COMMIT\n",diagnostics=("committed:",)) == "true\n"
+    after = version_token()
+    assert after != current and run("dataset-query",versioned,"-",data=complete) == "true\n"
+    model = sorted([r for r in before_model if r != "<urn:alice> <urn:email> <urn:current> ."]+[
+        "<urn:alice> <urn:email> <urn:replacement> .",
+        "<urn:derived> <urn:p> <urn:old> <urn:derived> ."])
+    assert version_model() == model
+    assert json.loads(run("dataset-validate",versioned,"DEFAULT","<urn:rules>"))["conforms"]
+    after_files = version_files()
+    # Exact current no-op keeps HEAD; validation rejection returns its
+    # ordinary type and publishes nothing.
+    for flags in ((), rules):
+        assert run(*version_cmd,after,*flags,data="BEGIN\nQUERY version-preview.rq\nCOMMIT\n",
+                   diagnostics=("committed: deleted 0, inserted 0",)) == "true\n"
+    root.joinpath("version-nonconforming.ru").write_text("DELETE DATA { <urn:alice> <urn:email> <urn:replacement> }")
+    invalid = subprocess.run([binary,*version_cmd,after,*rules],cwd=root,text=True,capture_output=True,timeout=30,
+                             input="BEGIN\nSPARQL version-nonconforming.ru\nCOMMIT\n")
+    assert (invalid.returncode,invalid.stdout)==(3,""),invalid
+    report = json.loads(invalid.stderr)
+    assert report == {"conforms":False,"results":[{"shape":"<urn:rule>","focus":"<urn:alice>",
+                      "path":"<urn:email>","constraint":"minCount","count":0,"bound":1}]}
+    assert version_files() == after_files and version_model() == model
+
+    # Real subprocess commit races synchronized by the flushed query marker
+    # (no sleeps). The old preview is intentionally already visible; the
+    # failed commit itself publishes neither data nor receipt.
+    root.joinpath("version-race.ru").write_text(
+        "INSERT DATA { GRAPH <urn:derived> { <urn:race> <urn:p> <urn:staged> } }")
+    race_query = "ASK { GRAPH <urn:derived> { <urn:race> <urn:p> <urn:staged> } }"
+    root.joinpath("version-race.rq").write_text(race_query)
+    # The mutating race uses guarded SHACL, whereas the no-op race uses a
+    # plain transaction, ensuring its normal no-write fast path still fences.
+    for label, staged_script, flags in (
+        ("write", "BEGIN\nSPARQL version-race.ru\nQUERY version-race.rq\n", rules),
+        ("noop", "BEGIN\nQUERY version-preview.rq\n", ()),
+    ):
+        token = version_token()
+        with subprocess.Popen([binary,*version_cmd,token,*flags],cwd=root,text=True,stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE) as writer:
+            try:
+                writer.stdin.write(staged_script)
+                writer.stdin.flush()
+                assert select.select([writer.stdout],[],[],10)[0],(label,"staged preview did not arrive")
+                assert writer.stdout.readline()=="true\n",label
+                assert run("dataset-query",versioned,"-",data=race_query)=="false\n"
+                competing_row=f"<urn:{label}> <urn:p> <urn:winner> <urn:independent> ."
+                run("dataset-update",versioned,"-","--expect-version",token,
+                    data=f"INSERT DATA {{ GRAPH <urn:independent> {{ <urn:{label}> <urn:p> <urn:winner> }} }}")
+                competing = version_files()
+                model = sorted(model+[competing_row])
+                assert version_model()==model and version_token()!=token
+                out,err=writer.communicate("COMMIT\n",timeout=10)
+                assert writer.returncode==4 and not out and "dataset changed before the transaction could commit" in err,(label,out,err)
+                assert version_files()==competing and version_model()==model
+                assert run("dataset-query",versioned,"-",data=race_query)=="false\n"
+                assert json.loads(run("dataset-write-receipt",versioned,seed_id))==seed
+                assert json.loads(run("dataset-write-receipts",versioned))["used"]==1
+            finally:
+                if writer.poll() is None:
+                    writer.kill()
+                    writer.wait(timeout=10)
+    assert run("dataset-verify",versioned)=="verified\t4 graphs\n"
+
     root.joinpath("graph edits.nt").write_text("<urn:raw> <urn:p> <urn:o> .\n", encoding="utf-8")
     raw = ("BEGIN GRAPH EDITS\nINSERT DEFAULT graph edits.nt\n"
            "INSERT <urn:right> graph edits.nt\nDELETE <urn:empty> graph edits.nt\n")

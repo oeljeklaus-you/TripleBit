@@ -1157,6 +1157,29 @@ Use `--load-source '<iri>' triples.nt` to supply each explicitly mapped
 LOAD source, as with `dataset-update`. The timeout is per QUERY evaluation
 and does not cover building the staged in-memory view, updates or commit.
 
+**Unreleased source:** use an optional exact local reviewed catalog
+version with ordinary SPARQL transaction scripts:
+
+```sh
+triplebit dataset-list data --json
+# Inspect the returned catalog version before starting the reviewed script.
+triplebit dataset-transaction data edits.txn --expect-version REVIEWED_TOKEN
+```
+
+The precondition is checked before opening the staged view or processing
+statements, and rechecked under the publication lock on COMMIT, including
+a no-op commit and a validated final view. A stale BEGIN exits 4 before
+staging or emitting query results. If the catalog changes while the script
+runs, the final COMMIT exits 4 without publishing any of its writes;
+previous staged QUERY output may already have streamed to stdout and is
+not evidence of a commit. ROLLBACK still discards the staged view without
+publishing. SHACL nonconformance before commit still returns its existing
+rejection report; no general execution deadline is added. Existing
+unversioned transactions retain their behavior. `--with-receipt` and
+`--graph-memory-mib` remain restricted to `BEGIN GRAPH EDITS`; this
+feature does not create a durable request-ID or HTTP transaction API. See the
+[exact local qualification](benchmarks/p3-transaction-script-version-fence-qualification.md).
+
 Queries see changes staged by earlier statements in default and named
 graphs. Preview results stream to stdout even if the script later rolls
 back or fails. Only a successful exit after COMMIT confirms publication;

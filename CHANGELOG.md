@@ -9,6 +9,11 @@
   graph-scoped credentials are unchanged. See the
   [functional qualification](docs/benchmarks/bulk-tsv-functional-qualification.md).
 
+- Ordinary local `dataset-transaction` SPARQL scripts accept optional
+  `--expect-version TOKEN` to guard both BEGIN and COMMIT against the
+  reviewed catalog, including no-op and SHACL-validated commits.
+  Graph-edits-only receipt behavior and staged-query output are unchanged.
+
 - An optional `dataset-write-receipt-limit --expect-version TOKEN` local
   operator fence rejects stale quota changes and same-limit no-ops before
   publication, without changing receipt retention or restore defaults.

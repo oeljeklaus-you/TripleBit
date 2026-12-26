@@ -87,7 +87,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id> [--recorded-min-free-bytes N]]] [--address-space-mib N (Linux, dry-run or guarded ID)]\n"
-        << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-transaction <dataset-dir> <script|-> [--expect-version <token>] [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
@@ -1769,10 +1769,12 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
                     throw std::invalid_argument("--validate requires BEGIN, not BEGIN GRAPH EDITS");
                 if (options.graph_workspace && !graph_edits)
                     throw std::invalid_argument("--graph-memory-mib requires BEGIN GRAPH EDITS");
+                if (options.with_receipt && !graph_edits)
+                    throw std::invalid_argument("--with-receipt requires BEGIN GRAPH EDITS");
                 if (options.expected_version) {
-                    if (!graph_edits) throw std::invalid_argument("--expect-version requires BEGIN GRAPH EDITS");
-                    active.emplace(triplebit::DatasetStore::begin_graph_edits_at(
-                        path, *options.expected_version, options.graph_workspace));
+                    active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits_at(
+                        path, *options.expected_version, options.graph_workspace) :
+                        triplebit::DatasetStore::begin_at(path, *options.expected_version));
                 } else {
                     active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path, options.graph_workspace) :
                                                  triplebit::DatasetStore::begin(path));
