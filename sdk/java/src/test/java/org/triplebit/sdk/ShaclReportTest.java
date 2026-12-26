@@ -37,13 +37,13 @@ class ShaclReportTest {
                 read("{\"conforms\":true,\"version\":\"1-2\",\"data_graph\":\"urn:data\",\"shapes_graph\":\"urn:rules\",\"results\":[]}",
                         "urn:data", null));
     }
-    @Test void logicalRuleRequiresResourceListHead() throws ServiceException {
+    @Test void logicalRuleRequiresResourceReference() throws ServiceException {
         String report = """
             {"conforms":false,"version":"1-2","data_graph":null,"shapes_graph":"urn:rules",
              "results":[{"shape":"<urn:s>","focus":"<urn:f>","path":null,"constraint":"or",
                          "value":"<urn:v>","expected":"_:list"}]}
             """;
-        for (String kind : List.of("or", "and", "xone")) {
+        for (String kind : List.of("or", "and", "xone", "not")) {
             String doc = report.replace("\"or\"", "\"" + kind + "\"");
             assertEquals("_:list", read(doc, null, "1-2").results().get(0).expected());
             assertEquals("<urn:list>", read(doc.replace("_:list", "<urn:list>"), null, "1-2").results().get(0).expected());

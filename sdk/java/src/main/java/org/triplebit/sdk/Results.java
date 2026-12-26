@@ -370,7 +370,7 @@ final class Results {
                 case "closed" -> Set.of("value");
                 case "lessThan", "lessThanOrEquals" -> Set.of("value", "expected", "comparison_value");
                 case "pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive",
-                     "equals", "disjoint", "languageIn", "in", "nodeKind", "datatype", "class", "or", "and", "xone" ->
+                     "equals", "disjoint", "languageIn", "in", "nodeKind", "datatype", "class", "or", "and", "xone", "not" ->
                         Set.of("value", "expected");
                 default -> throw invalid("Unknown SHACL constraint");
             };
@@ -386,8 +386,9 @@ final class Results {
                         throw invalid("Invalid SHACL finding counter");
                 } else if (!value.isTextual()) throw invalid("Invalid SHACL finding value");
             }
-            if (Set.of("or", "and", "xone").contains(kind) && !row.get("expected").textValue().matches("(?:<[^<>\\s]+>|_:[^<>\\s]+)"))
-                throw invalid(kind.equals("or") ? "Invalid SHACL disjunction list head" : "Invalid SHACL logical list head");
+            if (Set.of("or", "and", "xone", "not").contains(kind) && !row.get("expected").textValue().matches("(?:<[^<>\\s]+>|_:[^<>\\s]+)"))
+                throw invalid(kind.equals("or") ? "Invalid SHACL disjunction list head" :
+                              kind.equals("not") ? "Invalid SHACL negated shape resource" : "Invalid SHACL logical list head");
             if (row.has("inverse_predicate") && !row.get("inverse_predicate").isTextual())
                 throw invalid("Invalid SHACL inverse predicate");
             if (row.has("severity") && (!row.get("severity").isTextual() ||

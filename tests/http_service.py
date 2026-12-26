@@ -4459,6 +4459,10 @@ def managed_shacl_http(binary, directory):
             <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
             <urn:literalLeaf> sh:nodeKind sh:Literal .
           }}
+          GRAPH <urn:negation> {{
+            <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:not <urn:stringLeaf> .
+            <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+          }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
@@ -4588,6 +4592,14 @@ def managed_shacl_http(binary, directory):
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:logical", version=stale), 409, "stale_dataset")
         expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
             "DEFAULT", "urn:logical", version=version), 403, "forbidden")
+        negated = replace(choice, constraint="not", value='"yes"', expected="<urn:stringLeaf>")
+        assert client.validate_shacl("DEFAULT", "urn:negation", version=version) == ShaclReport(
+            True, version, None, "urn:negation", ())
+        assert client.validate_shacl(good, "urn:negation", version=version) == ShaclReport(
+            False, version, good, "urn:negation", (negated,))
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:negation", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:negation", version=version), 403, "forbidden")
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
@@ -4607,7 +4619,7 @@ def managed_shacl_http(binary, directory):
             {**failed, "results": [dict(failed["results"][0], constraint="unknown")]},
             {**failed, "results": [{}]}, {**failed, "results": "missing"},
         ]
-        for kind in ("or", "and", "xone"):
+        for kind in ("or", "and", "xone", "not"):
             finding = {"shape": "<urn:r>", "focus": "<urn:f>", "path": None,
                        "constraint": kind, "value": "<urn:v>", "expected": "_:list"}
             doc = {**failed, "results": [finding]}

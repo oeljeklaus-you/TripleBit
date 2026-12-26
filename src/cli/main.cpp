@@ -1071,7 +1071,8 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
                 result.kind == Kind::LanguageIn ? "languageIn" :
                 result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
                 result.kind == Kind::Or ? "or" : result.kind == Kind::And ? "and" :
-                result.kind == Kind::Xone ? "xone" : result.kind == Kind::Datatype ? "datatype" : "class";
+                result.kind == Kind::Xone ? "xone" : result.kind == Kind::Not ? "not" :
+                result.kind == Kind::Datatype ? "datatype" : "class";
             out << ",\"constraint\":\"" << constraint << "\",\"value\":";
             json_string(out, result.value);
             out << ",\"expected\":";

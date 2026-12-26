@@ -953,7 +953,7 @@ function decodeShaclReport(data, requested) {
   }
   const common = ['shape','focus','path','constraint'];
   const valueExpected = ['pattern','minInclusive','maxInclusive','minExclusive','maxExclusive',
-    'equals','disjoint','languageIn','in','nodeKind','datatype','class','or','and','xone'];
+    'equals','disjoint','languageIn','in','nodeKind','datatype','class','or','and','xone','not'];
   const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
   const findings = data.results.map(row => {
     if (!isRecord(row) || !common.every(k => own(row,k)) ||
@@ -978,7 +978,7 @@ function decodeShaclReport(data, requested) {
         if (!u64(row[k]) && !(k === 'length' && row[k] === null)) throw invalid();
       } else if (typeof row[k] !== 'string') throw invalid();
     }
-    if (['or','and','xone'].includes(row.constraint) && (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected))) throw invalid();
+    if (['or','and','xone','not'].includes(row.constraint) && (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected))) throw invalid();
     if (own(row, 'severity') && (typeof row.severity !== 'string' || !/^<[^<>\s]+>$/u.test(row.severity))) throw invalid();
     if (own(row, 'messages') && (!Array.isArray(row.messages) || !row.messages.length ||
         !row.messages.every(v => typeof v === 'string' && v.length) || new Set(row.messages).size !== row.messages.length)) throw invalid();

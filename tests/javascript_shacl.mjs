@@ -40,6 +40,15 @@ if (state === 'timeout') {
        value:'"yes"',expected:'<urn:choiceList>'}]});
   await assert.rejects(operator.validateShacl({...options,shapesGraph:logical,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:logical}),errorCode('forbidden',403));
+  const negation = 'urn:negation';
+  assert.deepEqual(await operator.validateShacl({...options,shapesGraph:negation}),
+    {conforms:true,version,dataGraph:null,shapesGraph:negation,results:[]});
+  assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:negation,version}),
+    {conforms:false,version,dataGraph:iri,shapesGraph:negation,results:[
+      {shape:'<urn:choiceRule>',focus:'<urn:focus>',path:'<urn:choice>',constraint:'not',
+       value:'"yes"',expected:'<urn:stringLeaf>'}]});
+  await assert.rejects(operator.validateShacl({...options,shapesGraph:negation,version:stale}),errorCode('stale_dataset',409));
+  await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:negation}),errorCode('forbidden',403));
   await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(operator.validateShacl({...options,dataGraph:'urn:missing'}),errorCode('graph_not_found',404));
   await assert.rejects(operator.validateShacl({...options,shapesGraph:'urn:invalid'}),errorCode('invalid_shacl',400));
@@ -84,7 +93,7 @@ if (state === 'timeout') {
       response = malformed;
       await assert.rejects(probe(),errorCode('response_format',200));
     }
-    for (const constraint of ['or','and','xone']) {
+    for (const constraint of ['or','and','xone','not']) {
       const logicalDoc = {conforms:false,version:'1-2',data_graph:null,shapes_graph:rules,results:[
         {shape:'<urn:s>',focus:'<urn:f>',path:null,constraint,value:'<urn:v>',expected:'_:list'}]};
       response = JSON.stringify(logicalDoc);

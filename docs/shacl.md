@@ -272,6 +272,52 @@ exclusive-choice composition, general logical recursion or full SHACL.
 It is not contained in the v0.14.0 downloads. See the
 [bounded AND/XONE qualification](benchmarks/p4-shacl-and-xone-leaf-qualification.md).
 
+
+### Bounded negation of a leaf node shape
+
+**Unreleased source profile:** [SHACL 1.0 `sh:not`](https://www.w3.org/TR/shacl/#NotConstraintComponent)
+accepts one defined, targetless leaf node shape (a named IRI or blank
+shape resource, not an RDF list). The referenced shape uses the same
+nonempty datatype, node-kind and/or class conjunction as the other
+bounded logical rules. An outer node or property shape may also use
+the supported OR, AND and XONE components. Nested negations, recursive
+or other logical member rules, targets, property/path constraints,
+other unsupported leaf checks and result annotations are rejected
+during shape compilation, even for deactivated shapes.
+
+For example, a relationship must not point to a retired asset:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:ActiveAssetRule> sh:targetSubjectsOf <urn:asset> ;
+    sh:path <urn:asset> ;
+    sh:not [ sh:class <urn:RetiredAsset> ] .
+```
+
+The value violates NOT exactly if it conforms to the entire leaf
+shape. Any ordinary nonconforming condition in the leaf therefore
+makes NOT conform. A valid deactivated leaf conforms to every value,
+so NOT fails for each value; a deactivated outer shape is not checked.
+An absent property value contributes no NOT finding; use minCount
+separately if required. Actual processing failures, cancellation,
+class/read errors and lexical/work-budget refusals are propagated,
+not negated into success. Every active leaf condition is evaluated
+against the pinned graph using the same shared budgets.
+
+One outer `not` finding is emitted per failing value, retaining the
+source shape, focus, path, value and exact referenced leaf shape
+resource in `expected`. No leaf findings are emitted. The report
+envelope/version, graph/version scope and guarded rollback behavior
+are unchanged. Updated Python, Node.js and Java SDKs decode the
+new constraint kind and require a resource-valued expected field.
+Old decoders reject unknown kinds; upgrade both client and server
+before using these rules. C++ consumers rebuild with the current
+header/library. This is only a bounded leaf NOT profile, not general
+negation, arbitrary recursive SHACL, or full SHACL Core conformance.
+It is not contained in the v0.14.0 downloads. See the
+[bounded NOT qualification](benchmarks/p4-shacl-not-leaf-qualification.md).
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

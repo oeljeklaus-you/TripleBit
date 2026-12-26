@@ -47,12 +47,20 @@ class InstalledShacl {
         require(client.validateShacl(named, "urn:logical", version).equals(
                 new ShaclReport(false, version, named, "urn:logical", List.of(exclusive))));
         error(() -> client.validateShacl("DEFAULT", "urn:logical", stale), 409, "stale_dataset");
+        var negated = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "not",
+                null, null, null, "\"yes\"", null, null, "<urn:stringLeaf>", null);
+        require(client.validateShacl("DEFAULT", "urn:negation", version).equals(
+                new ShaclReport(true, version, null, "urn:negation", List.of())));
+        require(client.validateShacl(named, "urn:negation", version).equals(
+                new ShaclReport(false, version, named, "urn:negation", List.of(negated))));
+        error(() -> client.validateShacl("DEFAULT", "urn:negation", stale), 409, "stale_dataset");
         error(() -> client.validateShacl("DEFAULT", rules, stale), 409, "stale_dataset");
         error(() -> client.validateShacl("urn:missing", rules), 404, "graph_not_found");
         error(() -> client.validateShacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl");
         var reader = TripleBitClient.withToken(uri, System.getenv("TB_SYNTHETIC_READ"));
         error(() -> reader.validateShacl("DEFAULT", rules), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:logical", version), 403, "forbidden");
+        error(() -> reader.validateShacl("DEFAULT", "urn:negation", version), 403, "forbidden");
         try {
             new TripleBitClient(uri).validateShacl("DEFAULT", rules);
             throw new AssertionError("anonymous validation accepted");
