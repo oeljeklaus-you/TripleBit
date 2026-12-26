@@ -1,6 +1,6 @@
 #include <triplebit.hpp>
 #include "storage/recovery_test.hpp"
-#include "storage/checkpoint_diagnostic.hpp"
+#include "cli/checkpoint_diagnostic_json.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +15,7 @@
 #include <future>
 #include <iostream>
 #include <map>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -716,6 +717,42 @@ void wal_compaction_receipt_after_rebase() {
     std::cout << "WAL compaction receipt names each version across a compatible rebase\n";
 }
 
+void checkpoint_diagnostic_pipe_budget() {
+    using namespace triplebit::detail;
+    CheckpointDiagnostic trace;
+    const auto max = std::numeric_limits<std::uint64_t>::max();
+    trace.total_ns = max;
+    trace.attempts = trace.staged_graphs = trace.replay_operations = max;
+    trace.examined_changes = trace.effective_changes = trace.spill_graphs = max;
+    for (std::size_t phase = 0; phase < checkpoint_phase_names.size(); ++phase) {
+        trace.phase = static_cast<CheckpointDiagnosticPhase>(phase);
+        trace.elapsed_ns.fill(0);
+        trace.elapsed_ns[phase] = max / 2;
+        trace.elapsed_ns[(phase + 1) % checkpoint_phase_names.size()] = max - max / 2;
+        const auto full = checkpoint_diagnostic_json(trace, 4096);
+        const auto compact = checkpoint_diagnostic_json(trace, 512);
+        const auto current = std::string("\"") + std::string(checkpoint_phase_names[phase]) +
+            "\":" + std::to_string(max / 2);
+        check(full.size() > 512 && full.size() <= 4096 && full.back() == '\n' &&
+              full.find("detail_truncated") == std::string::npos &&
+              full.find(current) != std::string::npos,
+              "full checkpoint diagnostic retains prior schema");
+        check(!compact.empty() && compact.size() <= 512 && compact.back() == '\n' &&
+              std::count(compact.begin(), compact.end(), '\n') == 1 &&
+              compact.find("\"detail_truncated\":true") != std::string::npos &&
+              compact.find(current) != std::string::npos &&
+              compact.find("\"other_phases\":" + std::to_string(max - max / 2)) != std::string::npos,
+              "maximal compact checkpoint diagnostic fits POSIX minimum atomic pipe record");
+        check(checkpoint_diagnostic_json(trace, compact.size() - 1).empty(),
+              "too-small pipe budget refuses whole advisory line");
+    }
+    trace.phase = CheckpointDiagnosticPhase::Prepare;
+    trace.total_ns = 0;
+    trace.elapsed_ns.fill(0);
+    check(checkpoint_diagnostic_json(trace, 512).find("\"other_phases\":0") != std::string::npos,
+          "zero-elapsed prepare phase remains valid");
+}
+
 void checkpoint_cooperative_publication_boundary() {
     const FixtureDirectory tmp;
     const auto source = tmp.path / "live";
@@ -986,6 +1023,7 @@ int main(int argc, char** argv) {
         bounded_catalog_interleavings();
         backup_during_recorded_writes();
         wal_compaction_receipt_after_rebase();
+        checkpoint_diagnostic_pipe_budget();
         checkpoint_cooperative_publication_boundary();
         checkpoint_large_canonical_wal_preserves_old_pin();
     }

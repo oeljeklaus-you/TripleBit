@@ -1971,8 +1971,16 @@ examined/effective changes and spill graph counts. These are accumulated
 across attempts; the last phase can include exception unwinding/cleanup
 and they are not CPU-time measurements. No graph names, terms, paths or
 completed-success inference are reported. The line can be dropped if its
-diagnostic sink is closed/full. Normal success timing/progress output,
-untimed refusals, non-deadline errors and publication semantics are
+diagnostic sink is closed/full. A FIFO whose atomic write size cannot fit
+the full record (for example a 512-byte Darwin pipe) receives one compact
+record with `detail_truncated: true`: all counters remain present, but
+`phase_wall_ns` contains only the last entered phase and `other_phases`
+(total remaining wall, not an individually measured stage). The two
+values sum to `partial_wall_ns`; do not infer timings of omitted stages.
+Regular files and sufficiently large pipes retain the full existing schema.
+If even the compact record cannot fit, the whole advisory line is dropped.
+There is no partial record or blocking retry. Normal success timing/progress
+output, untimed refusals, non-deadline errors and publication semantics are
 unchanged.
 
 ### Managed vacuum progress

@@ -2328,6 +2328,38 @@ def scoped_full_checkpoint(binary, root):
         assert diagnostic["phase"] in phase_wall and all(type(v) is int and v >= 0 for v in phase_wall.values())
         assert 0 <= diagnostic["partial_wall_ns"] - sum(phase_wall.values()) < 1000
         assert diagnostic["attempts"] <= 3 and diagnostic["staged_graphs"] <= 2
+        read_pipe, write_pipe = os.pipe()
+        try:
+            pipe_atomic = os.fpathconf(write_pipe, "PC_PIPE_BUF")
+        finally:
+            os.close(read_pipe)
+            os.close(write_pipe)
+        event_line, = [line for line in timed.stderr.splitlines(keepends=True)
+                       if line.startswith("{") and json.loads(line).get("event") == "checkpoint_timeout_phase"]
+        assert len(event_line.encode()) <= pipe_atomic
+        if pipe_atomic == 512:
+            assert diagnostic["detail_truncated"] is True
+            assert set(phase_wall) == {diagnostic["phase"], "other_phases"}
+            assert sum(phase_wall.values()) == diagnostic["partial_wall_ns"]
+        elif pipe_atomic >= 4096:
+            assert "detail_truncated" not in diagnostic and len(phase_wall) == 26
+        assert capture() == frozen
+        # A regular-file stderr is not constrained by PIPE_BUF and retains
+        # the full existing phase detail even on Darwin. No writes published.
+        with tempfile.TemporaryFile(mode="w+t") as stderr:
+            full = subprocess.run([binary, "dataset-checkpoint", root, "--timeout-ms", "250",
+                                   "--timing", "--progress", "--expect-version", before["version"]],
+                                  text=True, stdout=subprocess.PIPE, stderr=stderr, timeout=30)
+            stderr.seek(0)
+            full_stderr = stderr.read()
+        assert full.returncode == 1 and not full.stdout
+        assert "checkpoint timed out before publication" in full_stderr
+        full_stages = [json.loads(line) for line in full_stderr.splitlines() if line.startswith("{")]
+        full_diag, = [row for row in full_stages if row.get("event") == "checkpoint_timeout_phase"]
+        assert "detail_truncated" not in full_diag and len(full_diag["phase_wall_ns"]) == 26
+        assert full_diag["phase"] in full_diag["phase_wall_ns"] and full_diag["phase"] != "catalog_publish"
+        assert 0 <= full_diag["partial_wall_ns"] - sum(full_diag["phase_wall_ns"].values()) < 1000
+        assert all(row["phase"] != "complete" for row in full_stages)
         assert capture() == frozen
         untimed = call("dataset-checkpoint", "--timeout-ms", "20",
                        "--expect-version", before["version"], code=1)

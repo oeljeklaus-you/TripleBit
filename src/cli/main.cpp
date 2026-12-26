@@ -4,7 +4,7 @@
 #include "../rdf/rdf_value.hpp"
 #include "../sparql/iri_reference.hpp"
 #include "../storage/dataset_backup.hpp"
-#include "../storage/checkpoint_diagnostic.hpp"
+#include "checkpoint_diagnostic_json.hpp"
 #include "export_file.hpp"
 #include "worker_deadline.hpp"
 
@@ -1445,25 +1445,19 @@ void checkpoint_timeout_diagnostic(triplebit::detail::CheckpointDiagnostic& trac
     // observer is closed, full or fails to allocate the small JSON line.
     trace.finish();
     try {
-        using triplebit::detail::checkpoint_phase_names;
-        std::ostringstream line;
-        line << "{\"event\":\"checkpoint_timeout_phase\",\"phase\":\""
-             << checkpoint_phase_names[static_cast<std::size_t>(trace.phase)]
-             << "\",\"partial_wall_ns\":" << trace.total_ns
-             << ",\"attempts\":" << trace.attempts << ",\"staged_graphs\":" << trace.staged_graphs
-             << ",\"replay_operations\":" << trace.replay_operations
-             << ",\"examined_changes\":" << trace.examined_changes
-             << ",\"effective_changes\":" << trace.effective_changes
-             << ",\"spill_graphs\":" << trace.spill_graphs << ",\"phase_wall_ns\":{";
-        for (std::size_t i = 0; i < checkpoint_phase_names.size(); ++i) {
-            if (i) line << ',';
-            line << '\"' << checkpoint_phase_names[i] << "\":" << trace.elapsed_ns[i];
+        std::size_t limit = std::numeric_limits<std::size_t>::max();
+        struct stat sink {};
+        if (::fstat(STDERR_FILENO, &sink) != 0) return;
+        if (S_ISFIFO(sink.st_mode)) {
+            const auto atomic_bytes = ::fpathconf(STDERR_FILENO, _PC_PIPE_BUF);
+            limit = static_cast<std::size_t>(atomic_bytes > 0 ? atomic_bytes : _POSIX_PIPE_BUF);
         }
-        line << "}}\n";
+        const auto line = triplebit::detail::checkpoint_diagnostic_json(trace, limit);
+        if (line.empty()) return;
         // The checkpoint has already unwound; do not let an advisory write
         // to a closed pipe replace the ordinary typed timeout with SIGPIPE.
         std::signal(SIGPIPE, SIG_IGN);
-        maintenance_progress_line(line.str());
+        maintenance_progress_line(line);
     } catch (...) {
         // Reporting must never alter the authoritative failure.
     }
