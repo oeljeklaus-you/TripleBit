@@ -3202,6 +3202,103 @@ void managed_durable_write_receipt() {
     std::cout << "Managed durable write receipts co-publish with graph data and survive copy/reopen\n";
 }
 
+void managed_version_fenced_receipt_quota() {
+    using namespace triplebit;
+    const TempDirectory temp;
+    const auto root = temp.path / "quota";
+    DatasetStore::create(root, Dataset(Store{}));
+    const auto policy = DatasetStore::enable_fenced_receipts(root, DatasetStore::committed_version(root));
+    const auto expanded = DatasetStore::set_write_receipt_limit_at(root, 4096, policy.usage.version);
+    require(expanded.limit == 4096 && expanded.used == 0 && expanded.version != policy.usage.version,
+            "current fence publishes expanded quota");
+    const std::string id1(32, 'a'), id2(32, 'b'), digest1(64, 'c'), digest2(64, 'd');
+    const std::string body1 = "INSERT DATA { <urn:a> <urn:p> <urn:o> }";
+    const std::string body2 = "INSERT DATA { <urn:b> <urn:p> <urn:o> }";
+    const auto submit = [&](const std::filesystem::path& path, const std::string& body, const std::string& id,
+                            const std::string& digest, const std::string& version) {
+        std::istringstream request(body);
+        return DatasetStore::update_recorded_at(path, request, id, digest, version);
+    };
+    const auto first = submit(root, body1, id1, digest1, expanded.version);
+    const auto reviewed = DatasetStore::write_receipt_usage(root);
+    require(reviewed.version == first.committed_version && reviewed.used == 1 && reviewed.limit == 4096,
+            "operator reviews committed receipt quota");
+    // A real second recorded write publishes a different HEAD, between
+    // operator review and attempted quota change (no clock or race sleeps).
+    const auto second = submit(root, body2, id2, digest2, reviewed.version);
+    const auto current = DatasetStore::write_receipt_usage(root);
+    require(current.version == second.committed_version && current.used == 2 && current.limit == 4096,
+            "intervening commit advances the exact reviewed catalog");
+    const auto files = [](const auto& directory) {
+        std::map<std::string, std::string> result;
+        for (const auto& file : std::filesystem::directory_iterator(directory))
+            if (file.is_regular_file()) result.emplace(file.path().filename().string(), read(file.path()));
+        return result;
+    };
+    const auto before = files(root);
+    for (const auto limit : {std::size_t{1024}, std::size_t{4096}}) {
+        require_error<StaleDatasetVersion>([&] {
+            DatasetStore::set_write_receipt_limit_at(root, limit, reviewed.version);
+        }, "stale quota changing and same-limit requests reject");
+        require(files(root) == before, "stale quota cannot publish HEAD, pages, graph files or lock changes");
+    }
+    require_error<std::invalid_argument>([&] {
+        DatasetStore::set_write_receipt_limit_at(root, 1024, "");
+    }, "empty quota fence");
+    require_error<std::invalid_argument>([&] {
+        DatasetStore::set_write_receipt_limit_at(root, 2048, current.version);
+    }, "invalid quota with valid fence");
+    require(files(root) == before, "invalid quota commands leave all files unchanged");
+    const auto matching_noop = DatasetStore::set_write_receipt_limit_at(root, 4096, current.version);
+    require(matching_noop.version == current.version && matching_noop.used == 2 && matching_noop.limit == 4096 &&
+            files(root) == before, "current no-op retains exact catalog and files");
+    const auto reduced = DatasetStore::set_write_receipt_limit_at(root, 1024, current.version);
+    require(reduced.version != current.version && reduced.limit == 1024 && reduced.used == 2,
+            "current fenced downgrade retains receipts");
+    auto after = files(root), immutable = before;
+    require(after.at("HEAD") != immutable.at("HEAD"), "quota change publishes a new catalog");
+    after.erase("HEAD"); immutable.erase("HEAD");
+    require(after == immutable, "fenced quota changes only HEAD, not graph/receipt components");
+    const auto after_head = files(root);
+    const auto repeat = DatasetStore::set_write_receipt_limit_at(root, 1024, reduced.version);
+    require(repeat.version == reduced.version && repeat.limit == 1024 && repeat.used == 2 && files(root) == after_head,
+            "reduced quota exact no-op");
+    require_error<StaleDatasetVersion>([&] {
+        DatasetStore::set_write_receipt_limit_at(root, 1024, current.version);
+    }, "same-limit stale after successful downgrade refuses");
+    const auto replay_first = submit(root, body1, id1, digest1, expanded.version);
+    const auto replay_second = submit(root, body2, id2, digest2, reviewed.version);
+    const auto exact = [](const DatasetStore::RecordedWrite& a, const DatasetStore::RecordedWrite& b) {
+        return a.digest == b.digest && a.previous_version == b.previous_version &&
+               a.committed_version == b.committed_version && a.changes.inserted == b.changes.inserted &&
+               a.changes.deleted == b.changes.deleted;
+    };
+    require(exact(first, replay_first) && exact(second, replay_second) && files(root) == after_head,
+            "old original requests retain their respective recorded receipts without further publication");
+    const auto legacy = DatasetStore::set_write_receipt_limit(root, 4096);
+    require(legacy.version != reduced.version && legacy.limit == 4096 && legacy.used == 2,
+            "legacy unversioned quota still works");
+    require(DatasetStore::set_write_receipt_limit(root, 4096).version == legacy.version,
+            "legacy same-limit behavior unchanged");
+    const auto backup = temp.path / "backup", restored = temp.path / "restored";
+    DatasetStore::backup(root, backup);
+    DatasetStore::restore(backup, restored);
+    const auto restored_usage = DatasetStore::write_receipt_usage(restored);
+    require(restored_usage.limit == 1024 && restored_usage.used == 2 &&
+            restored_usage.version != legacy.version, "restore keeps receipts and defaults admission quota");
+    for (const auto& path : {root, restored}) {
+        const auto r1 = DatasetStore::recorded_write(path, id1), r2 = DatasetStore::recorded_write(path, id2);
+        require(r1 && r2 && exact(first, *r1) && exact(second, *r2), "reopened and restored receipt identities");
+        require(DatasetStore::open(path).ask(parse("ASK { <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> }")),
+                "exact committed RDF survives quota change and restore");
+        std::size_t rows = 0;
+        DatasetStore::open(path).select(parse("SELECT ?s ?p ?o { ?s ?p ?o }"), [&](const auto&) { ++rows; });
+        require(rows == 2, "no extra triples after quota change and restore");
+        require(DatasetStore::verify(path) == 1, "full structural verification after quota changes");
+    }
+    std::cout << "Fenced receipt quota rejects stale changes/no-ops and preserves exact receipts, model and restore policy\n";
+}
+
 void eager_managed_wal_folds_canonical_batches() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -11178,6 +11275,7 @@ int main(int argc, char** argv) {
         managed_version_guarded_sparql_update();
         managed_graph_edit_commit_receipt();
         managed_durable_write_receipt();
+        managed_version_fenced_receipt_quota();
         eager_managed_wal_folds_canonical_batches();
         managed_recorded_small_and_spilled_payloads();
         bounded_recorded_wal_staging();

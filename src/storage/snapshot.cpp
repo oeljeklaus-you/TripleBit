@@ -6084,14 +6084,22 @@ DatasetStore::WriteReceiptSegmentCompaction DatasetStore::compact_write_receipt_
     return result;
 }
 
-DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
-    const std::filesystem::path& directory, std::size_t limit) {
+namespace {
+
+DatasetStore::WriteReceiptUsage set_write_receipt_limit_impl(
+    const std::filesystem::path& directory, std::size_t limit,
+    std::optional<std::string_view> expected_version) {
     detail::checked_receipt_limit(limit);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
     const auto path = root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
     auto head = detail::read_pinned_dataset(root, reader);
+    // This exact HEAD is observed while holding the same publication lock
+    // as recorded writes. A stale request must not accept even a same-limit
+    // no-op or stage receipt pages.
+    if (expected_version && head.id != *expected_version)
+        throw StaleDatasetVersion("receipt quota version is stale");
     if (head.receipt_limit == limit) return {head.id, head.receipt_count(), head.receipt_limit};
     if (!head.vacuumable) throw std::runtime_error("changing receipt quota requires a permanent reader lock");
     if (!head.receipts.empty()) {
@@ -6102,6 +6110,20 @@ DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
     head.id = detail::dataset_id();
     detail::publish_dataset_head(path, head, lock.parent_fd());
     return {head.id, head.receipt_count(), head.receipt_limit};
+}
+
+
+} // namespace
+
+DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
+    const std::filesystem::path& directory, std::size_t limit) {
+    return set_write_receipt_limit_impl(directory, limit, std::nullopt);
+}
+
+DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit_at(
+    const std::filesystem::path& directory, std::size_t limit, std::string_view expected_version) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty receipt quota catalog version");
+    return set_write_receipt_limit_impl(directory, limit, expected_version);
 }
 
 std::string DatasetStore::committed_version(const std::filesystem::path& directory) {

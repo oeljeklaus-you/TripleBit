@@ -62,7 +62,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes [--memory-mib N]] [--timeout-ms N]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-list <dataset-dir> [--limit 1..100] [--after <request-id> --expect-version <token>] [--timeout-ms N]\n"
-        << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
+        << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096> [--expect-version <token>]\n"
         << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-segment-stage <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-segment-verify <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
@@ -3768,10 +3768,12 @@ int main(int argc, char** argv) {
                       << (report.permanent_reader_lock ? "true" : "false")
                       << ",\"rotation_authorized\":false}\n";
         } else if (command == "dataset-write-receipt-limit") {
-            if (argc != 4) throw std::invalid_argument("expected dataset-write-receipt-limit <dataset-dir> <1024|4096>");
-            const std::string_view limit(argv[3]);
-            json_write_receipt_usage(std::cout, triplebit::DatasetStore::set_write_receipt_limit(
-                argv[2], receipt_limit_option(limit)));
+            if (argc != 4 && (argc != 6 || std::string_view(argv[4]) != "--expect-version" || !*argv[5]))
+                throw std::invalid_argument("expected dataset-write-receipt-limit <dataset-dir> <1024|4096> [--expect-version <token>]");
+            const auto limit = receipt_limit_option(argv[3]);
+            json_write_receipt_usage(std::cout, argc == 6
+                ? triplebit::DatasetStore::set_write_receipt_limit_at(argv[2], limit, argv[5])
+                : triplebit::DatasetStore::set_write_receipt_limit(argv[2], limit));
             std::cout << '\n';
         } else if (command == "dataset-write-receipt-list" && argc >= 3) {
             std::size_t limit = 50;

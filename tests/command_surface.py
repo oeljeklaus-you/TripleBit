@@ -1841,6 +1841,78 @@ def checked(binary, root):
     assert reset["version"] != expanded["version"] and reset["limit"] == 1024
     run("dataset-write-receipt-limit", "receipts", "2048", code=1, error="1024 or 4096")
 
+    # Separate operator reviews usage, then a real receipt and RDF commit
+    # changes HEAD before a stale quota request arrives. New opt-in flag
+    # must fence both mutation and apparent no-op; the old syntax above
+    # remains supported.
+    quota = "receipt-quota-fence"
+    run("dataset-create", quota)
+    run("dataset-update", quota, "-", data="CREATE GRAPH <urn:quota>")
+    initial = json.loads(run("dataset-write-receipts", quota))
+    enabled = json.loads(run("dataset-write-receipt-policy", quota, "--require-fenced",
+                             "--expect-version", initial["version"]))["receipt_usage"]
+    limit_cmd = ("dataset-write-receipt-limit", quota)
+    enlarged = json.loads(run(*limit_cmd, "4096", "--expect-version", enabled["version"]))
+    assert enlarged["limit"] == 4096 and enlarged["used"] == 0
+    assert enlarged["version"] != enabled["version"]
+    quota_id1, quota_id2 = "3" * 32, "4" * 32
+    body1, body2 = "<urn:a> <urn:p> <urn:o> .\n", "<urn:b> <urn:p> <urn:o> .\n"
+    append_quota = ("dataset-append-graph", quota, "urn:quota", "--graph-memory-mib", "1")
+    first_cmd = (*append_quota, "--expect-version", enlarged["version"], "--request-id", quota_id1)
+    quota_first = json.loads(run(*first_cmd, data=body1))
+    reviewed = json.loads(run("dataset-write-receipts", quota))
+    assert reviewed["version"] == quota_first["committed_version"] and reviewed["used"] == 1
+    second_cmd = (*append_quota, "--expect-version", reviewed["version"], "--request-id", quota_id2)
+    quota_second = json.loads(run(*second_cmd, data=body2))
+    observed = json.loads(run("dataset-write-receipts", quota))
+    assert observed == {"version":quota_second["committed_version"],"used":2,"limit":4096,"remaining":4094}
+    assert reviewed["version"] != observed["version"]
+    def quota_files():
+        return {p.name:p.read_bytes() for p in (root/quota).iterdir() if p.is_file()}
+    before_quota_files = quota_files()
+    before_model = run("dataset-export", quota, "nquads")
+    assert sorted(before_model.splitlines()) == [
+        "<urn:a> <urn:p> <urn:o> <urn:quota> .", "<urn:b> <urn:p> <urn:o> <urn:quota> ."]
+    for desired in ("1024","4096"):
+        assert not run(*limit_cmd, desired, "--expect-version", reviewed["version"],
+                       code=4, error="receipt quota version is stale")
+        assert quota_files() == before_quota_files
+    for invalid in (("--expect-version",), ("--expect-version",""),
+                    ("--expect-version", observed["version"], "--expect-version",observed["version"]),
+                    ("--unknown", observed["version"])):
+        assert not run(*limit_cmd, "1024", *invalid, code=1, error="expected dataset-write-receipt-limit")
+    assert not run(*limit_cmd,"2048","--expect-version",observed["version"],code=1,error="1024 or 4096")
+    assert quota_files() == before_quota_files
+    assert json.loads(run(*limit_cmd,"4096","--expect-version",observed["version"])) == observed
+    assert quota_files() == before_quota_files
+    reduced = json.loads(run(*limit_cmd,"1024","--expect-version",observed["version"]))
+    assert reduced["version"] != observed["version"]
+    assert reduced == {"version":reduced["version"],"used":2,"limit":1024,"remaining":1022}
+    after_quota_files = quota_files()
+    assert after_quota_files["HEAD"] != before_quota_files["HEAD"]
+    assert {k:v for k,v in after_quota_files.items() if k != "HEAD"} == {
+        k:v for k,v in before_quota_files.items() if k != "HEAD"}
+    assert not run(*limit_cmd,"1024","--expect-version",observed["version"],
+                   code=4,error="receipt quota version is stale")
+    assert json.loads(run(*limit_cmd,"1024","--expect-version",reduced["version"])) == reduced
+    assert json.loads(run(*first_cmd,data=body1)) == quota_first
+    assert json.loads(run(*second_cmd,data=body2)) == quota_second
+    assert json.loads(run("dataset-write-receipt",quota,quota_id1)) == quota_first
+    assert json.loads(run("dataset-write-receipt",quota,quota_id2)) == quota_second
+    assert run("dataset-export",quota,"nquads") == before_model and quota_files() == after_quota_files
+    # Backup from an explicitly raised source restores with default quota,
+    # exact historical receipts and the same RDF.
+    raised = json.loads(run(*limit_cmd,"4096","--expect-version",reduced["version"]))
+    assert raised["used"] == 2 and raised["limit"] == 4096
+    run("dataset-backup",quota,"quota-backup")
+    run("dataset-restore","quota-backup","quota-restored")
+    restored_usage = json.loads(run("dataset-write-receipts","quota-restored"))
+    assert restored_usage["version"] != raised["version"]
+    assert (restored_usage["used"],restored_usage["limit"],restored_usage["remaining"]) == (2,1024,1022)
+    assert run("dataset-export","quota-restored","nquads") == before_model
+    assert json.loads(run("dataset-write-receipt","quota-restored",quota_id1)) == quota_first
+    assert json.loads(run("dataset-write-receipt","quota-restored",quota_id2)) == quota_second
+
     # The archive ID can be recovered after the creation reply was lost.
     current = json.loads(run("dataset-write-receipt-policy", "receipts", "--require-fenced",
                              "--expect-version", reset["version"]))["receipt_usage"]

@@ -33,7 +33,7 @@
 | `dataset-write-receipt-archive-preflight` | `triplebit dataset-write-receipt-archive-preflight data backup --expect-version TOKEN --expect-archive-id ID` | 核验归档图组件与保护版回执集合完全一致；不证明 RDF 或原始源版本一致，不授权回收。 |
 | `dataset-write-receipt-preflight` | `triplebit dataset-write-receipt-preflight data --expect-version TOKEN` | 核验指定目录版本下的回执；不授权也不执行回收。 |
 | `dataset-write-receipt-policy` | `triplebit dataset-write-receipt-policy data` | 读取或明确开启持久化回执版本保护。 |
-| `dataset-write-receipt-limit` | `triplebit dataset-write-receipt-limit data 4096` | 将回执上限设为 1024 或 4096，不删除已有回执。[扩容前请检查兼容性](receipt-index-experiment.md)。 |
+| `dataset-write-receipt-limit` | `triplebit dataset-write-receipt-limit data 4096 [--expect-version TOKEN]` | 将回执上限设为 1024 或 4096，不删除已有回执；可选版本校验拒绝过期请求，包括上限已经相同的情况。[扩容前请检查兼容性](receipt-index-experiment.md)。 |
 | `dataset-write-receipt` | `triplebit dataset-write-receipt data 0123456789abcdef0123456789abcdef` | 按 ID 查询已提交回执。`not_observed` 不代表写入失败。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。末尾支持 `--timeout-ms N`。 |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | 返回无权最短路径及原始 RDF 边，区分搜索上限与不可达。 |

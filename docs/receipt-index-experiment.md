@@ -36,6 +36,24 @@ triplebit dataset-write-receipts /path/to/dataset
 triplebit dataset-write-receipt-limit /path/to/dataset 1024
 ```
 
+Unreleased source also supports an explicit reviewed catalog fence:
+
+```sh
+triplebit dataset-write-receipts /path/to/dataset
+# Inspect the returned version, used and limit before deciding.
+triplebit dataset-write-receipt-limit /path/to/dataset 4096 --expect-version REVIEWED_TOKEN
+```
+
+The version is checked under the catalog publication lock, before quota
+changes or accepting a no-op. A changed catalog exits 4 without a quota
+result or file mutation, even if the desired limit now matches. Refresh and
+review the current usage before making another decision. A matching
+same-limit request keeps the existing version. Omitting the flag retains
+the legacy unconditional behavior; the quota values, receipt retention,
+and restore defaults remain unchanged. This is a local operator CLI/C++
+API fence, not an HTTP mutation endpoint. See the
+[exact local qualification](benchmarks/p3-receipt-quota-fence-qualification.md).
+
 The selection is published with the same catalog lock used by recorded writes
 and applies to all services opening that dataset; it does not enable the
 optional recorded-write protocol. Expanded mode uses `TBDSET06`, so older

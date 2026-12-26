@@ -799,6 +799,10 @@ public:
     // Publish one shared operator policy (1024 or 4096); lowering never evicts receipts.
     // Restore uses the default policy; a larger quota must be selected again explicitly.
     static WriteReceiptUsage set_write_receipt_limit(const std::filesystem::path& directory, std::size_t limit);
+    // Opt-in operator compare-and-swap: compare the reviewed catalog under
+    // the publication lock before changing the quota or accepting a no-op.
+    static WriteReceiptUsage set_write_receipt_limit_at(const std::filesystem::path& directory, std::size_t limit,
+                                                        std::string_view expected_version);
 
     struct ProtocolWriteResult {
         Store::UpdateResult changes;

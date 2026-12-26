@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An optional `dataset-write-receipt-limit --expect-version TOKEN` local
+  operator fence rejects stale quota changes and same-limit no-ops before
+  publication, without changing receipt retention or restore defaults.
+
 - [Restricted GROUP BY EXISTS/NOT EXISTS keys](docs/benchmarks/p1-group-key-exists-qualification.md)
   evaluate one direct fresh aliased witness per pre-group WHERE row,
   with nonempty plain triples, fixed IRI GRAPH and optional variable keys.
