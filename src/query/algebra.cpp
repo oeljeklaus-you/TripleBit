@@ -1239,6 +1239,50 @@ private:
         return false;
     }
 
+    // A term outside the active graph's subject/object node set can only
+    // match zero-length routes. Preserve syntax-level endpoint domains:
+    // sequence introduces fresh variable junctions (SPARQL 1.1 18.2.2.4),
+    // so a variable-to-variable segment cannot introduce this term.
+    // This is evaluated only for a candidate identity on a missing node;
+    // ordinary edge traversal and its multiset semantics are unchanged.
+    using IdentityEmit = std::function<bool()>;
+    bool follow_absent(const Path& path, bool backwards, bool first_var,
+                       bool last_var, const IdentityEmit& emit) {
+        check();
+        using Kind = Path::Kind;
+        if (first_var && last_var) return false;
+        switch (path.kind) {
+        case Kind::Predicate:
+        case Kind::Negated:
+            return false;
+        case Kind::Inverse:
+            return follow_absent(path.children.at(0), !backwards, first_var, last_var, emit);
+        case Kind::Alternative:
+            return std::any_of(path.children.begin(), path.children.end(), [&](const auto& child) {
+                return follow_absent(child, backwards, first_var, last_var, emit);
+            });
+        case Kind::Sequence: {
+            const auto sequence = [&](auto&& self, std::size_t depth) -> bool {
+                if (depth == path.children.size()) return emit();
+                const auto index = backwards ? path.children.size() - depth - 1 : depth;
+                return follow_absent(path.children[index], backwards, depth == 0 ? first_var : true,
+                    depth + 1 == path.children.size() ? last_var : true,
+                    [&] { return self(self, depth + 1); });
+            };
+            return sequence(sequence, 0);
+        }
+        case Kind::Optional:
+        case Kind::Star:
+            return emit();
+        case Kind::Plus:
+            // ALP starts with one application from a fixed term to a
+            // variable. Repeated identities then yield only one endpoint.
+            return follow_absent(path.children.at(0), backwards, false, true,
+                                 [] { return true; }) && emit();
+        }
+        return false;
+    }
+
     bool path(Source source, const Query::Step& step, const Binding& row, const Emit& emit) {
         const auto subject = resolve(step.pattern.subject, row, source.correlation);
         const auto object = resolve(step.pattern.object, row, source.correlation);
@@ -1251,6 +1295,7 @@ private:
         const auto legacy = !step.path_expression ? std::optional<Path>{legacy_path(step)} : std::nullopt;
         const auto& expr = step.path_expression ? *step.path_expression : *legacy;
         PathIds ids(memory_);
+        bool has_sequence = false;
         const auto compile = [&](auto&& self, const Path& node) -> void {
             check();
             const auto remember = [&](std::string_view predicate) {
@@ -1258,6 +1303,7 @@ private:
                 if (added) entry->second = source.graph.lookup(predicate);
             };
             if (node.kind == Path::Kind::Predicate) remember(node.predicate);
+            if (node.kind == Path::Kind::Sequence) has_sequence = true;
             for (const auto& edge : node.excluded) remember(edge.predicate);
             for (const auto& child : node.children) self(self, child);
         };
@@ -1266,29 +1312,28 @@ private:
         const auto substituted = [&](const Query::Term& term) {
             return source.correlation && bound(source.correlation->row, term.text, source.correlation->parent);
         };
-        const bool variable_domain = from && first.variable && last.variable && !substituted(first) && !substituted(last);
+        const bool first_var = first.variable && !substituted(first);
+        const bool last_var = last.variable && !substituted(last);
+        const bool variable_domain = from && first_var && last_var;
         std::optional<bool> start_in_graph;
+        const auto graph_node = [&](Id start) {
+            if (!start) return false;
+            if (!start_in_graph) {
+                Graph::Cursor cursor;
+                Triple triple;
+                cursor.reset(source.graph, {start, 0, 0}, false, scan_stats());
+                start_in_graph = cursor.next(triple);
+                if (!*start_in_graph) {
+                    cursor.reset(source.graph, {0, 0, start}, false, scan_stats());
+                    start_in_graph = cursor.next(triple);
+                }
+            }
+            return *start_in_graph;
+        };
         const auto visit = [&](Id start) {
             if (to && end == 0 && (start != 0 || !from || *from != *to)) return false;
             const auto start_name = start != 0 ? name(source, start) : Text(*from, memory_);
-            return follow(source, expr, ids, backwards, start, [&](Id target) {
-                if (to && target != end) return false;
-                // A zero-length match between two variables ranges over graph
-                // nodes. A tentative VALUES binding alone cannot introduce one.
-                if (variable_domain && target == start) {
-                    if (!start) return false;
-                    if (!start_in_graph) {
-                        Graph::Cursor cursor;
-                        Triple triple;
-                        cursor.reset(source.graph, {start, 0, 0}, false, scan_stats());
-                        start_in_graph = cursor.next(triple);
-                        if (!*start_in_graph) {
-                            cursor.reset(source.graph, {0, 0, start}, false, scan_stats());
-                            start_in_graph = cursor.next(triple);
-                        }
-                    }
-                    if (!*start_in_graph) return false;
-                }
+            const auto emit_target = [&](Id target) {
                 Binding next(row, memory_);
                 if (!bind(source, next, first, start_name)) return false;
                 const bool compatible = target == start ? bind(source, next, last, start_name) :
@@ -1296,6 +1341,22 @@ private:
                 if (!compatible) return false;
                 if (profile_) ++profile_->algebra.path_rows;
                 return emit(next);
+            };
+            bool absent_handled = false;
+            return follow(source, expr, ids, backwards, start, [&](Id target) {
+                if (to && target != end) return false;
+                // A zero-length match between two variables ranges over graph
+                // nodes. A tentative VALUES binding alone cannot introduce one.
+                if (target == start && from && (variable_domain || has_sequence) &&
+                    !graph_node(start)) {
+                    if (variable_domain || absent_handled) return false;
+                    absent_handled = true;
+                    // Re-evaluate only the absent-node identities once; the
+                    // ordinary traversal can overcount them across alternatives.
+                    return follow_absent(expr, backwards, first_var, last_var,
+                                         [&] { return emit_target(start); });
+                }
+                return emit_target(target);
             });
         };
         if (from) return visit(id(source, *from));

@@ -232,6 +232,11 @@ if(BUILD_TESTING)
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sum_error_http.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(sum_error_http PROPERTIES TIMEOUT 120)
+        add_test(NAME sequence_zero_length_domain
+                 COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sequence_zero_length_domain.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(sequence_zero_length_domain PROPERTIES TIMEOUT 120)
         add_test(NAME audit_rollover
                  COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/audit_rollover.py"

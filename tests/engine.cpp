@@ -2386,7 +2386,18 @@ void property_path_expressions() {
     check("SELECT ?x { ex:a ((ex:p|ex:q)/ex:r)+ ?x }", {{"<urn:a>"}, {"<urn:d>"}});
     check("SELECT ?x { ex:a ((ex:p|ex:q)/ex:r)? ?x }", {{"<urn:a>"}, {"<urn:d>"}});
     check("SELECT ?x { ex:a ((ex:p|ex:q)?)+ ?x }", {{"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}});
-    check("SELECT ?x { ex:outside (ex:p*/ex:r?) ?x }", {{"<urn:outside>"}});
+    // A sequence's intermediate is a fresh variable. For the absent
+    // term the second variable-variable segment cannot start there.
+    check("SELECT ?x { ex:outside (ex:p*/ex:r?) ?x }", {});
+    check("SELECT ?x { ex:outside ex:p* ?mid . ?mid ex:r? ?x }", {});
+    check("SELECT ?x { ?x ex:p*/ex:r? ex:outside }", {});
+    check("SELECT ?x { ex:outside ex:p* ?x }", {{"<urn:outside>"}});
+    check("SELECT ?x { ex:outside (ex:p*/ex:r?)? ?x }", {{"<urn:outside>"}});
+    check("SELECT ?x { ex:outside (ex:p*/ex:r?)+ ?x }", {});
+    check("SELECT ?x { ex:outside (ex:p*/ex:r?)* ?x }", {{"<urn:outside>"}});
+    check("SELECT ?x { ex:outside ((ex:p*/ex:r?)|ex:q*) ?x }", {{"<urn:outside>"}});
+    require(disk.ask(query("ASK { ex:outside ex:p*/ex:r? ex:outside }")), "two fixed-end segments may match absent identity");
+    require(!disk.ask(query("ASK { ex:outside ex:p*/ex:q*/ex:r? ex:outside }")), "three segments have an internal variable-variable domain");
     check("SELECT ?x { \"leaf\" ^(ex:t|ex:q) ?x }", {{"<urn:a>"}});
     check("SELECT ?x { ex:a !(ex:p|^ex:q) ?x }",
           {{"\"leaf\""}, {"<urn:b>"}, {"<urn:c>"}, {"<urn:e>"}, {"<urn:x>"}, {"<urn:z>"}});
@@ -2411,6 +2422,14 @@ void property_path_expressions() {
         }, 1, cancellation.get_token());
     }, "compound path traversal checks query cancellation");
     require(emitted == 1, "cancelled path emits no further results");
+    std::stop_source absent_cancel;
+    std::size_t absent_emitted = 0;
+    require_error([&] {
+        disk.select_parallel(query("SELECT ?x { ex:outside ((ex:p*/ex:r?)|ex:q*|ex:s*) ?x }"),
+            [&](const auto&) { ++absent_emitted; absent_cancel.request_stop(); },
+            1, absent_cancel.get_token());
+    }, "absent-node path alternative checks query cancellation");
+    require(absent_emitted == 1, "cancelled absent-node identity emits no further duplicate");
     for (const auto text : {"ASK { ex:a ex:p||ex:q ex:b }", "ASK { ex:a ex:p** ex:b }",
                             "ASK { ex:a !(ex:p/ex:q) ex:b }", "ASK { ex:a (ex:p|?p) ex:b }"}) {
         require_error([&] { query(text); }, "invalid property path is rejected");
@@ -2420,6 +2439,12 @@ void property_path_expressions() {
     std::istringstream path_update(
         "PREFIX ex: <urn:> INSERT { ex:a ex:reaches ?x } WHERE { ex:a ((ex:p|ex:q)/ex:r)+ ?x }");
     require(Store::sparql_update(path, path_update).inserted == 2, "update WHERE evaluates compound paths");
+    const auto before_absent_update = Store::verify(path);
+    std::istringstream absent_update(
+        "PREFIX ex: <urn:> INSERT { ex:outside ex:reaches ?x } WHERE { ex:outside ex:p*/ex:r? ?x }");
+    require(Store::sparql_update(path, absent_update).inserted == 0 &&
+            Store::verify(path) == before_absent_update,
+            "absent sequence does not invent a resource in an update WHERE clause");
 }
 
 void transactional_sparql() {

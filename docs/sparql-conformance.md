@@ -52,6 +52,15 @@ The earlier grouping inventory covers four result sets and two negative syntax c
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative
 binding must occur as a subject or object to yield a zero-length match.
+The focused `sequence_zero_length_domain` test additionally checks 28
+explicit typed cases and 21 fresh-variable expansions (49 variants) across
+native managed memory/disk and real HTTP memory/disk, including predicate-only
+and graph-local absence, fixed endpoints, nested inverse/alternative/closure,
+OPTIONAL, duplicate VALUES/UNDEF, and correlated EXISTS. The primary oracle
+is the [SPARQL 1.1 path translation and evaluation rules](https://www.w3.org/TR/sparql11-query/#sparqlAlgebra).
+The [independent Linux result and exact Jena 5.4.0 observations](benchmarks/p1-sequence-zero-length-domain.md)
+retain 21 matching and 28 differing variants, including expanded forms.
+No independent-engine parity or general conformance claim is made.
 
 ## SPARQL 1.1 manifest inventory
 

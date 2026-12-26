@@ -244,8 +244,15 @@ excludes the listed predicates in their respective directions.
 Sequences and alternatives preserve the multiplicity of their matches.
 Repetition reports each reachable endpoint once per start, even in a
 cycle. A zero-length match with both ends unbound ranges over the
-subjects and objects of the active graph. Paths also work in a
-SPARQL Update `WHERE` clause.
+subjects and objects of the active graph. The same graph-node restriction
+applies when both endpoints are variables, even if a prior VALUES row binds
+one. A sequence introduces fresh intermediate variables: a fixed term
+outside the node set may match a single zero-length path to a variable,
+but a two-segment sequence from that term to a variable cannot introduce
+it through the variable-to-variable segment. Two fixed ends can still
+match the same outside term via two zero-length segments. IRIs used only
+as predicates are not graph nodes unless they also occur as a subject or
+object. Paths also work in a SPARQL Update `WHERE` clause.
 
 ## Alternative graph patterns
 
