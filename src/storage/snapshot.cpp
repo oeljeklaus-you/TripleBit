@@ -928,6 +928,7 @@ using PinnedWal = std::vector<std::pair<Descriptor, std::uint64_t>>;
 
 struct Snapshot {
     enum class Access { Query, Edit };
+    enum class ReplayInput { Stream, BufferedCanonical, BufferedLargeCanonical };
 
     static std::shared_ptr<Graph> query_copy(const Graph& source) {
         auto graph = std::make_shared<Graph>(source);
@@ -1029,12 +1030,13 @@ struct Snapshot {
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
     static std::shared_ptr<Graph::Disk> open_disk_layout(Descriptor& fd);
     static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
-                           std::stop_token stop = {}, bool buffered_wal = false, bool paired_writer_cache = false);
+                           std::stop_token stop = {}, ReplayInput replay_input = ReplayInput::Stream,
+                           bool paired_writer_cache = false);
     static Graph open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
-                           std::stop_token stop, PinnedWal* pins = nullptr, bool buffered_wal = false,
+                           std::stop_token stop, PinnedWal* pins = nullptr, ReplayInput replay_input = ReplayInput::Stream,
                            bool paired_writer_cache = false);
     static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
-                                   std::stop_token stop = {}, PinnedWal* pins = nullptr, bool buffered_wal = false,
+                                   std::stop_token stop = {}, PinnedWal* pins = nullptr, ReplayInput replay_input = ReplayInput::Stream,
                                    bool paired_writer_cache = false, bool verify_set_effects = false,
                                    const DatasetBlanks* verify_blanks = nullptr);
     static std::uint64_t verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
@@ -1046,7 +1048,7 @@ struct Snapshot {
         // visible-label lookup translation for native WAL replay and expose
         // the unchanged catalog namespace again only after success.
         graph.visible_blanks_.reset();
-        replay_disk_suffix(graph, journal, skip, stop, &pins, true);
+        replay_disk_suffix(graph, journal, skip, stop, &pins, ReplayInput::BufferedCanonical);
     }
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
                                   bool managed = false);
@@ -3003,7 +3005,7 @@ bool Snapshot::copy_verified_wal(const std::filesystem::path& source, const Jour
     // A committed WAL tag need not be an effective set change, even in
     // a valid-CRC segment. Replay exact set effects and new physical
     // blank spellings, never expose dataset-visible labels to checkpoint.
-    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true, physical);
+    replay_disk_suffix(graph, journal, 0, stop, nullptr, ReplayInput::Stream, false, true, physical);
     check_read_stop(stop);
 
     TemporaryPath temporary(parent_of(destination), identity_generation(destination_identity));
@@ -3234,7 +3236,7 @@ Graph Snapshot::open_disk_writer(const std::filesystem::path& path, std::size_t 
     // Managed writers may retain two colliding canonical terms in the same
     // replay-local set; their stream parser, reservation and durability
     // protocol are unchanged. Standalone writers retain direct placement.
-    auto graph = open_disk(path, budget, journal, {}, false, managed);
+    auto graph = open_disk(path, budget, journal, {}, ReplayInput::Stream, managed);
     reserve_disk_write(graph, journal);
     return graph;
 }
@@ -3396,13 +3398,13 @@ std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(Descriptor& fd) {
 }
 
 Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
-                          std::stop_token stop, bool buffered_wal, bool paired_writer_cache) {
+                          std::stop_token stop, ReplayInput replay_input, bool paired_writer_cache) {
     check_read_stop(stop);
-    return open_disk(open_disk_layout(path), budget, journal, stop, nullptr, buffered_wal, paired_writer_cache);
+    return open_disk(open_disk_layout(path), budget, journal, stop, nullptr, replay_input, paired_writer_cache);
 }
 
 Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
-                          std::stop_token stop, PinnedWal* pins, bool buffered_wal, bool paired_writer_cache) {
+                          std::stop_token stop, PinnedWal* pins, ReplayInput replay_input, bool paired_writer_cache) {
     check_read_stop(stop);
     if (!journal.identity) {
         // A v4 dictionary may encode aliases as different IDs. Check it
@@ -3419,7 +3421,7 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
     graph.triple_count_ = disk->triples;
     graph.disk_ = std::move(disk);
     graph.memory_budget_ = budget;
-    replay_disk_suffix(graph, journal, 0, stop, pins, buffered_wal, paired_writer_cache);
+    replay_disk_suffix(graph, journal, 0, stop, pins, replay_input, paired_writer_cache);
     return graph;
 }
 
@@ -3436,13 +3438,13 @@ std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path,
     // This proof applies the same set union/difference semantics as the
     // eager verifier, including duplicate insertions and absent deletions.
     // Ordinary disk readers and writers keep their original fast path.
-    replay_disk_suffix(graph, journal, 0, stop, nullptr, false, false, true, blanks);
+    replay_disk_suffix(graph, journal, 0, stop, nullptr, ReplayInput::Stream, false, true, blanks);
     check_read_stop(stop);
     return graph.size();
 }
 
 void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
-                                  std::stop_token stop, PinnedWal* pins, bool buffered_wal,
+                                  std::stop_token stop, PinnedWal* pins, ReplayInput replay_input,
                                   bool paired_writer_cache, bool verify_set_effects,
                                   const DatasetBlanks* verify_blanks) {
     // A reused graph has already charged its verified prefix.
@@ -3479,7 +3481,15 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
         // Enable the same replay-local scratch for such managed canonical
         // batches, without extra metadata reads or charging a larger budget.
         constexpr std::uint64_t cache_warmup_bytes = 8 * 1024;
-        if (!resolved && buffered_wal && canonical_batch && batch_bytes >= cache_warmup_bytes) {
+        // Full bounded checkpoints can encounter large canonical LOAD batches.
+        // Use the already checked buffered input only for those batches; keep
+        // small and legacy input on the existing stream parser. All batch
+        // length, checksum, generation, sequence and workspace checks are shared.
+        constexpr std::uint64_t checkpoint_large_batch_bytes = 16 * 1024 * 1024;
+        const bool buffered_batch = canonical_batch &&
+            (replay_input == ReplayInput::BufferedCanonical ||
+             (replay_input == ReplayInput::BufferedLargeCanonical && batch_bytes >= checkpoint_large_batch_bytes));
+        if (!resolved && buffered_batch && batch_bytes >= cache_warmup_bytes) {
             resolved.emplace();
             probes.emplace();
         }
@@ -3494,7 +3504,7 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 if (canonical && !canonical_batch) invalid("legacy WAL term aliases require triplebit pack before disk queries");
                 const auto& term = canonical ? *canonical : lexical[i];
                 auto* slot = !resolved ? nullptr : (paired_writer_cache && canonical_batch ?
-                    resolved->managed_writer_slot(term) : resolved->slot(term, buffered_wal && canonical_batch));
+                    resolved->managed_writer_slot(term) : resolved->slot(term, buffered_batch));
                 if (slot && slot->matches(term)) {
                     triple[i] = slot->id;
                     continue;
@@ -3555,7 +3565,7 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
             return remaining / 4;
         };
         try {
-            if (buffered_wal && canonical_batch)
+            if (buffered_batch)
                 parse_buffered_wal_triples(*triples.rdbuf(), apply, budget);
             else
                 parse_triples(triples, apply, std::numeric_limits<std::size_t>::max(), budget);
@@ -4512,7 +4522,7 @@ Graph open_versioned_disk_view(const std::filesystem::path& root, const DatasetG
     auto journal = dataset_journal(root, entry, workspace, stop);
     // The pinned managed reader consumes exact-length batches checked by
     // replay_journal. Standalone opens and the writer keep the stream parser.
-    auto graph = Snapshot::open_disk(path, workspace, journal, stop, true);
+    auto graph = Snapshot::open_disk(path, workspace, journal, stop, Snapshot::ReplayInput::BufferedCanonical);
     scope_dataset_statistics(journal, entry);
     Snapshot::load_statistics(graph, path, journal);
     Snapshot::expose_dataset_blanks(graph, entry.blanks);
@@ -4520,11 +4530,12 @@ Graph open_versioned_disk_view(const std::filesystem::path& root, const DatasetG
 }
 
 Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
-                         std::size_t graph_workspace = 0, std::stop_token stop = {}) {
+                         std::size_t graph_workspace = 0, std::stop_token stop = {},
+                         Snapshot::ReplayInput replay_input = Snapshot::ReplayInput::Stream) {
     check_read_stop(stop);
     const auto base = dataset_base(root, entry);
     auto journal = dataset_journal(root, entry, graph_workspace, stop);
-    if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal, stop);
+    if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal, stop, replay_input);
     auto graph = Snapshot::recover(base, journal, access, stop);
     if (access == Snapshot::Access::Query) {
         scope_dataset_statistics(journal, entry);
@@ -5230,7 +5241,8 @@ std::pair<std::optional<Store>, std::string> DatasetStore::open_cached_graph_dis
         } else {
             cache.reset();
             graph = std::make_shared<detail::Graph>(
-                detail::Snapshot::open_disk(std::move(disk), workspace, journal, stop, &pins, true));
+                detail::Snapshot::open_disk(std::move(disk), workspace, journal, stop, &pins,
+                                           detail::Snapshot::ReplayInput::BufferedCanonical));
         }
         // Hashing and native CRC-checked replay use the same pinned inputs.
         // Recheck all raw bytes before admission, including the old prefix.
@@ -7113,7 +7125,8 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 if (stats) stats->graph_open_replay_ns += elapsed(open_start);
                 continue;
             }
-            auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace, stop);
+            auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace, stop,
+                                                    detail::Snapshot::ReplayInput::BufferedLargeCanonical);
             if (stats) stats->graph_open_replay_ns += elapsed(open_start);
             auto identity = entry.identity;
             if (identity.backup() || identity.version == detail::backup_flag - 1)

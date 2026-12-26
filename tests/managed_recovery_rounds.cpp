@@ -841,6 +841,54 @@ void checkpoint_cooperative_publication_boundary() {
     std::cout << "Checkpoint cancellation during bounded encoding and at publication boundary verified\n";
 }
 
+void checkpoint_large_canonical_wal_preserves_old_pin() {
+    const FixtureDirectory tmp;
+    const auto source = tmp.path / "bulk";
+    DatasetStore::create(source, Dataset(Store{}));
+    // One >16 MiB physical canonical batch, followed by a small update.
+    const auto value = "\"" + std::string(2300, 'x') + "\"";
+    Rows expected;
+    {
+        auto tx = DatasetStore::begin_graph_edits(source, 64 * 1024 * 1024);
+        std::ostringstream data;
+        for (unsigned i = 0; i < 8192; ++i) {
+            const auto subject = "<urn:checkpoint:bulk-subject:" + std::to_string(i) + ">";
+            data << subject << " <urn:checkpoint:predicate> " << value << " .\n";
+            expected.push_back({subject, value});
+        }
+        std::istringstream input(data.str());
+        tx.apply("", input, Store::Edit::Insert);
+        check(tx.commit().inserted == expected.size(), "large checkpoint WAL inserted exactly");
+    }
+    bool large_batch = false;
+    for (const auto& f : std::filesystem::directory_iterator(source))
+        if (f.path().extension() == ".txn" && f.file_size() > 16 * 1024 * 1024 + 1024) large_batch = true;
+    check(large_batch, "fixture contains large canonical WAL");
+    {
+        auto tx = DatasetStore::begin_graph_edits(source, 64 * 1024 * 1024);
+        std::istringstream deleted("<urn:checkpoint:bulk-subject:7> <urn:checkpoint:predicate> " + value + " .\n");
+        std::istringstream inserted("<urn:checkpoint:bulk-subject:7> <urn:checkpoint:predicate> <urn:checkpoint:replacement> .\n");
+        tx.apply("", deleted, Store::Edit::Delete);
+        tx.apply("", inserted, Store::Edit::Insert);
+        const auto result = tx.commit();
+        check(result.deleted == 1 && result.inserted == 1, "small checkpoint WAL tail exact");
+    }
+    expected[7][1] = "<urn:checkpoint:replacement>";
+    std::sort(expected.begin(), expected.end());
+    constexpr auto query = "SELECT ?s ?o { ?s <urn:checkpoint:predicate> ?o }";
+    const auto version = DatasetStore::committed_version(source);
+    const auto pinned = DatasetStore::open_disk(source, 64 * 1024 * 1024);
+    check(rows(pinned, query) == expected, "large live canonical WAL exact pinned bag");
+    const auto result = DatasetStore::checkpoint_at(source, version, 64 * 1024 * 1024);
+    check(result.compacted_graphs == 1 && DatasetStore::committed_version(source) != version &&
+          DatasetStore::health(source).wal_segments == 0 && DatasetStore::verify(source) == 1,
+          "large canonical checkpoint publishes only fully checked new catalog");
+    check(rows(DatasetStore::open_disk(source, 64 * 1024 * 1024), query) == expected &&
+          rows(DatasetStore::open(source), query) == expected && rows(pinned, query) == expected,
+          "large canonical checkpoint preserves exact eager/disk and old pinned RDF");
+    std::cout << "Large canonical bounded checkpoint: exact bulk and small WAL tail, new and old pin\n";
+}
+
 // Test-only subprocess entry point used by the synthetic loopback harness.
 // Reject other paths and confirm that the selected catalog is our synthetic fixture.
 [[noreturn]] void interrupt_maintenance_fixture(const std::filesystem::path& path) {
@@ -881,6 +929,7 @@ int main(int argc, char** argv) {
         backup_during_recorded_writes();
         wal_compaction_receipt_after_rebase();
         checkpoint_cooperative_publication_boundary();
+        checkpoint_large_canonical_wal_preserves_old_pin();
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

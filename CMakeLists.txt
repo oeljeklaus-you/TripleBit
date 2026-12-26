@@ -202,6 +202,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_wal_verify.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(live_wal_verify PROPERTIES TIMEOUT 240)
+        add_test(NAME checkpoint_buffered_wal
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/checkpoint_buffered_wal.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(checkpoint_buffered_wal PROPERTIES TIMEOUT 240)
         add_test(NAME vacuum_verify
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vacuum_verify.py"
                          "$<TARGET_FILE:triplebit>")

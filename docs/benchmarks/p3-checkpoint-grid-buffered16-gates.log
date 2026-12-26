@@ -1,0 +1,35 @@
+Final threshold native baseline recovery exit 0
+Paged write receipts survive checkpoint interruptions, vacuum and exact replay
+Full checkpoints yield before publication to an actual staged managed write
+A recorded write refused by checkpoint has no effect and its fresh retry commits once
+Bounded managed DATA preserves recovery, read isolation and commit conflicts
+Multi-graph bounded DATA and recorded publication recover atomically
+Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics
+Pinned live backup survives a recorded write, checkpoint and deferred vacuum
+WAL compaction receipt names each version across a compatible rebase
+Checkpoint cancellation during bounded encoding and at publication boundary verified
+Large canonical bounded checkpoint: exact bulk and small WAL tail, new and old pin
+Repeated managed recovery: 3 rounds, 9 interruptions, whole dataset verified
+
+Final threshold native candidate recovery exit 0
+Paged write receipts survive checkpoint interruptions, vacuum and exact replay
+Full checkpoints yield before publication to an actual staged managed write
+A recorded write refused by checkpoint has no effect and its fresh retry commits once
+Bounded managed DATA preserves recovery, read isolation and commit conflicts
+Multi-graph bounded DATA and recorded publication recover atomically
+Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics
+Pinned live backup survives a recorded write, checkpoint and deferred vacuum
+WAL compaction receipt names each version across a compatible rebase
+Checkpoint cancellation during bounded encoding and at publication boundary verified
+Large canonical bounded checkpoint: exact bulk and small WAL tail, new and old pin
+Repeated managed recovery: 3 rounds, 9 interruptions, whole dataset verified
+
+Final threshold actual CLI refusal exit 0
+crc: 2 arm(s) refuse, catalog bytes unchanged
+malformed-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+wrong-generation-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+wrong-sequence-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+wrong-length-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+legacy-managed-header: 2 arm(s) refuse, catalog bytes unchanged
+Large canonical 19227838B batch and small tail: 8198 exact RDF rows; six fail-closed controls
+{"exit": 0, "whole_s": 16.481153391010594, "sampled_tree_peak_rss": 168882176}
