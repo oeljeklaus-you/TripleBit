@@ -2689,6 +2689,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def graph_info_get(self, parsed):
         started, status, admitted, inspecting = time.monotonic(), 500, False, False
+        def release_execution():
+            nonlocal admitted, inspecting
+            if admitted:
+                self.server.admission.release()
+                admitted = False
+            if inspecting:
+                self.server._verification_lock.release()
+                inspecting = False
         try:
             self.check_origin()
             if not self.server.dataset or self.server.auth_policy is None:
@@ -2721,17 +2729,20 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, KeyError, RecursionError):
                 raise Problem(500, "engine_error", "invalid graph info receipt") from None
             body = json.dumps(result, separators=(",", ":")).encode("utf-8")
+            # The native child and bounded JSON receipt are complete.
+            # Release execution leases before the terminal socket response:
+            # a fast serial client must not race the previous handler's
+            # post-send cleanup. Connection admission still bounds sends.
+            release_execution()
             status = 200
             self.reply(status, "application/json", len(body), no_store=True)
             self.wfile.write(body)
         except Problem as err:
             status = err.status
+            release_execution()
             self.problem(err, no_store=True)
         finally:
-            if admitted:
-                self.server.admission.release()
-            if inspecting:
-                self.server._verification_lock.release()
+            release_execution()
             self.server.metrics.record(time.monotonic() - started, status)
 
     def subclass_membership_get(self, parsed):
@@ -2789,6 +2800,14 @@ class Handler(BaseHTTPRequestHandler):
         receipt_preflight = parsed.path == RECEIPT_PREFLIGHT_ROUTE
         receipt_segment_status = parsed.path == RECEIPT_SEGMENT_STATUS_ROUTE
         started, status, admitted, verifying = time.monotonic(), 500, False, False
+        def release_execution():
+            nonlocal admitted, verifying
+            if admitted:
+                self.server.admission.release()
+                admitted = False
+            if verifying:
+                self.server._verification_lock.release()
+                verifying = False
         try:
             self.check_origin()
             if not self.server.dataset or self.server.auth_policy is None or self.server.dataset_verify_address_space_mib is None:
@@ -2834,17 +2853,20 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 result = decode_verification_receipt(output, graph, version, with_triple_count)
             body = json.dumps(result, separators=(",", ":")).encode("utf-8")
+            # The native child and bounded JSON receipt are complete.
+            # Release execution leases before the terminal socket response:
+            # a fast serial client must not race the previous handler's
+            # post-send cleanup. Connection admission still bounds sends.
+            release_execution()
             status = 200
             self.reply(status, "application/json", len(body), no_store=True)
             self.wfile.write(body)
         except Problem as err:
             status = err.status
+            release_execution()
             self.problem(err, no_store=True)
         finally:
-            if admitted:
-                self.server.admission.release()
-            if verifying:
-                self.server._verification_lock.release()
+            release_execution()
             self.server.metrics.record(time.monotonic() - started, status)
 
     def active_receipt_get(self, parsed):

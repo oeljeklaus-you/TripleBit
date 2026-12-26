@@ -10354,6 +10354,8 @@ if __name__ == "__main__":
         managed_graph_health_http(args.binary.resolve(), Path(temp))
         managed_graph_info_http(args.binary.resolve(), Path(temp))
         managed_verification_http(args.binary.resolve(), Path(temp))
+        from operator_execution_release import check as operator_execution_release
+        operator_execution_release(args.binary.resolve(), Path(temp) / "operator-execution-release")
         managed_active_receipts_http(args.binary.resolve(), Path(temp))
         active_receipts_python_sdk()
         managed_receipt_preflight_http(args.binary.resolve(), Path(temp))
