@@ -3,12 +3,16 @@
 !Dockerfile
 !Makefile
 !VERSION
+!LICENSE
+!NOTICE
 !include/
 !include/**
 !src/
 !src/**
 !python/
 !python/pyproject.toml
+!python/LICENSE
+!python/NOTICE
 !python/triplebit_http/
 !python/triplebit_http/**
 python/**/__pycache__/

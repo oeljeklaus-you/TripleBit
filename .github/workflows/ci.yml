@@ -675,6 +675,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build a digest-pinned standalone image from this revision
         run: |
+          python3 tests/container_notice_context.py
           epoch="$(git show -s --format=%ct HEAD)"
           docker buildx build --load --platform linux/amd64 \
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
