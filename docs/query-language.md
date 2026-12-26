@@ -312,10 +312,29 @@ trailing VALUES and SELECT aliases. Only the group key bindings correlate the
 witness pattern; variables local to member solutions are not injected into
 the group row. The active graph is the same as for SELECT expressions, and
 short-circuit, workspace and cancellation rules apply. The existing graph scope
-fallback remains conservative. Non-grouped/non-aggregate HAVING with EXISTS,
-grouped/aggregate SELECT projection and order expressions, aggregate arguments,
-GROUP BY, and EXISTS in HAVING or direct ordering in non-SELECT forms remain
-outside the supported scope.
+fallback remains conservative. A post-v0.14.0 (unreleased main) narrow grouped/aggregate SELECT projection
+profile also supports EXISTS/NOT EXISTS whose witness is made only of plain
+triple patterns and GRAPH blocks, using RDF constants, grouping keys and
+previously evaluated SELECT aliases. Example:
+
+```sparql
+SELECT ?supplier (COUNT(*) AS ?orders)
+       (EXISTS { ?supplier <urn:approved> true } AS ?approved)
+WHERE { ?order <urn:supplier> ?supplier }
+GROUP BY ?supplier
+```
+
+These expressions operate after grouping, aggregate finalization, HAVING and
+trailing VALUES constrained to existing group keys. Earlier aliases (including
+aggregate outputs) can be used, but a self or later alias cannot correlate.
+An unbound allowed key can match within the witness without binding the outer
+row. General grouped projection witnesses introducing inner-only or
+non-grouped member variables, paths, filters, OPTIONAL, subqueries and other
+graph algebra remain rejected in this profile. This is a conservative scope,
+not a statement that all excluded SPARQL expressions are invalid.
+Non-grouped/non-aggregate HAVING with EXISTS, grouped/aggregate ORDER BY
+expressions, aggregate arguments, GROUP BY, and EXISTS in HAVING or direct
+ordering in non-SELECT forms remain outside the supported scope.
 The managed disk graph-selection optimizer conservatively falls back
 for graph-bearing expressions rather than inferring a narrower graph scope.
 See [ORDER EXISTS qualification](benchmarks/p1-order-exists-qualification.md)

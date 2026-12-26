@@ -215,6 +215,9 @@ def main():
     from having_exists_semantics import qualify as qualify_having
     qualify_having(cli, jena)
 
+    from grouped_select_exists_semantics import qualify as qualify_grouped_projection
+    qualify_grouped_projection(cli, jena)
+
 
 if __name__ == "__main__":
     main()

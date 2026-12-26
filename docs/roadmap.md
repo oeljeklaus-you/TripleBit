@@ -204,11 +204,14 @@ adds correlated sort expressions in non-grouped, non-aggregate SELECT:
 18 exact ordered native cases, 16 Jena matches and two documented named-active
 subquery ORDER/LIMIT differences. [Post-release main HAVING qualification](benchmarks/p1-having-exists-qualification.md)
 adds correlated EXISTS/NOT EXISTS for grouped/aggregate SELECT conditions.
-Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY
-expressions with EXISTS remain unsupported. These are individual
-source qualification results, not universal conformance. Node.js HTTPS
-creation and the opt-in recorded-write execution deadline also follow the
-v0.14.0 release tag.
+[Post-release grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md)
+adds a deliberately limited projection profile using plain triple/GRAPH
+witnesses with constants, grouping keys or preceding SELECT aliases.
+General grouped projection witnesses, grouped ordering, aggregate arguments
+and GROUP BY expressions with EXISTS remain unsupported. These are individual
+source qualification results, not universal conformance. Both grouped
+features, Node.js HTTPS graph creation and the opt-in recorded-write
+execution deadline follow the v0.14.0 release tag.
 See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
 The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)
 has exact read/write results but does not establish a reproducible mixed-load

@@ -63,10 +63,13 @@ Additional current-source qualification and operational gates:
   test exact boolean bags, active graph, BIND update graph fences and unbound
   cases, plus non-grouped, non-aggregate SELECT projections and direct ORDER BY
   expressions, including named-active subqueries and deterministic tie keys.
-  For post-release main grouped/aggregate SELECT HAVING EXISTS, test exact group-key correlation,
-  aggregate thresholds, active graph and unbound keys. Grouped/aggregate
-  projections and ordering, aggregate arguments and GROUP BY expressions
-  with EXISTS remain unsupported.
+  For post-release main grouped/aggregate SELECT HAVING EXISTS, test exact
+  group-key correlation, aggregate thresholds, active graph and unbound keys.
+  For the post-release restricted grouped projection profile, verify plain
+  triple/GRAPH witnesses using group keys, preceding aliases or constants,
+  and explicit graph scopes. General grouped projection witnesses, grouped
+  ordering, aggregate arguments and GROUP BY expressions with EXISTS remain
+  unsupported. Neither grouped feature is in the v0.14.0 download.
 - After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
   closes admission and drains existing work. Verify the supervisor grace
   and explicit replay after an unanswered write. No hard stop deadline.

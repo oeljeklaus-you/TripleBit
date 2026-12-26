@@ -19,7 +19,7 @@ Use the [installation guide](operations.md#install-and-start) and
 [macOS instructions](macos-package.md#install-the-published-v0140-macos-arm64-package).
 The separate earlier native Mac 26.3.1 candidate below is not the official
 download. Post-release main features (Node HTTPS graph creation, grouped
-HAVING EXISTS, recorded-write execution timeout, and [checked disk cursor interior probes](benchmarks/p3-checked-cursor-interior.md)) are not in this tag.
+HAVING EXISTS, [restricted grouped SELECT projection](benchmarks/p1-grouped-select-exists-qualification.md), recorded-write execution timeout, and [checked disk cursor interior probes](benchmarks/p3-checked-cursor-interior.md)) are not in this tag.
 
 The next deployment gates are exact target-host installation and upgrade,
 representative application pilot and license/provenance review. Publication
@@ -88,7 +88,7 @@ its hashes remain distinct. It does not widen the official archive's OS scope.
 | Area | Evidence and boundary |
 | --- | --- |
 | Native database and CLI | Default/named RDF graphs, supported SPARQL Query/Update, managed atomic multi-graph transactions, WAL recovery, checkpoint and version-pinned backup/restore. See [capabilities](capability-evidence.md) and [operations](operations.md#qualify-a-single-node-deployment). |
-| Query semantics | Correlated EXISTS/NOT EXISTS in BIND and non-grouped, non-aggregate SELECT projections and direct ORDER BY. The [projection qualification](benchmarks/p1-select-exists-qualification.md) matched 27 explicit RDF cases in each native reader; Jena matched 26, with one documented trailing-VALUES divergence. [Ordering qualification](benchmarks/p1-order-exists-qualification.md) matched 18 ordered cases in each native reader; Jena matched 16 with two documented named-active subquery ORDER/LIMIT differences. [Post-release source HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds correlated group conditions for grouped/aggregate SELECT. Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY expressions with EXISTS remain unsupported. SHACL includes a bounded calendar profile; no full SPARQL/SHACL/RDFS/OWL conformance claim. |
+| Query semantics | Correlated EXISTS/NOT EXISTS in BIND and non-grouped, non-aggregate SELECT projections and direct ORDER BY. The [projection qualification](benchmarks/p1-select-exists-qualification.md) matched 27 explicit RDF cases in each native reader; Jena matched 26, with one documented trailing-VALUES divergence. [Ordering qualification](benchmarks/p1-order-exists-qualification.md) matched 18 ordered cases in each native reader; Jena matched 16 with two documented named-active subquery ORDER/LIMIT differences. [Post-release source HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds correlated group conditions for grouped/aggregate SELECT. [Post-release restricted grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md) adds plain triple/GRAPH witnesses with constants, group keys and preceding SELECT aliases. General grouped projection witnesses, grouped ordering, aggregate arguments and GROUP BY expressions with EXISTS remain unsupported. SHACL includes a bounded calendar profile; no full SPARQL/SHACL/RDFS/OWL conformance claim. |
 | Interfaces, authorization and recovery | C++/CLI, Python and Java SDKs, Node.js source preview, opt-in authenticated numeric-loopback HTTP/verified HTTPS, scoped graph credentials, bounded personalized rank, explicit staged recorded writes and recovery. Staging is volatile, with no read-your-writes or automatic replay; retain the original ID/version/body for explicit reconciliation. POSIX graceful stop, fixed-label metrics and bounded audit rollover are scoped operational features, not remote tenancy, arbitrary graph ACLs, automatic audit retention or a hard stop deadline. See [HTTP](http.md) and [operations](operations.md#qualify-a-single-node-deployment). |
 | Performance | The [fictional business comparison](benchmarks/p2-current-reference-business-0b95865.md) validated 3,200 timed +64 warm results at 158,625 triples. Oxigraph had lower p50/p95 for all eight queries in both orders; the million-triple comparison stopped before timing at a chosen RSS guard, not an OOM. The [phase diagnostic](benchmarks/p3-managed-read-phases.md) validated 6,480 timed +432 warm results and rejected speculative graph-view caching. The earlier [mixed test](benchmarks/p3-business-mixed-constant-range.md) matched 4,800 reads and 480 fenced transactions but established no reproducible concurrent speedup. These are synthetic results, not an SLA. |
 
@@ -120,7 +120,7 @@ This gate sequence concerns single-node use. Public service security, distribute
 正式 macOS arm64 两个独立附件由打包器 `7c61c5d` 构建同一标签源码，实际验收 macOS 26.7.3，
 链接最低 26.7。精确 SHA-256 见本文顶部，不宣称旧版 macOS、Intel、Developer ID 签名、公证或 Windows 支持。
 [Linux 安装](operations.md#install-and-start) · [macOS 安装](macos-package.md#install-the-published-v0140-macos-arm64-package)。
-下方 26.3.1 本机候选包并非公开下载。main 中后续的 Node.js HTTPS 新建图、分组 HAVING EXISTS、记录写入执行超时及[限定磁盘游标优化](benchmarks/p3-checked-cursor-interior.md)均不包含在该发布标签中。
+下方 26.3.1 本机候选包并非公开下载。main 中后续的 Node.js HTTPS 新建图、分组 HAVING EXISTS、[受限分组 SELECT 投影](benchmarks/p1-grouped-select-exists-qualification.md)、记录写入执行超时及[限定磁盘游标优化](benchmarks/p3-checked-cursor-interior.md)均不包含在该发布标签中。
 目标机器安装、升级、代表性试点和许可证/来源审查仍须单独验收，发布不代表生产认证。
 
 以下早期验收基于源码 [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f)，产品代码与 `0b95865` 相同，期间仅新增实测证据和测试同步修复。当时正式发布版本为 v0.13.0（`81879f0`），v0.14.0 尚为源码候选版。以下保留历史证据，不作为当前发布状态。
@@ -163,7 +163,7 @@ Git tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`。归档
 **已有功能及限定验证：**
 
 - 原生数据库、CLI：RDF 默认图/命名图、已支持的 SPARQL 查询和更新、有管理的跨图原子事务、WAL 恢复、检查点、固定版本备份和恢复。见[能力证据](capability-evidence.md)和[运维验收](operations.md#qualify-a-single-node-deployment)。
-- 查询：BIND 及非分组、非聚合 SELECT 投影支持关联 EXISTS/NOT EXISTS；[原生两个读取器各 27 个用例](benchmarks/p1-select-exists-qualification.md)与明确预期一致，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。非分组非聚合直接 ORDER BY 也已有限验收；正式发布后 main 新增分组 HAVING EXISTS，分组/聚合投影和排序、聚合参数及 GROUP BY 表达式中的 EXISTS 仍不支持；SHACL 日期时间规则为限定子集，不宣称完整 SPARQL/SHACL/RDFS/OWL 一致性。
+- 查询：BIND 及非分组、非聚合 SELECT 投影支持关联 EXISTS/NOT EXISTS；[原生两个读取器各 27 个用例](benchmarks/p1-select-exists-qualification.md)与明确预期一致，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。非分组非聚合直接 ORDER BY 也已有限验收；正式发布后 main 新增分组 HAVING EXISTS 和受限分组投影（仅常量、分组键和先前别名的简单三元组/GRAPH 见证）；通用分组投影见证、分组排序、聚合参数及 GROUP BY 表达式中的 EXISTS 仍不支持；SHACL 日期时间规则为限定子集，不宣称完整 SPARQL/SHACL/RDFS/OWL 一致性。
 - 接口与运维：Python、Java SDK、Node.js 源码预览，认证本机 HTTP/显式验证 HTTPS、限定图权限、有界个性化 PageRank、显式暂存事务和记录写入恢复。暂存数据非持久化，不支持读己之写或自动重试；保留原始请求 ID、版本和内容供显式恢复。POSIX 有序关闭、固定标签指标、有界审计分段不代表远程租户权限、任意图 ACL、自动审计清理或硬停止期限。见 [HTTP 文档](http.md)。
 - 性能：[15.86 万三元组虚构业务数据](benchmarks/p2-current-reference-business-0b95865.md)的 3,200 次计时和 64 次预热结果均准确，Oxigraph 在八个查询的两轮 P50/P95 中均更低；百万规模比较因预设 RSS 保护阈值在计时前停止，不是内存溢出。[阶段诊断](benchmarks/p3-managed-read-phases.md)的 6,480 次计时和 432 次预热均精确匹配，并否决缺乏收益证据的图视图缓存方案。此前[混合测试](benchmarks/p3-business-mixed-constant-range.md)4,800 次读取、480 笔事务准确，但无可复现的并发提速。均为合成实验，不代表生产 SLA。
 

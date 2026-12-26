@@ -1,0 +1,25 @@
+Apache Jena RIOT version 5.4.0
+group-key: exact
+anti: exact
+aggregate-formula: exact
+aggregate-alias: exact
+prior-alias: exact
+having: exact
+having-exists: exact
+trailing-group-key: exact
+distinct-slice: exact
+unbound: exact
+empty-implicit: exact
+unit-implicit: exact
+empty-explicit: exact
+key-alias: exact
+short-circuit: exact
+expression-error: exact
+named: exact
+root-active: exact
+named-active: exact
+variable-active: exact
+nested-explicit: exact
+missing-named: exact
+grouped-graph-key: exact
+23 exact ordered rows in eager/disk; Jena 23 exact

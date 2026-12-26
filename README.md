@@ -98,15 +98,19 @@ on authenticated numeric-loopback HTTP or explicitly verified HTTPS with
 Python, Node.js and Java, [calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges),
 and [correlated EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)
 in BIND group assignments and non-grouped, non-aggregate SELECT projections
-and direct ORDER BY expressions. Grouped/aggregate projections and ordering,
-aggregate arguments and GROUP BY expressions with EXISTS remain excluded.
+and direct ORDER BY expressions. In v0.14.0, grouped/aggregate projections and
+ordering, aggregate arguments and GROUP BY expressions with EXISTS remain excluded.
 Verified local TLS paths, graceful stop and bounded audit rollover are
 opt-in or scoped operational features; they do not add remote tenancy.
 
 **Unreleased main examples:** grouped/aggregate SELECT [HAVING EXISTS](docs/query-language.md#minus-and-assignments),
-verified Node.js HTTPS graph creation, and an opt-in recorded-write execution
+a [restricted grouped projection profile](docs/benchmarks/p1-grouped-select-exists-qualification.md)
+(plain triple/GRAPH witnesses using constants, grouping keys or preceding SELECT aliases),
+verified Node.js HTTPS graph creation, an opt-in recorded-write execution
 deadline, and [checked disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md)
-are later source changes, not features of the v0.14.0 downloads.
+are later source changes, not features of the v0.14.0 downloads. General
+grouped projection witnesses, grouped ORDER BY, aggregate arguments and
+GROUP BY expressions with EXISTS remain excluded.
 
 See [capability evidence](docs/capability-evidence.md) for the verified
 surface, limits and tested revisions, the [single-node readiness checklist](docs/single-node-readiness.md)

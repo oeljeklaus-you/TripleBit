@@ -34,8 +34,11 @@ qualify direct ORDER BY in non-grouped, non-aggregate SELECT: 18 independent
 ordered bags in each native reader, 16 exact Jena 5.4.0 cases and two documented
 named-active subquery ORDER/LIMIT divergences, not counted as reference parity.
 [HAVING qualification](benchmarks/p1-having-exists-qualification.md) extends
-correlated exists conditions to grouped/aggregate SELECT; grouped/aggregate
-projections and ordering, aggregate arguments and GROUP BY EXISTS remain unsupported.
+correlated exists conditions to grouped/aggregate SELECT. [Post-release grouped projection
+qualification](benchmarks/p1-grouped-select-exists-qualification.md) extends
+this to a restricted plain triple/GRAPH witness profile; general grouped
+projection witnesses, grouped ordering, aggregate arguments and GROUP BY
+EXISTS remain unsupported.
 The earlier grouping inventory covers four result sets and two negative syntax cases.
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative

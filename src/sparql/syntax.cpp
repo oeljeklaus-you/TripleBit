@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "grouped_exists.hpp"
 #include "iri_reference.hpp"
 #include "names.hpp"
 #include "rdf/rdf_value.hpp"
@@ -462,9 +463,11 @@ public:
             std::any_of(query.having.begin(), query.having.end(),
                 [&](const auto& item) { return has_exists(has_exists, item); }))
             lexer_.fail("EXISTS in HAVING requires grouped or aggregate SELECT");
-        if ((grouped || !query.having.empty()) && std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
-            [&](const auto& item) { return has_exists(has_exists, item.expression); }))
-            lexer_.fail("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
+        const bool projection_exists = std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
+            [&](const auto& item) { return has_exists(has_exists, item.expression); });
+        if (projection_exists && ((!grouped && !query.having.empty()) ||
+            (grouped && !detail::grouped_projection_exists_scope(query))))
+            lexer_.fail("grouped SELECT EXISTS projection requires group keys or preceding SELECT aliases in plain triple/GRAPH witnesses");
         if ((grouped || !query.having.empty()) && std::any_of(query.order.begin(), query.order.end(),
             [&](const auto& item) { return has_exists(has_exists, item.expression); }))
             lexer_.fail("EXISTS in ORDER BY requires non-grouped, non-aggregate SELECT");

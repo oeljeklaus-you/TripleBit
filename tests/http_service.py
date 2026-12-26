@@ -2069,6 +2069,11 @@ def scoped_exists_reads(binary,directory,reuse=False):
     having_root="SELECT ?s (COUNT(*) AS ?n) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } GROUP BY ?s HAVING(EXISTS { ?s <urn:q> <urn:x> })"
     having_truth=(("s","n"),Counter({("<urn:a>",'"1"^^<http://www.w3.org/2001/XMLSchema#integer>'):1}))
     having_empty=(("s","n"),Counter())
+    grouped_select_named="SELECT ?s (COUNT(*) AS ?n) (EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } AS ?has) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } GROUP BY ?s"
+    grouped_select_root="SELECT ?s (COUNT(*) AS ?n) (EXISTS { ?s <urn:q> <urn:x> } AS ?has) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } GROUP BY ?s"
+    one='"1"^^<http://www.w3.org/2001/XMLSchema#integer>'
+    grouped_truth=(("s","n","has"),Counter({("<urn:a>",one,boolean_true):1,("<urn:b>",one,boolean_false):1}))
+    grouped_hidden=(("s","n","has"),Counter({("<urn:a>",one,boolean_false):1,("<urn:b>",one,boolean_false):1}))
     fallback=(named.replace("GRAPH <urn:second>","GRAPH ?g"),
               named.replace("?s <urn:q> <urn:x> }","?s <urn:q> <urn:x> FILTER(BOUND(?s)) }"),
               named+" ORDER BY ?s")
@@ -2093,6 +2098,7 @@ def scoped_exists_reads(binary,directory,reuse=False):
         assert normal(c.query(select_named))==bind_truth and normal(c.query(select_root))==default_truth
         assert tuple(c.query(order_named).rows)==tuple(c.query(order_root).rows)==order_truth
         assert normal(c.query(having_named))==normal(c.query(having_root))==having_truth
+        assert normal(c.query(grouped_select_named))==normal(c.query(grouped_select_root))==grouped_truth
     assert expected[local]==expected[named]==expected[mixed]==(("s",),Counter({("<urn:a>",):1}))
     assert expected[local_not]==expected[named_not]==expected[mixed_second]==(("s",),Counter({("<urn:b>",):1}))
     assert expected[missing]==expected[two]==(("s",),Counter({("<urn:a>",):1,("<urn:b>",):1}))
@@ -2107,17 +2113,21 @@ def scoped_exists_reads(binary,directory,reuse=False):
         assert normal(c.query(select_named))==bind_truth and normal(c.query(select_root))==default_truth
         assert tuple(c.query(order_named).rows)==tuple(c.query(order_root).rows)==order_truth
         assert normal(c.query(having_named))==normal(c.query(having_root))==having_truth
+        assert normal(c.query(grouped_select_named))==normal(c.query(grouped_select_root))==grouped_truth
         with hidden(noise):
             for q in queries:check(c,q)
             # BIND graph expressions deliberately stay outside the existing
             # optimizer's conservative unpinned scope classifier.
-            for q in (*fallback,bind_named,bind_default,select_named,select_root,order_named,order_root,having_named,having_root):expect_error(lambda:c.query(q),500,"engine_error")
+            for q in (*fallback,bind_named,bind_default,select_named,select_root,order_named,order_root,having_named,having_root,grouped_select_named,grouped_select_root):expect_error(lambda:c.query(q),500,"engine_error")
             assert tuple(c.query(order_named,named_graph_uris=("urn:first","urn:second")).rows)==order_truth
             assert tuple(c.query(order_named,named_graph_uris=("urn:first",)).rows)==order_hidden
             assert tuple(c.query(order_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)).rows)==order_truth
             assert normal(c.query(having_named,named_graph_uris=("urn:first","urn:second")))==having_truth
             assert normal(c.query(having_named,named_graph_uris=("urn:first",)))==having_empty
             assert normal(c.query(having_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)))==having_truth
+            assert normal(c.query(grouped_select_named,named_graph_uris=("urn:first","urn:second")))==grouped_truth
+            assert normal(c.query(grouped_select_named,named_graph_uris=("urn:first",)))==grouped_hidden
+            assert normal(c.query(grouped_select_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)))==grouped_truth
             assert normal(c.query(bind_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
             assert normal(c.query(select_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
             assert normal(c.query(select_named,named_graph_uris=("urn:first",)))==(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_false):1}))
@@ -8000,6 +8010,18 @@ def api_bound_graph_query(binary, root):
             media,raw=request(url,200,key="alpha",body=q)
             assert media=="text/tab-separated-values; charset=utf-8"
             assert raw==b'?choice\t?n\n<urn:a>\t"1"^^<http://www.w3.org/2001/XMLSchema#integer>\n'
+            q=(f'SELECT ?choice (EXISTS {{ GRAPH ?g {{ <urn:b> <urn:p> "{markers["beta"]}" }} }} AS ?has) '
+               f'{{ VALUES (?choice ?g) {{ (<urn:present-check> <{names["beta"]}>) }} }} GROUP BY ?choice ?g')
+            media,raw=request(url,200,key="alpha",body=q)
+            assert media=="text/tab-separated-values; charset=utf-8"
+            assert raw==b'?choice\t?has\n<urn:present-check>\t"false"^^<http://www.w3.org/2001/XMLSchema#boolean>\n'
+            q=(f'SELECT ?choice (EXISTS {{ <urn:a> <urn:p> ?value }} AS ?has) '
+               f'{{ VALUES (?choice ?value) {{ (<urn:a> "{markers["alpha"]}") (<urn:b> "{markers["beta"]}") }} }} '
+               'GROUP BY ?choice ?value ORDER BY ?choice')
+            media,raw=request(url,200,key="alpha",body=q)
+            assert media=="text/tab-separated-values; charset=utf-8"
+            assert raw==(b'?choice\t?has\n<urn:a>\t"true"^^<http://www.w3.org/2001/XMLSchema#boolean>\n'
+                         b'<urn:b>\t"false"^^<http://www.w3.org/2001/XMLSchema#boolean>\n')
             assert json.loads(request(url, 200, key="alpha", body=ask)[1])["boolean"] is True
             assert json.loads(request(url, 200, key="empty", body=ask)[1])["boolean"] is False
             request(url, 503, key="absent", error_code="graph_unavailable")

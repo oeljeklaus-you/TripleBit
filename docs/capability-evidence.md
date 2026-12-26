@@ -68,8 +68,10 @@ for the exact platform qualification. Later main changes are not in that tag.
   18 exact native ordered bags, 16 exact Jena and two documented named-active
   subquery ORDER/LIMIT differences. [Post-release main HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds
   correlated group-key EXISTS/NOT EXISTS for grouped/aggregate SELECT.
-  Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY
-  expressions with EXISTS remain unsupported.
+  [Post-release grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md)
+  adds plain triple/GRAPH witnesses using constants, group keys and preceding
+  projection aliases. General grouped projection witnesses, grouped ordering,
+  aggregate arguments and GROUP BY expressions with EXISTS remain unsupported.
   See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)

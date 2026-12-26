@@ -6,6 +6,7 @@
 #include "common/external_sort.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/triple_template.hpp"
+#include "sparql/grouped_exists.hpp"
 #include "sparql/iri_reference.hpp"
 #include "storage/recovery_test.hpp"
 #include "constant_lookup.hpp"
@@ -2286,10 +2287,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         throw std::invalid_argument("EXISTS in HAVING requires grouped or aggregate SELECT with a group");
     const bool projection_exists = std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
         [](const auto& item) { return expression_has_pattern(item.expression); });
-    if ((projection_exists && (query.form != Query::Form::Select || grouped || !query.having.empty())) ||
-        std::any_of(query.aggregates.begin(), query.aggregates.end(),
-        [](const auto& aggregate) { return expression_has_pattern(aggregate.expression); }))
-        throw std::invalid_argument("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
+    if (projection_exists && (query.form != Query::Form::Select ||
+        (!grouped && !query.having.empty()) ||
+        (grouped && (!query.group || !grouped_projection_exists_scope(query)))))
+        throw std::invalid_argument("grouped SELECT EXISTS projection requires group keys or preceding SELECT aliases in plain triple/GRAPH witnesses");
+    if (std::any_of(query.aggregates.begin(), query.aggregates.end(),
+            [](const auto& aggregate) { return expression_has_pattern(aggregate.expression); }))
+        throw std::invalid_argument("EXISTS in aggregate arguments is not supported");
     const bool order_exists = std::any_of(query.order.begin(), query.order.end(),
         [](const auto& item) { return expression_has_pattern(item.expression); });
     // Parsed solution expressions always retain their group, so the
