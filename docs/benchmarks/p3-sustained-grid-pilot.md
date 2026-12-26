@@ -230,3 +230,10 @@ failed 10M raw logs above remain unmodified.
 | Tiny smoke | 37,022 | `2e03d048ae6e17715fc7577a748fdcdd7c275d7b3763f8d9b058e57ec8449fda` | `9bfa4b80ff74ecd7600a0af91d9d8b9f8b07cd0efb40c3c5d4d30fbf7fe1b1fd` |
 | Distinct 1M events | 1,122,680 | `c87721c42f4e4e7d7d15a2702733e1bb2a2318bef0349db77c2b727778f2d31d` | `ab7451521f60d8c7ab2134e378b99794e17e64e0e1293594979b02ca36aee418` |
 | Distinct 1M service log | 317,651 | `eb15fd5993e5638d284ad85089a2437ee8c8a90642bc41350597f297ed515a7b` | `9a505da614dbcf5cf99ad5af1a220fe18537dedeffb14b4ceeddc565a833e83a` |
+
+A later [single same-fixture 10M initial checkpoint retest](p3-checkpoint-10m-initial-retest.md)
+after bounded replay optimizations still received the typed 120s
+prepublication deadline refusal; exact HEAD and all eight catalog files
+were unchanged, no resource guard fired, and no sustained workload was
+attempted. The earlier 1M qualification and initial 10M failure evidence
+remain distinct; no 10M capacity is claimed.
