@@ -219,6 +219,59 @@ It is not a feature of the v0.14.0 download. See the
 [bounded disjunction qualification](benchmarks/p4-shacl-or-leaf-qualification.md)
 for independent and managed-interface evidence.
 
+
+### Bounded conjunction and exclusive choice of leaf node shapes
+
+**Unreleased source profile:** [SHACL 1.0 `sh:and`](https://www.w3.org/TR/shacl/#AndConstraintComponent)
+and [`sh:xone`](https://www.w3.org/TR/shacl/#XoneConstraintComponent)
+use the same bounded leaf/list grammar as the preceding disjunction.
+Each component accepts one list of two to four distinct, defined,
+targetless leaf node shapes with nonempty combinations of supported
+datatype, node-kind and class checks. An outer node or property shape
+may use several of these components together, including the same list
+head, with each component checked independently. No nested logical
+rules, recursive shapes, branch-level path/property/shapes, or other
+unsupported leaf constraints are accepted.
+
+For example, an inventory location can be required to be an IRI belonging
+to the Warehouse class, or exclusively to one of two defined category
+classes. This example gives each component its own list:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:LocationRule> sh:targetSubjectsOf <urn:location> ;
+    sh:path <urn:location> ;
+    sh:and ([ sh:nodeKind sh:IRI ] [ sh:class <urn:Warehouse> ]) ;
+    sh:xone ([ sh:class <urn:Domestic> ] [ sh:class <urn:International> ]) .
+```
+
+Every value must conform to all AND members and exactly one XONE member.
+Conforming members are **shapes**, not individual checks: each leaf
+itself is a conjunction, and an otherwise-valid deactivated leaf
+conforms. Zero or multiple conforming members violate XONE; any
+nonconforming member violates AND. An absent property value contributes
+no failing value (use minCount separately). No order-dependent
+short-circuit is allowed: all active leaf checks consume the existing
+shared validation budgets even when the logical outcome is already
+known. Cancellation, graph read or processing-budget errors refuse
+validation, rather than emitting a partial ordinary report.
+
+Each failing component returns one outer `and` or `xone` finding per
+value, retaining the original source shape, focus, path, offending
+value and exact RDF list head in `expected`. No separate leaf-level
+findings appear. Existing graph/version pin, guarded rollback, result
+severity/message and conformance behavior are unchanged. The existing
+report envelope/version stays unchanged and the current Python,
+Node.js and Java SDKs recognise the two new constraint kinds with the
+same strict resource-valued list-head field. Older decoders reject
+unknown kinds; upgrade both sides before using new logical shapes.
+C++ consumers rebuild with the current header/library.
+This is a bounded leaf profile, not arbitrary SHACL conjunction,
+exclusive-choice composition, general logical recursion or full SHACL.
+It is not contained in the v0.14.0 downloads. See the
+[bounded AND/XONE qualification](benchmarks/p4-shacl-and-xone-leaf-qualification.md).
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

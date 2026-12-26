@@ -9263,7 +9263,7 @@ void dataset_shacl_read_cancellation() {
             "<urn:aa-stamp> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:stamp> ; sh:datatype xsd:dateTimeStamp . "
             "<urn:aa-or> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:choice> ; sh:or <urn:list1> . "
+            "sh:path <urn:choice> ; sh:or <urn:list1>; sh:and <urn:list1>; sh:xone <urn:list1> . "
             "<urn:list1> rdf:first <urn:iriLeaf>; rdf:rest <urn:list2> . "
             "<urn:list2> rdf:first <urn:boolLeaf>; rdf:rest rdf:nil . "
             "<urn:iriLeaf> sh:nodeKind sh:IRI . <urn:boolLeaf> sh:datatype xsd:boolean . } }");
@@ -9273,7 +9273,13 @@ void dataset_shacl_read_cancellation() {
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 15, "fixture has three each cardinality, calendar, floating, timestamp and or violations");
+    require(exact.violations.size() == 21, "fixture has three each cardinality, calendar, floating, timestamp, or, and and xone violations");
+    for (auto logical : {triplebit::ShaclResult::Kind::Or, triplebit::ShaclResult::Kind::And, triplebit::ShaclResult::Kind::Xone}) {
+        require(std::count_if(exact.violations.begin(), exact.violations.end(), [&](const auto& v) {
+                    return v.kind == logical && v.source_shape == "<urn:aa-or>" &&
+                           v.value == "\"bad\"" && v.expected == "<urn:list1>";
+                }) == 3, "exact logical finding identities before cancellation");
+    }
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;

@@ -4450,6 +4450,15 @@ def managed_shacl_http(binary, directory):
             <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
             <urn:iriLeaf> sh:nodeKind sh:IRI .
           }}
+          GRAPH <urn:logical> {{
+            <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:and <urn:choiceList>; sh:xone <urn:choiceList> .
+            <urn:choiceList> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:stringLeaf>;
+                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <urn:choiceRest> .
+            <urn:choiceRest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:literalLeaf>;
+                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+            <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+            <urn:literalLeaf> sh:nodeKind sh:Literal .
+          }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
@@ -4570,6 +4579,15 @@ def managed_shacl_http(binary, directory):
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:disjunction", version=stale), 409, "stale_dataset")
         expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
             "DEFAULT", "urn:disjunction", version=version), 403, "forbidden")
+        conjunction = replace(choice, constraint="and")
+        exclusive = replace(choice, constraint="xone", value='"yes"')
+        assert client.validate_shacl("DEFAULT", "urn:logical", version=version) == ShaclReport(
+            False, version, None, "urn:logical", (conjunction,))
+        assert client.validate_shacl(good, "urn:logical", version=version) == ShaclReport(
+            False, version, good, "urn:logical", (exclusive,))
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:logical", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:logical", version=version), 403, "forbidden")
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
@@ -4589,8 +4607,15 @@ def managed_shacl_http(binary, directory):
             {**failed, "results": [dict(failed["results"][0], constraint="unknown")]},
             {**failed, "results": [{}]}, {**failed, "results": "missing"},
         ]
-        malformed.append({**failed, "results": [{"shape": "<urn:r>", "focus": "<urn:f>", "path": None,
-            "constraint": "or", "value": "<urn:v>", "expected": '"not-a-list"'}]})
+        for kind in ("or", "and", "xone"):
+            finding = {"shape": "<urn:r>", "focus": "<urn:f>", "path": None,
+                       "constraint": kind, "value": "<urn:v>", "expected": "_:list"}
+            doc = {**failed, "results": [finding]}
+            assert decode_shacl_report(json.dumps(doc), data_graph=None,
+                                       shapes_graph=shapes, version=version).results[0].expected == "_:list"
+            for bad_head in ('"not-a-list"', "relative", None, "_:", "_:list\n"):
+                malformed.append({**doc, "results": [{**finding, "expected": bad_head}]})
+            malformed.append({**doc, "results": [{k: v for k, v in finding.items() if k != "expected"}]})
         raw_reports = [json.dumps(x) for x in malformed] + ['{"version":"1-1",' + json.dumps(failed)[1:]]
         for raw in raw_reports:
             with patch.object(client, "_request", return_value=("application/json", raw)):

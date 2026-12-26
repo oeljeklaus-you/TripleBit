@@ -509,6 +509,15 @@ def check_shacl(binary, python_root):
                 <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
                 <urn:iriLeaf> sh:nodeKind sh:IRI .
               }}
+              GRAPH <urn:logical> {{
+                <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:and <urn:choiceList>; sh:xone <urn:choiceList> .
+                <urn:choiceList> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:stringLeaf>;
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <urn:choiceRest> .
+                <urn:choiceRest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:literalLeaf>;
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+                <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+                <urn:literalLeaf> sh:nodeKind sh:Literal .
+              }}
               GRAPH <urn:messages> {{
                 <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                     sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .

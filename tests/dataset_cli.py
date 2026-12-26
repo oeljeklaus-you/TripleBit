@@ -10,6 +10,7 @@ from shacl_calendar_reference import shacl_calendar
 from shacl_floating_reference import shacl_floating
 from shacl_timestamp_reference import shacl_timestamp
 from shacl_or_reference import shacl_or
+from shacl_and_xone_reference import shacl_and_xone
 
 
 def exercise(binary, root):
@@ -5309,6 +5310,7 @@ if __name__ == "__main__":
         shacl_floating(binary, Path(temp) / "floating-rules")
         shacl_timestamp(binary, Path(temp) / "timestamp-rules")
         shacl_or(binary, Path(temp) / "or-rules")
+        shacl_and_xone(binary, Path(temp) / "and-xone-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
