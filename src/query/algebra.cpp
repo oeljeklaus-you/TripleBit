@@ -2193,6 +2193,7 @@ void describe(const Query::Group& group, QueryPlan& plan) {
         else if (step.kind == Query::Step::Kind::Subquery) {
             plan.operators.emplace_back("subquery");
             if (step.subquery->group) describe(*step.subquery->group, plan);
+            for (const auto& item : step.subquery->having) describe_filter(item, plan);
             for (const auto& item : step.subquery->select_expressions) describe_filter(item.expression, plan);
             for (const auto& item : step.subquery->order) describe_filter(item.expression, plan);
         }
@@ -2229,7 +2230,9 @@ std::size_t solution_expression_peak(const Query& query) {
     std::size_t peak = 0;
     for (const auto& item : query.select_expressions)
         peak = std::max(peak, expression_peak(item.expression));
-    // Projection and order key graph probes run serially on one live row.
+    // HAVING, projection and order key graph probes run serially on one live row.
+    for (const auto& item : query.having)
+        peak = std::max(peak, expression_peak(item));
     for (const auto& item : query.order)
         peak = std::max(peak, expression_peak(item.expression));
     return peak;
@@ -2278,6 +2281,9 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     const auto& root = query.group ? *query.group : basic;
     const bool explicit_group = !query.group_by.empty() || !query.group_expressions.empty();
     const bool grouped = explicit_group || !query.aggregates.empty();
+    const bool having_exists = std::any_of(query.having.begin(), query.having.end(), expression_has_pattern);
+    if (having_exists && (query.form != Query::Form::Select || !grouped || !query.group))
+        throw std::invalid_argument("EXISTS in HAVING requires grouped or aggregate SELECT with a group");
     const bool projection_exists = std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
         [](const auto& item) { return expression_has_pattern(item.expression); });
     if ((projection_exists && (query.form != Query::Form::Select || grouped || !query.having.empty())) ||
@@ -2351,7 +2357,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         if (spillable && explicit_group) plan->operators.emplace_back("group-sort");
         if (disk_aggregate_distinct) plan->operators.emplace_back("aggregate-distinct-sort");
         if (grouped) plan->operators.emplace_back("aggregate");
-        if (!query.having.empty()) plan->operators.emplace_back("having");
+        if (!query.having.empty()) {
+            plan->operators.emplace_back("having");
+            if (having_exists)
+                for (const auto& item : query.having) describe_filter(item, *plan);
+        }
         if (query.trailing_values) plan->operators.emplace_back("trailing-values");
         if (!query.select_expressions.empty()) {
             plan->operators.emplace_back("select-expression");
@@ -2545,7 +2555,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         auto work = clock.measure(Phase::Having);
         const bool passes = std::all_of(query.having.begin(), query.having.end(), [&](const auto& condition) {
             evaluator.check();
-            const auto value = expression(condition, row, &memory);
+            // The group row contains only grouping keys and hidden aggregate
+            // bindings. A member binding is not a correlation parameter;
+            // trailing VALUES and projected aliases have not been joined yet.
+            const auto value = having_exists && expression_has_pattern(condition)
+                ? evaluator.project_expression(source, condition, row)
+                : expression(condition, row, &memory);
             return value && ebv(*value).value_or(false);
         });
         if (stats) {

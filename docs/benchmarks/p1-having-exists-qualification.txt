@@ -1,0 +1,22 @@
+Apache Jena RIOT version 5.4.0
+pair: exact
+anti: exact
+aggregate: exact
+separate-constraints: exact
+short-circuit: exact
+nonmember-local: exact
+nested: exact
+named: exact
+missing-named: exact
+group-no-aggregate: exact
+slice: exact
+key-alias: exact
+unbound: exact
+implicit: exact
+empty-implicit: exact
+empty-anti: exact
+root-active: exact
+named-active: exact
+variable-active: exact
+explicit-witness-control: exact
+20 exact ordered rows in eager/disk; Jena 20 exact

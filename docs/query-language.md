@@ -304,9 +304,18 @@ The sort expression evaluates once for each extended solution using the
 query's active graph, after trailing VALUES and before DISTINCT/slice;
 inner variables are not added to SELECT *. The configured cursor/workspace
 limits and cancellation apply to nested order expressions as well as
-projection expressions. Grouped/aggregate SELECT, aggregate arguments,
-HAVING, grouping, and direct ordering expressions with EXISTS in
-non-SELECT forms remain outside the supported scope.
+projection expressions. Grouped or aggregate SELECT also supports correlated
+EXISTS/NOT EXISTS in HAVING, for example
+`SELECT ?supplier (COUNT(*) AS ?orders) WHERE { ?order <urn:supplier> ?supplier } GROUP BY ?supplier HAVING (COUNT(*) > 1 && EXISTS { ?supplier <urn:approved> true })`.
+HAVING evaluates after grouping and hidden aggregate calculations, before
+trailing VALUES and SELECT aliases. Only the group key bindings correlate the
+witness pattern; variables local to member solutions are not injected into
+the group row. The active graph is the same as for SELECT expressions, and
+short-circuit, workspace and cancellation rules apply. The existing graph scope
+fallback remains conservative. Non-grouped/non-aggregate HAVING with EXISTS,
+grouped/aggregate SELECT projection and order expressions, aggregate arguments,
+GROUP BY, and EXISTS in HAVING or direct ordering in non-SELECT forms remain
+outside the supported scope.
 The managed disk graph-selection optimizer conservatively falls back
 for graph-bearing expressions rather than inferring a narrower graph scope.
 See [ORDER EXISTS qualification](benchmarks/p1-order-exists-qualification.md)

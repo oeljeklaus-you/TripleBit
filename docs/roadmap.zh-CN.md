@@ -96,7 +96,7 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
 该版本的[关联 BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)支持组内赋值。
 [后续 SELECT 投影验收](benchmarks/p1-select-exists-qualification.md)新增非分组、非聚合 SELECT 投影支持：
 内存、磁盘读取器各 27 个用例完全符合预期，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。
-[直接 ORDER BY 验证](benchmarks/p1-order-exists-qualification.md)扩展到非分组、非聚合 SELECT 的关联排序表达式：两种原生读取模式均准确匹配 18 个有序结果，Jena 匹配 16 个，另有 2 个命名图活跃子查询 ORDER/LIMIT 差异已记录。仍不支持分组或聚合投影和排序、聚合参数及 GROUP/HAVING 表达式中的 EXISTS。
+[直接 ORDER BY 验证](benchmarks/p1-order-exists-qualification.md)扩展到非分组、非聚合 SELECT 的关联排序表达式：两种原生读取模式均准确匹配 18 个有序结果，Jena 匹配 16 个，另有 2 个命名图活跃子查询 ORDER/LIMIT 差异已记录。[HAVING 验证](benchmarks/p1-having-exists-qualification.md)扩展至分组/聚合 SELECT 的关联 EXISTS/NOT EXISTS 条件。仍不支持分组或聚合投影和排序、聚合参数及 GROUP BY 表达式中的 EXISTS。
 这些是各项源码功能的限定验证，不代表新的合并版本已通过托管 CI 或已发布。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
 [合成混合负载](benchmarks/p3-business-mixed-constant-range.md)读写结果均经精确核对，但未发现可复现的并发提速。
 下一阶段仍须核验准确版本的安装包及有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。

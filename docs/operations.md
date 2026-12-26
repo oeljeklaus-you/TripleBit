@@ -62,8 +62,10 @@ Additional current-source qualification and operational gates:
   test exact boolean bags, active graph, BIND update graph fences and unbound
   cases, plus non-grouped, non-aggregate SELECT projections and direct ORDER BY
   expressions, including named-active subqueries and deterministic tie keys.
-  Grouped/aggregate projections and ordering, aggregate arguments and GROUP/HAVING
-  expressions with EXISTS remain unsupported.
+  For grouped/aggregate SELECT HAVING EXISTS, test exact group-key correlation,
+  aggregate thresholds, active graph and unbound keys. Grouped/aggregate
+  projections and ordering, aggregate arguments and GROUP BY expressions
+  with EXISTS remain unsupported.
 - After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
   closes admission and drains existing work. Verify the supervisor grace
   and explicit replay after an unanswered write. No hard stop deadline.

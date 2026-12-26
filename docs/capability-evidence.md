@@ -64,8 +64,10 @@ latest published v0.13.0 packages.
   trailing-VALUES divergence. [ORDER qualification](benchmarks/p1-order-exists-qualification.md)
   adds direct correlated order keys in non-grouped, non-aggregate SELECT:
   18 exact native ordered bags, 16 exact Jena and two documented named-active
-  subquery ORDER/LIMIT differences. Grouped/aggregate projections and ordering,
-  aggregate arguments and GROUP/HAVING expressions remain unsupported.
+  subquery ORDER/LIMIT differences. [HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds
+  correlated group-key EXISTS/NOT EXISTS for grouped/aggregate SELECT.
+  Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY
+  expressions with EXISTS remain unsupported.
   See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)

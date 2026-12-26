@@ -415,7 +415,10 @@ public:
         }
         if (take("HAVING")) {
             do {
+                const auto outer = std::exchange(exists_depth_, query.form == Query::Form::Select
+                    ? std::optional<std::size_t>(depth + 1) : std::nullopt);
                 query.having.push_back(primary(0, &query));
+                exists_depth_ = outer;
             } while (!at_end() && !is("ORDER") && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
         }
         if (take("ORDER")) {
@@ -455,6 +458,10 @@ public:
             return expr.pattern || std::any_of(expr.args.begin(), expr.args.end(),
                 [&](const auto& arg) { return self(self, arg); });
         };
+        if ((!grouped || query.form != Query::Form::Select) &&
+            std::any_of(query.having.begin(), query.having.end(),
+                [&](const auto& item) { return has_exists(has_exists, item); }))
+            lexer_.fail("EXISTS in HAVING requires grouped or aggregate SELECT");
         if ((grouped || !query.having.empty()) && std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
             [&](const auto& item) { return has_exists(has_exists, item.expression); }))
             lexer_.fail("EXISTS in SELECT projection requires non-grouped, non-aggregate SELECT");
@@ -1258,7 +1265,7 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and non-aggregate SELECT projections and ordering");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND, grouped/aggregate SELECT HAVING and non-aggregate SELECT projections and ordering");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
             const auto graph_depth = std::exchange(exists_depth_, std::nullopt);

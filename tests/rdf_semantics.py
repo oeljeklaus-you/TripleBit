@@ -212,6 +212,9 @@ def main():
     from order_exists_semantics import qualify
     qualify(cli, jena)
 
+    from having_exists_semantics import qualify as qualify_having
+    qualify_having(cli, jena)
+
 
 if __name__ == "__main__":
     main()

@@ -200,8 +200,10 @@ in each reader, 26 Jena comparisons exact and one documented trailing-VALUES
 divergence. [Direct ORDER BY qualification](benchmarks/p1-order-exists-qualification.md)
 adds correlated sort expressions in non-grouped, non-aggregate SELECT:
 18 exact ordered native cases, 16 Jena matches and two documented named-active
-subquery ORDER/LIMIT differences. Grouped/aggregate projections and ordering,
-aggregate arguments and GROUP/HAVING expressions with EXISTS remain unsupported. These are individual
+subquery ORDER/LIMIT differences. [HAVING qualification](benchmarks/p1-having-exists-qualification.md)
+adds correlated EXISTS/NOT EXISTS for grouped/aggregate SELECT conditions.
+Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY
+expressions with EXISTS remain unsupported. These are individual
 source qualification results, not a new combined hosted CI or release claim.
 See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
 The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)

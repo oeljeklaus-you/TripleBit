@@ -1158,7 +1158,7 @@ void bind_exists_expressions() {
     scoped("SELECT ?s ?has { ?s <urn:p> ?o BIND(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?tag } } AS ?has) } ORDER BY ?s",
            {{"<urn:a>",no},{"<urn:b>",yes}});
     scoped("SELECT ?has { BIND(EXISTS { GRAPH <urn:missing> {} } AS ?has) }", {{no}});
-    for (const auto text : {"SELECT (COUNT(*) AS ?n) {} HAVING (EXISTS {})",
+    for (const auto text : {"SELECT ?s { ?s <urn:p> ?o } HAVING (EXISTS {})",
                             "SELECT ?s { ?s <urn:p> ?o BIND(EXISTS {} AS ?s) }"}) {
         require_error([&] { parse(text); }, "unimplemented expression context or reused BIND alias stays rejected");
     }
@@ -1288,7 +1288,7 @@ void select_exists_expressions() {
                          "SELECT (COUNT(EXISTS {}) AS ?n) {}",
                          "SELECT (SUM(IF(EXISTS {},1,0)) AS ?n) {}",
                          "SELECT (EXISTS {} AS ?f) {} HAVING(true)",
-                         "SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS {})",
+                         "SELECT ?s { ?s <urn:p> ?o } HAVING(EXISTS {})",
                          "SELECT (EXISTS {} AS ?s) { ?s <urn:p> ?o }"})
         require_error([&]{parse(text);},"aggregate/modifier EXISTS or conflicting projection alias remains rejected");
     std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
@@ -1311,6 +1311,106 @@ void select_exists_expressions() {
     require(run(damaged,parse("SELECT (true || EXISTS { <urn:a> <urn:q> ?v } AS ?f) {}"))==Rows{{yes}},
             "SELECT EXISTS short circuit does not access untouched corruption");
     std::cout << "Non-aggregate SELECT EXISTS projections preserve typed bags, scopes, modifiers, workspace, cancellation and CRC\n";
+}
+
+void having_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path=temp.path/"having-exists.tb";
+    auto eager=build("<urn:a> <urn:p> <urn:x> .\n<urn:a> <urn:p> <urn:y> .\n"
+                     "<urn:b> <urn:p> <urn:x> .\n<urn:c> <urn:p> <urn:x> .\n"
+                     "<urn:a> <urn:q> <urn:w> .\n<urn:c> <urn:q> <urn:w> .\n"
+                     "<urn:z> <urn:r> <urn:w> .\n");
+    eager.save(path);
+    const auto disk=Store::open_disk(path,1024*1024);
+    const auto integer=[](int n){return "\""+std::to_string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const std::string a="<urn:a>",b="<urn:b>",c="<urn:c>";
+    const std::string root="SELECT ?s (COUNT(*) AS ?n) { ?s <urn:p> ?v } GROUP BY ?s HAVING ";
+    const std::string witness="EXISTS { ?s <urn:q> ?local }";
+    const std::string order=" ORDER BY ?s";
+    const auto check=[&](const std::string& text,const Rows& truth){
+        const auto query=parse(text);Rows x,y;
+        eager.select(query,[&](const auto& r){x.emplace_back(r.begin(),r.end());});
+        disk.select(query,[&](const auto& r){y.emplace_back(r.begin(),r.end());});
+        require(x==truth && y==truth,text.c_str());
+    };
+    check(root+"("+witness+")"+order,{{a,integer(2)},{c,integer(1)}});
+    check(root+"(NOT "+witness+")"+order,{{b,integer(1)}});
+    check(root+"(COUNT(?v) >= 2 && "+witness+")"+order,{{a,integer(2)}});
+    check(root+"(COUNT(?v) = 1) ("+witness+")"+order,{{c,integer(1)}});
+    check(root+"(true || "+witness+")"+order,{{a,integer(2)},{b,integer(1)},{c,integer(1)}});
+    check(root+"(false && "+witness+")"+order,{});
+    // A member variable dropped by grouping is not an arbitrary member's
+    // chosen binding. It remains local in the correlated pattern.
+    check(root+"(EXISTS { ?v <urn:r> <urn:w> })"+order,{{a,integer(2)},{b,integer(1)},{c,integer(1)}});
+    check("SELECT ?s (COUNT(*) AS ?n) { VALUES ?s { <urn:a> <urn:a> UNDEF } } GROUP BY ?s HAVING ("+witness+") ORDER BY DESC(?n) ?s",
+          {{a,integer(2)},{"",integer(1)}});
+    check("SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s HAVING ("+witness+")"+order,{{a},{c}});
+    check("SELECT ?s (COUNT(*) AS ?n) { ?s <urn:p> ?v } GROUP BY ?s HAVING ("+witness+") ORDER BY ?s LIMIT 1 OFFSET 1",
+          {{c,integer(1)}});
+    check("SELECT ?key (COUNT(*) AS ?n) { ?s <urn:p> ?v } GROUP BY (?s AS ?key) HAVING (EXISTS { ?key <urn:q> ?local }) ORDER BY ?key",
+          {{a,integer(2)},{c,integer(1)}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?v } HAVING (EXISTS {})",{{integer(4)}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:absent> ?v } HAVING (EXISTS { <urn:a> <urn:q> ?local })",{{integer(0)}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:absent> ?v } HAVING (NOT EXISTS { <urn:a> <urn:q> ?local })",{});
+    check(root+"(EXISTS { ?s <urn:q> ?local FILTER EXISTS { ?s <urn:p> ?m } })"+order,{{a,integer(2)},{c,integer(1)}});
+    const auto query=parse(root+"("+witness+")");
+    const auto profile=disk.profile(query,[](const auto&){});
+    require(profile.algebra.exists_checks==3 && profile.algebra.exists_matches==2 &&
+            profile.algebra.having_passes==2 && profile.algebra.having_rejections==1 &&
+            std::find(profile.plan.operators.begin(),profile.plan.operators.end(),"exists")!=profile.plan.operators.end(),
+            "HAVING evaluates one per group with exact explain and profile");
+    const auto skipped=disk.profile(parse(root+"(true || "+witness+")"),[](const auto&){});
+    require(skipped.algebra.exists_checks==0 && skipped.output_rows==3,"HAVING short circuit skips witness");
+    const auto nested=disk.profile(parse("SELECT ?s { { "+root+"("+witness+") } }"),[](const auto&){});
+    require(std::find(nested.plan.operators.begin(),nested.plan.operators.end(),"exists")!=nested.plan.operators.end(),
+            "nested HAVING EXISTS visible in explain");
+    const auto np=temp.path/"having-named.tb";
+    build("<urn:a> <urn:p> <urn:x> .\n<urn:b> <urn:p> <urn:x> .\n<urn:b> <urn:q> <urn:w> .\n").save(np);
+    Dataset ds(eager),dd(disk);ds.add_graph("<urn:g>",Store::open(np));dd.add_graph("<urn:g>",Store::open_disk(np,1024*1024));
+    auto scoped=[&](const std::string& text,const Rows& truth){
+        Rows x,y;const auto q=parse(text);
+        ds.select(q,[&](const auto& r){x.emplace_back(r.begin(),r.end());});
+        dd.select(q,[&](const auto& r){y.emplace_back(r.begin(),r.end());});
+        require(x==truth && y==truth,text.c_str());
+    };
+    scoped(root+"(EXISTS { GRAPH <urn:g> { ?s <urn:q> ?local } })"+order,{{b,integer(1)}});
+    scoped("SELECT ?s (COUNT(*) AS ?n) { GRAPH <urn:g> { ?s <urn:p> ?v } } GROUP BY ?s HAVING ("+witness+")"+order,{{a,integer(1)}});
+    for(const auto graph:{"<urn:g>","?g"})
+        scoped(std::string("SELECT ?s ?n { GRAPH ")+graph+" { { "+root+"("+witness+") } } }",{{b,integer(1)}});
+    scoped(root+"(EXISTS { GRAPH <urn:absent> { ?s <urn:q> ?local } })"+order,{});
+    for(const auto text:{"SELECT ?s { ?s <urn:p> ?v } HAVING(EXISTS {})",
+        "ASK {} HAVING(EXISTS {})","SELECT (COUNT(EXISTS {}) AS ?n) {}",
+        "SELECT (COUNT(*) AS ?n) {} HAVING(COUNT(EXISTS {}) > 0)",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY (EXISTS {} AS ?s)",
+        "SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS {}",
+        "SELECT (EXISTS {} AS ?e) (COUNT(*) AS ?n) {}"})
+        require_error([&]{parse(text);},"out-of-scope EXISTS remains rejected");
+    auto manual=query;manual.group_by.clear();manual.aggregates.clear();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic ungrouped HAVING EXISTS rejected");
+    manual=query;manual.group.reset();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic HAVING EXISTS requires group");
+    std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
+    try{disk.select_parallel(query,[&](const auto&){++emitted;stop.request_stop();},1,stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled && emitted==1,"HAVING EXISTS cooperative cancellation");
+    const auto small=Store::open_disk(path,64*1024);
+    const std::string body="?a <urn:p> ?b . ?b <urn:p> ?c . ?c <urn:p> ?d . ?d <urn:p> ?e . ?e <urn:p> ?g . ?g <urn:p> ?h";
+    require_error([&]{run(small,parse("SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS { "+body+" })"));},
+                  "HAVING reserves witness cursors");
+    require_error([&]{run(small,parse("SELECT ?n { { SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS { "+body+" }) } }"));},
+                  "nested HAVING reserves witness cursors in enclosing budget");
+    const auto damaged_path=temp.path/"having-exists-corrupt.tb";
+    build("<urn:a> <urn:q> \"unique-corrupt-having-existence-marker\" .").save(damaged_path);
+    auto raw=read(damaged_path);const auto marker="unique-corrupt-having-existence-marker";auto at=raw.find(marker);
+    require(at!=std::string::npos && raw.find(marker,at+1)==std::string::npos,"unique HAVING CRC marker");
+    raw[at]^=1;write(damaged_path,raw);const auto damaged=Store::open_disk(damaged_path,1024*1024);
+    require_error([&]{run(damaged,parse("SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS { <urn:a> <urn:q> ?v })"));},
+                  "HAVING EXISTS checks touched CRC");
+    require(run(damaged,parse("SELECT (COUNT(*) AS ?n) {} HAVING(true || EXISTS { <urn:a> <urn:q> ?v })"))==Rows{{integer(1)}},
+            "HAVING short circuit does not touch corrupt record");
+    std::cout<<"Grouped SELECT HAVING EXISTS preserves exact correlated group rows, graph scopes, workspace, cancellation and CRC\n";
 }
 
 void order_exists_expressions() {
@@ -1386,7 +1486,7 @@ void order_exists_expressions() {
         "SELECT ?s { ?s <urn:p> ?o } HAVING(true) ORDER BY EXISTS {}",
         "SELECT (COUNT(*) AS ?n) {} ORDER BY COUNT(EXISTS {})",
         "SELECT ?s { ?s <urn:p> ?o } GROUP BY (EXISTS {} AS ?g)",
-        "SELECT (COUNT(*) AS ?n) {} HAVING(EXISTS {})",
+        "SELECT ?s { ?s <urn:p> ?o } HAVING(EXISTS {})",
         "ASK {} ORDER BY EXISTS {}",
         "CONSTRUCT { <urn:s> <urn:p> <urn:o> } WHERE {} ORDER BY EXISTS {}",
         "DESCRIBE <urn:s> WHERE {} ORDER BY EXISTS {}"})
@@ -10374,6 +10474,7 @@ int main(int argc, char** argv) {
         bind_exists_expressions();
         select_exists_expressions();
         order_exists_expressions();
+        having_exists_expressions();
         construct_queries();
         describe_queries();
         numeric_expressions();
