@@ -384,8 +384,12 @@ await secureRecordedWriter.updateRecordedAt('INSERT DATA {}',{requestId:'a'.repe
 new TripleBitRecordedWriter({tls:true});
 // @ts-expect-error CA cannot be supplied with an HTTP writer.
 new TripleBitRecordedWriter({token:'synthetic',tls:false,ca:'PEM'});
-// @ts-expect-error Generated graph writer remains HTTP-only.
-new TripleBitGraphWriter({token:'synthetic',tls:true});
+const secureCreate = new TripleBitGraphWriter({token:'synthetic',tls:true,ca:'PEM'});
+await secureCreate.createGraph('');
+// @ts-expect-error TLS graph creation requires a credential.
+new TripleBitGraphWriter({tls:true});
+// @ts-expect-error CA cannot be supplied with HTTP.
+new TripleBitGraphWriter({token:'synthetic',tls:false,ca:'PEM'});
 await recordedWriter.updateRecorded('INSERT DATA {}',{requestId:'a'.repeat(32)});
 await recordedWriter.updateRecordedAt('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
 // @ts-expect-error A fenced update requires an original version.

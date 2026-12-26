@@ -99,6 +99,18 @@ A 201 without a usable Location retains status 201 on the error: there
 was a success indication but no usable identifier, not a confirmed
 rejection. The cause code is diagnostic, not a receipt. Neither the peer's
 error message nor its response headers are exposed. There is no idempotency key.
+For verified numeric-loopback HTTPS, construct the same writer with
+`{port: 7878, token: writeToken, tls: true, ca: caPem}`. The credential
+is required; omit `ca` to use runtime default trust. The same one-shot
+transport verifies certificate trust and the exact IP SAN, with no proxy,
+redirect, retry or HTTP fallback. HTTPS does not expand the write role
+or provide an idempotency key. Reconcile the catalog after an unknown
+acknowledgement before any independent future creation.
+
+**中文说明：** Node.js 新建图支持显式本地 HTTPS，必须提供写入凭证，验证证书及
+IP SAN；不重试、不降级、不扩大权限。如果确认响应丢失，请先核对图目录，
+不要自动重复新建。
+
 The SDK remains a source preview, not an npm release.
 
 ## Append to a credential-selected graph
@@ -429,9 +441,9 @@ retry, or downgrade to plaintext. The optional `ca` is PEM text, not a
 filename or URL, and is rejected unless `tls: true`. No insecure bypass
 options or public host selection are offered. The recorded/guarded and
 bound-append writers and fixed receipt readers also support this verified
-mode, described below. General operator, anonymous and scoped graph
-readers, and generated graph creation remain HTTP-only and reject TLS
-options; they do not silently send credentials over HTTP.
+mode, described below. Operator inspection/query control, dedicated graph
+query/export and generated graph creation also support the verified profile.
+The anonymous reader remains HTTP-only.
 
 Read and pin a graph to a reviewed catalog version:
 
@@ -759,9 +771,9 @@ server-authorized graph scope.
 The same TLS options apply to `TripleBitBoundGraphWriter` with the
 dedicated append credential; that credential cannot read dataset-wide
 receipts. General operator inspection and query control also support verified
-HTTPS as described below. Other Node writer/graph-query classes remain
-HTTP-only; the generated graph-creation class does not silently switch
-transports.
+HTTPS as described below. Generated graph creation supports the same
+explicit TLS profile, but remains non-idempotent; never repeat a create
+after an unknown acknowledgement.
 The `javascript_writer_https.py` integration fixture validates these
 scopes, transport failures and real native recorded replay.
 

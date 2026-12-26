@@ -9,11 +9,11 @@ const options = {port, token, tls: true, ca};
 const client = new TripleBitAuthenticatedReader(options);
 const failure = e => e instanceof TripleBitReadError && !e.message.includes(token);
 if (mode === 'live') {
-  for (const Unsupported of [TripleBitReader,
-      TripleBitGraphWriter]) {
+  for (const Unsupported of [TripleBitReader]) {
     assert.throws(() => new Unsupported(options), TypeError);
   }
   assert.throws(() => new TripleBitAuthenticatedReader({port, token, ca}), TypeError);
+  assert.throws(() => new TripleBitGraphWriter({port,tls:true,ca}), TypeError);
   await assert.rejects(new TripleBitOperator(options).listQueries(), e => failure(e) && e.status === 403);
   await assert.rejects(new TripleBitGraphReader(options).ask('ASK {}'), e => failure(e) && e.status === 404);
   await assert.rejects(new TripleBitGraphExporter(options).exportBoundGraph(), e => failure(e) && e.status === 404);

@@ -2247,11 +2247,11 @@ export class TripleBitGraphWriter {
   #token;
 
   constructor(options = {}) {
-    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key))) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token', 'tls', 'ca'].includes(key))) {
       throw new TypeError('Expected local graph writer options');
     }
-    const {port = 7878, timeoutMs = 10000, token} = options;
-    this.#address = localAddress(port, timeoutMs);
+    const {port = 7878, timeoutMs = 10000, token, tls = false, ca} = options;
+    this.#address = verifiedLocalAddress(port, timeoutMs, token, tls, ca);
     if (token !== undefined && (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token))) {
       throw new TypeError('Expected a 43-character base64url write token');
     }

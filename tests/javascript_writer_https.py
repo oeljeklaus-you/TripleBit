@@ -130,6 +130,30 @@ def check(binary):
             with serve(binary, db, *profile) as port:
                 node("live", port)
                 node("default", port, default_trust=True)
+                read_client = Client(f"https://127.0.0.1:{port}", token=tokens["read"], tls=True, ca_file=cert)
+                created_rdf = b'<urn:node-tls-create> <urn:p> "once" .\n'
+                before = set(read_client.list_graphs().graphs)
+                node("create", port)
+                after = set(read_client.list_graphs().graphs)
+                assigned, = after - before
+                assert read_client.get_graph(assigned) == created_rdf.decode()
+                before = after
+                node("create-default", port, default_trust=True)
+                after = set(read_client.list_graphs().graphs)
+                assigned, = after - before
+                assert read_client.get_graph(assigned) == created_rdf.decode()
+                before = after
+                with synthetic_peer(cert, key, upstream=port, trust=trust) as (drop, seen):
+                    node("create-lost", drop)
+                    assert seen == [("/v1/data", "POST", created_rdf, None)]
+                after = set(read_client.list_graphs().graphs)
+                assigned, = after - before
+                assert read_client.get_graph(assigned) == created_rdf.decode()
+                assert before <= after
+                header = (db / "HEAD").read_bytes()
+                node("create-untrusted", port)
+                assert (db / "HEAD").read_bytes() == header
+                print("Node HTTPS generated creation: exact assigned graph and one committed lost acknowledgement PASS")
                 header = (db / "HEAD").read_bytes()
                 node("untrusted", port)
                 node("malformed-ca", port)
@@ -154,10 +178,21 @@ def check(binary):
 
             with synthetic_peer(cert, key, redirect=trap) as (redirect, seen):
                 node("redirect", redirect)
-                assert len(seen) == 4
+                node("create-redirect", redirect)
+                assert len(seen) == 5
+                assert seen[-1] == ("/v1/data", "POST", created_rdf, None)
             with synthetic_peer(wrong_cert, wrong_key) as (wrong, seen):
                 node("wrong", wrong, ca=wrong_cert)
+                node("create-wrong", wrong, ca=wrong_cert)
                 assert not seen, "wrong IP SAN accepted before HTTP dispatch"
+            for wire in (
+                b"HTTP/1.1 201 Created\r\nX-TripleBit-API-Version: 1\r\nContent-Length: 0\r\nLocation: https://external.invalid/\r\n\r\n",
+                b"HTTP/1.1 201 Created\r\nX-TripleBit-API-Version: 1\r\nContent-Length: 0\r\nLocation: urn:uuid:00000000-0000-4000-8000-000000000000\r\nLocation: urn:uuid:00000000-0000-4000-8000-000000000001\r\n\r\n",
+                b"HTTP/1.1 201 Created\r\nX-TripleBit-API-Version: 1\r\nContent-Length: 1\r\nLocation: urn:uuid:00000000-0000-4000-8000-000000000000\r\n\r\nx",
+            ):
+                with wire_peer(cert, key, response=wire) as (port, seen, _):
+                    node("create-malformed", port)
+                    assert seen == [("/v1/data", created_rdf, None, None)]
             for mode, length in (("oversized", 4097), ("append-oversized", 8193)):
                 wire = (b"HTTP/1.1 503 Busy\r\nX-TripleBit-API-Version: 1\r\nContent-Type: application/json\r\n"
                         + f"Content-Length: {length}\r\n\r\n".encode())
@@ -203,6 +238,10 @@ def check(binary):
                             assert entered.wait(5)
                             until(lambda: service._slots._value == 2)
                             rejected = service.metrics.rejected_connections
+                            node("create-busy", port)
+                            until(lambda: service._slots._value == 2)
+                            assert service.metrics.rejected_connections == rejected + 1
+                            rejected = service.metrics.rejected_connections
                             node("busy", port, original)
                             until(lambda: service._slots._value == 2)
                             assert service.metrics.rejected_connections == rejected + 1
@@ -227,6 +266,9 @@ def check(binary):
             credentials(bound_config, [entry("write", tokens["bound"], "bound", graph_iri="urn:bound")], version=5)
             bound_profile = ("--dataset", "--allow-update", "--auth-config", bound_config, *tls)
             with serve(binary, db, *bound_profile, "--auth-audit-log", root / "append.jsonl") as port:
+                before = (db / "HEAD").read_bytes()
+                node("create-bound-denied", port)
+                assert (db / "HEAD").read_bytes() == before
                 node("append", port)
             original = version()
             with serve(binary, db, *bound_profile, "--auth-audit-log", root / "recorded-append.jsonl",

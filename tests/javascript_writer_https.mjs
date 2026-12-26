@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {TripleBitRecordedWriter, TripleBitBoundGraphWriter, TripleBitReceiptReader,
-  TripleBitReceiptMonitor, TripleBitGraphWriter,
+  TripleBitReceiptMonitor, TripleBitGraphWriter, TripleBitAuthenticatedReader, GraphCreationOutcomeUnknown, TripleBitWriteError,
   TripleBitRecordedWriter as Writer, TripleBitReadError,
   RecordedWriteRejected, RecordedWriteOutcomeUnknown, RecordedGraphAppendRejected,
   RecordedGraphAppendOutcomeUnknown} from '../sdk/javascript/client.mjs';
@@ -38,8 +38,43 @@ const readError = (code,status) => error => error instanceof TripleBitReadError 
   error.code === code && (status === undefined || error.status === status) && safe(error);
 const guard = (requestId, expectedVersion) => ({requestId, expectedVersion, dataGraph:'DEFAULT', shapesGraph:'urn:rules'});
 
-if (mode === 'live') {
-  assert.throws(() => new TripleBitGraphWriter(options), TypeError);
+const createPayload = '<urn:node-tls-create> <urn:p> "once" .\n';
+const creator = new TripleBitGraphWriter(options);
+const creationUnknown = cause => e => e instanceof GraphCreationOutcomeUnknown &&
+  e.writeOutcome === 'unknown' && e.causeCode === cause && safe(e);
+if (mode === 'create') {
+  await assert.rejects(new TripleBitGraphWriter({...options,token:read}).createGraph(createPayload),
+    e => e instanceof TripleBitWriteError && e.status === 403 && e.writeOutcome === 'not_committed' && safe(e));
+  await assert.rejects(creator.createGraph('<urn:invalid>'), e => e instanceof TripleBitWriteError &&
+    e.status === 400 && e.writeOutcome === 'not_committed' && safe(e));
+  const iri = await creator.createGraph(createPayload);
+  assert.match(iri, /^urn:uuid:[0-9a-f-]{36}$/u);
+  assert.equal(await new TripleBitAuthenticatedReader({...options,token:read}).getGraph(iri),createPayload);
+} else if (mode === 'create-busy') {
+  await assert.rejects(creator.createGraph(createPayload),e => e instanceof TripleBitWriteError &&
+    e.status === 503 && e.code === 'busy' && e.writeOutcome === 'not_committed' && safe(e));
+} else if (mode === 'create-bound-denied') {
+  await assert.rejects(new TripleBitGraphWriter({...options,token:bound}).createGraph(createPayload),
+    e => e instanceof TripleBitWriteError && e.status === 403 && e.writeOutcome === 'not_committed' && safe(e));
+} else if (mode === 'create-malformed') {
+  await assert.rejects(creator.createGraph(createPayload),creationUnknown('response_format'));
+} else if (mode === 'create-lost') {
+  await assert.rejects(creator.createGraph(createPayload),creationUnknown('transport_error'));
+} else if (mode === 'create-wrong') {
+  await assert.rejects(creator.createGraph(createPayload),creationUnknown('transport_error'));
+} else if (mode === 'create-untrusted') {
+  await assert.rejects(new TripleBitGraphWriter({port,token:write,tls:true}).createGraph(createPayload),
+    creationUnknown('transport_error'));
+} else if (mode === 'create-redirect') {
+  await assert.rejects(creator.createGraph(createPayload),creationUnknown('redirect_refused'));
+} else if (mode === 'create-default') {
+  assert.match(await new TripleBitGraphWriter({port,token:write,tls:true}).createGraph(createPayload),
+    /^urn:uuid:[0-9a-f-]{36}$/u);
+} else if (mode === 'live') {
+  assert.throws(() => new TripleBitGraphWriter({...options,token:undefined}), TypeError);
+  assert.throws(() => new TripleBitGraphWriter({...options,tls:false}), TypeError);
+  assert.throws(() => new TripleBitGraphWriter({...options,rejectUnauthorized:false}), TypeError);
+  assert.throws(() => new TripleBitGraphWriter({...options,host:'example.invalid'}), TypeError);
   for (const klass of [TripleBitRecordedWriter, TripleBitBoundGraphWriter, TripleBitReceiptMonitor, TripleBitReceiptReader]) {
     assert.throws(() => new klass({...options, token:undefined}), TypeError);
     assert.throws(() => new klass({...options, tls:false}), TypeError);

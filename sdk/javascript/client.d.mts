@@ -433,9 +433,9 @@ export class TripleBitGraphExporter {
 }
 
 /** Broad write credential, if the local server requires one. No remote host option. */
-export interface GraphWriterOptions extends LocalConnection {
-  token?: string;
-}
+export type GraphWriterOptions = LocalConnection & (
+  {token?: string; tls?: false; ca?: never} | {token: string; tls: true; ca?: string}
+);
 export interface GraphCreationOptions {
   contentType?: 'application/n-triples' | 'text/turtle' | 'application/rdf+xml' | 'application/ld+json';
 }
