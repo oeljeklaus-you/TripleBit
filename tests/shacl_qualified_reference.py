@@ -174,7 +174,7 @@ def shacl_qualified(binary, db, jena_home=None):
         base+'sh:qualifiedValueShape <urn:n>; sh:qualifiedMinCount 1.0 . '+leaf,
         rule+leaf+' <urn:r> sh:qualifiedMinCount 2 .',
         rule+leaf+' <urn:r> sh:qualifiedValueShape <urn:m> . <urn:m> sh:nodeKind sh:IRI .',
-        rule+leaf+' <urn:r> sh:qualifiedValueShapesDisjoint true .',
+        base+'sh:qualifiedValueShapesDisjoint true; sh:qualifiedMinCount 1 .',
         rule+leaf+' <urn:r> sh:qualifiedValueShapesDisjoint "false" .',
         rule+leaf+' <urn:r> sh:qualifiedValueShapesDisjoint false, true .',
         rule+leaf+' <urn:r> sh:qualifiedValueShapesDisjoint false, "0"^^<http://www.w3.org/2001/XMLSchema#boolean> .',
@@ -188,7 +188,7 @@ def shacl_qualified(binary, db, jena_home=None):
         rule+leaf+' <urn:n> sh:qualifiedValueShape <urn:m>; sh:qualifiedMinCount 1 . <urn:m> sh:nodeKind sh:IRI .',
         base+'sh:qualifiedValueShape <urn:r>; sh:qualifiedMinCount 1 .',
         rule+leaf+' <urn:r> sh:deactivated true . <urn:n> sh:minLength 1 .',
-        rule+leaf+' <urn:r> sh:deactivated true; sh:qualifiedValueShapesDisjoint true .',
+        '<urn:r> sh:targetNode <urn:s>; sh:path (<urn:p> <urn:q>); sh:qualifiedValueShape <urn:n>; sh:qualifiedMinCount 1; sh:deactivated true; sh:qualifiedValueShapesDisjoint true . '+leaf,
     ]
     call(binary,db,'dataset-update','-',body='CREATE GRAPH <urn:badRules>')
     for i,profile in enumerate(invalid):

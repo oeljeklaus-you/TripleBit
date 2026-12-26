@@ -61,6 +61,13 @@ if (state === 'timeout') {
       {...qMin,constraint:'qualifiedMaxCount',count:2n}]});
   await assert.rejects(operator.validateShacl({...options,shapesGraph:qualified,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:qualified}),errorCode('forbidden',403));
+  const qualifiedDisjoint='urn:qualifiedDisjoint';
+  assert.deepEqual(await operator.validateShacl({...options,shapesGraph:qualifiedDisjoint}),
+    {conforms:true,version,dataGraph:null,shapesGraph:qualifiedDisjoint,results:[]});
+  assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:qualifiedDisjoint,version}),
+    {conforms:false,version,dataGraph:iri,shapesGraph:qualifiedDisjoint,results:[{...qMin,expected:'<urn:literalLeaf>'}]});
+  await assert.rejects(operator.validateShacl({...options,shapesGraph:qualifiedDisjoint,version:stale}),errorCode('stale_dataset',409));
+  await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:qualifiedDisjoint}),errorCode('forbidden',403));
   await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(operator.validateShacl({...options,dataGraph:'urn:missing'}),errorCode('graph_not_found',404));
   await assert.rejects(operator.validateShacl({...options,shapesGraph:'urn:invalid'}),errorCode('invalid_shacl',400));

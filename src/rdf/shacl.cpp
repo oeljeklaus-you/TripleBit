@@ -29,6 +29,7 @@ constexpr std::size_t shape_budget = 4096;
 constexpr std::size_t list_steps_budget = 16384;
 constexpr std::size_t flat_path_predicate_limit = 4;
 constexpr std::size_t logical_branch_limit = 4;
+constexpr std::size_t qualified_sibling_limit = 8;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t property_nesting_limit = 4;
@@ -120,6 +121,10 @@ struct Shape {
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths, messages;
     std::vector<NumericBound> numeric_bounds;
+    // References to immutable qualified_shape strings in CompiledShapes::rules.
+    // Ordered map nodes are stable across moves of the move-only compiled schema.
+    // Borrowing avoids copying up to eight long shape IDs per property rule.
+    std::vector<const std::string*> qualified_siblings;
     std::optional<std::uint64_t> minimum, maximum, min_length, max_length, qualified_min, qualified_max;
 
     bool orders_values() const { return !strict_order_paths.empty() || !inclusive_order_paths.empty(); }
@@ -511,8 +516,6 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             if (shape.qualified_disjoint)
                 shape_error("sh:qualifiedValueShapesDisjoint requires one boolean");
             shape.qualified_disjoint = boolean_parameter(object, "sh:qualifiedValueShapesDisjoint");
-            if (*shape.qualified_disjoint)
-                shape_error("sh:qualifiedValueShapesDisjoint true is outside the supported subset");
         } else if (value_types && (key == "minLength>" || key == "maxLength>")) {
             auto& bound = key == "minLength>" ? shape.min_length : shape.max_length;
             if (bound) shape_error("string length bounds must be single values");
@@ -852,6 +855,58 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             return longest;
         };
         for (const auto& [id, shape] : result.rules) height(height, id, 0);
+
+        // SHACL 1.0 sibling shapes depend on the shapes graph, not which
+        // parents or sibling properties are targeted/active for this focus.
+        // All property links and qualified leaf declarations were already
+        // checked above. Form the union over every parent of each Q, subtract
+        // Q's own leaf resource (not merely Q's property identifier), dedup.
+        // Each relevant parent's distinct leaf inventory can contain at most
+        // nine resources (own + eight others); the cross-parent union can
+        // contain at most eight siblings. Borrow stable strings from rules.
+        const bool has_disjoint = std::any_of(result.rules.begin(), result.rules.end(),
+            [](const auto& entry) { return entry.second.qualified_disjoint.value_or(false); });
+        if (has_disjoint) {
+            for (const auto& [parent_id, parent] : result.rules) {
+                shacl_stop(stop);
+                bool relevant = false;
+                for (const auto& child : parent.children) {
+                    shacl_stop(stop);
+                    relevant |= result.rules.at(child).qualified_disjoint.value_or(false);
+                }
+                if (!relevant) continue;
+                std::map<std::string_view, const std::string*> leaves;
+                for (const auto& child : parent.children) {
+                    shacl_stop(stop);
+                    const auto& leaf = result.rules.at(child).qualified_shape;
+                    if (leaf.empty()) continue;
+                    leaves.try_emplace(leaf, &leaf);
+                    if (leaves.size() > qualified_sibling_limit + 1)
+                        shape_error("qualified disjoint sibling shapes exceed the supported eight distinct leaf limit");
+                }
+                for (const auto& child : parent.children) {
+                    shacl_stop(stop);
+                    auto& q = result.rules.at(child);
+                    if (!q.qualified_disjoint.value_or(false)) continue;
+                    for (const auto& [leaf, resource] : leaves) {
+                        shacl_stop(stop);
+                        if (leaf == q.qualified_shape) continue;
+                        auto& siblings = q.qualified_siblings;
+                        if (std::any_of(siblings.begin(), siblings.end(), [&](const auto* s) { return *s == leaf; }))
+                            continue;
+                        if (siblings.size() == qualified_sibling_limit)
+                            shape_error("qualified disjoint sibling shapes exceed the supported eight distinct leaf limit");
+                        siblings.push_back(resource);
+                    }
+                }
+            }
+            // Fix a deterministic order independent of parent-link discovery.
+            for (auto& [id, shape] : result.rules) {
+                shacl_stop(stop);
+                std::sort(shape.qualified_siblings.begin(), shape.qualified_siblings.end(),
+                          [](const auto* left, const auto* right) { return *left < *right; });
+            }
+        }
     }
     if (consumed.size() != cells.size())
         shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, sh:ignoredProperties, or a supported forward path; bounded sh:or lists are also supported, as are bounded sh:and and sh:xone lists");
@@ -1138,8 +1193,15 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             // and focus identify exactly one RDF triple per distinct value.
             // Evaluate the leaf once even when both bounds apply, never
             // stop at the threshold or swallow a processing refusal.
-            if (!shape.qualified_shape.empty() && leaf_conforms(shape.qualified_shape))
-                ++qualified_count;
+            if (!shape.qualified_shape.empty()) {
+                const bool own_conforms = leaf_conforms(shape.qualified_shape);
+                bool sibling_conforms = false;
+                // Even when own does not conform, or an earlier sibling
+                // already matched, a later processing failure MUST abort.
+                for (const auto* sibling : shape.qualified_siblings)
+                    sibling_conforms |= leaf_conforms(*sibling);
+                if (own_conforms && !sibling_conforms) ++qualified_count;
+            }
             if (shape.min_length || shape.max_length) {
                 // Bound actual lexical work, even if validation produces no violations.
                 if (value.size() > length_bytes_budget - length_bytes)

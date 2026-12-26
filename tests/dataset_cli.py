@@ -13,6 +13,7 @@ from shacl_or_reference import shacl_or
 from shacl_and_xone_reference import shacl_and_xone
 from shacl_not_reference import shacl_not
 from shacl_qualified_reference import shacl_qualified
+from shacl_qualified_disjoint_reference import shacl_qualified_disjoint
 
 
 def exercise(binary, root):
@@ -5347,6 +5348,7 @@ if __name__ == "__main__":
         shacl_and_xone(binary, Path(temp) / "and-xone-rules")
         shacl_not(binary, Path(temp) / "not-rules")
         shacl_qualified(binary, Path(temp) / "qualified-rules")
+        shacl_qualified_disjoint(binary, Path(temp) / "qualified-disjoint-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")

@@ -9263,7 +9263,9 @@ void dataset_shacl_read_cancellation() {
             "<urn:aa-stamp> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:stamp> ; sh:datatype xsd:dateTimeStamp . "
             "<urn:aa-or> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:choice> ; sh:or <urn:list1>; sh:and <urn:list1>; sh:xone <urn:list1>; sh:not <urn:stringLeaf>; sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 2; sh:qualifiedMaxCount 0 . "
+            "sh:path <urn:choice> ; sh:or <urn:list1>; sh:and <urn:list1>; sh:xone <urn:list1>; sh:not <urn:stringLeaf>; sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 2; sh:qualifiedMaxCount 0; sh:qualifiedValueShapesDisjoint true . "
+            "<urn:sibling> sh:path <urn:choice>; sh:qualifiedValueShape <urn:boolLeaf>; sh:qualifiedMinCount 0 . "
+            "<urn:parent> sh:property <urn:aa-or>, <urn:sibling> . "
             "<urn:list1> rdf:first <urn:iriLeaf>; rdf:rest <urn:list2> . "
             "<urn:list2> rdf:first <urn:boolLeaf>; rdf:rest rdf:nil . "
             "<urn:iriLeaf> sh:nodeKind sh:IRI . <urn:boolLeaf> sh:datatype xsd:boolean . <urn:stringLeaf> sh:datatype xsd:string . } }");
@@ -9289,7 +9291,7 @@ void dataset_shacl_read_cancellation() {
         require(std::count_if(exact.violations.begin(), exact.violations.end(), [&](const auto& v) {
                     return v.kind == kind && v.source_shape == "<urn:aa-or>" && v.value.empty() &&
                            v.expected == "<urn:stringLeaf>" && v.count == 1 && v.bound == bound;
-                }) == 3, "exact qualified cardinality before cancellation");
+                }) == 3, "exact qualified disjoint cardinality before cancellation");
     }
     static std::stop_source* cancellation;
     static Stage trigger;

@@ -114,7 +114,8 @@ and [restricted grouped ORDER BY profile](docs/benchmarks/p1-grouped-order-exist
 [SHACL bounded leaf disjunction](docs/shacl.md#bounded-disjunction-of-leaf-node-shapes),
 [conjunction and exclusive choice](docs/shacl.md#bounded-conjunction-and-exclusive-choice-of-leaf-node-shapes),
 [negation](docs/shacl.md#bounded-negation-of-a-leaf-node-shape),
-[qualified cardinality](docs/shacl.md#bounded-qualified-cardinality-of-leaf-node-shapes),
+[qualified cardinality](docs/shacl.md#bounded-qualified-cardinality-of-leaf-node-shapes) and
+[bounded sibling exclusion](docs/shacl.md#bounded-qualified-sibling-exclusion),
 verified Node.js HTTPS graph creation, an opt-in recorded-write execution
 deadline, and [checked disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md)
 are later source changes, not features of the v0.14.0 downloads. General

@@ -1,0 +1,39 @@
+# native-counter-trace (selected exact output lines; original SHA256 a30a4b1a1bf9ae06c6895f24310043cae490815b202cc0651e71cc1099c839d7)
+spill proof counters mixed=0 graph=1 examined=40000 effective=40000 performed=2 skipped=2 reverse=0
+strict single-predicate spool proves three redundant sorts
+exit=1
+
+# native-endpoint-fixed (selected exact output lines; original SHA256 38c33b486e344dec5fe8df58791b09a7a0f0bc56fe178fcfd416a886de03f64f)
+spill proof counters mixed=0 graph=1 examined=40000 effective=40000 performed=1 skipped=3 reverse=1
+spill proof counters mixed=1 graph=1 examined=40002 effective=40000 performed=4 skipped=0 reverse=0
+Spill order proof: strict masks, three redundant sort skips, four mixed fallback sorts, exact indexes, old pin and cancel verified
+All nine exact Make-equivalent native gates passed
+exit=0
+
+# cli-endpoint-fixed (selected exact output lines; original SHA256 b03906283cbb0720f41061ddf8a4f9a25c75a2fe98d99caf5fb09f95069fd99e)
+single spilled: 40000 exact rows after checked checkpoint (2 arms)
+valid CRC physical reversal: exact spilled checkpoint
+crc: fail closed, exact input catalog bytes unchanged
+duplicate-effective-valid-crc: fail closed, exact input catalog bytes unchanged
+mixed spilled: 40000 exact rows after checked checkpoint (2 arms)
+exit=0
+
+# native-integrated (selected exact output lines; original SHA256 04aa4cce0e946c6a882ff1fabb4d3988cc3c0a8578e39f2a84ba3fa6e45155e4)
+exact integrated candidate 1e8898759818224bda716148328d8158473070f5 b3bed48aba90a04ccf7cd0b59cdf53e6f3468253 CLI b7bb3ff01f0a3d40296739df98e6b66cb675b6d4281b046610db5df8c861ae9f
+spill proof counters mixed=0 graph=1 examined=40000 effective=40000 performed=1 skipped=3 reverse=1
+spill proof counters mixed=1 graph=1 examined=40002 effective=40000 performed=4 skipped=0 reverse=0
+Spill order proof: strict masks, three redundant sort skips, four mixed fallback sorts, exact indexes, old pin and cancel verified
+All nine exact Make-equivalent native gates passed
+exit=0
+
+# cli-integrated (selected exact output lines; original SHA256 b03906283cbb0720f41061ddf8a4f9a25c75a2fe98d99caf5fb09f95069fd99e)
+single spilled: 40000 exact rows after checked checkpoint (2 arms)
+valid CRC physical reversal: exact spilled checkpoint
+crc: fail closed, exact input catalog bytes unchanged
+duplicate-effective-valid-crc: fail closed, exact input catalog bytes unchanged
+mixed spilled: 40000 exact rows after checked checkpoint (2 arms)
+exit=0
+
+# compact-cli-integrated (selected exact output lines; original SHA256 86fefa6923a7b757c0e2a43fe1e665cb170e07ca2d8e24686c9d9cedd50346b4)
+Single-graph full checkpoint rewrites only its selected graph and preserves all RDF
+exit=0

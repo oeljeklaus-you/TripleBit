@@ -329,11 +329,11 @@ These bounds count only distinct value nodes conforming to the referenced
 leaf, not the total number of property values. Each bound uses the
 existing nonnegative `xsd:integer`, unsigned 64-bit cardinality profile.
 The outer shape must be a property shape with a direct predicate or single
-inverse path. `sh:qualifiedValueShapesDisjoint` may be absent or explicitly
-false; true (sibling exclusion), nested/recursive members, target-bearing
-or non-leaf members, other unsupported leaf rules or report annotations,
-complex paths and malformed/orphan parameters are rejected. Deactivation
-does not bypass shape compilation.
+inverse path. `sh:qualifiedValueShapesDisjoint` may be absent, explicitly
+false or true within the bounded sibling profile below. Nested/recursive
+members, target-bearing or non-leaf members, other unsupported leaf rules
+or report annotations, complex paths and malformed/orphan parameters
+are rejected. Deactivation does not bypass shape compilation.
 
 For example, require at least two approved suppliers among at most five
 linked suppliers:
@@ -351,7 +351,7 @@ linked suppliers:
 A distinct RDF value node is counted once when its entire leaf conforms,
 including a valid deactivated leaf. Missing property values give a
 qualified count of zero. The ordinary cardinality rule remains independent;
-several sibling qualified rules do not exclude each other's values. Both
+several sibling qualified rules do not exclude each other's values when disjoint is absent or false. Both
 qualified bounds share one complete evaluation per value, with no
 threshold shortcut: cancellation, class/read errors and shared step/lexical
 budget refusals are not ordinary mismatches and must abort validation.
@@ -368,9 +368,62 @@ unsigned bounds, resource field and actual violation inequality.
 Graph/version pins and atomic checked-commit behavior are unchanged;
 older SDKs reject new unknown kinds, and native users rebuild header and
 library together. This is a bounded qualified-leaf profile, not general
-qualified cardinality with sibling exclusion, nested SHACL or full
-SHACL Core conformance. It is not part of v0.14.0 downloads. See the
+nested SHACL or full SHACL Core conformance. It is not part of v0.14.0 downloads. See the
 [qualified cardinality qualification](benchmarks/p4-shacl-qualified-cardinality-qualification.md).
+
+
+### Bounded qualified sibling exclusion
+
+**Unreleased source profile:** when `sh:qualifiedValueShapesDisjoint true`,
+the supported qualified property rule counts values conforming to its
+own leaf and not conforming to any sibling leaf. Following SHACL 1.0
+[§4.7.3](https://www.w3.org/TR/shacl/#QualifiedValueShapeConstraintComponent),
+the sibling set is the union of qualified leaf resources from the
+`sh:property` children of **all** shapes-graph parents referencing this
+property rule, minus its own leaf resource. A leaf resource is
+deduplicated by RDF identity, not the referencing property's ID.
+A directly targeted rule with no parent has no siblings. Unrelated
+parents contribute nothing. Deactivated/unreachable parent or sibling
+property declarations still participate in the static shapes-graph
+definition; an otherwise-valid deactivated referenced leaf conforms,
+and therefore excludes a matching value.
+
+At most eight distinct other leaf resources may occur in the union for
+one disjoint rule. A larger union fails shape compilation, even for a
+disabled or unreachable rule. All referenced leaves must satisfy the
+existing bounded profile; no general shape composition, recursive
+siblings or complex property path is added. The sets are compiled in
+deterministic term order; one value is counted for a rule only if it
+conforms to the rule's own leaf and no sibling. Every own and sibling
+leaf condition is evaluated with the shared cancellation, class, step
+and lexical work limits. A refusal cannot be skipped after an earlier
+failure or match, or after reaching a count threshold. All qualified
+result fields and strict SDK wire forms are unchanged, as are version
+pinning and guarded rollback. Absent or explicit false retains the
+prior non-disjoint counting semantics.
+
+For example, a catalogue property can constrain an exclusively
+approved category and exclude overlapping quarantined values:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:Inventory> sh:targetNode <urn:Batch> ;
+   sh:property <urn:ApprovedRule>, <urn:QuarantineRule> .
+<urn:ApprovedRule> sh:path <urn:item> ;
+   sh:qualifiedValueShape <urn:ApprovedLeaf> ;
+   sh:qualifiedMinCount 1 ;
+   sh:qualifiedValueShapesDisjoint true .
+<urn:QuarantineRule> sh:path <urn:item> ;
+   sh:qualifiedValueShape <urn:QuarantineLeaf> ;
+   sh:qualifiedMaxCount 10 .
+<urn:ApprovedLeaf> sh:class <urn:Approved> .
+<urn:QuarantineLeaf> sh:class <urn:Quarantined> .
+```
+
+The restricted profile is not general SHACL Core conformance and is
+not in the v0.14.0 downloads. See the
+[sibling exclusion qualification and reference limitation](benchmarks/p4-shacl-qualified-disjoint-qualification.md).
 
 ### Single inverse paths
 

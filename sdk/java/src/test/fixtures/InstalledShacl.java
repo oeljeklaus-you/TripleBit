@@ -65,6 +65,13 @@ class InstalledShacl {
         require(client.validateShacl("urn:qualifiedMany", "urn:qualified", version).equals(
                 new ShaclReport(false, version, "urn:qualifiedMany", "urn:qualified", List.of(qMax))));
         error(() -> client.validateShacl("DEFAULT", "urn:qualified", stale), 409, "stale_dataset");
+        var excluded = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMinCount",
+                null, BigInteger.ZERO, BigInteger.ONE, null, null, null, "<urn:literalLeaf>", null);
+        require(client.validateShacl("DEFAULT", "urn:qualifiedDisjoint", version).equals(
+                new ShaclReport(true, version, null, "urn:qualifiedDisjoint", List.of())));
+        require(client.validateShacl(named, "urn:qualifiedDisjoint", version).equals(
+                new ShaclReport(false, version, named, "urn:qualifiedDisjoint", List.of(excluded))));
+        error(() -> client.validateShacl("DEFAULT", "urn:qualifiedDisjoint", stale), 409, "stale_dataset");
         error(() -> client.validateShacl("DEFAULT", rules, stale), 409, "stale_dataset");
         error(() -> client.validateShacl("urn:missing", rules), 404, "graph_not_found");
         error(() -> client.validateShacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl");
@@ -73,6 +80,7 @@ class InstalledShacl {
         error(() -> reader.validateShacl("DEFAULT", "urn:logical", version), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:negation", version), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:qualified", version), 403, "forbidden");
+        error(() -> reader.validateShacl("DEFAULT", "urn:qualifiedDisjoint", version), 403, "forbidden");
         try {
             new TripleBitClient(uri).validateShacl("DEFAULT", rules);
             throw new AssertionError("anonymous validation accepted");

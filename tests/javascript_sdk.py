@@ -528,6 +528,14 @@ def check_shacl(binary, python_root):
                   sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 1; sh:qualifiedMaxCount 1 .
                 <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
               }}
+              GRAPH <urn:qualifiedDisjoint> {{
+                <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>;
+                  sh:qualifiedValueShape <urn:literalLeaf>; sh:qualifiedMinCount 1; sh:qualifiedValueShapesDisjoint true .
+                <urn:sibling> sh:path <urn:choice>; sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 0 .
+                <urn:parent> sh:property <urn:choiceRule>, <urn:sibling> .
+                <urn:literalLeaf> sh:nodeKind sh:Literal .
+                <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+              }}
               GRAPH <urn:messages> {{
                 <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                     sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
