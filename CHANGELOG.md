@@ -6,10 +6,12 @@
 
 **Unpublished source candidate.** The latest published distribution at this
 assessment is [v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
-The entries below describe source capabilities through `d88db11`, with
-individual focused qualification, not downloadable v0.14.0 assets, a combined
-hosted CI verdict or production acceptance. Publication is a separate
-gate after exact-revision installation, upgrade and artifact verification.
+The entries below summarize selected source capabilities through `5a093f1`.
+See the [dated single-node readiness checklist](docs/single-node-readiness.md)
+for exact-revision hosted CI and candidate artifact evidence. This source
+summary is not a published v0.14.0 distribution or production acceptance.
+Publication remains a separate gate after exact-revision installation,
+upgrade and artifact verification.
 
 ### Storage, integrity and recovery
 
@@ -97,7 +99,9 @@ gate after exact-revision installation, upgrade and artifact verification.
   commit. Python, Node.js and Java expose immutable plans and explicit actions;
   no read-your-writes, automatic commit, retry or durable staged session.
 - Explicit verified numeric-loopback HTTPS is available on individually qualified
-  local HTTP/SDK paths; not an expansion to remote serving. The Python,
+  local HTTP/SDK paths, including version-3 credential-bound graph export and
+  version-4 credential-bound graph query in Python, Node.js and Java; not an
+  expansion to remote serving or broader credential authority. The Python,
   Node.js and Java clients expose bounded [personalized rank](docs/http.md#optional-authenticated-personalized-rank)
   over the authenticated numeric-loopback HTTP or explicitly verified HTTPS
   route, with the same opt-in, roles, version and bounds.
@@ -119,24 +123,28 @@ gate after exact-revision installation, upgrade and artifact verification.
   are not a general post-cutover downgrade guarantee. HTTP API major v1
   and single-node, trusted-loopback deployment boundaries remain.
 
-中文：**v0.14.0 尚未发布，以下为当前源码候选内容；已发布版仍为 v0.13.0。** 新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
+中文：**v0.14.0 尚未发布，以下为截至 `5a093f1` 的主要源码候选内容；已发布版仍为 v0.13.0。** 新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
 图三元组数；拒绝损坏的目录标识并修复内存预算错误分类；Python、Node.js 与 Java
 均支持可靠绑定图追加，Node.js 新增固定凭证图导出和 CONSTRUCT/DESCRIBE 图查询，
 Python 与 Node.js 新增 EXPLAIN 估算计划。优化部分磁盘及驻留内存查询，扩展
 写入预览及 SHACL 1.0 子集，支持日期时间范围（`xsd:date` 为限定扩展）。Python、Node.js 与
 Java 新增显式暂存事务计划，不支持暂存查询或自动重试；本机认证 HTTP 支持有界个性化
 PageRank（Python、Node.js、Java 均支持数字回环 HTTP 或显式验证的 HTTPS），超限不返回部分分数。
-关联 EXISTS/NOT EXISTS 支持 BIND 组内布尔赋值和非分组、非聚合 SELECT 投影（含嵌套子查询）；
-不支持分组或聚合投影、聚合参数和直接 ORDER/GROUP/HAVING 表达式中的 EXISTS。
-[本地验收](docs/benchmarks/p1-select-exists-qualification.md)中内存、磁盘读取器各有 27 个 RDF 语义用例与明确预期完全一致；
-Jena 5.4.0 有 26 个一致，另 1 个尾部 VALUES 差异单独记录，不代表完整 SPARQL 一致性。
-新增经单独验证的本机 HTTPS 路径、POSIX SIGTERM 有序
+关联 EXISTS/NOT EXISTS 支持 BIND 组内布尔赋值及非分组、非聚合 SELECT 投影和直接 ORDER BY 表达式（含嵌套子查询）；
+分组/聚合投影及排序、聚合参数和 GROUP/HAVING 表达式中的 EXISTS 仍不支持。
+[投影验收](docs/benchmarks/p1-select-exists-qualification.md)中内存、磁盘读取器各有 27 个 RDF 语义用例与明确预期完全一致；
+Jena 5.4.0 有 26 个一致，另 1 个尾部 VALUES 差异单独记录。[排序验收](docs/benchmarks/p1-order-exists-qualification.md)
+中两个原生读取器各有 18 个有序结果用例一致，Jena 有 16 个一致，另 2 个命名活动图子查询 ORDER/LIMIT 差异单独记录。
+这些均不代表完整 SPARQL 一致性。
+新增经单独验证的数字回环 HTTPS 路径（Python、Node.js、Java 均支持 v3 固定凭证图导出和 v4 固定凭证图查询，不扩大权限）、
+POSIX SIGTERM 有序
 关闭及可选有界审计分段。4,800 次合成混合读取和 480 笔固定版本事务全部通过精确校验，
 但未发现可复现的混合负载提速，保留不利实验结果。实测增益仅适用于指定工作负载。
 计划提供 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
 Python wheel、Java JAR/POM 以及 SHA256 校验文件；另提供可选 macOS arm64 独立打包
 验证工具（不由 Linux 工作流自动发布），不提供 Windows 二进制。
 升级前保留经核验的原始备份，不保证新版本写入后的就地降级；仍面向单机可信本机部署。
+[单机验收清单](docs/single-node-readiness.md)记录分日期的精确源码 CI 及候选资产证据，不代表 v0.14.0 已正式发布或生产验收通过。
 
 ## 0.13.0
 
