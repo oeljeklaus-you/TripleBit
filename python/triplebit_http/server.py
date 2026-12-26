@@ -2197,7 +2197,18 @@ class Handler(BaseHTTPRequestHandler):
                                      and path.startswith(DIRECT_GRAPH_PREFIX))
 
     def graph_target(self):
-        parsed = urlsplit(self.path)
+        # Graph selection must be lossless before decoding the URI. Raw
+        # fragments are never HTTP request-target components, and the
+        # request line has been decoded as ISO-8859-1 by the HTTP handler.
+        # An unescaped UTF-8 byte sequence must not select a mojibake IRI.
+        raw_target = self.requestline.split()[1]
+        if ("#" in raw_target or not raw_target.isascii()
+                or any(ord(c) <= 32 or ord(c) == 127 for c in raw_target)):
+            raise Problem(400, "graph_target", "expected an encoded graph request target")
+        try:
+            parsed = urlsplit(self.path)
+        except ValueError:
+            raise Problem(400, "graph_target", "invalid graph request target") from None
         if not self.graph_store_path(parsed.path) or not self.server.dataset:
             raise Problem(404, "not_found", "unknown endpoint")
         if parsed.path.startswith(DIRECT_GRAPH_PREFIX):
@@ -2213,17 +2224,25 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.query == "default":
             return None
         try:
-            parameters = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
+            if _BAD_PERCENT.search(parsed.query):
+                raise ValueError
+            parameters = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True,
+                                   errors="strict", max_num_fields=1)
         except ValueError:
             raise Problem(400, "graph_target", "expected exactly one default or graph parameter") from None
         if len(parameters) != 1 or parameters[0][0] != "graph" or not parameters[0][1]:
             raise Problem(400, "graph_target", "expected exactly one default or graph parameter")
         iri = parameters[0][1]
-        if not urlsplit(iri).scheme or any(
-            character.isspace() or ord(character) < 32 or ord(character) == 127
-            or character in '<>"{}|^`\\' for character in iri
-        ):
-            raise Problem(400, "graph_iri", "graph name must be an absolute IRI")
+        # Only the URL parameter is decoded. Percent escapes in the IRI
+        # itself remain literal, including a valid encoded percent sign.
+        try:
+            if _BAD_PERCENT.search(iri) or not urlsplit(iri).scheme or any(
+                character.isspace() or ord(character) < 32 or ord(character) == 127
+                or character in _IRI_FORBIDDEN for character in iri
+            ):
+                raise ValueError
+        except ValueError:
+            raise Problem(400, "graph_iri", "graph name must be an absolute IRI") from None
         return "<" + iri + ">"
 
     def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None, *, operation="request body"):
@@ -2505,7 +2524,7 @@ class Handler(BaseHTTPRequestHandler):
                     status = self.graph_write(graph, action == "put", create_only=create_only, started=started, direct=direct)
         except Problem as error:
             status = error.status
-            self.problem(error, no_store=bool(versions))
+            self.problem(error, no_store=bool(versions) or error.code in ("graph_target", "graph_iri"))
         finally:
             if admitted:
                 self.server.admission.release()

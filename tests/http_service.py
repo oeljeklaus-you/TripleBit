@@ -5679,6 +5679,160 @@ def pinned_graph_store(binary, directory):
     print("Graph Store reads GET and HEAD from one catalog with or without a version precondition")
 
 
+def graph_store_lossless_selectors(binary, directory):
+    """Malformed raw graph URI parameters must never alias existing graphs."""
+    from http.client import HTTPResponse
+    import socket
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "graph-store-lossless"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write")}
+    config = directory / "graph-store-lossless-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(value.encode("ascii")).hexdigest()}
+        for role, value in tokens.items()]}), encoding="ascii")
+    config.chmod(0o600)
+    policy = AuthPolicy.load(config)
+
+    replacement = "urn:gsp:lossless:alias:\uFFFD"
+    fragment_prefix = "urn:gsp:lossless:fragment"
+    fragment = fragment_prefix + "#tail"
+    percent = "urn:gsp:lossless:percent:%2F"
+    slash = "urn:gsp:lossless:percent:/"
+    unicode_iri = "urn:gsp:lossless:raw:\u00e9"
+    mojibake = "urn:gsp:lossless:raw:\u00c3\u00a9"
+    long_iri = "urn:gsp:lossless:long:" + "a" * 2200
+    names = (replacement, fragment_prefix, fragment, percent, slash, unicode_iri, mojibake, long_iri)
+    expected = {name: f'<urn:seed> <urn:p> "marker-{index}" .\n'.encode("ascii")
+                for index, name in enumerate(names)}
+    default = b'<urn:default> <urn:p> "default" .\n'
+    seed = "INSERT DATA { " + default.decode("ascii") + "".join(
+        f"GRAPH <{name}> {{ {triples.decode('ascii')} }}" for name, triples in expected.items()) + " }"
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=seed.encode("utf-8"),
+                   check=True, timeout=15)
+
+    def target(name):
+        return b"/v1/data?graph=" + quote(name, safe="").encode("ascii")
+
+    def request(url, method, raw_target, role, body=None):
+        # Send the exact request-target bytes. High-level URL clients may
+        # reject/quote raw fragments or non-ASCII before reaching HTTP.
+        port = urlsplit(url).port
+        prefix = method.encode("ascii") + b" " + raw_target + b" HTTP/1.1\r\n"
+        fields = [f"Host: 127.0.0.1:{port}", "Accept: application/n-triples", "Connection: close"]
+        if role is not None:
+            fields.append("Authorization: Bearer " + tokens[role])
+        if body is not None:
+            fields.extend(("Content-Type: application/n-triples", "Content-Length: " + str(len(body))))
+        wire = prefix + "\r\n".join(fields).encode("ascii") + b"\r\n\r\n" + (body or b"")
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
+            connection.sendall(wire)
+            with HTTPResponse(connection, method=method) as response:
+                response.begin()
+                return response.status, response.headers, response.read()
+
+    def exact_reads(url):
+        for name, triples in expected.items():
+            for method in ("GET", "HEAD"):
+                status, headers, body = request(url, method, target(name), "read")
+                assert status == 200 and headers.get("Cache-Control") == "no-store", (method, name, status)
+                assert int(headers["Content-Length"]) == len(triples)
+                assert body == (triples if method == "GET" else b"")
+        assert request(url, "GET", b"/v1/data?default", "read")[2] == default
+
+    # Invalid UTF-8 used to decode to U+FFFD, raw fragments used to select
+    # the fragment-less IRI, and raw UTF-8 requestline bytes could alias
+    # the ISO-8859-1 spelling. All are real distinct seeded graph names.
+    aliases = [
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%FF", "graph_target"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%E2%82", "graph_target"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%C3", "graph_target"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%ZZ", "graph_target"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%", "graph_target"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%25ZZ", "graph_iri"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%00", "graph_iri"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%0D", "graph_iri"),
+        (b"/v1/data?graph=urn%3Agsp%3Alossless%3Aalias%3A%7F", "graph_iri"),
+        (b"/v1/data?graph=urn:gsp:lossless:alias:\x01", "graph_target"),
+        (b"/v1/data?graph=urn:gsp:lossless:fragment#tail", "graph_target"),
+        (b"/v1/data?graph=urn:gsp:lossless:fragment#", "graph_target"),
+        (b"/v1/data?graph=urn:gsp:lossless:raw:\xc3\xa9", "graph_target"),
+        (target(replacement) + b"&graph=" + quote(fragment, safe="").encode("ascii"), "graph_target"),
+    ]
+    change = b'<urn:wrong> <urn:p> "must-not-publish" .\n'
+    with serving(binary, dataset, True, dataset=True, dataset_disk_reads=True, auth_policy=policy) as url:
+        client = Client(url, token=tokens["read"])
+        reviewed = client.list_graphs()
+        head = (dataset / "HEAD").read_bytes()
+        exact_reads(url)
+
+        # Observe (do not replace) native dispatch. Mutating/read methods
+        # on malformed selectors must stop before either adapter or
+        # any extra subprocess-based RDF normalization is reached.
+        dispatch = []
+        launch = []
+        execute, managed_read, popen = Endpoint.execute, Endpoint._managed_read, subprocess.Popen
+        def observed_execute(endpoint, *args, **kwargs):
+            dispatch.append("execute")
+            return execute(endpoint, *args, **kwargs)
+        def observed_read(endpoint, *args, **kwargs):
+            dispatch.append("managed_read")
+            return managed_read(endpoint, *args, **kwargs)
+        def observed_launch(*args, **kwargs):
+            launch.append(True)
+            return popen(*args, **kwargs)
+        with (patch.object(Endpoint, "execute", observed_execute),
+              patch.object(Endpoint, "_managed_read", observed_read),
+              patch.object(subprocess, "Popen", observed_launch)):
+            for raw_target, code in aliases:
+                for method in ("GET", "HEAD", "PUT", "POST", "DELETE"):
+                    role = "read" if method in ("GET", "HEAD") else "write"
+                    payload = change if method in ("PUT", "POST") else None
+                    status, headers, body = request(url, method, raw_target, role, payload)
+                    assert status == 400, (method, raw_target, status)
+                    assert headers.get("Cache-Control") == "no-store"
+                    if method == "HEAD":
+                        assert not body
+                    else:
+                        assert json.loads(body)["code"] == code, (raw_target, body)
+                    assert (dataset / "HEAD").read_bytes() == head
+                    assert not dispatch and not launch
+            # No credential or role regression while a valid encoded
+            # selector is provided; read-only auth still cannot mutate.
+            status, headers, body = request(url, "DELETE", target(replacement), "read")
+            assert status == 403 and json.loads(body)["code"] == "forbidden"
+            status, headers, body = request(url, "GET", target(replacement), None)
+            assert status == 401 and json.loads(body)["code"] == "unauthenticated"
+            assert not dispatch and not launch
+        assert (dataset / "HEAD").read_bytes() == head
+        assert client.list_graphs() == reviewed
+        exact_reads(url)
+
+        # Exact valid percent-encoded graph IRI is decoded once and
+        # distinct from the graph whose name includes a literal slash.
+        assert request(url, "PUT", target(percent), "write", change)[0] == 204
+        assert request(url, "GET", target(percent), "read")[2] == change
+        assert request(url, "GET", target(slash), "read")[2] == expected[slash]
+        assert request(url, "POST", target(replacement), "write", change)[0] == 204
+        assert set(request(url, "GET", target(replacement), "read")[2].splitlines()) == {
+            expected[replacement].rstrip(b"\n"), change.rstrip(b"\n")}
+        assert request(url, "DELETE", target(fragment), "write")[0] == 204
+        assert request(url, "GET", target(fragment_prefix), "read")[2] == expected[fragment_prefix]
+        assert request(url, "GET", target(fragment), "read")[0] == 404
+    # The optional unauthenticated local mode rejects malformed selectors
+    # with no-store too. It never needs to normalize or open a graph.
+    head = (dataset / "HEAD").read_bytes()
+    with serving(binary, dataset, False, dataset=True, dataset_disk_reads=True) as url:
+        status, headers, body = request(url, "GET", aliases[0][0], None)
+        assert status == 400 and headers.get("Cache-Control") == "no-store"
+        assert json.loads(body)["code"] == "graph_target"
+    assert (dataset / "HEAD").read_bytes() == head
+    print("Graph Store raw malformed selectors fail closed before native dispatch; exact Unicode, percent and fragment graph identities preserved")
+
+
 def graph_store(binary, directory):
     from triplebit_http import Client
 
@@ -9032,7 +9186,16 @@ def metrics_test(binary, directory):
                 return {name: float(value) for line in result.read().decode().splitlines()
                         if not line.startswith("#") for name, value in [line.split()]}
 
+        # The endpoint records completed requests in the handler finally
+        # block, after response bytes can already be visible. A metrics
+        # scrape does not increment these counters. Wait for that terminal
+        # observation, not another data operation, and retain exact totals.
+        deadline = time.monotonic() + 5
         values = metrics()
+        while values["triplebit_requests_total"] < 3:
+            assert time.monotonic() < deadline, values
+            time.sleep(0.01)
+            values = metrics()
         assert values["triplebit_requests_total"] == values["triplebit_request_duration_seconds_count"] == 3
         assert values["triplebit_errors_total"] == 1 and values["triplebit_request_duration_seconds_sum"] > 0
         assert values["triplebit_query_spill_bytes_total"] > 0 and values["triplebit_query_workspace_peak_bytes"] > 0
@@ -10467,6 +10630,7 @@ if __name__ == "__main__":
         graph_creation_sdk_bad_responses()
         graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
+        graph_store_lossless_selectors(args.binary.resolve(), Path(temp))
         direct_graph_store(args.binary.resolve(), Path(temp))
         single_graph_optional_parser_is_bounded(args.binary.resolve(), Path(temp))
         optional_graph_encoding_is_bounded(args.binary.resolve(), Path(temp))

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Graph Store URI selectors reject malformed percent escapes, invalid
+  UTF-8, raw fragments and unescaped non-ASCII targets before native
+  graph dispatch, preventing unintended aliases to a different existing
+  graph while retaining valid percent-encoded Unicode and IRI escapes.
+
 - An [opt-in local managed disk bulk TSV export](docs/http.md#opt-in-managed-disk-bulk-tsv-export)
   returns a complete version-pinned single-graph SELECT spool with an
   independent 1–64 MiB cap, exact length and SHA-256, and bounded shared

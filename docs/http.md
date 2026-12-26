@@ -16,7 +16,16 @@ updates publish all affected graphs through one dataset commit.
 
 Managed datasets also expose the W3C Graph Store Protocol at `/v1/data`.
 Select the default graph with `?default` or an IRI-named graph with
-`?graph=<percent-encoded-IRI>`. GET returns Turtle or N-Triples, or RDF/XML and JSON-LD with the RDF extra. PUT replaces
+`?graph=<percent-encoded-IRI>`. Percent-encode the UTF-8 graph parameter
+exactly once as a URL component: an IRI containing `%2F` travels as
+`%252F`, and an IRI fragment marker travels as `%23`. Malformed percent
+escapes, invalid UTF-8, raw fragments and unescaped non-ASCII request
+targets return a non-cacheable 400 before native graph dispatch; the
+server never substitutes replacement characters or drops a fragment to
+select a different graph. See the
+[local lossless-selector qualification](benchmarks/lossless-graph-selector-qualification.md).
+GET returns Turtle or N-Triples, or RDF/XML
+and JSON-LD with the RDF extra. PUT replaces
 one graph atomically, POST appends to it, and DELETE clears the default graph
 or removes a named graph. N-Triples uploads use the native RDF parser and
 are validated before a graph change is submitted. Invalid documents return
