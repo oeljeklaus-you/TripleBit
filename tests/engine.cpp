@@ -1378,7 +1378,7 @@ void grouped_select_exists_expressions() {
         "SELECT ?s (EXISTS { ?s <urn:q> [] } AS ?f) { ?s <urn:p> ?v } GROUP BY ?s",
         "SELECT ?s (EXISTS { ?s <urn:q> <urn:w> } AS ?f) { ?s <urn:p> ?v } GROUP BY ?s VALUES ?new { <urn:a> }",
         "SELECT ?s (COUNT(EXISTS { ?s <urn:q> <urn:w> }) AS ?n) { ?s <urn:p> ?v } GROUP BY ?s",
-        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> <urn:w> }"})
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> ?local }"})
         require_error([&]{parse(text);},"grouped SELECT witness scope remains fail closed");
     auto manual=parse("SELECT ?s (EXISTS { ?s <urn:q> ?local } AS ?f) { ?s <urn:p> ?v }");
     manual.group_by={"s"};
@@ -1401,6 +1401,101 @@ void grouped_select_exists_expressions() {
     require(run(damaged,parse("SELECT (true || EXISTS { <urn:a> <urn:q> ?v } AS ?f) (COUNT(*) AS ?n) { VALUES ?v { UNDEF } } GROUP BY ?v"))==Rows{{yes,integer(1)}},
         "grouped SELECT skips corrupt witness in short circuit");
     std::cout<<"Grouped SELECT scalar EXISTS profile preserves exact group keys, ordered aliases, scope, budgets, cancellation and CRC\n";
+}
+
+void grouped_order_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path=temp.path/"grouped-order-exists.tb";
+    const auto eager=build("<urn:a> <urn:p> <urn:x> .\n<urn:a> <urn:p> <urn:y> .\n"
+                           "<urn:b> <urn:p> <urn:x> .\n<urn:c> <urn:p> <urn:x> .\n"
+                           "<urn:b> <urn:q> <urn:w> .\n<urn:c> <urn:q> <urn:w> .\n"
+                           "<urn:count> <urn:number> \"2\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n");
+    eager.save(path);const auto disk=Store::open_disk(path,1024*1024);
+    const std::string a="<urn:a>",b="<urn:b>",c="<urn:c>";
+    const std::string yes="\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>", no="\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const auto integer=[](int n){return "\""+std::to_string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const std::string where=" { ?s <urn:p> ?v } GROUP BY ?s",witness="EXISTS { ?s <urn:q> <urn:w> }";
+    const std::string root="SELECT ?s (COUNT(*) AS ?n)"+where;
+    const auto check=[&](const std::string& text,const Rows& truth){
+        const auto q=parse(text);Rows x,y;
+        eager.select(q,[&](const auto& r){x.emplace_back(r.begin(),r.end());});
+        disk.select(q,[&](const auto& r){y.emplace_back(r.begin(),r.end());});
+        require(x==truth && y==truth,text.c_str());
+    };
+    const auto query=root+" ORDER BY DESC("+witness+") ?s";
+    check(query,{{b,integer(1)},{c,integer(1)},{a,integer(2)}});
+    check(root+" ORDER BY ASC(NOT "+witness+") ?s",{{b,integer(1)},{c,integer(1)},{a,integer(2)}});
+    check(root+" ORDER BY IF("+witness+",0,COUNT(*)) ?s",{{b,integer(1)},{c,integer(1)},{a,integer(2)}});
+    check(root+" ORDER BY DESC(EXISTS { <urn:count> <urn:number> ?n }) DESC(?s)",{{a,integer(2)},{c,integer(1)},{b,integer(1)}});
+    check("SELECT ?s (?s AS ?k)"+where+" ORDER BY DESC(EXISTS { ?k <urn:q> <urn:w> }) ?s",{{b,b},{c,c},{a,a}});
+    check("SELECT ?s ("+witness+" AS ?has)"+where+" ORDER BY DESC(EXISTS { ?s <urn:q> <urn:w> }) ?s",{{b,yes},{c,yes},{a,no}});
+    check(root+" HAVING(COUNT(*)=1) ORDER BY DESC("+witness+") ?s",{{b,integer(1)},{c,integer(1)}});
+    check(root+" HAVING(EXISTS { ?s <urn:q> ?local }) ORDER BY ASC("+witness+") DESC(?s)",{{c,integer(1)},{b,integer(1)}});
+    check(root+" ORDER BY DESC("+witness+") ?s VALUES ?s { <urn:a> <urn:b> <urn:b> }",{{b,integer(1)},{b,integer(1)},{a,integer(2)}});
+    check("SELECT DISTINCT ?s { ?s <urn:p> ?v } GROUP BY ?s ?v ORDER BY DESC("+witness+") ?s LIMIT 2 OFFSET 1",{{c},{a}});
+    check("SELECT ?s (COUNT(*) AS ?n) { VALUES ?s { <urn:a> <urn:b> UNDEF } } GROUP BY ?s ORDER BY DESC("+witness+") ?s",{{"",integer(1)},{b,integer(1)},{a,integer(1)}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:absent> ?v } ORDER BY EXISTS { <urn:b> <urn:q> <urn:w> }",{{integer(0)}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:absent> ?v } GROUP BY ?s ORDER BY EXISTS {}",{});
+    check("SELECT ?key { ?s <urn:p> ?v } GROUP BY (?s AS ?key) ORDER BY DESC(EXISTS { ?key <urn:q> <urn:w> }) ?key",{{b},{c},{a}});
+    check(root+" ORDER BY IF(false,"+witness+",0) ?s",{{a,integer(2)},{b,integer(1)},{c,integer(1)}});
+    const auto profile=disk.profile(parse(query),[](const auto&){});
+    require(profile.algebra.exists_checks==3 && profile.algebra.exists_matches==2 &&
+        std::find(profile.plan.operators.begin(),profile.plan.operators.end(),"exists")!=profile.plan.operators.end(),
+        "grouped ORDER one witness per group and explain");
+    const auto skipped=disk.profile(parse(root+" ORDER BY IF(false,"+witness+",0) ?s"),[](const auto&){});
+    require(skipped.algebra.exists_checks==0 && skipped.output_rows==3,"grouped ORDER short circuit");
+    const auto np=temp.path/"grouped-order-named.tb";
+    build("<urn:a> <urn:p> <urn:x> .\n<urn:b> <urn:p> <urn:x> .\n<urn:a> <urn:q> <urn:w> .\n").save(np);
+    Dataset ds(eager),dd(disk);ds.add_graph("<urn:g>",Store::open(np));dd.add_graph("<urn:g>",Store::open_disk(np,1024*1024));
+    const auto scoped=[&](const std::string& text,const Rows& truth){
+        const auto q=parse(text);Rows x,y;
+        ds.select(q,[&](const auto& r){x.emplace_back(r.begin(),r.end());});
+        dd.select(q,[&](const auto& r){y.emplace_back(r.begin(),r.end());});
+        require(x==truth && y==truth,text.c_str());
+    };
+    scoped(root+" ORDER BY DESC(EXISTS { GRAPH <urn:g> { ?s <urn:q> <urn:w> } }) ?s",{{a,integer(2)},{b,integer(1)},{c,integer(1)}});
+    scoped("SELECT ?s { GRAPH <urn:g> { ?s <urn:p> ?v } } GROUP BY ?s ORDER BY DESC("+witness+") ?s",{{b},{a}});
+    for(const auto graph:{"<urn:g>","?g"})
+        scoped(std::string("SELECT ?s ?n { GRAPH ")+graph+" { { "+query+" LIMIT 1 } } }",{{a,integer(1)}});
+    scoped(root+" ORDER BY DESC(EXISTS { GRAPH <urn:missing> { ?s <urn:q> <urn:w> } }) ?s",{{a,integer(2)},{b,integer(1)},{c,integer(1)}});
+    for(const auto text:{
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> ?local }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?v <urn:q> <urn:w> }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY IF(EXISTS { ?s <urn:q> <urn:w> },?v,0)",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?unknown <urn:q> <urn:w> }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> <urn:w> FILTER(true) }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q>+ <urn:w> }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> [] }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> <urn:w> } VALUES ?new { <urn:a> }",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY ?s ORDER BY COUNT(EXISTS { ?s <urn:q> <urn:w> })",
+        "SELECT ?s { ?s <urn:p> ?v } GROUP BY (EXISTS { ?s <urn:q> <urn:w> } AS ?key) ORDER BY ?s",
+        "ASK {} ORDER BY EXISTS {}","CONSTRUCT { <urn:s> <urn:p> <urn:o> } WHERE {} ORDER BY EXISTS {}"})
+        require_error([&]{parse(text);},"grouped ORDER witness scope remains fail closed");
+    auto manual=parse("SELECT ?s { ?s <urn:p> ?v } ORDER BY EXISTS { ?s <urn:q> ?local }");
+    manual.group_by={"s"};
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic grouped ORDER with local rejected");
+    manual=parse(query);manual.group.reset();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic grouped ORDER requires group");
+    std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
+    try{disk.select_parallel(parse(query),[&](const auto&){++emitted;stop.request_stop();},1,stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled && emitted==1,"grouped ORDER cooperative cancellation");
+    const auto small=Store::open_disk(path,64*1024);
+    const std::string body="<urn:a> <urn:p> <urn:x> . <urn:a> <urn:p> <urn:y> . <urn:b> <urn:p> <urn:x> . "
+                           "<urn:a> <urn:q> <urn:w> . <urn:x> <urn:q> <urn:y> . <urn:y> <urn:q> <urn:w>";
+    require_error([&]{run(small,parse("SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS { "+body+" }"));},"grouped ORDER reserves witness cursors");
+    require_error([&]{run(small,parse("SELECT ?n { { SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS { "+body+" } } }"));},"nested grouped ORDER reserves witness cursors");
+    const auto damaged_path=temp.path/"grouped-order-corrupt.tb";
+    build("<urn:a> <urn:q> \"unique-corrupt-grouped-order-marker\" .").save(damaged_path);
+    auto raw=read(damaged_path);const auto marker="unique-corrupt-grouped-order-marker";auto at=raw.find(marker);
+    require(at!=std::string::npos && raw.find(marker,at+1)==std::string::npos,"unique grouped ORDER CRC marker");
+    raw[at]^=1;write(damaged_path,raw);const auto damaged=Store::open_disk(damaged_path,1024*1024);
+    require_error([&]{run(damaged,parse("SELECT (COUNT(*) AS ?n) { VALUES ?v { UNDEF } } GROUP BY ?v ORDER BY EXISTS { <urn:a> <urn:q> ?v }"));},"grouped ORDER validates touched CRC");
+    require(run(damaged,parse("SELECT (COUNT(*) AS ?n) { VALUES ?v { UNDEF } } GROUP BY ?v ORDER BY true || EXISTS { <urn:a> <urn:q> ?v }"))==Rows{{integer(1)}},
+        "grouped ORDER skips corrupt witness in short circuit");
+    std::cout<<"Grouped ORDER scalar EXISTS profile preserves exact group order, projection aliases, active scope, budget, cancellation and CRC\n";
 }
 
 void having_exists_expressions() {
@@ -1474,7 +1569,7 @@ void having_exists_expressions() {
         "ASK {} HAVING(EXISTS {})","SELECT (COUNT(EXISTS {}) AS ?n) {}",
         "SELECT (COUNT(*) AS ?n) {} HAVING(COUNT(EXISTS {}) > 0)",
         "SELECT ?s { ?s <urn:p> ?v } GROUP BY (EXISTS {} AS ?s)",
-        "SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS {}",
+        "SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS { ?local <urn:p> <urn:o> }",
         "SELECT (EXISTS { ?local <urn:p> <urn:o> } AS ?e) (COUNT(*) AS ?n) {}"})
         require_error([&]{parse(text);},"out-of-scope EXISTS remains rejected");
     auto manual=query;manual.group_by.clear();manual.aggregates.clear();
@@ -1571,8 +1666,8 @@ void order_exists_expressions() {
         scoped(std::string("SELECT ?s { GRAPH ")+graph+" { { SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY DESC("+witness+") ?s LIMIT 1 } } }",
                {{"<urn:b>"}});
     for(const auto text:{
-        "SELECT ?s { ?s <urn:p> ?o } GROUP BY ?s ORDER BY EXISTS {}",
-        "SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS {}",
+        "SELECT ?s { ?s <urn:p> ?o } GROUP BY ?s ORDER BY EXISTS { ?s <urn:q> ?local }",
+        "SELECT (COUNT(*) AS ?n) {} ORDER BY EXISTS { ?local <urn:p> <urn:o> }",
         "SELECT ?s { ?s <urn:p> ?o } HAVING(true) ORDER BY EXISTS {}",
         "SELECT (COUNT(*) AS ?n) {} ORDER BY COUNT(EXISTS {})",
         "SELECT ?s { ?s <urn:p> ?o } GROUP BY (EXISTS {} AS ?g)",
@@ -1584,7 +1679,7 @@ void order_exists_expressions() {
     auto manual=hidden;manual.group.reset();
     require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic sort EXISTS requires explicit query group");
     manual=hidden;manual.group_by={"s"};
-    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic grouped sort EXISTS rejected");
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic grouped sort with inner-only variable rejected");
     std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
     try{disk.select_parallel(hidden,[&](const auto&){++emitted;stop.request_stop();},1,stop.get_token());}
     catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
@@ -10566,6 +10661,7 @@ int main(int argc, char** argv) {
         order_exists_expressions();
         having_exists_expressions();
         grouped_select_exists_expressions();
+        grouped_order_exists_expressions();
         construct_queries();
         describe_queries();
         numeric_expressions();

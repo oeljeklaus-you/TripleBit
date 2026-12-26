@@ -1,0 +1,28 @@
+Apache Jena RIOT version 5.4.0
+desc: exact
+asc-not: exact
+aggregate-formula: exact
+aggregate-alias: exact
+prior-alias: exact
+grouped-projection: exact
+having: exact
+having-exists: exact
+trailing-group-key: exact
+distinct-slice: exact
+unbound: exact
+empty-implicit: exact
+empty-explicit: exact
+key-alias: exact
+short-circuit: exact
+named: exact
+root-active: exact
+Traceback (most recent call last):
+  File "<repository>/tests/grouped_order_exists_semantics.py", line 106, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "<repository>/tests/grouped_order_exists_semantics.py", line 104, in main
+    qualify(a.triplebit.resolve(),a.jena_bin.resolve() if a.jena_bin else None)
+  File "<repository>/tests/grouped_order_exists_semantics.py", line 98, in qualify
+    assert actual==expected,(label,"Jena",actual,expected)
+           ^^^^^^^^^^^^^^^^
+AssertionError: ('named-active', 'Jena', [('<urn:b>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>')], [('<urn:a>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>')])

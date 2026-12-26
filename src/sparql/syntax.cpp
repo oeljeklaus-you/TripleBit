@@ -468,9 +468,11 @@ public:
         if (projection_exists && ((!grouped && !query.having.empty()) ||
             (grouped && !detail::grouped_projection_exists_scope(query))))
             lexer_.fail("grouped SELECT EXISTS projection requires group keys or preceding SELECT aliases in plain triple/GRAPH witnesses");
-        if ((grouped || !query.having.empty()) && std::any_of(query.order.begin(), query.order.end(),
-            [&](const auto& item) { return has_exists(has_exists, item.expression); }))
-            lexer_.fail("EXISTS in ORDER BY requires non-grouped, non-aggregate SELECT");
+        const bool order_exists = std::any_of(query.order.begin(), query.order.end(),
+            [&](const auto& item) { return has_exists(has_exists, item.expression); });
+        if (order_exists && ((!grouped && !query.having.empty()) ||
+            (grouped && !detail::grouped_order_exists_scope(query))))
+            lexer_.fail("grouped SELECT EXISTS ordering requires group keys or SELECT aliases in plain triple/GRAPH witnesses");
         const auto group_variable = [&](std::string_view name) {
             if (query.trailing_values) {
                 const auto& columns = query.trailing_values->columns;
@@ -1268,7 +1270,7 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND, grouped/aggregate SELECT HAVING and non-aggregate SELECT projections and ordering");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND, grouped/aggregate SELECT HAVING and supported SELECT projections and ordering");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
             const auto graph_depth = std::exchange(exists_depth_, std::nullopt);

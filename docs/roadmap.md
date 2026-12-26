@@ -207,9 +207,11 @@ adds correlated EXISTS/NOT EXISTS for grouped/aggregate SELECT conditions.
 [Post-release grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md)
 adds a deliberately limited projection profile using plain triple/GRAPH
 witnesses with constants, grouping keys or preceding SELECT aliases.
-General grouped projection witnesses, grouped ordering, aggregate arguments
-and GROUP BY expressions with EXISTS remain unsupported. These are individual
-source qualification results, not universal conformance. Both grouped
+[Post-release grouped ORDER qualification](benchmarks/p1-grouped-order-exists-qualification.md)
+extends that limited witness scope to grouped SELECT sort keys, using all
+visible SELECT aliases. General grouped projection and ordering witnesses,
+aggregate arguments and GROUP BY expressions with EXISTS remain unsupported. These are individual
+source qualification results, not universal conformance. These grouped
 features, Node.js HTTPS graph creation and the opt-in recorded-write
 execution deadline follow the v0.14.0 release tag.
 See the [current operations checklist](operations.md#qualify-a-single-node-deployment).

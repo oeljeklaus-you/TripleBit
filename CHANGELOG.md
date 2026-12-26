@@ -9,12 +9,16 @@
 - [Restricted grouped SELECT EXISTS/NOT EXISTS projection](docs/benchmarks/p1-grouped-select-exists-qualification.md)
   supports plain triple/GRAPH witnesses with constants, grouping keys and
   preceding SELECT aliases; general grouped witnesses remain unsupported.
+- [Restricted grouped SELECT ORDER BY EXISTS/NOT EXISTS](docs/benchmarks/p1-grouped-order-exists-qualification.md)
+  uses group keys and SELECT aliases in plain triple/GRAPH witnesses.
+  General grouped ordering witnesses, aggregate arguments and GROUP BY
+  expressions with EXISTS remain unsupported.
 - Opt-in recorded-write execution deadline for direct/fenced/staged SPARQL
   writes, with dedicated child cleanup and unknown-outcome reconciliation.
 - [Checked immutable disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md) reduce repeated descriptor searches in a bounded path; measured hot-query gains, mixed HTTP tails and cold-range regressions are retained.
 
 中文：以上为正式 v0.14.0 标签之后的源码功能：Node.js 本机 HTTPS 新建图、
-分组 HAVING EXISTS、受限分组 SELECT 投影、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
+分组 HAVING EXISTS、受限分组 SELECT 投影及排序、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
 
 ## 0.14.0
 

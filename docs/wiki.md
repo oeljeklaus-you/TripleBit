@@ -183,7 +183,7 @@ shape does not establish universal performance rankings.
 
 - Supported capabilities are explicitly scoped in the [evidence matrix](capability-evidence.md).
 - v0.14.0 is the pinned distribution. Post-release Node.js HTTPS graph
-  creation, grouped HAVING EXISTS, restricted grouped SELECT EXISTS projection,
+  creation, grouped HAVING EXISTS, restricted grouped SELECT EXISTS projection and ordering,
   recorded-write execution timeout and checked disk cursor interior probes
   require a matching later source build.
 - The HTTP service targets trusted-loopback use. Production multi-user

@@ -1,0 +1,27 @@
+Apache Jena RIOT version 5.4.0
+desc: native exact
+asc-not: native exact
+aggregate-formula: native exact
+aggregate-alias: native exact
+prior-alias: native exact
+grouped-projection: native exact
+having: native exact
+having-exists: native exact
+trailing-group-key: native exact
+distinct-slice: native exact
+unbound: native exact
+empty-implicit: native exact
+empty-explicit: native exact
+key-alias: native exact
+short-circuit: native exact
+named: native exact
+root-active: native exact
+named-active: pinned Jena active-graph ORDER/LIMIT divergence: got b/1, expected a/1
+named-active: native exact
+variable-active: pinned Jena active-graph ORDER/LIMIT divergence: got b/1, expected a/1
+variable-active: native exact
+explicit-control: native exact
+alias-control: native exact
+missing-named: native exact
+group-graph-key: native exact
+23 exact ordered rows in eager/disk; Jena 21 exact, 2 documented differences

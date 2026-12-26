@@ -90,8 +90,8 @@ printf '%s\n' 'SELECT ?person WHERE {
 [关联 EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)支持 BIND 组内赋值、非分组非聚合 SELECT 投影和直接 ORDER BY 表达式（v0.14.0 不支持分组或聚合投影及排序、聚合参数和 GROUP BY 表达式中的 EXISTS）。
 经验证的本机 TLS 路径、有序关闭和有界审计分段仍属限定运维能力，不扩展至远程租户。
 
-**main 未发布功能示例：** 分组/聚合 SELECT 的 [HAVING EXISTS](docs/query-language.md#minus-and-assignments)、[受限分组投影](docs/benchmarks/p1-grouped-select-exists-qualification.md)（仅含常量、分组键、先前 SELECT 别名的简单三元组/GRAPH 见证）、
-Node.js 经验证的 HTTPS 新建图、可选记录写入执行超时，以及[限定磁盘游标优化](docs/benchmarks/p3-checked-cursor-interior.md)。这些功能晚于 v0.14.0 发布标签，不包含在该下载包中。通用分组投影见证、分组排序、聚合参数和 GROUP BY 表达式中的 EXISTS 仍不支持。
+**main 未发布功能示例：** 分组/聚合 SELECT 的 [HAVING EXISTS](docs/query-language.md#minus-and-assignments)、[受限分组投影](docs/benchmarks/p1-grouped-select-exists-qualification.md)及[受限分组排序](docs/benchmarks/p1-grouped-order-exists-qualification.md)（仅含常量、分组键、可见 SELECT 别名的简单三元组/GRAPH 见证）、
+Node.js 经验证的 HTTPS 新建图、可选记录写入执行超时，以及[限定磁盘游标优化](docs/benchmarks/p3-checked-cursor-interior.md)。这些功能晚于 v0.14.0 发布标签，不包含在该下载包中。通用分组投影及排序见证、聚合参数和 GROUP BY 表达式中的 EXISTS 仍不支持。
 
 [能力验收及边界](docs/capability-evidence.md) · [单机验收清单](docs/single-node-readiness.md) · [版本变更日志](CHANGELOG.md)。
 

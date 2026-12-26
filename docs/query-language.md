@@ -332,8 +332,26 @@ row. General grouped projection witnesses introducing inner-only or
 non-grouped member variables, paths, filters, OPTIONAL, subqueries and other
 graph algebra remain rejected in this profile. This is a conservative scope,
 not a statement that all excluded SPARQL expressions are invalid.
-Non-grouped/non-aggregate HAVING with EXISTS, grouped/aggregate ORDER BY
-expressions, aggregate arguments, GROUP BY, and EXISTS in HAVING or direct
+A post-release restricted grouped/aggregate SELECT ORDER BY profile uses
+the same plain triple/GRAPH witness rules. For example:
+
+```sparql
+SELECT ?supplier (COUNT(*) AS ?orders)
+WHERE { ?order <urn:supplier> ?supplier }
+GROUP BY ?supplier
+ORDER BY DESC(EXISTS { ?supplier <urn:approved> true }) ?supplier
+```
+
+ORDER evaluates against the extended group row after all SELECT aliases,
+including aggregate outputs, are available, before projected-row DISTINCT
+and LIMIT/OFFSET. The scalar part of a graph-bearing sort key may reference
+group keys, SELECT aliases or aggregate results; witness predicates can
+reference only constants, group keys or visible SELECT aliases. Trailing
+VALUES may only constrain/fill existing group keys. The ordinary keys and
+tie semantics are unchanged. General grouped projection and sort witnesses
+with inner-only/member variables, paths, filters, OPTIONAL or other graph
+algebra remain outside the profile. Non-grouped/non-aggregate HAVING with
+EXISTS, aggregate arguments, GROUP BY, and EXISTS in HAVING or direct
 ordering in non-SELECT forms remain outside the supported scope.
 The managed disk graph-selection optimizer conservatively falls back
 for graph-bearing expressions rather than inferring a narrower graph scope.

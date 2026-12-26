@@ -70,8 +70,10 @@ for the exact platform qualification. Later main changes are not in that tag.
   correlated group-key EXISTS/NOT EXISTS for grouped/aggregate SELECT.
   [Post-release grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md)
   adds plain triple/GRAPH witnesses using constants, group keys and preceding
-  projection aliases. General grouped projection witnesses, grouped ordering,
-  aggregate arguments and GROUP BY expressions with EXISTS remain unsupported.
+  projection aliases. [Post-release grouped ordering qualification](benchmarks/p1-grouped-order-exists-qualification.md)
+  extends the same limited witnesses to direct sort keys, with all SELECT
+  aliases visible at ORDER time. General grouped projection and ordering
+  witnesses, aggregate arguments and GROUP BY expressions with EXISTS remain unsupported.
   See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)

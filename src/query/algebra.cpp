@@ -2298,8 +2298,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         [](const auto& item) { return expression_has_pattern(item.expression); });
     // Parsed solution expressions always retain their group, so the
     // dataset never routes a cross-graph expression to a basic-only Store.
-    if (order_exists && (query.form != Query::Form::Select || grouped || !query.having.empty() || !query.group))
-        throw std::invalid_argument("EXISTS in ORDER BY requires non-grouped, non-aggregate SELECT with a group");
+    if (order_exists && (query.form != Query::Form::Select || !query.group ||
+        (!grouped && !query.having.empty()) ||
+        (grouped && !grouped_order_exists_scope(query))))
+        throw std::invalid_argument("grouped SELECT EXISTS ordering requires group keys or SELECT aliases in plain triple/GRAPH witnesses");
     std::size_t limit = graph.on_disk() ? graph.memory_budget() : std::numeric_limits<std::size_t>::max();
     if (workspace) limit = std::min(limit, workspace);
     for (const auto& source : named) {

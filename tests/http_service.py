@@ -2074,6 +2074,10 @@ def scoped_exists_reads(binary,directory,reuse=False):
     one='"1"^^<http://www.w3.org/2001/XMLSchema#integer>'
     grouped_truth=(("s","n","has"),Counter({("<urn:a>",one,boolean_true):1,("<urn:b>",one,boolean_false):1}))
     grouped_hidden=(("s","n","has"),Counter({("<urn:a>",one,boolean_false):1,("<urn:b>",one,boolean_false):1}))
+    grouped_order_named="SELECT ?s (COUNT(*) AS ?n) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } GROUP BY ?s ORDER BY DESC(EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } }) DESC(?s)"
+    grouped_order_root="SELECT ?s (COUNT(*) AS ?n) { GRAPH <urn:first> { ?s <urn:p> <urn:o> } } GROUP BY ?s ORDER BY DESC(EXISTS { ?s <urn:q> <urn:x> }) DESC(?s)"
+    grouped_order_truth=(("<urn:a>",one),("<urn:b>",one))
+    grouped_order_hidden=(("<urn:b>",one),("<urn:a>",one))
     fallback=(named.replace("GRAPH <urn:second>","GRAPH ?g"),
               named.replace("?s <urn:q> <urn:x> }","?s <urn:q> <urn:x> FILTER(BOUND(?s)) }"),
               named+" ORDER BY ?s")
@@ -2099,6 +2103,7 @@ def scoped_exists_reads(binary,directory,reuse=False):
         assert tuple(c.query(order_named).rows)==tuple(c.query(order_root).rows)==order_truth
         assert normal(c.query(having_named))==normal(c.query(having_root))==having_truth
         assert normal(c.query(grouped_select_named))==normal(c.query(grouped_select_root))==grouped_truth
+        assert tuple(c.query(grouped_order_named).rows)==tuple(c.query(grouped_order_root).rows)==grouped_order_truth
     assert expected[local]==expected[named]==expected[mixed]==(("s",),Counter({("<urn:a>",):1}))
     assert expected[local_not]==expected[named_not]==expected[mixed_second]==(("s",),Counter({("<urn:b>",):1}))
     assert expected[missing]==expected[two]==(("s",),Counter({("<urn:a>",):1,("<urn:b>",):1}))
@@ -2114,11 +2119,12 @@ def scoped_exists_reads(binary,directory,reuse=False):
         assert tuple(c.query(order_named).rows)==tuple(c.query(order_root).rows)==order_truth
         assert normal(c.query(having_named))==normal(c.query(having_root))==having_truth
         assert normal(c.query(grouped_select_named))==normal(c.query(grouped_select_root))==grouped_truth
+        assert tuple(c.query(grouped_order_named).rows)==tuple(c.query(grouped_order_root).rows)==grouped_order_truth
         with hidden(noise):
             for q in queries:check(c,q)
             # BIND graph expressions deliberately stay outside the existing
             # optimizer's conservative unpinned scope classifier.
-            for q in (*fallback,bind_named,bind_default,select_named,select_root,order_named,order_root,having_named,having_root,grouped_select_named,grouped_select_root):expect_error(lambda:c.query(q),500,"engine_error")
+            for q in (*fallback,bind_named,bind_default,select_named,select_root,order_named,order_root,having_named,having_root,grouped_select_named,grouped_select_root,grouped_order_named,grouped_order_root):expect_error(lambda:c.query(q),500,"engine_error")
             assert tuple(c.query(order_named,named_graph_uris=("urn:first","urn:second")).rows)==order_truth
             assert tuple(c.query(order_named,named_graph_uris=("urn:first",)).rows)==order_hidden
             assert tuple(c.query(order_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)).rows)==order_truth
@@ -2128,6 +2134,9 @@ def scoped_exists_reads(binary,directory,reuse=False):
             assert normal(c.query(grouped_select_named,named_graph_uris=("urn:first","urn:second")))==grouped_truth
             assert normal(c.query(grouped_select_named,named_graph_uris=("urn:first",)))==grouped_hidden
             assert normal(c.query(grouped_select_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)))==grouped_truth
+            assert tuple(c.query(grouped_order_named,named_graph_uris=("urn:first","urn:second")).rows)==grouped_order_truth
+            assert tuple(c.query(grouped_order_named,named_graph_uris=("urn:first",)).rows)==grouped_order_hidden
+            assert tuple(c.query(grouped_order_root,default_graph_uris=("urn:second",),named_graph_uris=("urn:first",)).rows)==grouped_order_truth
             assert normal(c.query(bind_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
             assert normal(c.query(select_named,named_graph_uris=("urn:first","urn:second")))==bind_truth
             assert normal(c.query(select_named,named_graph_uris=("urn:first",)))==(("s","has"),Counter({("<urn:a>",boolean_false):1,("<urn:b>",boolean_false):1}))
@@ -8015,6 +8024,16 @@ def api_bound_graph_query(binary, root):
             media,raw=request(url,200,key="alpha",body=q)
             assert media=="text/tab-separated-values; charset=utf-8"
             assert raw==b'?choice\t?has\n<urn:present-check>\t"false"^^<http://www.w3.org/2001/XMLSchema#boolean>\n'
+            q=(f'SELECT ?choice {{ VALUES (?choice ?g) {{ (<urn:zzzz-absent> <urn:zzzz-absent>) (<urn:present-check> <{names["beta"]}>) }} }} '
+               f'GROUP BY ?choice ?g ORDER BY DESC(EXISTS {{ GRAPH ?g {{ <urn:b> <urn:p> "{markers["beta"]}" }} }}) DESC(?choice)')
+            media,raw=request(url,200,key="alpha",body=q)
+            assert media=="text/tab-separated-values; charset=utf-8"
+            assert raw==b'?choice\n<urn:zzzz-absent>\n<urn:present-check>\n'
+            q=(f'SELECT ?choice {{ VALUES (?choice ?value) {{ (<urn:a> "{markers["alpha"]}") (<urn:b> "{markers["beta"]}") }} }} '
+               'GROUP BY ?choice ?value ORDER BY DESC(EXISTS { <urn:a> <urn:p> ?value }) DESC(?choice)')
+            media,raw=request(url,200,key="alpha",body=q)
+            assert media=="text/tab-separated-values; charset=utf-8"
+            assert raw==b'?choice\n<urn:a>\n<urn:b>\n'
             q=(f'SELECT ?choice (EXISTS {{ <urn:a> <urn:p> ?value }} AS ?has) '
                f'{{ VALUES (?choice ?value) {{ (<urn:a> "{markers["alpha"]}") (<urn:b> "{markers["beta"]}") }} }} '
                'GROUP BY ?choice ?value ORDER BY ?choice')
