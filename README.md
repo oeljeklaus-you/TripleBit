@@ -43,12 +43,15 @@ guarded updates and recovery. Both use fictional data, not customer records.
 
 ### Install
 
-On compatible Ubuntu 24.04 x86-64 systems, use the
-[latest prebuilt Linux CLI](https://github.com/oeljeklaus-you/TripleBit/releases/latest).
-Verify the download and runtime requirements in the
-[installation guide](docs/operations.md#install-and-start).
-For macOS or a custom Linux build, use a C++20 compiler, GNU Make and the
-documented dependencies.
+Download the [published v0.14.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0):
+
+| Platform | Installation |
+| --- | --- |
+| Ubuntu 24.04-compatible Linux x86-64 | [Native CLI and Python wheel](docs/operations.md#install-and-start); optional separate resident preview; Java JAR/POM |
+| macOS arm64 | [Native CLI and embedded wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package); qualified on macOS 26.7.3, linker minimum 26.7; not Developer ID signed or notarized |
+| Other environments | Build the same tagged source with a C++20 compiler, GNU Make and documented dependencies; no Intel Mac, older macOS or Windows binary support claim |
+
+Verify matching checksums and manifests before installing. For source builds:
 
 ```sh
 make -j4 all test
@@ -88,21 +91,26 @@ or start with the [no-compiler supply-chain walkthrough](examples/supply-chain/R
 | Knowledge quality & retrieval | Scoped SHACL checks with guarded rollback; persisted lexical/vector/hybrid retrieval and source/version evidence |
 | Interfaces | C++20 library, CLI, trusted-loopback SPARQL HTTP workbench, Python and Java SDKs; Node.js/TypeScript source SDK preview |
 
-Current source candidate (not part of the published v0.13.0 packages):
+Published v0.14.0 highlights (within the documented profiles):
 [explicit staged writes](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
 with no read-your-writes, [bounded personalized rank](docs/http.md#optional-authenticated-personalized-rank)
 on authenticated numeric-loopback HTTP or explicitly verified HTTPS with
 Python, Node.js and Java, [calendar SHACL constraints](docs/shacl.md#numeric-and-calendar-ranges),
 and [correlated EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)
 in BIND group assignments and non-grouped, non-aggregate SELECT projections
-and direct ORDER BY expressions, plus grouped/aggregate SELECT HAVING
-(grouped/aggregate projections and ordering, aggregate arguments and GROUP BY expressions remain excluded).
+and direct ORDER BY expressions. Grouped/aggregate projections and ordering,
+aggregate arguments and GROUP BY expressions with EXISTS remain excluded.
 Verified local TLS paths, graceful stop and bounded audit rollover are
 opt-in or scoped operational features; they do not add remote tenancy.
 
+**Unreleased main examples:** grouped/aggregate SELECT [HAVING EXISTS](docs/query-language.md#minus-and-assignments),
+verified Node.js HTTPS graph creation, and an opt-in recorded-write execution
+deadline, and [checked disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md)
+are later source changes, not features of the v0.14.0 downloads.
+
 See [capability evidence](docs/capability-evidence.md) for the verified
 surface, limits and tested revisions, the [single-node readiness checklist](docs/single-node-readiness.md)
-for candidate acceptance and remaining gates, and [the changelog](CHANGELOG.md)
+for exact package evidence and remaining gates, and [the changelog](CHANGELOG.md)
 for release-by-release changes.
 
 **Deployment scope:** single node, local or trusted-loopback applications.
@@ -142,11 +150,11 @@ reproducible concurrent speedup; adverse arms are retained.
 
 ## Project status
 
-The [release page](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
-shows the latest published distribution (v0.13.0 at this assessment).
-The v0.14.0 development tree is an unpublished source candidate, not a
-verified downloadable release.
-The pinned v0.13.0 walkthrough remains a verified historical example.
+[v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) is published at source
+`4b7f88d`. All eight release assets were independently downloaded and
+checksum-verified, including two separately attached macOS arm64 files.
+The pinned v0.13.0 demo remains a verified historical example. Exact
+platform qualification and limits are in the [readiness report](docs/single-node-readiness.md).
 For a stable, reproducible deployment, pin the release tag and
 validate its artifacts, not just the wheel filename. Current experimental
 or source-only features are explicitly marked in the linked guides.

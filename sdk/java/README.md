@@ -4,22 +4,21 @@ A synchronous Java 17+ client for TripleBit HTTP API v1. The integration test ru
 
 ## Install
 
-Download `triplebit-client-0.13.0.jar`, `triplebit-client-0.13.0.pom` and
-`SHA256SUMS` from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
-This is the verified historical package example. If installing a newer
-[release](https://github.com/oeljeklaus-you/TripleBit/releases/latest), substitute
-its exact version for the JAR, POM and dependency below.
+Download `triplebit-client-0.14.0.jar`, `triplebit-client-0.14.0.pom` and
+`SHA256SUMS` from the verified [v0.14.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0).
+Use the exact matching service and SDK version; later main-only features
+require a matching source build.
 Compare the downloaded Java files against the two entries in `SHA256SUMS`
 before installing them into your local Maven repository:
 
 ```sh
 mvn org.apache.maven.plugins:maven-install-plugin:3.1.1:install-file \
-  -Dfile=triplebit-client-0.13.0.jar -DpomFile=triplebit-client-0.13.0.pom
+  -Dfile=triplebit-client-0.14.0.jar -DpomFile=triplebit-client-0.14.0.pom
 ```
 
 ### Install from source
 
-From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with Maven 3.8+ and JDK 17+. This runs the parser tests, builds the JAR and installs it and its POM into your local Maven repository. Add this dependency to your application (use the installed POM version, e.g. `0.13.0` for the historical download example):
+From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with Maven 3.8+ and JDK 17+. This runs the parser tests, builds the JAR and installs it and its POM into your local Maven repository. Add this dependency to your application (use the installed POM version, e.g. `0.14.0` for the pinned download example):
 
 ```xml
 <dependency>
@@ -72,11 +71,10 @@ class Example {
 
 The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeconds(60))` to change it. Structured service errors expose their HTTP status and code, such as `403/read_only`. I/O failures propagate as `IOException` and interruption as `InterruptedException`. After a lost update response, check the data before sending the write again. Each request checks the API version on success.
 
-## Create a new named graph (source SDK)
+## Create a new named graph
 
 A managed server supporting selector-free Graph Store POST can assign a
-new graph IRI directly. Use the current source build of the SDK (this
-method is not part of the published v0.13.0 JAR):
+new graph IRI directly. Use the published v0.14.0 SDK and matching service:
 
 ```java
 import java.net.URI;
@@ -155,7 +153,7 @@ an ordinary read token grants access to that dedicated route.
 
 ## Authenticate to a local service
 
-Use the v0.13.0 SDK and service. Start the service with the optional
+Use the matching v0.14.0 SDK and service. Start the service with the optional
 [`--auth-config` profile](../../docs/http.md#local-api-credentials).
 
 ```java
@@ -176,7 +174,7 @@ without credentials.
 
 ### Opt-in verified local HTTPS
 
-Use the matching source SDK and explicitly enable the server's
+Use the matching v0.14.0 SDK (or a matching later source build) and explicitly enable the server's
 [local TLS profile](../../docs/http.md#optional-tls-for-the-authenticated-local-listener):
 
 ```java
@@ -511,7 +509,7 @@ try {
 }
 ```
 
-The current source SDK uses one direct numeric-loopback socket for each
+The SDK uses one direct numeric-loopback socket for each
 recorded update and does not retry it, even when JVM-wide non-idempotent
 method retries are enabled. Interruption still throws `InterruptedException`;
 it can occur after commit. Check the original ID from an appropriate non-interrupted context. Do not use a new ID to
@@ -723,8 +721,7 @@ three-argument overload taking an explicit `ReadDataset` before the ID.
 var result = reader.selectWithId("SELECT * WHERE { ?s ?p ?o }", "client-request-42");
 ```
 
-In the current source SDK (not the published v0.13.0 JAR),
-`graphWithId` returns the UTF-8 N-Triples
+In the v0.14.0 SDK, `graphWithId` returns the UTF-8 N-Triples
 document (including the empty string for an empty graph). The response
 is capped at 16 MiB, as for the other identified reads. No result
 is returned if the graph query is cancelled.

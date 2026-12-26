@@ -48,13 +48,15 @@ the public command inventory where relevant, and this index.
 | P3 · Java ranked evidence | The source SDK reads keyword, vector and hybrid evidence from the existing opt-in numeric-loopback API without credentials, proxy or redirects. A packaged-client fixture checks exact and filtered ranking, missing modality witnesses, Unicode provenance, and stale/refreshed indexes. | No remote endpoint, server-default change or permission expansion. | [Java examples](../sdk/java/README.md#read-ranked-evidence), [installed SDK fixture](../tests/java_sdk.py). |
 | P5 · Commercial delivery | C0/C1/C2 work is planned, not commercial traction. | License/provenance decision, paid adoption, enterprise auth/tenancy/HA, SLA and support capability not claimed. | [Roadmap](roadmap.md#delivery-order-and-historical-continuity). Log evidence of demand, repeatable upgrade/recovery and paid support before promising availability. |
 
-## Later source evidence (unpublished v0.14.0 candidate)
+## Later source and release evidence
 
 The baseline table above retains its historical meaning. At source
 [`d88db11`](https://github.com/oeljeklaus-you/TripleBit/tree/d88db118b085bfdc11f6aadf1c602a37d1805873),
 the following additions are individually qualified only within their linked
-test scopes; they are not a new combined hosted CI verdict or part of the
-latest published v0.13.0 packages.
+test scopes; the historical source results do not themselves establish
+publication. [v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) has since been published and independently
+asset-verified at `4b7f88d`; consult the [readiness report](single-node-readiness.md)
+for the exact platform qualification. Later main changes are not in that tag.
 
 - P1: [correlated BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)
   group assignments preserve boolean bags, active graph and update
@@ -64,7 +66,7 @@ latest published v0.13.0 packages.
   trailing-VALUES divergence. [ORDER qualification](benchmarks/p1-order-exists-qualification.md)
   adds direct correlated order keys in non-grouped, non-aggregate SELECT:
   18 exact native ordered bags, 16 exact Jena and two documented named-active
-  subquery ORDER/LIMIT differences. [HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds
+  subquery ORDER/LIMIT differences. [Post-release main HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds
   correlated group-key EXISTS/NOT EXISTS for grouped/aggregate SELECT.
   Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY
   expressions with EXISTS remain unsupported.
@@ -91,8 +93,10 @@ latest published v0.13.0 packages.
 
 For deployment and release readiness, use the
 [current operations checklist](operations.md#qualify-a-single-node-deployment).
-Exact packaged install/upgrade and a representative application pilot remain
-separate gates. Neither a source commit nor a docs-only update publishes a release.
+Target-host install/upgrade and a representative application pilot remain
+separate gates. Node.js HTTPS graph creation and the opt-in recorded-write
+execution deadline are post-release main changes. Neither a source commit
+nor a docs-only update publishes a release.
 
 ## Preserve past releases
 

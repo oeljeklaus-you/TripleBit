@@ -1,8 +1,10 @@
-# Standalone macOS native package qualification (candidate)
+# Standalone macOS native package qualification
 
 The Linux x86-64 release and its six-asset publication gate are unchanged.
-The Mac candidate is a **separate** operator path, not automatically
-part of a published release. The GitHub Actions workflow
+A separate native arm64 archive and checksum were qualified and attached to
+the public [v0.14.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0).
+Mac qualification is a **separate** operator path, not automatic
+publication for other releases. The GitHub Actions workflow
 [macOS package qualification](../.github/workflows/macos-package.yml)
 requires a native arm64 runner; it uploads workflow artifacts only after
 qualification by default, and never creates a tag or release. Its optional
@@ -42,6 +44,38 @@ a partial existing Mac pair, changed tag/inventory or a rejected upload
 fail closed without deletion, replacement or automatic mutation retry.
 In particular a partially uploaded pair needs operator review, and
 an immutable release may refuse an attachment.
+
+## Install the published v0.14.0 macOS arm64 package
+
+The exact public package contains product source `4b7f88d` and packager
+`7c61c5d`, qualified on native arm64 macOS 26.7.3 with linker minimum 26.7.
+It is not Developer ID signed or notarized. No Intel,
+older-OS or Windows support is claimed. This is distinct from the earlier
+local Mac 26.3.1 candidate described in the [readiness report](single-node-readiness.md).
+
+Download both `TripleBit-0.14.0-macos-arm64.tar.gz` and
+`SHA256SUMS.macos-arm64` from the [published release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0).
+Use a fresh download/install directory and run the check before extraction:
+
+```sh
+test -f TripleBit-0.14.0-macos-arm64.tar.gz &&
+shasum -a 256 -c SHA256SUMS.macos-arm64 &&
+mkdir triplebit-0.14.0 &&
+tar -xzf TripleBit-0.14.0-macos-arm64.tar.gz -C triplebit-0.14.0 &&
+cd triplebit-0.14.0 &&
+cat manifest.json &&
+python3 -m venv env &&
+env/bin/python -m pip install --no-index --no-deps triplebit_http-0.14.0-py3-none-any.whl
+```
+
+The public archive SHA-256 is
+`5e2e49c614ad82f46ac294bd94bfb9a8cd0e6a3da5d992d961b231d278cfd15c`;
+the Mac checksum file SHA-256 is
+`2bf7a63e3f0944f698c4a9d05cc46b806bfdaa41db69ea36bacd2b8f1f210e8c`.
+Check the manifest source and runtime prerequisites; do not substitute the
+Linux SHA256SUMS for the Mac checksum. The CLI alone does not require Python.
+Start with the [first managed dataset](wiki.md#2-create-a-dataset-and-run-sparql).
+The ordinary Mac archive has no resident memory helper.
 
 ## Build on a Mac
 
@@ -114,8 +148,9 @@ bin/triplebit dataset-create local-data
 env/bin/triplebit-serve local-data --binary bin/triplebit --dataset --port 7878
 ```
 
-This example uses the 0.14.0 source version only as a filename illustration;
-published Linux 0.14.0 does not thereby gain a Mac download. The package is
+This local candidate example uses the 0.14.0 filename as an illustration;
+it does not establish an official release identity. The actual published
+Mac archive is the exact qualified asset documented above. The package is
 single-node, loopback-oriented, and ordinary native CLI only; no resident
 memory helper, production security certification, Windows, notarization,
 cross-architecture or automatic post-upgrade downgrade is implied.

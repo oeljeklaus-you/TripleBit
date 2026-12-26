@@ -4,7 +4,7 @@
 
 ## Connect via HTTP
 
-For an installed v0.13.0 service, open the trusted-local listener:
+For an installed v0.14.0 service, open the trusted-local listener:
 
 ```sh
 env/bin/triplebit-serve "$db" --dataset --binary bin/triplebit
@@ -27,9 +27,9 @@ expose this listener as an unprotected public service.
 
 | Client | Setup and API |
 | --- | --- |
-| Python 3.10+ | [Published HTTP/client guide](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/docs/http.md) |
-| Java 17+ | [Release JAR/POM and typed client](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/sdk/java/README.md) |
-| C++20 | [Public header](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/include/triplebit.hpp) and [build guide](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/CONTRIBUTING.md) |
+| Python 3.10+ | [Published HTTP/client guide](https://github.com/oeljeklaus-you/TripleBit/blob/v0.14.0/docs/http.md) |
+| Java 17+ | [Release JAR/POM installation](https://github.com/oeljeklaus-you/TripleBit/blob/main/sdk/java/README.md#install) and [tagged API guide](https://github.com/oeljeklaus-you/TripleBit/blob/v0.14.0/sdk/java/README.md) |
+| C++20 | [Public header](https://github.com/oeljeklaus-you/TripleBit/blob/v0.14.0/include/triplebit.hpp) and [build guide](https://github.com/oeljeklaus-you/TripleBit/blob/v0.14.0/CONTRIBUTING.md) |
 | Node.js 24 / TypeScript | [Source SDK and declarations](https://github.com/oeljeklaus-you/TripleBit/blob/main/sdk/javascript/README.md); no npm release |
 
 ## Graph exploration and evidence
@@ -39,5 +39,7 @@ expose this listener as an unprotected public service.
 - [Scoped SHACL validation](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/shacl.md)
 
 The links to main describe the current source contract; always use a
-matching service/SDK version. The v0.13.0 published features are
-documented in [its changelog](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/CHANGELOG.md).
+matching service/SDK version. The v0.14.0 published features are
+described in the [release notes](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0).
+For Node.js use the matching tagged source SDK if targeting the published
+service; later main features are not part of this release.

@@ -89,17 +89,18 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
 
 [显式字面量目标](shacl.md#explicit-node-targets)可直接检查指定文本或数值的 RDF 字面量，即使所选数据图中没有该值；不会把不同词法形式的数字合并。
 
-### 当前源码进展（尚未发布的候选版）
+### 正式发行 v0.14.0 与当前源码进展
 
-源码 `d88db11` 已在文档限定范围内实现 Python/Node/Java 显式暂存计划、经验证的本机 HTTPS 路径、
+[v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) 已正式发布（标签 `4b7f88d`），Linux x86-64 与独立 macOS arm64 资产已核验。
+较早源码 `d88db11` 已在文档限定范围内实现 Python/Node/Java 显式暂存计划、经验证的本机 HTTPS 路径、
 三个 SDK 的认证本机 HTTP/显式验证 HTTPS 个性化 PageRank、SIGTERM 有序关闭和有界审计分段。
 该版本的[关联 BIND EXISTS/NOT EXISTS](query-language.md#minus-and-assignments)支持组内赋值。
 [后续 SELECT 投影验收](benchmarks/p1-select-exists-qualification.md)新增非分组、非聚合 SELECT 投影支持：
 内存、磁盘读取器各 27 个用例完全符合预期，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。
-[直接 ORDER BY 验证](benchmarks/p1-order-exists-qualification.md)扩展到非分组、非聚合 SELECT 的关联排序表达式：两种原生读取模式均准确匹配 18 个有序结果，Jena 匹配 16 个，另有 2 个命名图活跃子查询 ORDER/LIMIT 差异已记录。[HAVING 验证](benchmarks/p1-having-exists-qualification.md)扩展至分组/聚合 SELECT 的关联 EXISTS/NOT EXISTS 条件。仍不支持分组或聚合投影和排序、聚合参数及 GROUP BY 表达式中的 EXISTS。
-这些是各项源码功能的限定验证，不代表新的合并版本已通过托管 CI 或已发布。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
+[直接 ORDER BY 验证](benchmarks/p1-order-exists-qualification.md)扩展到非分组、非聚合 SELECT 的关联排序表达式：两种原生读取模式均准确匹配 18 个有序结果，Jena 匹配 16 个，另有 2 个命名图活跃子查询 ORDER/LIMIT 差异已记录。[发布后 main HAVING 验证](benchmarks/p1-having-exists-qualification.md)扩展至分组/聚合 SELECT 的关联 EXISTS/NOT EXISTS 条件。仍不支持分组或聚合投影和排序、聚合参数及 GROUP BY 表达式中的 EXISTS。
+这些是各项源码功能的限定验证，不代表完整标准覆盖。Node.js HTTPS 新建图及可选记录写入执行超时也晚于 v0.14.0 标签。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
 [合成混合负载](benchmarks/p3-business-mixed-constant-range.md)读写结果均经精确核对，但未发现可复现的并发提速。
-下一阶段仍须核验准确版本的安装包及有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。
+下一阶段仍须进行目标机器安装验收及有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。
 
 ### 对标缺口与实施顺序
 

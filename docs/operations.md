@@ -4,8 +4,8 @@ The Linux x86-64 release ships a native CLI, a universal Python wheel, a
 source revision and build dependency versions in `manifest.json`. The native
 CLI links the distribution's C++ runtime, OpenSSL libcrypto and PCRE2-8.
 Use a runtime compatible with the Ubuntu 24.04 build or rebuild the same
-revision on the target Linux distribution. Source builds for macOS remain
-covered by CI. The wheel requires Python 3.10 or newer. The Ubuntu-built
+revision on the target Linux distribution. For the separately published v0.14.0 arm64 Mac archive, see the
+[macOS install guide](macos-package.md#install-the-published-v0140-macos-arm64-package). The wheel requires Python 3.10 or newer. The Ubuntu-built
 native candidate has been checked with a C++ runtime providing
 `GLIBCXX_3.4.32`; that symbol is not present in the standard Debian 12
 runtime. On older Linux distributions, use a compatible environment
@@ -25,12 +25,13 @@ The earlier single-node assessment was pinned to
 [`5bce0ed`](https://github.com/oeljeklaus-you/TripleBit/tree/5bce0ed52876e76b49e1fd055b50fdcf6043b7b2).
 The prior checklist incorporated source evidence through
 [`fd1f560`](https://github.com/oeljeklaus-you/TripleBit/tree/fd1f5601a428d6aed5b1f2350ee480b843568136).
-The updates below describe the unpublished v0.14.0 source candidate through
+The historical updates below began with source qualification through
 [`d88db11`](https://github.com/oeljeklaus-you/TripleBit/tree/d88db118b085bfdc11f6aadf1c602a37d1805873).
 Each linked report retains its own tested revision and operating envelope;
 individual feature qualification does not certify a new combined hosted CI.
-Neither the earlier reports nor this source assessment certify an installed
-release or production deployment. See the
+Neither earlier source reports nor the published distribution certify a
+representative production deployment. The [published v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)
+assets are verified; post-release main features require a matching build. See the
 [full capability evidence](capability-evidence.md). Record the exact
 artifact SHA-256, host OS/architecture, CPU/RAM, filesystem, dependency
 versions, service flags, dataset version and application workload for
@@ -39,7 +40,7 @@ first; do not perform fault injection against live data.
 
 | Acceptance area | Supported scope and test evidence | What the pilot must demonstrate |
 | --- | --- | --- |
-| Installation | Compatible Linux x86-64 release; [macOS source/independent candidate](macos-package.md), qualified on the actual native host. Python 3.10+, Java 17+ client; [Node.js 24 source preview](../sdk/javascript/README.md), not an npm release. No Windows support claim. | Verify all artifact hashes, start and reopen the exact installed version outside the source tree; test the language and platform actually deployed. |
+| Installation | Compatible Linux x86-64 release; [published macOS arm64 archive](macos-package.md#install-the-published-v0140-macos-arm64-package), qualified on actual macOS 26.7.3 with linker minimum 26.7, not Developer ID signed or notarized. Python 3.10+, Java 17+ client; [Node.js 24 source preview](../sdk/javascript/README.md), not an npm release. No Windows support claim. | Verify all artifact hashes, start and reopen the exact installed version outside the source tree; test the language and platform actually deployed. |
 | Query and data model | Default/named RDF graphs, supported SPARQL Query/Update, bounded graph exploration and scoped SHACL; consult the [query language](query-language.md) and [conformance inventory](sparql-conformance.md). | Import real workload sizes and formats, including blank nodes and empty named graphs where relevant; verify exact result terms, multiplicity, graph scope and expected errors against an independent reference or expected results. |
 | Local HTTP and writes | Read-only loopback by default; opt-in [local credentials](http.md#local-api-credentials) and [graph export/query/append profiles](http.md#graph-export-only-credentials). Broad roles are database-wide, and scoped profiles do not grant general SPARQL permissions. After the historical assessment, `2e978b7` added [optional authenticated loopback TLS](http.md#optional-tls-for-the-authenticated-local-listener), with Linux [native-backed TLS tests](../tests/http_tls.py); `94d6320` added [qualified SDK HTTPS paths](../tests/sdk_https.py). | Use a dedicated service account and least-privilege credentials; test read, denied write, graph escape, stale version and cancellation where supported using the application's actual SDK. For TLS, verify the numeric loopback IP identity, certificate trust and expiry, key permissions, and that no plaintext fallback occurs. Enable writes only as needed. TLS does not add public binding, remote or multi-tenant authorization, or a production security perimeter. |
 | Atomicity and recovery | Managed WAL, [recorded writes and fences](http.md#optional-recorded-writes-fenced-to-the-original-catalog), exact archive identity and [restore verification](#verify-the-restored-catalog-from-its-receipt). A [prior installed soak](benchmarks/p3-installed-mixed-crash-soak.md) recovered all 240 acknowledged and reconciled 3 unanswered writes across 3 deliberate process kills. Source `905bb4e` added [post-publication fsync failure tests](../tests/post_publish_fsync.py); `5bce0ed` added bounded portable active-WAL backup regression. Source `118aff5` adds [opt-in staged SPARQL Update](http.md#staged-sparql-update-sessions-opt-in-loopback) with bounded volatile fragments and one fenced native recorded commit, covered by [native-backed staged HTTP tests](../tests/staged_transactions_http.py) and [TLS commit/restart replay](../tests/http_tls.py). | Persist exact request ID/body and original pin where supported, rehearse unknown replies and explicit receipt reconciliation without blindly resending non-idempotent writes. For staged writes, verify manifest hash, expiry, owner/token boundaries, restart and exact replay; unsubmitted staging is discardable but attempted native submission is not evidence of rollback. Take verified backups under normal writes, restore independently, verify exact content, receipts and graph roster, then restart. Measure observed data loss relative to selected backup and time to restore service against the application's recovery objectives. |
@@ -62,7 +63,7 @@ Additional current-source qualification and operational gates:
   test exact boolean bags, active graph, BIND update graph fences and unbound
   cases, plus non-grouped, non-aggregate SELECT projections and direct ORDER BY
   expressions, including named-active subqueries and deterministic tie keys.
-  For grouped/aggregate SELECT HAVING EXISTS, test exact group-key correlation,
+  For post-release main grouped/aggregate SELECT HAVING EXISTS, test exact group-key correlation,
   aggregate thresholds, active graph and unbound keys. Grouped/aggregate
   projections and ordering, aggregate arguments and GROUP BY expressions
   with EXISTS remain unsupported.
@@ -80,12 +81,13 @@ Additional current-source qualification and operational gates:
   The adverse first candidate arm had materially higher read/write tails;
   the second pair was mixed. No reproducible concurrent speedup was found.
   Preserve every arm; these results are not production workload or SLA evidence.
-- The public distribution remains v0.13.0 at this assessment. Before a newer
-  distribution can be recommended, qualify exact current-source clean installs
-  and upgrades on supported Linux and native macOS, verify the published
-  artifact checksums and manifest after publication, and independently verify
-  matching SDK behavior. Candidate package verification is not publication.
-  Test on a separate disposable catalog and retain original release/backup.
+- The public v0.14.0 distribution at `4b7f88d` has verified downloads on the
+  [release page](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0).
+  Features added on main after that tag (including the opt-in recorded-write
+  execution deadline and Node.js HTTPS generated graph creation) require a
+  matching source build. Qualify target-host installation and upgrades,
+  verify artifact checksums/manifest and matching SDK behavior. Test on a
+  separate disposable catalog and retain original release/backup.
 
 The mixed-load and query reports above use synthetic fixtures and fixed query
 shapes. The next gate is a sanitized, representative application dataset and
@@ -120,23 +122,23 @@ trusted-local single-node pilot, not production certification.
 
 ## Install and start
 
-Download the archive, wheel and SHA256SUMS from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0). The commands below preserve the verified historical example. For a newer
-[release](https://github.com/oeljeklaus-you/TripleBit/releases/latest), substitute
-its exact version throughout (including the installation directory), and
-validate that release's matching assets against its own SHA256SUMS.
-From their directory run:
+Download the archive, wheel and SHA256SUMS from the published
+[v0.14.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0). This Linux example pins the exact verified
+release assets. For macOS arm64 use the [separate archive/checksum instructions](macos-package.md#install-the-published-v0140-macos-arm64-package).
+From the Linux download directory run this block together; a failed check
+must stop installation:
 
 ```sh
-test -f TripleBit-0.13.0-linux-x86_64.tar.gz
-test -f triplebit_http-0.13.0-py3-none-any.whl
-sha256sum --strict --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.13.0
-tar xzf TripleBit-0.13.0-linux-x86_64.tar.gz -C triplebit-0.13.0
-cd triplebit-0.13.0
-python3 -m venv env
-env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.13.0-py3-none-any.whl
-mkdir -p data
-printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
+test -f TripleBit-0.14.0-linux-x86_64.tar.gz &&
+test -f triplebit_http-0.14.0-py3-none-any.whl &&
+sha256sum --strict --ignore-missing -c SHA256SUMS &&
+mkdir triplebit-0.14.0 &&
+tar xzf TripleBit-0.14.0-linux-x86_64.tar.gz -C triplebit-0.14.0 &&
+cd triplebit-0.14.0 &&
+python3 -m venv env &&
+env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.14.0-py3-none-any.whl &&
+mkdir -p data &&
+printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb &&
 env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
 ```
 
@@ -146,7 +148,7 @@ RDF/XML and JSON-LD Graph Store support, install the same wheel with the
 `rdf` extra into a separate environment or enable it before deployment:
 
 ```sh
-env/bin/python -m pip install './triplebit_http-0.13.0-py3-none-any.whl[rdf]'
+env/bin/python -m pip install './triplebit_http-0.14.0-py3-none-any.whl[rdf]'
 ```
 
 Prefer a local, vetted wheelhouse with `--no-index --find-links PATH`
@@ -198,7 +200,7 @@ fallback; legacy and no-op recovery cleanup also take the conservative
 path. File and directory sync and WAL cleanup retain their original
 ordering.
 
-For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/docs/container.md). It does not change the release archive or host access policies.
+For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.14.0/docs/container.md). It does not change the release archive or host access policies.
 
 ### Verify a Linux candidate before publishing
 
@@ -217,13 +219,13 @@ report is evidence for one build host, not a substitute for cross-platform CI.
 
 ### Install the separate Linux resident preview
 
-Download `TripleBit-0.13.0-linux-x86_64-resident-preview.tar.gz` and
-`SHA256SUMS` from the [same release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
+Download `TripleBit-0.14.0-linux-x86_64-resident-preview.tar.gz` and
+`SHA256SUMS` from the [same release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0).
 The archive contains its matching CLI, Python wheel and private worker.
 In the download directory, verify the archive and unpack it into a fresh prefix:
 
 ```sh
-archive=TripleBit-0.13.0-linux-x86_64-resident-preview.tar.gz
+archive=TripleBit-0.14.0-linux-x86_64-resident-preview.tar.gz
 test -f "$archive"
 grep -F "  $archive" SHA256SUMS | sha256sum --strict -c -
 prefix="$(mktemp -d)"
@@ -261,7 +263,7 @@ To reproduce the Linux archives from one Git revision, build into separate
 fresh directories:
 
 ```sh
-python3 tools/release.py --ref v0.13.0 --output dist/base \
+python3 tools/release.py --ref v0.14.0 --output dist/base \
   --resident-preview-output dist/resident-preview
 (cd dist/resident-preview && sha256sum -c SHA256SUMS)
 ```

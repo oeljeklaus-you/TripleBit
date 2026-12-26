@@ -187,9 +187,11 @@ rules to distinct terminal RDF values within the selected graph.
 tie data and rules to the same committed catalog without opening unrelated
 graph payloads. This does not enable general SHACL or inference.
 
-### Current source progress (unpublished candidate)
+### Published v0.14.0 and current source progress
 
-At source `d88db11`, bounded staged writes with explicit Python/Node/Java
+[v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) is published at `4b7f88d`,
+with verified Linux x86-64 and separate Mac arm64 assets.
+At earlier source `d88db11`, bounded staged writes with explicit Python/Node/Java
 plans, scoped verified loopback HTTPS, local authenticated rank over HTTP
 or verified HTTPS in all three SDKs, graceful SIGTERM stop and bounded
 audit rollover are implemented in documented profiles. Correlated
@@ -200,15 +202,17 @@ in each reader, 26 Jena comparisons exact and one documented trailing-VALUES
 divergence. [Direct ORDER BY qualification](benchmarks/p1-order-exists-qualification.md)
 adds correlated sort expressions in non-grouped, non-aggregate SELECT:
 18 exact ordered native cases, 16 Jena matches and two documented named-active
-subquery ORDER/LIMIT differences. [HAVING qualification](benchmarks/p1-having-exists-qualification.md)
+subquery ORDER/LIMIT differences. [Post-release main HAVING qualification](benchmarks/p1-having-exists-qualification.md)
 adds correlated EXISTS/NOT EXISTS for grouped/aggregate SELECT conditions.
 Grouped/aggregate projections and ordering, aggregate arguments and GROUP BY
 expressions with EXISTS remain unsupported. These are individual
-source qualification results, not a new combined hosted CI or release claim.
+source qualification results, not universal conformance. Node.js HTTPS
+creation and the opt-in recorded-write execution deadline also follow the
+v0.14.0 release tag.
 See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
 The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)
 has exact read/write results but does not establish a reproducible mixed-load
-speedup. The next gate remains exact installed artifacts and a representative
+speedup. The next gate remains target-host installed acceptance and a representative
 sanitized application pilot with agreed resource and recovery targets.
 
 ### Product gaps to deliver in order

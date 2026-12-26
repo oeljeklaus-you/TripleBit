@@ -8,10 +8,9 @@ TripleBit offers an embedded C++20 engine, CLI and optional trusted-loopback
 HTTP service. Managed datasets support named graphs and atomic updates across
 graphs; authoritative storage stays durable even when an eligible workload
 uses memory-resident indexes. Start with the task you want to accomplish.
-The guide's installation and quickstart use the verified historical v0.13.0
-release. For newer releases, substitute the exact version of every asset
-and installation directory, and check the matching release notes.
-Later source-only capabilities and previews are marked in their own guides.
+The guide's installation and quickstart pin the verified public v0.14.0
+release (`4b7f88d`). Use a matching package and checksum; later source-only
+capabilities and previews are marked in their own guides.
 
 ## Documentation map
 
@@ -35,35 +34,37 @@ Choose a deployment path:
 | Environment | Distribution |
 | --- | --- |
 | Linux x86-64 compatible with Ubuntu 24.04 build | Verified native CLI archive; optional independent Python wheel and Java SDK on the release page |
-| macOS / other compatible Linux | Source build with a C++20 compiler and documented dependencies |
+| macOS arm64 | [Published native archive and embedded wheel](macos-package.md#install-the-published-v0140-macos-arm64-package), qualified on macOS 26.7.3 / linker minimum 26.7; not Developer ID signed or notarized |
+| Other environments | Build the exact tagged source with a C++20 compiler and documented dependencies; no wider binary/OS support claim |
 | Linux opt-in memory traversal | Separate matching release preview including resident helper, disabled by default |
 | Container evaluation | Build from source with a persistent volume, no publicly published ports |
 
 Linux requires a compatible C++ runtime, OpenSSL libcrypto and PCRE2-8;
 see [exact runtime details](operations.md#linux-release-operations).
 Download these three files from
-[v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0):
-`TripleBit-0.13.0-linux-x86_64.tar.gz`,
-`triplebit_http-0.13.0-py3-none-any.whl`, and `SHA256SUMS`.
+[v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0):
+`TripleBit-0.14.0-linux-x86_64.tar.gz`,
+`triplebit_http-0.14.0-py3-none-any.whl`, and `SHA256SUMS`.
 From the download directory, run this block together; failed validation
 stops extraction and installation.
 
 ```sh
-test -f TripleBit-0.13.0-linux-x86_64.tar.gz &&
-test -f triplebit_http-0.13.0-py3-none-any.whl &&
+test -f TripleBit-0.14.0-linux-x86_64.tar.gz &&
+test -f triplebit_http-0.14.0-py3-none-any.whl &&
 sha256sum --strict --ignore-missing -c SHA256SUMS &&
-mkdir triplebit-0.13.0 &&
-tar -xzf TripleBit-0.13.0-linux-x86_64.tar.gz -C triplebit-0.13.0 &&
-python3 -m venv triplebit-0.13.0/.venv &&
-triplebit-0.13.0/.venv/bin/python -m pip install --no-index --no-deps \
-  ./triplebit_http-0.13.0-py3-none-any.whl &&
-cd triplebit-0.13.0
+mkdir triplebit-0.14.0 &&
+tar -xzf TripleBit-0.14.0-linux-x86_64.tar.gz -C triplebit-0.14.0 &&
+python3 -m venv triplebit-0.14.0/.venv &&
+triplebit-0.14.0/.venv/bin/python -m pip install --no-index --no-deps \
+  ./triplebit_http-0.14.0-py3-none-any.whl &&
+cd triplebit-0.14.0
 ```
 
 Python 3.10+ is needed only for the Python client/service. The CLI alone
-does not need Python. For macOS, build the same tagged source with
-`make -j4 all test` and substitute `build/triplebit` for `bin/triplebit`
-below. [Build and test dependencies](../CONTRIBUTING.md#build-and-test).
+does not need Python. For Mac use the separately published
+archive and its own checksum as documented above. If building the same tagged
+source, use `make -j4 all test` and substitute `build/triplebit` for
+`bin/triplebit` below. [Build and test dependencies](../CONTRIBUTING.md#build-and-test).
 
 The separate [resident preview](operations.md#install-the-separate-linux-resident-preview)
 accelerates eligible traversal workloads and falls back to ordinary storage.
@@ -91,6 +92,8 @@ snapshot; use a managed dataset for named graphs and cross-graph transactions.
 ### 3. Connect an application
 
 Start the local service in the same shell after creating the dataset.
+The Linux example uses `.venv`; the Mac install guide uses `env`, so
+substitute `env/bin/triplebit-serve` if following that guide.
 The default endpoint listens on `127.0.0.1:7878` and is read-only.
 
 ```sh
@@ -112,7 +115,7 @@ print(result.rows)
 ```
 
 Java 17+ applications can download and verify the release JAR and POM and
-install `org.triplebit:triplebit-client:0.13.0` into their Maven repository.
+install `org.triplebit:triplebit-client:0.14.0` into their Maven repository.
 
 ```java
 import java.net.URI;
@@ -179,7 +182,9 @@ shape does not establish universal performance rankings.
 ## Deployment and support boundaries
 
 - Supported capabilities are explicitly scoped in the [evidence matrix](capability-evidence.md).
-- v0.13.0 is a pinned distribution; later source features need a matching build.
+- v0.14.0 is the pinned distribution. Post-release Node.js HTTPS graph
+  creation, grouped HAVING EXISTS and recorded-write execution timeout
+  require a matching later source build.
 - The HTTP service targets trusted-loopback use. Production multi-user
   shared authorization, external federation, cluster failover, and full
   SHACL/RDFS/OWL reasoning are not claimed.
@@ -204,8 +209,10 @@ TripleBit 是一个采用 C++20 的单机 RDF 图数据库，面向本机持久�
 | 性能与架构 | [可复现实验](benchmarks.md) · [架构](architecture.md) · [能力验收](capability-evidence.md) |
 | 项目发展 | [中文路线图](roadmap.zh-CN.md) · [版本日志](../CHANGELOG.md) |
 
-上方示例固定使用正式发行的 v0.13.0。Linux x86-64 用户需核对
-Ubuntu 24.04 构建版运行条件并校验下载制品；macOS 用户从同一标签源码构建。
+上方示例固定使用正式发行的 v0.14.0。Linux x86-64 用户需核对
+Ubuntu 24.04 构建版运行条件并校验下载制品；macOS arm64 可用
+[独立公开归档及校验文件](macos-package.md#install-the-published-v0140-macos-arm64-package)
+（实测 26.7.3，链接最低 26.7），不宣称 Intel、旧版 macOS 支持，未经 Developer ID 签名或公证。
 `dataset-create` 建库，`dataset-update` 写入命名图，`dataset-query` 查询，
 `dataset-verify` 做完整性校验。通过 Python/Java SDK 接入时启动本机
 `triplebit-serve --dataset`，默认只读且监听 127.0.0.1:7878。

@@ -35,10 +35,15 @@
 
 ### 安装
 
-符合 Ubuntu 24.04 x86-64 构建版运行条件的系统，可使用
-[最新预编译 Linux CLI](https://github.com/oeljeklaus-you/TripleBit/releases/latest)。
-下载校验和依赖详见[安装指南](docs/operations.md#install-and-start)。
-macOS 或其他 Linux 环境可使用 C++20 编译器、GNU Make 和文档指定依赖编译。
+下载[正式发行 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)：
+
+| 平台 | 安装方式 |
+| --- | --- |
+| 与 Ubuntu 24.04 构建版兼容的 Linux x86-64 | [原生 CLI 与 Python wheel](docs/operations.md#install-and-start)，独立可选驻留内存预览、Java JAR/POM |
+| macOS arm64 | [原生 CLI 与内嵌 wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package)，实际验收 macOS 26.7.3，链接最低 26.7，未经 Developer ID 签名或公证 |
+| 其他环境 | 从同一标签源码构建，使用 C++20 编译器、GNU Make 和文档依赖；不宣称 Intel Mac、旧版 macOS 或 Windows 二进制支持 |
+
+安装前核对配套校验文件和清单。源码构建：
 
 ```sh
 make -j4 all test
@@ -78,14 +83,17 @@ printf '%s\n' 'SELECT ?person WHERE {
 | 知识质量与检索 | 限定范围的 SHACL 校验与守护回滚；持久化文本/向量/混合检索及来源和版本证据 |
 | 集成接口 | C++20 库、CLI、可信本机 SPARQL HTTP 工作台、Python/Java SDK；Node.js/TypeScript 源码 SDK 预览 |
 
-当前源码候选版（尚不属于已发布的 v0.13.0 安装包）：[显式暂存写入](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
+正式发行 v0.14.0 的部分功能（限文档所述范围）：[显式暂存写入](docs/http.md#staged-sparql-update-sessions-opt-in-loopback)
 不支持读取暂存数据；[有界个性化 PageRank](docs/http.md#optional-authenticated-personalized-rank)
 经认证的数字回环 HTTP 或显式验证的 HTTPS 提供 Python、Node.js、Java 接入；
 [日期时间 SHACL 约束](docs/shacl.md#numeric-and-calendar-ranges)，以及
-[关联 EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)支持 BIND 组内赋值、非分组非聚合 SELECT 投影和直接 ORDER BY 表达式，以及分组/聚合 SELECT 的 HAVING（不支持分组或聚合投影及排序、聚合参数和 GROUP BY 表达式中的 EXISTS）。
+[关联 EXISTS/NOT EXISTS](docs/query-language.md#minus-and-assignments)支持 BIND 组内赋值、非分组非聚合 SELECT 投影和直接 ORDER BY 表达式（不支持分组或聚合投影及排序、聚合参数和 GROUP BY 表达式中的 EXISTS）。
 经验证的本机 TLS 路径、有序关闭和有界审计分段仍属限定运维能力，不扩展至远程租户。
 
-[能力验收及边界](docs/capability-evidence.md) · [单机候选版验收清单](docs/single-node-readiness.md) · [版本变更日志](CHANGELOG.md)。
+**main 未发布功能示例：** 分组/聚合 SELECT 的 [HAVING EXISTS](docs/query-language.md#minus-and-assignments)、
+Node.js 经验证的 HTTPS 新建图、可选记录写入执行超时，以及[限定磁盘游标优化](docs/benchmarks/p3-checked-cursor-interior.md)。这些功能晚于 v0.14.0 发布标签，不包含在该下载包中。
+
+[能力验收及边界](docs/capability-evidence.md) · [单机验收清单](docs/single-node-readiness.md) · [版本变更日志](CHANGELOG.md)。
 
 **部署范围：** 当前面向单机、可信本机应用。Linux 驻留内存助手是独立的可选预览，
 不是通用全内存 SPARQL 引擎。不宣称已实现生产共享权限、分布式查询、自动故障切换或
@@ -119,9 +127,9 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 
 ## 项目状态
 
-[发布页](https://github.com/oeljeklaus-you/TripleBit/releases/latest)展示最新正式发布版（本次核验为 v0.13.0）。
-v0.14.0 仍是尚未发布的源码候选版，不是经核验可下载的发布包。
-固定 v0.13.0 的快速入门仍是经过核验的历史示例。可复现部署应固定发布标签并校验
+[v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) 已正式发布，源码标签为 `4b7f88d`。
+八个发布资产（含独立附加的两个 macOS arm64 文件）均已实际下载并核验校验值。
+固定 v0.13.0 的演示仍是经过核验的历史示例；各平台验收边界详见[单机验收报告](docs/single-node-readiness.md)。可复现部署应固定发布标签并校验
 实际制品，不只看 wheel 的文件名。源码独有或实验能力均在对应文档中标明。
 
 代码仓库公开可见，但尚未发布项目根目录 LICENSE。在依据代码复用或再分发前，

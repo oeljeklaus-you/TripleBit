@@ -2,16 +2,27 @@
 
 ## Unreleased
 
+- Verified numeric-loopback HTTPS for Node.js generated graph creation; no
+  automatic retry or idempotency key for that operation.
+- Correlated EXISTS/NOT EXISTS group conditions in grouped/aggregate SELECT
+  HAVING; other grouped expressions retain their documented limits.
+- Opt-in recorded-write execution deadline for direct/fenced/staged SPARQL
+  writes, with dedicated child cleanup and unknown-outcome reconciliation.
+- [Checked immutable disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md) reduce repeated descriptor searches in a bounded path; measured hot-query gains, mixed HTTP tails and cold-range regressions are retained.
+
+中文：以上为正式 v0.14.0 标签之后的源码功能：Node.js 本机 HTTPS 新建图、
+分组 HAVING EXISTS、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
+
 ## 0.14.0
 
-**Unpublished source candidate.** The latest published distribution at this
-assessment is [v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
-The entries below summarize selected source capabilities through `5a093f1`.
+**Published.** [v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) is pinned to
+source `4b7f88d`. The selected product capabilities below were summarized
+at `5a093f1`; the public tag includes subsequent packaging/documentation
+changes. The eight assets were independently downloaded and verified,
+including the separately attached macOS arm64 archive and checksum.
 See the [dated single-node readiness checklist](docs/single-node-readiness.md)
-for exact-revision hosted CI and candidate artifact evidence. This source
-summary is not a published v0.14.0 distribution or production acceptance.
-Publication remains a separate gate after exact-revision installation,
-upgrade and artifact verification.
+for exact revisions, prior candidate evidence and platform boundaries.
+Distribution is not production acceptance.
 
 ### Storage, integrity and recovery
 
@@ -110,12 +121,13 @@ upgrade and artifact verification.
   stop deadline or rollback of an unacknowledged write. Opt-in
   [bounded audit rollover](docs/http.md#optional-bounded-rollover) preserves
   closed owner-only segments and fails closed at capacity or I/O errors.
-- Planned distribution: the native **Linux x86-64** CLI archive, optional separate
+- Published distribution: the native **Linux x86-64** CLI archive, optional separate
   Linux resident-preview archive (off by default), Python wheel, Java
   JAR/POM and `SHA256SUMS`. The native build targets an Ubuntu 24.04-compatible
-  runtime. Separate macOS arm64 package qualification is now available through
-  the documented opt-in tool and workflow; it is not automatically published
-  by the Linux publisher. No Windows binary package is provided.
+  runtime. A separately qualified **macOS arm64** archive and matching
+  checksum were attached to the existing release (actual macOS 26.7.3,
+  linker minimum 26.7, not Developer ID signed or notarized). No Intel Mac, older macOS
+  or Windows binary package support is claimed.
 - Keep a verified pre-upgrade backup, the original release and a tested
   restore path before cutover. v0.13.0 does not understand all newly
   supported receipt-bearing archives and expanded receipt configurations.
@@ -123,7 +135,7 @@ upgrade and artifact verification.
   are not a general post-cutover downgrade guarantee. HTTP API major v1
   and single-node, trusted-loopback deployment boundaries remain.
 
-中文：**v0.14.0 尚未发布，以下为截至 `5a093f1` 的主要源码候选内容；已发布版仍为 v0.13.0。** 新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
+中文：**v0.14.0 已发布（标签 `4b7f88d`），以下保留截至 `5a093f1` 的主要功能概述。** 新增托管库、WAL、备份与清理前的有界精确校验，可通过 HTTP 和 SDK 获取固定版本的
 图三元组数；拒绝损坏的目录标识并修复内存预算错误分类；Python、Node.js 与 Java
 均支持可靠绑定图追加，Node.js 新增固定凭证图导出和 CONSTRUCT/DESCRIBE 图查询，
 Python 与 Node.js 新增 EXPLAIN 估算计划。优化部分磁盘及驻留内存查询，扩展
@@ -140,11 +152,11 @@ Jena 5.4.0 有 26 个一致，另 1 个尾部 VALUES 差异单独记录。[排�
 POSIX SIGTERM 有序
 关闭及可选有界审计分段。4,800 次合成混合读取和 480 笔固定版本事务全部通过精确校验，
 但未发现可复现的混合负载提速，保留不利实验结果。实测增益仅适用于指定工作负载。
-计划提供 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
-Python wheel、Java JAR/POM 以及 SHA256 校验文件；另提供可选 macOS arm64 独立打包
-验证工具（不由 Linux 工作流自动发布），不提供 Windows 二进制。
+正式发行包含 Linux x86-64 预编译 CLI、独立可选驻留内存预览、
+Python wheel、Java JAR/POM 及 SHA256 校验文件；另经独立验收附加 macOS arm64 归档及校验文件
+（实测 26.7.3，链接最低 26.7，未经 Developer ID 签名或公证）。不宣称 Intel、旧版 macOS 或 Windows 二进制支持。
 升级前保留经核验的原始备份，不保证新版本写入后的就地降级；仍面向单机可信本机部署。
-[单机验收清单](docs/single-node-readiness.md)记录分日期的精确源码 CI 及候选资产证据，不代表 v0.14.0 已正式发布或生产验收通过。
+[单机验收清单](docs/single-node-readiness.md)记录分日期的精确源码 CI、候选及正式资产验收证据；正式发行不等于生产验收。
 
 ## 0.13.0
 

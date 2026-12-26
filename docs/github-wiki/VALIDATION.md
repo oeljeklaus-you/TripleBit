@@ -24,3 +24,14 @@ The Wiki templates have not yet been published or rendered on GitHub.
 
 No engine implementation, data, license, distribution or release status
 was changed by the documentation reorganization.
+
+## December 26, 2026 — v0.14.0 publication update (source templates)
+
+The published release at `4b7f88d` has eight independently verified assets;
+the [single-node readiness report](../single-node-readiness.md) records
+the exact release and Mac attachment evidence. The installation, operations,
+integration, Home and Chinese Guide templates now pin v0.14.0 and distinguish
+unreleased main-only features. The updated relative links, immutable tagged
+paths/anchors and shell snippet syntax were checked locally; the older
+v0.13.0 installation exercise above remains historical evidence. The
+separate live Wiki has not been changed or rendered by this source update.

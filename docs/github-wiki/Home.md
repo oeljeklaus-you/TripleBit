@@ -33,9 +33,11 @@ example adds guarded changes and recovery.
 
 ## Release and scope
 
-The installation pages preserve a verified v0.13.0 example. For a newer
-release, choose the matching package versions and checksum list. Features described as
-source-only or preview require a matching source/release build.
+The installation pages pin [v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)
+(`4b7f88d`), with eight independently verified assets including separate
+macOS arm64 files. Match package versions and checksums. Later main-only
+features (Node.js HTTPS graph creation, grouped HAVING EXISTS and recorded
+write execution timeout) require a matching source build.
 TripleBit currently targets single-node and trusted-local workloads;
 general remote production access, distribution/automatic failover and
 full standards coverage are not claimed.
