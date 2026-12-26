@@ -324,12 +324,13 @@ demo is a release requirement.
 English is the default contributor and user entry point, with a maintained
 Chinese README and roadmap. Keep build instructions reproducible, release
 notes tied to tested behavior and [security reports private](../SECURITY.md).
-Plan a community core with RDF storage/transactions, SPARQL, CLI, basic SDKs
-and metrics. A public repository is not by itself an explicit source-code
-license: the audited main tree has no root project LICENSE file.
-Review original implementation provenance, third-party terms and licensing
-choices before commercial distribution or asserting reuse rights. This edit
-does not change any licensing terms.
+The community core includes RDF storage/transactions, SPARQL, CLI, basic SDKs
+and metrics. The project owner selected [Apache License 2.0](../LICENSE) for
+the project’s own materials in this source revision; [NOTICE](../NOTICE)
+identifies separate third-party terms and research attribution. Previously
+published release tags and artifacts are unchanged. Continue maintaining
+provenance, dependency and distribution inventories; this is not a
+third-party clearance or legal compliance certification.
 
 ## Verified scope and future engineering
 

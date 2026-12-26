@@ -189,8 +189,9 @@ shape does not establish universal performance rankings.
 - The HTTP service targets trusted-loopback use. Production multi-user
   shared authorization, external federation, cluster failover, and full
   SHACL/RDFS/OWL reasoning are not claimed.
-- The repository has no published root project license. See
-  [license and provenance status](roadmap.md#community-and-license).
+- This source revision adopts [Apache License 2.0](../LICENSE) for the
+  project’s own materials, with separate third-party terms in [NOTICE](../NOTICE).
+  Previously published v0.14.0 tags and artifacts are unchanged.
 - For a bug, provide a minimal RDF/query reproducer and the exact build
   revision in accordance with the [contribution guide](../CONTRIBUTING.md).
   For sensitive vulnerability reports, follow the [security policy](../SECURITY.md).

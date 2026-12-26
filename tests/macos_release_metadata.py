@@ -33,9 +33,9 @@ PACKAGER = {"packager_source": "b" * 40, "packager_files_sha256": {name: "c" * 6
 NAME, SUMS, WHEEL = artifact_names(VERSION, ARCH)
 
 
-def check(bundle, sums, source, version, arch, out, *, tree=TREE, packager=PACKAGER):
+def check(bundle, sums, source, version, arch, out, *, tree=TREE, packager=PACKAGER, project_notices=None):
     return check_archive(bundle, sums, source, version, arch, out,
-                         source_tree=tree, packager=packager)
+                         source_tree=tree, packager=packager, project_notices=project_notices)
 
 
 def archive_case(root):
@@ -64,6 +64,23 @@ def archive_case(root):
     assert (out / "bin/triplebit").read_bytes() == bin_bytes
     assert (out / WHEEL).read_bytes() == whl_bytes
     assert {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()} == set(files)
+    project = {"LICENSE": b"synthetic project license", "NOTICE": b"synthetic project notice"}
+    expected = {name: digest(data) for name, data in project.items()}
+    licensed_meta = {**meta, "project_notices_sha256": expected}
+    licensed = {**files, **{name: (data, 0o644) for name, data in project.items()},
+                "manifest.json": (json.dumps(licensed_meta).encode(), 0o644)}
+    rebuild(licensed)
+    assert check(bundle, sums, SOURCE, VERSION, ARCH, root / "licensed",
+                 project_notices=expected) == licensed_meta
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "unexpected-licensed"),
+           "archive asset")
+    rebuild({**licensed, "NOTICE": (b"tampered notice", 0o644)})
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "changed-notice",
+                         project_notices=expected), "differs from exact source")
+    rebuild(files)
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "missing-project",
+                         project_notices=expected), "archive asset")
+    rebuild(files)
     sums.write_text("0" * 64 + "  " + NAME + "\n")
     refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-sha"), "checksum mismatch")
     missing = dict(files)

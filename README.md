@@ -168,9 +168,10 @@ For a stable, reproducible deployment, pin the release tag and
 validate its artifacts, not just the wheel filename. Current experimental
 or source-only features are explicitly marked in the linked guides.
 
-The repository is publicly visible; the project has not yet published a
-root license. See the [license and provenance status](docs/roadmap.md#community-and-license)
-before relying on reuse or redistribution rights. Please use the
+This source revision is licensed under [Apache License 2.0](LICENSE) for
+the project’s own materials; see [NOTICE](NOTICE) and the separate third-party
+terms. This change does not alter previously published v0.14.0 assets or tag.
+Please use the
 [contribution guide](CONTRIBUTING.md) for reproducible reports and
 [security policy](SECURITY.md) for private vulnerability reports.
 

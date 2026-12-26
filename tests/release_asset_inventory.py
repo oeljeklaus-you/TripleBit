@@ -6,6 +6,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import zipfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -28,6 +29,7 @@ def require_error(action, clue):
 
 def check(standard_base, preview, version, temp):
     standard, resident = names_for(version)
+    root = Path(__file__).resolve().parents[1]
     license_name = "licenses/UNICODE-LICENSE.txt"
     license_bytes = (
         Path(__file__).resolve().parents[1] / "src/rdf/UNICODE-LICENSE.txt"
@@ -38,7 +40,18 @@ def check(standard_base, preview, version, temp):
             assert notice.isfile() and notice.mode == 0o644, bundle
             with tar.extractfile(notice) as contents:
                 assert contents.read() == license_bytes, bundle
-    print("Standard and resident native packages carry the exact Unicode data notice")
+            for name in ("LICENSE", "NOTICE"):
+                member = tar.getmember(name)
+                assert member.isfile() and member.mode == 0o644, bundle
+                with tar.extractfile(member) as contents:
+                    assert contents.read() == (root / name).read_bytes(), bundle
+    with zipfile.ZipFile(standard_base / standard[1]) as wheel:
+        for name in ("LICENSE", "NOTICE"):
+            paths = [path for path in wheel.namelist()
+                     if ".dist-info/" in path and path.rsplit("/", 1)[-1] == name]
+            assert len(paths) == 1 and wheel.read(paths[0]) == (root / name).read_bytes()
+            assert (root / "python" / name).read_bytes() == (root / name).read_bytes()
+    print("Standard/resident packages and wheel carry exact applicable project and Unicode notices")
     inputs = read(standard_base), read(preview)
     ordinary = temp / "standard and Java fixtures"
     shutil.copytree(standard_base, ordinary)

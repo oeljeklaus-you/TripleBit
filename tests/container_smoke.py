@@ -134,6 +134,13 @@ def smoke(image):
             "print(hashlib.sha256(notice.read_bytes()).hexdigest())")
         assert image_digest.strip() == hashlib.sha256(source_notice.read_bytes()).hexdigest()
         print("Container non-root user read the exact Unicode data notice")
+        for name in ("LICENSE", "NOTICE"):
+            got = run("python", "-I", "-c",
+                "import hashlib,sys; from pathlib import Path; "
+                "print(hashlib.sha256((Path('/usr/local/share/triplebit')/sys.argv[1]).read_bytes()).hexdigest())",
+                name)
+            assert got.strip() == hashlib.sha256((source_notice.parents[2] / name).read_bytes()).hexdigest()
+        print("Container non-root user read exact project LICENSE and NOTICE")
         # Populate the volumes with the image's non-root user; never chmod host paths.
         run("triplebit", "dataset-create", "live")
         run("triplebit", "dataset-update", "live", "-",

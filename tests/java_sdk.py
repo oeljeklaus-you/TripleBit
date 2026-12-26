@@ -13,6 +13,7 @@ import sys
 import tempfile
 from threading import Event, Thread
 from urllib.parse import urlsplit
+import zipfile
 
 from http_service import serving
 
@@ -945,6 +946,12 @@ def run(binary):
         jars = list((sdk / "target").glob("triplebit-client-*.jar"))
         if len(jars) != 1:
             raise RuntimeError("expected exactly one freshly packaged SDK JAR")
+        with zipfile.ZipFile(jars[0]) as jar:
+            for name in ("LICENSE", "NOTICE"):
+                path = "META-INF/" + name
+                assert jar.namelist().count(path) == 1
+                assert jar.read(path) == (ROOT / name).read_bytes()
+        print("Java SDK JAR carries exact project LICENSE and NOTICE")
         package_classpath = os.pathsep.join((str(jars[0]), classpath.read_text(encoding="utf-8").strip()))
         with (serving(binary, dataset, True, dataset=True, auth_policy=policy) as writable,
               serving(binary, dataset, False, dataset=True, auth_policy=policy) as readonly):

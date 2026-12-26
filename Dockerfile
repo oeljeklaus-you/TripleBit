@@ -6,7 +6,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
 COPY packaging/container/build-tools.txt /tmp/build-tools.txt
 RUN python -m pip install --no-cache-dir --only-binary=:all: --no-deps --require-hashes -r /tmp/build-tools.txt
-COPY Makefile VERSION ./
+COPY Makefile VERSION LICENSE NOTICE ./
 COPY include ./include
 COPY src ./src
 COPY python ./python
@@ -19,6 +19,7 @@ FROM docker.io/library/python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b684
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/var/lib/triplebit TMPDIR=/tmp
 COPY --from=build /out/bin/triplebit /usr/local/bin/triplebit
+COPY --chmod=0644 --from=build /src/LICENSE /src/NOTICE /usr/local/share/triplebit/
 COPY --chmod=0644 --from=build /src/src/rdf/UNICODE-LICENSE.txt /usr/local/share/triplebit/licenses/UNICODE-LICENSE.txt
 RUN --network=none --mount=type=bind,from=build,source=/out/wheels,target=/wheelhouse \
     python -m pip install --no-cache-dir --no-compile --no-index --no-deps /wheelhouse/*.whl \

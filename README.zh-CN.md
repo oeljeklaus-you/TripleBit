@@ -132,8 +132,8 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 固定 v0.13.0 的演示仍是经过核验的历史示例；各平台验收边界详见[单机验收报告](docs/single-node-readiness.md)。可复现部署应固定发布标签并校验
 实际制品，不只看 wheel 的文件名。源码独有或实验能力均在对应文档中标明。
 
-代码仓库公开可见，但尚未发布项目根目录 LICENSE。在依据代码复用或再分发前，
-请查看[许可与来源状态](docs/roadmap.md#community-and-license)。欢迎参考
+当前源码版本的项目自有材料采用 [Apache License 2.0](LICENSE)，
+第三方材料仍按各自许可，详见 [NOTICE](NOTICE)。本次变更不修改已发布的 v0.14.0 标签或制品。欢迎参考
 [贡献指南](CONTRIBUTING.md)提交可复现问题，安全漏洞请按[安全说明](SECURITY.md)私下报告。
 
 实现参考 Yuan 等人的论文

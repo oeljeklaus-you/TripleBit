@@ -21,5 +21,4 @@ Linux x86-64 需核对 Ubuntu 24.04 构建版的运行依赖及制品校验；
 macOS arm64 使用独立公开归档和校验文件（实测 26.7.3，链接最低 26.7，未经 Developer ID 签名或公证），不宣称 Intel 或旧版 macOS 支持。HTTP 默认本机只读，驻留内存探索是独立可选预览。
 
 TripleBit 当前不宣称生产多用户共享权限、分布式高可用或完整推理标准支持。
-代码公开可见，但尚无项目根目录发布的 LICENSE，参考
-[许可与来源说明](https://github.com/oeljeklaus-you/TripleBit/blob/main/docs/roadmap.md#community-and-license)。
+当前开发源码的项目自有材料采用 [Apache License 2.0](https://github.com/oeljeklaus-you/TripleBit/blob/main/LICENSE)，第三方条款参见 [NOTICE](https://github.com/oeljeklaus-you/TripleBit/blob/main/NOTICE)。此前 v0.14.0 标签和制品不变。

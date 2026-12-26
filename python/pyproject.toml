@@ -7,6 +7,7 @@ name = "triplebit-http"
 dynamic = ["version"]
 description = "TripleBit v1 HTTP client and optional loopback SPARQL service"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
 
 [project.optional-dependencies]
 rdf = ["rdflib==7.1.4"]
@@ -19,6 +20,7 @@ triplebit-audit-verify = "triplebit_http.audit_verify:main"
 
 [tool.setuptools]
 packages = ["triplebit_http"]
+license-files = ["LICENSE", "NOTICE"]
 
 [tool.setuptools.dynamic]
 version = {attr = "triplebit_http.__version__"}

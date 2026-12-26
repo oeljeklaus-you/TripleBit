@@ -126,13 +126,28 @@ def artifact_names(version, arch):
             f"triplebit_http-{version}-py3-none-any.whl")
 
 
-def check_archive(bundle, sums, revision, version, arch, output, *, source_tree, packager):
+def source_notice_digests(repo, revision):
+    # Determine expected notices from the exact product source, not the current
+    # packager, so pre-license tags retain their original archive inventory.
+    names = ("LICENSE", "NOTICE")
+    paths = capture("git", "ls-tree", "--name-only", revision, "--", *names, cwd=repo).splitlines()
+    if not paths:
+        return {}
+    if set(paths) != set(names):
+        raise ValueError("product source must contain both LICENSE and NOTICE")
+    return {name: hashlib.sha256(subprocess.check_output(
+        ["git", "show", f"{revision}:{name}"], cwd=repo)).hexdigest() for name in names}
+
+
+def check_archive(bundle, sums, revision, version, arch, output, *, source_tree, packager,
+                  project_notices=None):
     name, checks, wheel = artifact_names(version, arch)
     if bundle.name != name or sums.name != checks:
         raise ValueError("unexpected macOS artifact filename")
     if sums.read_text(encoding="ascii") != f"{sha256(bundle)}  {name}\n":
         raise ValueError("macOS archive checksum mismatch")
-    expected = {"bin/triplebit", "manifest.json", wheel, *NOTICES, *DOCS}
+    project_notices = project_notices or {}
+    expected = {"bin/triplebit", "manifest.json", wheel, *NOTICES, *DOCS, *project_notices}
     with tarfile.open(bundle, "r:gz") as tar:
         members = tar.getmembers()
         if len(members) != len(expected) or {entry.name for entry in members} != expected:
@@ -155,6 +170,12 @@ def check_archive(bundle, sums, revision, version, arch, output, *, source_tree,
                      "binary_sha256": sha256(binary), "wheel_sha256": sha256(output / wheel),
                      "pcre2_license_sha256": sha256(output / NOTICES[1]),
                      "unicode_license_sha256": sha256(output / NOTICES[0])}
+    if project_notices:
+        if any(sha256(output / name) != digest for name, digest in project_notices.items()):
+            raise ValueError("project notice differs from exact source")
+        expected_meta["project_notices_sha256"] = project_notices
+    elif "project_notices_sha256" in manifest:
+        raise ValueError("unexpected project notice metadata for historical source")
     if any(manifest.get(key) != val for key, val in expected_meta.items()):
         raise ValueError("macOS package provenance or content mismatch")
     return manifest
@@ -299,8 +320,12 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
             "binary_sha256": sha256(binary), "wheel_sha256": sha256(wheel),
             "distribution": "macOS qualification candidate; not Developer ID signed or notarized",
         }
+        project_notices = source_notice_digests(repo, revision)
+        if project_notices:
+            manifest["project_notices_sha256"] = project_notices
         files = {
             "bin/triplebit": (binary.read_bytes(), 0o755),
+            **{name: ((tree / name).read_bytes(), 0o644) for name in project_notices},
             wheel_name: (wheel.read_bytes(), 0o644),
             NOTICES[0]: (unicode_file.read_bytes(), 0o644),
             NOTICES[1]: (license_file.read_bytes(), 0o644),
@@ -313,7 +338,8 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
         sums.write_text(f"{sha256(bundle)}  {name}\n", encoding="ascii")
         package = base / "extracted"
         checked = check_archive(bundle, sums, revision, version, arch, package,
-                                source_tree=source_tree, packager=packager)
+                                source_tree=source_tree, packager=packager,
+                                project_notices=project_notices)
         if checked != manifest:
             raise ValueError("manifest changed during packaging")
         qualify(tree, package, arch, target, env, revision)

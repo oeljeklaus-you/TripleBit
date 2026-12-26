@@ -27,6 +27,21 @@ def archive(path, files, epoch):
                 tar.addfile(member, io.BytesIO(contents))
 
 
+def project_notice_files(tree):
+    names = ("LICENSE", "NOTICE")
+    present = [name for name in names if (tree / name).is_file()]
+    if not present:
+        # Historical source tags retain their original package contents.
+        return {}
+    if set(present) != set(names):
+        raise ValueError("product source must contain both LICENSE and NOTICE")
+    files = {name: ((tree / name).read_bytes(), 0o644) for name in names}
+    for name in names:
+        if (tree / "python" / name).read_bytes() != files[name][0]:
+            raise ValueError("Python project notice differs from root")
+    return files
+
+
 def build(repo, ref, dest, jobs, *, resident_preview=None):
     if platform.system() != "Linux":
         raise SystemExit("the binary release target is Linux")
@@ -76,6 +91,7 @@ def build(repo, ref, dest, jobs, *, resident_preview=None):
         name = f"TripleBit-{version}-{target}.tar.gz"
         files = {
             "bin/triplebit": ((tree / "build/triplebit").read_bytes(), 0o755),
+            **project_notice_files(tree),
             "licenses/UNICODE-LICENSE.txt": ((tree / "src/rdf/UNICODE-LICENSE.txt").read_bytes(), 0o644),
             "manifest.json": ((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644),
             wheel.name: (wheel.read_bytes(), 0o644),
