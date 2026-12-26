@@ -6,7 +6,7 @@
 namespace triplebit::detail {
 
 // A narrow first pre-group witness profile. Keep qualifying aggregate
-// arguments non-DISTINCT COUNT/SUM with IF(EXISTS/NOT EXISTS, term, term).
+// arguments COUNT/SUM (optionally DISTINCT) with IF(EXISTS/NOT EXISTS, term, term).
 // Local witness variables are permitted here: unlike a post-group SELECT
 // expression, this condition sees the complete original solution row.
 inline bool aggregate_expression_has_pattern(const Query::Expression& expr) {
@@ -28,7 +28,7 @@ inline bool conditional_exists_aggregate(const Query::Aggregate& spec) {
     using Kind = Query::Aggregate::Kind;
     using Op = Query::Expression::Op;
     const auto& expr = spec.expression;
-    if (spec.star || spec.distinct || (spec.kind != Kind::Count && spec.kind != Kind::Sum) ||
+    if (spec.star || (spec.kind != Kind::Count && spec.kind != Kind::Sum) ||
         expr.pattern || expr.op != Op::If || expr.args.size() != 3) return false;
     const auto& condition = expr.args[0];
     if ((condition.op != Op::Exists && condition.op != Op::NotExists) ||

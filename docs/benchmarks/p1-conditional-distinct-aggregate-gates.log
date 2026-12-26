@@ -1,0 +1,83 @@
+# native, excerpt from raw SHA256 abe77adae36fd8469fe98e7f60832444c0b2d5791b321bd51cd6171fa78418d0
+Conditional DISTINCT COUNT/SUM exact RDF term keys, witness prefix, group/distinct/replay spill, scope, cancel and CRC
+all nine exact native gates exit0
+exit=0
+
+# baseline-negative, excerpt from raw SHA256 6113d80575db44c1a11afd9c2445a0b1a5d8cf39b7b8e168deda842cc0736593
+stock exit 1 stdout '' stderr 'triplebit: line 1: EXISTS is currently supported in FILTER, BIND and documented SELECT projection, GROUP BY, HAVING, ordering and conditional aggregate profiles\n'
+candidate exit 0 stdout '"1"^^<http://www.w3.org/2001/XMLSchema#integer>\t"1"^^<http://www.w3.org/2001/XMLSchema#integer>\n' stderr ''
+exit=0
+
+# jena, excerpt from raw SHA256 fe9aa3d7cb58fe70a9fdb32a080f5b92e96b89ef875e5a17875b249a951440aa
+global-three-hop: exact
+grouped-three-hop: exact
+explicit-bind-control: exact
+original-distinct-star-domain: exact
+anti: exact
+having: exact
+order-hidden: exact
+lexical-rdf-distinct: exact
+unbound-selected: exact
+nonnumeric-selected: exact
+unused-unbound: exact
+empty-implicit: exact
+empty-explicit: exact
+default-active: exact
+named-active: exact
+blank-local: exact
+blank-cross: exact
+optional-outer: exact
+18 exact ordered typed results per eager/disk reader and independent Jena TDB2
+exit=0
+
+# prior-aggregate-jena, excerpt from raw SHA256 0c8eef70594b445120c50d263dfba56ca46dad1b4b289ff7013773df5930599e
+group-alias: pinned Jena GROUP alias witness difference: 1,1,1,1 vs 1,0,1,0
+25 exact ordered rows per eager/disk reader; Jena 24 exact, 1 documented differences
+exit=0
+
+# prior-sum-jena, excerpt from raw SHA256 85b763ade4c9ec45ed77d99f7f40761168875f87dcf24c0f18572f0211025bb4
+31 exact native eager/disk and Jena 31 exact
+exit=0
+
+# group-key, excerpt from raw SHA256 8f93ae9ad740a4bc3352277877196b2476ed221ca8266bb3c1e5001843914072
+18 exact direct/BIND cases per native reader and Jena
+exit=0
+
+# bulk, excerpt from raw SHA256 b5f966401caf6f2f8f2de20869978d66220cf779d381a260b8ba4a7158987eaf
+Exact managed bulk TSV 48000 rows, 37824039 bytes; CLI digest matches; scope, cap, admission, cancellation and fault gates
+exit=0
+
+# python-http, excerpt from raw SHA256 5a02c34975fec855286864da65db026727879e49d1c5cafaf5bccf63d033596c
+Scoped existence expressions preserve correlated bindings, graph isolation, update rollback/reopen and version fences False
+Scoped existence expressions preserve correlated bindings, graph isolation, update rollback/reopen and version fences True
+Multipart Graph Store requires the optional RDF parser
+HTTP API and SDK passed
+exit=0
+
+# node, excerpt from raw SHA256 65ff3c99fb8fc31908c633c3a6faebb142fb9eaa9b2dc695d5d984c4e5400646
+SDK subclass membership preserved catalog and all data files.
+exit=0
+
+# installed-managed-recovery, excerpt from raw SHA256 c75a0f3836b0fd8d3bdbb8e1c84a79b99f438ef2651a1c70ab2d2a60c6bba971
+Installed prepared vacuum defers for readers and preserves the active WAL
+Installed graph edits and SPARQL Update enforce local versions; preview leaves the catalog unchanged
+Installed guarded graph edits return the exact commit receipt, no success on failure or rollback
+Installed two-backup drill reapplies only net ground RDF edits to a version-guarded restored catalog
+Installed offline drill commits an application marker with cross-graph data and detects a lost receipt
+Installed CLI: managed backup and restore preserve all quads and graph names; truncation and the OS file write limit publish no destination; fresh reopen verified
+exit=0
+
+# installed-backup-read-takeover, excerpt from raw SHA256 6617ed12cbbe938f8fcee840b7e40e5eadf4ea888c65fa4600e6d2f28ccc9eb2
+Recorded-write startup checks the restored catalog version before opening the listener
+Independent HTTP restore accepts one first recorded write; restart and replay preserve its receipt
+Backup-only read takeover verified after primary stop: two versions, exact RDF, corrupt candidate refused and acknowledged post-backup write absent
+Installed backup archive ID pairs receipts with verified restores; mismatched valid archives and damaged matching archives are refused
+Installed restore receipt identifies the exact archive and new verified catalog after publication
+Managed recovery keeps a cross-graph commit together; checkpoint and restore do not preserve a replay cursor
+exit=0
+
+# installed-corrected-gate, excerpt from raw SHA256 f0284b343f4424ae06c20967b59227a380690ba5986f0169c743f1586d9f6ae2
+managed-recovery exit 0 log SHA256 c75a0f3836b0fd8d3bdbb8e1c84a79b99f438ef2651a1c70ab2d2a60c6bba971
+backup-read-takeover exit 0 log SHA256 6617ed12cbbe938f8fcee840b7e40e5eadf4ea888c65fa4600e6d2f28ccc9eb2
+installed layout SHA256 73da88c946a0fa49417775e71fe1fecd842afb2fb2f46cc20d4258f910261e2e auto-clean verified
+exit=0

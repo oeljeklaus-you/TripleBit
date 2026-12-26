@@ -1846,32 +1846,38 @@ public:
           concatenated_(memory), separator_(unescape(spec.separator, memory)) {}
 
     void add(const Binding& row, SortBuffer* distinct_values, std::size_t index, std::uint64_t ordinal) {
-        if (failed_ || (spec_->kind == Kind::Sample && best_)) return;
-        const auto value = spec_->star ? Value{} : expression(spec_->expression, row, memory_);
-        if (!spec_->star && !value) {
+        if (skip_input()) return;
+        if (!spec_->star) {
+            const auto value = expression(spec_->expression, row, memory_);
+            add_input(value ? std::optional<std::string_view>{*value} : std::nullopt,
+                      distinct_values, index, ordinal);
+            return;
+        }
+        // DISTINCT * must still use the complete original WHERE solution,
+        // not the precomputed conditional-aggregate fields.
+        if (needs_distinct_keys(*spec_) && !accept_distinct(distinct_values, index, ordinal, [&](Text& key) {
+            for (const auto& [variable, term] : row) {
+                key_part(key, variable);
+                key_part(key, term);
+            }
+        })) return;
+        add_value({});
+    }
+
+    // A pre-evaluated optional RDF term follows the same error, lexical
+    // DISTINCT and spill/replay path as an ordinary non-star expression.
+    // The caller retains ownership of the term until this call returns.
+    void add_input(std::optional<std::string_view> value, SortBuffer* distinct_values,
+                   std::size_t index, std::uint64_t ordinal) {
+        if (skip_input()) return;
+        if (!value) {
             input_error();
             return;
         }
-        if (needs_distinct_keys(*spec_)) {
-            Text key(memory_);
-            if (distinct_values) {
-                // A private sort record starts with the aggregate index.
-                key.append(reinterpret_cast<const char*>(&index), sizeof(index));
-            }
-            if (spec_->star) {
-                for (const auto& [variable, term] : row) {
-                    key_part(key, variable);
-                    key_part(key, term);
-                }
-            } else key += *value;
-            if (distinct_values) {
-                SortRow record{std::move(key), ordinal};
-                distinct_values->add(record);
-                return;
-            }
-            if (!distinct_.insert(std::move(key)).second) return;
-        }
-        add_value(value ? std::string_view(*value) : std::string_view{});
+        if (needs_distinct_keys(*spec_) && !accept_distinct(distinct_values, index, ordinal, [&](Text& key) {
+            key += *value;
+        })) return;
+        add_value(*value);
     }
 
     void add_count(std::uint64_t n) { count_ += n; }
@@ -1966,6 +1972,25 @@ public:
     }
 
 private:
+    // False means either a duplicate eager key or a queued disk key; only
+    // the surviving disk record may enter add_value during ordinary replay.
+    template<class WriteKey>
+    bool accept_distinct(SortBuffer* distinct_values, std::size_t index, std::uint64_t ordinal,
+                         const WriteKey& write_key) {
+        Text key(memory_);
+        if (distinct_values) {
+            // A private sort record starts with the aggregate index.
+            key.append(reinterpret_cast<const char*>(&index), sizeof(index));
+        }
+        write_key(key);
+        if (distinct_values) {
+            SortRow record{std::move(key), ordinal};
+            distinct_values->add(record);
+            return false;
+        }
+        return distinct_.insert(std::move(key)).second;
+    }
+
     using Kind = Query::Aggregate::Kind;
     const Query::Aggregate* spec_;
     Memory* memory_;
@@ -2392,7 +2417,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         std::any_of(query.aggregates.begin(), query.aggregates.end(), [](const auto& aggregate) {
             return expression_has_pattern(aggregate.expression) && !conditional_exists_aggregate(aggregate);
         })))
-        throw std::invalid_argument("EXISTS aggregate argument requires non-DISTINCT COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
+        throw std::invalid_argument("EXISTS aggregate argument requires COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
     const bool order_exists = std::any_of(query.order.begin(), query.order.end(),
         [](const auto& item) { return expression_has_pattern(item.expression); });
     // Parsed solution expressions always retain their group, so the
@@ -2850,12 +2875,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                         // A nonempty encoded RDF term is a bound value.
                         // The zero-length field denotes an expression error.
                         const auto value = next_part(*precomputed);
-                        if (!value.empty()) group.accumulators[i].add_value(value);
-                        else group.accumulators[i].input_error();
+                        group.accumulators[i].add_input(value.empty() ? std::nullopt :
+                            std::optional<std::string_view>{value}, values, i, aggregate_ordinal);
                     } else {
                         const auto value = evaluator.project_expression(source, spec.expression, row);
-                        if (value) group.accumulators[i].add_value(*value);
-                        else group.accumulators[i].input_error();
+                        group.accumulators[i].add_input(value ? std::optional<std::string_view>{*value} :
+                            std::nullopt, values, i, aggregate_ordinal);
                     }
                 } else {
                     group.accumulators[i].add(row, values, i, aggregate_ordinal);

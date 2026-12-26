@@ -1389,14 +1389,13 @@ private:
             // Only SELECT-level expression contexts set exists_depth_ here.
             // Keep the graph-pattern parser disabled for other aggregates,
             // then validate the complete narrow IF witness argument shape.
-            const bool witness_candidate = !aggregate.distinct &&
-                (kind == Kind::Count || kind == Kind::Sum);
+            const bool witness_candidate = kind == Kind::Count || kind == Kind::Sum;
             const auto outer = std::exchange(exists_depth_, witness_candidate ? exists_depth_ : std::nullopt);
             aggregate.expression = expression();
             exists_depth_ = outer;
             if (detail::aggregate_expression_has_pattern(aggregate.expression) &&
                 !detail::conditional_exists_aggregate(aggregate))
-                lexer_.fail("EXISTS aggregate argument requires non-DISTINCT COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
+                lexer_.fail("EXISTS aggregate argument requires COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
         }
         if (kind == Kind::GroupConcat && take(";")) {
             expect("SEPARATOR");

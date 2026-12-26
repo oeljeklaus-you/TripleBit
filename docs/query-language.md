@@ -362,8 +362,8 @@ reference only constants, group keys or visible SELECT aliases. Trailing
 VALUES may only constrain/fill existing group keys. The ordinary keys and
 tie semantics are unchanged. General grouped projection and sort witnesses
 with inner-only/member variables, paths, filters, OPTIONAL or other graph
-algebra remain outside the profile. A post-release conditional aggregate profile permits non-DISTINCT
-COUNT or SUM of `IF(EXISTS { ... }, term, term)` or
+algebra remain outside the profile. A post-release conditional aggregate profile permits
+COUNT or SUM (optionally DISTINCT) of `IF(EXISTS { ... }, term, term)` or
 `IF(NOT EXISTS { ... }, term, term)` in SELECT-level aggregate expressions.
 For example:
 
@@ -383,11 +383,13 @@ or nested graph expressions). COUNT skips unbound or erroneous expression
 inputs. SUM instead leaves its aggregate result unbound if any selected
 input is unbound, an expression error or a nonnumeric term; a genuinely
 empty implicit group still produces zero count/sum. Only the selected
-branch contributes to this error policy. Ordinary companion
-aggregates, including COUNT(DISTINCT *), retain their original solution
-domain. General aggregate-argument witnesses, including DISTINCT
-conditional COUNT/SUM and AVG/GROUP_CONCAT/SAMPLE witnesses, remain
-unsupported. A post-release narrow GROUP BY witness profile accepts one
+branch contributes to this error policy. DISTINCT deduplicates the selected
+bound RDF terms (including lexical form and datatype), not numeric values;
+`"02"^^xsd:integer` and `"2"^^xsd:integer` are distinct terms and each
+contributes to SUM(DISTINCT ...). A selected error still poisons SUM.
+Ordinary companion aggregates, including COUNT(DISTINCT *), retain their
+original solution domain. General aggregate-argument witnesses, including
+AVG/MIN/MAX/GROUP_CONCAT/SAMPLE witnesses, remain unsupported. A post-release narrow GROUP BY witness profile accepts one
 direct aliased EXISTS or NOT EXISTS expression, optionally with simple
 variable group keys:
 

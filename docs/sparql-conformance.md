@@ -47,6 +47,10 @@ IRI GRAPH, optional simple variables, 18 exact eager/disk/Jena direct/BIND
 cases and real group/DISTINCT spill validation. [Post-release conditional aggregate
 qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
 extends non-DISTINCT COUNT/SUM to IF witnesses with term-only branches.
+[Restricted conditional DISTINCT aggregate qualification](benchmarks/p1-conditional-distinct-aggregate-qualification.md)
+adds optional DISTINCT to that same COUNT/SUM witness shape using exact
+RDF-term keys and the existing bounded deduplication/replay path; all 18
+new ordered cases agree with native eager/disk and Jena TDB2 5.4.0.
 [Post-release SUM expression-error qualification](benchmarks/p1-sum-expression-errors.md)
 corrects ordinary and DISTINCT SUM (including supported conditional witnesses)
 without changing other aggregate policies. The same 31 independent cases

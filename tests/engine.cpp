@@ -1471,8 +1471,16 @@ void conditional_aggregate_exists_expressions() {
     scoped("SELECT ?f (COUNT(IF(EXISTS { ?b <urn:flag> <urn:yes> },?b,?missing)) AS ?n) { GRAPH <urn:g> { ?b <urn:blankFactory> ?f } } GROUP BY ?f",{{f1,integer(0)}});
     for(const auto text:{
         "SELECT (COUNT(EXISTS {}) AS ?n) {}",
-        "SELECT (SUM(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
-        "SELECT (COUNT(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
+        "SELECT (COUNT(DISTINCT EXISTS {}) AS ?n) {}",
+        "SELECT (AVG(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
+        "SELECT (MIN(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
+        "SELECT (MAX(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
+        "SELECT (SAMPLE(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
+        "SELECT (GROUP_CONCAT(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
+        "SELECT (SUM(DISTINCT IF(EXISTS {},1+2,0)) AS ?n) {}",
+        "SELECT (COUNT(DISTINCT IF(EXISTS { FILTER(true) },1,0)) AS ?n) {}",
+        "SELECT (COUNT(DISTINCT IF(EXISTS { ?x <urn:q>+ ?y },1,0)) AS ?n) {}",
+        "SELECT (SUM(DISTINCT IF(true,IF(EXISTS {},1,0),0)) AS ?n) {}",
         "SELECT (AVG(IF(EXISTS {},1,0)) AS ?n) {}",
         "SELECT (SUM(IF(EXISTS {},1+2,0)) AS ?n) {}",
         "SELECT (SUM(IF(true,IF(EXISTS {},1,0),0)) AS ?n) {}",
@@ -1486,6 +1494,11 @@ void conditional_aggregate_exists_expressions() {
     auto scalar=parse("SELECT (EXISTS {} AS ?f) {}");
     manual.aggregates.front().expression=scalar.select_expressions.front().expression;
     require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic direct aggregate EXISTS rejected");
+    manual.aggregates.front().distinct=true;
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic DISTINCT direct aggregate EXISTS rejected");
+    auto unsupported=parse("SELECT (SUM(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}");
+    unsupported.aggregates.front().kind=triplebit::Query::Aggregate::Kind::Avg;
+    require_error<std::invalid_argument>([&]{run(disk,unsupported);},"programmatic DISTINCT conditional AVG rejected");
     std::stop_source stop;std::size_t emitted=0;bool cancelled=false;
     try{disk.select_parallel(parse(query),[&](const auto&){++emitted;stop.request_stop();},1,stop.get_token());}
     catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
@@ -1531,6 +1544,126 @@ void conditional_aggregate_exists_expressions() {
         error_profile.algebra.group_spill_runs>0 && error_profile.algebra.aggregate_distinct_spill_runs>0,
         "spilled conditional SUM error field poisons only its group without changing DISTINCT solution domain");
     std::cout<<"Conditional aggregate EXISTS exact pre-group values, spill/DISTINCT, graph scopes, budget, cancel and CRC\n";
+}
+
+void conditional_distinct_aggregate_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path=temp.path/"conditional-distinct-default.tb", named=temp.path/"conditional-distinct-shipping.tb";
+    const auto base=build("_:same <urn:blank> <urn:x> .\n_:same <urn:flag> <urn:yes> .\n");
+    const auto shipping=build(R"(<urn:o1> <urn:step1> <urn:s1> .
+<urn:o1> <urn:step1> <urn:s2> .
+<urn:s1> <urn:step2> <urn:c> .
+<urn:s2> <urn:step2> <urn:c> .
+<urn:o2> <urn:step1> <urn:s3> .
+<urn:s3> <urn:step2> <urn:c> .
+<urn:c> <urn:step3> <urn:done> .
+<urn:o3> <urn:step1> <urn:decoy> .
+<urn:decoy> <urn:step2> <urn:other> .
+<urn:other> <urn:step3> <urn:notdone> .
+_:same <urn:flag> <urn:yes> .
+)");
+    base.save(path);shipping.save(named);
+    Dataset eager(base),disk(Store::open_disk(path,1024*1024));
+    eager.add_graph("<urn:shipping>",shipping);disk.add_graph("<urn:shipping>",Store::open_disk(named,1024*1024));
+    const auto integer=[](std::uint64_t n){return "\""+std::to_string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const std::string chain="?order <urn:step1> ?s . ?s <urn:step2> ?c . ?c <urn:step3> <urn:done>";
+    const std::string witness="EXISTS { GRAPH <urn:shipping> { "+chain+" } }";
+    const std::string input="VALUES (?order ?qty) { (<urn:o1> 2) (<urn:o1> 2) (<urn:o2> 2) (<urn:o3> 3) (UNDEF 4) }";
+    const std::string count="COUNT(DISTINCT IF("+witness+",?order,?missing))";
+    const std::string sum="SUM(DISTINCT IF("+witness+",?qty,0))";
+    const auto exact=[&](const std::string& text,const Rows& expected){
+        const auto q=parse(text);Rows a,b;
+        eager.select(q,[&](const auto& row){a.emplace_back(row.begin(),row.end());});
+        disk.select(q,[&](const auto& row){b.emplace_back(row.begin(),row.end());});
+        require(a==expected && b==expected,text.c_str());
+    };
+    const std::string main_query="SELECT ("+count+" AS ?dc) ("+sum+" AS ?ds) (COUNT(IF("+witness+",?order,?missing)) AS ?c) "
+        "(SUM(IF("+witness+",?qty,0)) AS ?total) (COUNT(*) AS ?rows) (COUNT(DISTINCT *) AS ?domain) { "+input+" }";
+    exact(main_query,{{integer(2),integer(6),integer(3),integer(10),integer(5),integer(4)}});
+    exact("SELECT ("+count+" AS ?dc) ("+sum+" AS ?ds) (COUNT(DISTINCT *) AS ?domain) { "+input+" VALUES ?g { <urn:g> } } GROUP BY ?g",
+        {{integer(2),integer(6),integer(4)}});
+    exact("SELECT (COUNT(DISTINCT ?value) AS ?dc) (SUM(DISTINCT ?amount) AS ?ds) { "+input+
+        " BIND(IF("+witness+",?order,?missing) AS ?value) BIND(IF("+witness+",?qty,0) AS ?amount) }",{{integer(2),integer(6)}});
+    // Separate original-domain control: adding a BIND variable must not alter
+    // the precomputed aggregate's companion COUNT(DISTINCT *) domain.
+    exact("SELECT (COUNT(DISTINCT *) AS ?domain) { "+input+" }",{{integer(4)}});
+    exact("SELECT (COUNT(DISTINCT IF(NOT "+witness+",?order,?missing)) AS ?dc) (SUM(DISTINCT IF(NOT "+witness+",?qty,0)) AS ?ds) { "+input+" }",{{integer(1),integer(3)}});
+    exact("SELECT ?g (COUNT(*) AS ?n) { "+input+" VALUES ?g { <urn:g> } } GROUP BY ?g HAVING ("+sum+" = 6) ORDER BY DESC("+count+") ?g",{{"<urn:g>",integer(5)}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS {},?v,?missing)) AS ?n) (SUM(DISTINCT IF(EXISTS {},?v,?missing)) AS ?s) "
+          R"({ VALUES ?v { "02"^^<http://www.w3.org/2001/XMLSchema#integer> "2"^^<http://www.w3.org/2001/XMLSchema#integer> "02"^^<http://www.w3.org/2001/XMLSchema#integer> } })",{{integer(2),integer(4)}});
+    // The earliest occurrence order is essential for floating DISTINCT SUM:
+    // 1e30 + (-1e30) + 1e0 = 1, whereas lexical sorting before sum can lose 1.
+    exact("SELECT (SUM(DISTINCT IF(EXISTS {},?v,0)) AS ?s) { VALUES ?v { 1e30 -1e30 1e0 1e30 } }",
+        {{"\"1\"^^<http://www.w3.org/2001/XMLSchema#double>"}});
+    exact("SELECT (SUM(DISTINCT ?v) AS ?s) { VALUES ?v { 1e30 -1e30 1e0 1e30 } }",
+        {{"\"1\"^^<http://www.w3.org/2001/XMLSchema#double>"}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS {},?v,?missing)) AS ?n) (SUM(DISTINCT IF(EXISTS {},?v,?missing)) AS ?s) { VALUES ?v { 2 UNDEF 2 } }",{{integer(1),""}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS {},?v,?missing)) AS ?n) (SUM(DISTINCT IF(EXISTS {},?v,?missing)) AS ?s) { VALUES ?v { 2 \"bad\" 2 } }",{{integer(2),""}});
+    exact("SELECT (COUNT(DISTINCT IF(NOT EXISTS {},?missing,2)) AS ?n) (SUM(DISTINCT IF(NOT EXISTS {},?missing,2)) AS ?s) { VALUES ?row { 1 1 2 } }",{{integer(1),integer(2)}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS {},?v,0)) AS ?n) (SUM(DISTINCT IF(EXISTS {},?v,0)) AS ?s) { ?v <urn:absent> ?x }",{{integer(0),integer(0)}});
+    exact("SELECT ?v (SUM(DISTINCT IF(EXISTS {},?v,0)) AS ?s) { ?v <urn:absent> ?x } GROUP BY ?v",{});
+    // Active graph remains local to the graph-scoped subquery; default graph
+    // is deliberately devoid of shipment chains.
+    const std::string implicit="COUNT(DISTINCT IF(EXISTS { "+chain+" },?order,?missing))";
+    exact("SELECT ("+implicit+" AS ?n) { "+input+" }",{{integer(0)}});
+    exact("SELECT ?n { GRAPH <urn:shipping> { { SELECT ("+implicit+" AS ?n) { "+input+" } } } }",{{integer(2)}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS { ?b <urn:flag> <urn:yes> },?b,?missing)) AS ?n) { ?b <urn:blank> <urn:x> VALUES ?copy { 1 1 2 } }",{{integer(1)}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS { GRAPH <urn:shipping> { ?b <urn:flag> <urn:yes> } },?b,?missing)) AS ?n) { ?b <urn:blank> <urn:x> }",{{integer(0)}});
+
+    const auto spill_path=temp.path/"conditional-distinct-spill.tb";
+    std::ostringstream rows;
+    for(int i=0;i<10000;++i)rows<<"<urn:line:"<<i<<"> <urn:number> \""<<(i%5000)<<"\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n";
+    const auto large=build(rows.str());large.save(spill_path);
+    const auto bounded=Store::open_disk(spill_path,256*1024);
+    const auto global=parse("SELECT (SUM(DISTINCT IF(EXISTS { ?s <urn:number> ?v },?v,?missing)) AS ?sum) "
+        "(COUNT(DISTINCT IF(EXISTS { ?s <urn:number> ?v },?v,?missing)) AS ?n) { ?s <urn:number> ?v }");
+    Rows actual;
+    auto profile=bounded.profile(global,[&](const auto& row){actual.emplace_back(row.begin(),row.end());});
+    require(actual==run(large,global) && actual==Rows{{integer(12497500),integer(5000)}} &&
+        profile.algebra.exists_checks==20000 && profile.algebra.exists_matches==20000 &&
+        profile.algebra.aggregate_distinct_spill_runs>0 && profile.algebra.aggregate_replay_spill_runs>0 && profile.algebra.peak_workspace_bytes<=256*1024,
+        "conditional DISTINCT global spills lexical keys and SUM replay, one witness per input");
+    const auto grouped=parse("SELECT ?g (SUM(DISTINCT IF(EXISTS { ?s <urn:number> 0 },?missing,?v)) AS ?sum) "
+        "(COUNT(DISTINCT IF(EXISTS { ?s <urn:number> 0 },?missing,?v)) AS ?n) (COUNT(*) AS ?all) "
+        "{ ?s <urn:number> ?v BIND(IF(?v<500,<urn:bad>,<urn:good>) AS ?g) } GROUP BY ?g ORDER BY ?g");
+    actual.clear();profile=bounded.profile(grouped,[&](const auto& row){actual.emplace_back(row.begin(),row.end());});
+    require(actual==run(large,grouped) && actual==Rows{{"<urn:bad>","",integer(499),integer(1000)},
+        {"<urn:good>",integer(12372750),integer(4500),integer(9000)}} &&
+        profile.algebra.exists_checks==20000 && profile.algebra.exists_matches==4 && profile.algebra.group_spill_runs>0 &&
+        profile.algebra.aggregate_distinct_spill_runs>0 && profile.algebra.aggregate_replay_spill_runs>0 && profile.algebra.peak_workspace_bytes<=256*1024,
+        "conditional DISTINCT grouped spill and SUM poison preserve valid group and COUNT");
+    const auto late=parse("SELECT (SUM(DISTINCT IF(EXISTS { ?s <urn:number> ?v },?v,0)) AS ?sum) "
+        "(COUNT(DISTINCT IF(EXISTS { ?s <urn:number> ?v },?v,0)) AS ?n) { { ?s <urn:number> ?v } UNION { VALUES ?v { UNDEF } } }");
+    actual.clear();profile=bounded.profile(late,[&](const auto& row){actual.emplace_back(row.begin(),row.end());});
+    require(actual==run(large,late) && actual==Rows{{"",integer(5000)}} && profile.algebra.exists_checks==20002 &&
+        profile.algebra.aggregate_distinct_spill_runs>0 && profile.algebra.aggregate_replay_spill_runs>0 && profile.algebra.peak_workspace_bytes<=256*1024,
+        "late unbound conditional SUM(DISTINCT) invalidates queued replay keys");
+    std::stop_source stop; stop.request_stop(); std::size_t emitted=0; bool cancelled=false;
+    try { bounded.select_parallel(global,[&](const auto&){++emitted;},1,stop.get_token()); }
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled && emitted==0,"conditional DISTINCT pre-cancellation emits no partial result");
+    std::stop_source after;cancelled=false;emitted=0;
+    try { bounded.select_parallel(grouped,[&](const auto&){++emitted;after.request_stop();},1,after.get_token()); }
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled && emitted==1,"conditional DISTINCT external grouped result cancellation");
+    const auto damaged_path=temp.path/"conditional-distinct-corrupt.tb";
+    build("<urn:a> <urn:q> \"unique-conditional-distinct-crc-marker\" .").save(damaged_path);
+    auto bytes=read(damaged_path);const std::string marker="unique-conditional-distinct-crc-marker";
+    const auto at=bytes.find(marker);require(at!=std::string::npos && bytes.find(marker,at+1)==std::string::npos,"unique conditional DISTINCT CRC marker");
+    bytes[at]^=1;write(damaged_path,bytes);const auto corrupted=Store::open_disk(damaged_path,1024*1024);
+    const auto crc_query=parse("SELECT (SUM(DISTINCT IF(EXISTS { <urn:a> <urn:q> ?v },1,0)) AS ?n) { VALUES ?g { 1 } } GROUP BY ?g");
+    bool crc_failed=false;
+    try {run(corrupted,crc_query);}
+    catch(const std::runtime_error& error) {
+        if(std::string_view(error.what())!="invalid TripleBit snapshot: disk term checksum mismatch")
+            throw std::runtime_error("unexpected conditional DISTINCT witness diagnostic: "+std::string(error.what()));
+        crc_failed=true;
+    }
+    require(crc_failed,"conditional DISTINCT validates touched witness CRC before spill");
+    require(run(corrupted,parse("SELECT (SUM(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}"))==Rows{{integer(1)}},"untouched CRC not probed by empty conditional DISTINCT witness");
+    std::cout<<"Conditional DISTINCT COUNT/SUM exact RDF term keys, witness prefix, group/distinct/replay spill, scope, cancel and CRC\n";
 }
 
 void group_key_exists_expressions() {
@@ -11250,6 +11383,7 @@ int main(int argc, char** argv) {
         grouped_select_exists_expressions();
         grouped_order_exists_expressions();
         conditional_aggregate_exists_expressions();
+        conditional_distinct_aggregate_exists_expressions();
         group_key_exists_expressions();
         construct_queries();
         describe_queries();
