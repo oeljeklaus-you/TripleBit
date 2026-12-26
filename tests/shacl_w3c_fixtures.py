@@ -78,7 +78,7 @@ def project_jena_report(nt):
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
              for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In',
                           'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang', 'Pattern', 'Closed',
-                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint')}
+                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'Or')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -90,7 +90,7 @@ def project_jena_report(nt):
         # value; the manifest does not require that field or pick a representative.
         has_value = constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength',
                                    'languageIn', 'pattern', 'closed', 'minInclusive', 'maxInclusive',
-                                   'minExclusive', 'maxExclusive', 'equals', 'disjoint'}
+                                   'minExclusive', 'maxExclusive', 'equals', 'disjoint', 'or'}
         value, = r['value'] if has_value else [None]
         if value and value.startswith('"') and '@' in value[value.rfind('"') + 1:]:
             i = value.rfind('"') + 1
@@ -139,6 +139,7 @@ def expected(manifest, prefixes):
                       "MinInclusiveConstraintComponent>": "minInclusive", "MaxInclusiveConstraintComponent>": "maxInclusive",
                       "MinExclusiveConstraintComponent>": "minExclusive", "MaxExclusiveConstraintComponent>": "maxExclusive",
                       "EqualsConstraintComponent>": "equals", "DisjointConstraintComponent>": "disjoint",
+                      "OrConstraintComponent>": "or",
                       "LanguageInConstraintComponent>": "languageIn", "UniqueLangConstraintComponent>": "uniqueLang",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))

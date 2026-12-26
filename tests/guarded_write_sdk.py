@@ -190,6 +190,83 @@ def check(binary, directory):
                 fcntl.flock(lock, fcntl.LOCK_UN)
         assert writer.write_receipt("c"*32) is None
     print("Python guarded write SDK: exact receipt and bilingual rejection, pre-dispatch checks, unknown outcomes, real loopback replay")
+    check_or_guarded(binary, directory)
+
+
+def check_or_guarded(binary, directory):
+    """Actual version-fenced managed HTTP disjunction preview/rejection/commit."""
+    from triplebit_http import (Client, GuardedWriteRejection, ShaclReport,
+                                ShaclViolation, WriteReceipt)
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.update_preview import UpdatePreviewRejection
+    if not sys.platform.startswith("linux"):
+        return
+
+    db = directory / "guarded-or-sdk-db"
+    def cli(*args, input=None):
+        result = subprocess.run([binary, *args], text=True, input=input, capture_output=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+    cli("dataset-create", db)
+    cli("dataset-update", db, "-", input="""
+      PREFIX sh: <http://www.w3.org/ns/shacl#>
+      PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+      PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+      INSERT DATA {
+        GRAPH <urn:live> { <urn:s> <urn:choice> "valid" }
+        GRAPH <urn:archive> { <urn:bad> a <urn:Approved> . }
+        GRAPH <urn:rules> {
+          <urn:r> sh:targetNode <urn:s>; sh:path <urn:choice>; sh:or <urn:list> .
+          <urn:list> rdf:first <urn:stringLeaf>; rdf:rest <urn:rest> .
+          <urn:rest> rdf:first <urn:classLeaf>; rdf:rest rdf:nil .
+          <urn:stringLeaf> sh:datatype xsd:string .
+          <urn:classLeaf> sh:class <urn:Approved> .
+        }
+      }""")
+    version = json.loads(cli("dataset-list", db, "--json"))["version"]
+    cli("dataset-write-receipt-policy", db, "--require-fenced", "--expect-version", version)
+    version = json.loads(cli("dataset-list", db, "--json"))["version"]
+    before = cli("dataset-export", db, "nquads")
+    head = (db / "HEAD").read_bytes()
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "write", "read")}
+    config = directory / "guarded-or-sdk-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(token.encode()).hexdigest()}
+        for role, token in tokens.items()]}))
+    config.chmod(0o600)
+    service = dict(dataset=True, auth_policy=AuthPolicy.load(config), dataset_coordinate_writes=True,
+                   dataset_write_receipts=True, dataset_guarded_write_address_space_mib=256,
+                   dataset_update_preview_address_space_mib=256)
+    bad = "INSERT DATA { GRAPH <urn:live> { <urn:s> <urn:choice> <urn:bad> } GRAPH <urn:extra> { <urn:x> <urn:p> <urn:y> } }"
+    good = 'INSERT DATA { GRAPH <urn:live> { <urn:s> <urn:choice> "new" } GRAPH <urn:extra> { <urn:x> <urn:p> <urn:y> } }'
+    expected = ShaclReport(False, version, "urn:live", "urn:rules", (
+        ShaclViolation("<urn:r>", "<urn:s>", "<urn:choice>", "or", value="<urn:bad>", expected="<urn:list>"),))
+    opts = dict(expected_version=version, data_graph="urn:live", shapes_graph="urn:rules")
+    # Each related admission-sensitive request is in a finished endpoint
+    # context; no retry or assumption that a sent response released a lock.
+    with serving(binary, db, True, **service) as url:
+        operator = Client(url, token=tokens["operator"])
+        preview = operator.preview_update(bad, version=version, data_graph="urn:live", shapes_graph="urn:rules")
+        assert isinstance(preview, UpdatePreviewRejection) and preview.report == expected
+    assert (db / "HEAD").read_bytes() == head and cli("dataset-export", db, "nquads") == before
+    rejected_id = "e" * 32
+    with serving(binary, db, True, **service) as url:
+        writer = Client(url, token=tokens["write"])
+        rejected = writer.update_recorded_validated_at(bad, request_id=rejected_id, **opts)
+        assert isinstance(rejected, GuardedWriteRejection) and rejected.report == expected
+        assert writer.write_receipt(rejected_id) is None
+    assert (db / "HEAD").read_bytes() == head and cli("dataset-export", db, "nquads") == before
+    accepted_id = "f" * 32
+    with serving(binary, db, True, **service) as url:
+        writer = Client(url, token=tokens["write"])
+        receipt = writer.update_recorded_validated_at(good, request_id=accepted_id, **opts)
+        assert isinstance(receipt, WriteReceipt) and receipt.inserted == 2 and receipt.deleted == 0
+        assert writer.write_receipt(accepted_id) == receipt and writer.write_receipt(rejected_id) is None
+    after = cli("dataset-export", db, "nquads")
+    assert sorted(after.splitlines()) == sorted(before.splitlines() + [
+        '<urn:s> <urn:choice> "new" <urn:live> .', '<urn:x> <urn:p> <urn:y> <urn:extra> .'])
+    assert (db / "HEAD").read_bytes() != head
+    print("Actual recorded guarded sh:or HTTP: preview/rejected report exact, no rejected receipt, accepted two-graph write exact")
 
 
 if __name__ == "__main__":

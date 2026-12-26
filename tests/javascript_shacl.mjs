@@ -22,6 +22,13 @@ if (state === 'timeout') {
   assert.equal(withMessages.results[0].severity, "<http://www.w3.org/ns/shacl#Warning>");
   assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:rules}),
     {conforms:true,version,dataGraph:iri,shapesGraph:rules,results:[]});
+  const choiceRules = 'urn:disjunction';
+  assert.deepEqual(await operator.validateShacl({...options, shapesGraph:choiceRules}),
+    {conforms:false,version,dataGraph:null,shapesGraph:choiceRules,results:[
+      {shape:'<urn:choiceRule>',focus:'<urn:focus>',path:'<urn:choice>',constraint:'or',
+       value:'"7"^^<http://www.w3.org/2001/XMLSchema#integer>',expected:'<urn:choiceList>'}]});
+  assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:choiceRules,version}),
+    {conforms:true,version,dataGraph:iri,shapesGraph:choiceRules,results:[]});
   await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(operator.validateShacl({...options,dataGraph:'urn:missing'}),errorCode('graph_not_found',404));
   await assert.rejects(operator.validateShacl({...options,shapesGraph:'urn:invalid'}),errorCode('invalid_shacl',400));
@@ -66,6 +73,16 @@ if (state === 'timeout') {
       response = malformed;
       await assert.rejects(probe(),errorCode('response_format',200));
     }
+    const orDoc = {conforms:false,version:'1-2',data_graph:null,shapes_graph:rules,results:[
+      {shape:'<urn:s>',focus:'<urn:f>',path:null,constraint:'or',value:'<urn:v>',expected:'_:list'}]};
+    response = JSON.stringify(orDoc);
+    assert.equal((await probe()).results[0].expected,'_:list');
+    for (const badExpected of ['"literal"','relative',null,'_:','_:list\n']) {
+      response = JSON.stringify({...orDoc,results:[{...orDoc.results[0],expected:badExpected}]});
+      await assert.rejects(probe(),errorCode('response_format',200));
+    }
+    response = JSON.stringify({...orDoc,results:[{shape:'<urn:s>',focus:'<urn:f>',path:null,constraint:'or',value:'<urn:v>'}]});
+    await assert.rejects(probe(),errorCode('response_format',200));
     response = correct; oversize = true;
     await assert.rejects(probe(),errorCode('response_too_large',200));
     oversize = false;

@@ -30,6 +30,13 @@ class InstalledShacl {
         require(annotated.messages().equals(List.of("\"Required\"@en", "\"必填\"@zh")));
         require("<http://www.w3.org/ns/shacl#Warning>".equals(annotated.severity()));
         require(client.validateShacl(named, rules).equals(new ShaclReport(true, version, named, rules, List.of())));
+        var choice = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "or",
+                null, null, null, "\"7\"^^<http://www.w3.org/2001/XMLSchema#integer>", null, null,
+                "<urn:choiceList>", null);
+        require(client.validateShacl("DEFAULT", "urn:disjunction", version).equals(
+                new ShaclReport(false, version, null, "urn:disjunction", List.of(choice))));
+        require(client.validateShacl(named, "urn:disjunction", version).equals(
+                new ShaclReport(true, version, named, "urn:disjunction", List.of())));
         error(() -> client.validateShacl("DEFAULT", rules, stale), 409, "stale_dataset");
         error(() -> client.validateShacl("urn:missing", rules), 404, "graph_not_found");
         error(() -> client.validateShacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl");

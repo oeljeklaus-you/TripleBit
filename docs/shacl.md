@@ -167,6 +167,58 @@ the child is checked on each value node, not on the original focus.
 The direct-target regression asserts the expected value-node result
 and also records the distinct Jena result; it is not counted as agreement.
 
+### Bounded disjunction of leaf node shapes
+
+**Unreleased source profile:** [SHACL 1.0 `sh:or`](https://www.w3.org/TR/shacl/#OrConstraintComponent)
+supports a property or node shape with one RDF list of two to four
+distinct defined, targetless leaf node shapes. An example is a customer
+address field that is either a literal string or a resource belonging
+to the selected data graph's Address class:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:AddressRule> sh:targetSubjectsOf <urn:address> ;
+    sh:path <urn:address> ;
+    sh:or ([ sh:datatype xsd:string ] [ sh:class <urn:Address> ]) .
+```
+
+Each branch is a nonempty conjunction of the supported
+`sh:datatype`, `sh:nodeKind` and/or `sh:class` constraints. Multiple
+class constraints within one branch must all hold. An explicitly
+deactivated, otherwise valid branch conforms to every value; malformed
+branch declarations fail compilation, including on deactivated parents.
+Targets, paths, child property shapes, nested logical/recursive shapes,
+other branch constraints and branch-level result annotations are rejected.
+Lists must have well-formed, plain, acyclic cells and distinct members.
+Node/property shapes that *use* the disjunction retain their existing
+scope and other supported constraints. No path values is not a
+disjunction violation by itself (use `sh:minCount` where required).
+
+A value conforms if at least one branch conforms, but every branch is
+evaluated for processing errors. A cancellation, budget refusal or graph
+read error cannot become a successful report merely because an earlier
+branch matched. Shared class/closure/step and 16 MiB lexical work limits
+charge every evaluated leaf constraint, including successful checks.
+Only one `or` violation is emitted for each parent-shape value that
+conforms to no branch. Its original parent shape, focus, path, value,
+and exact list head in `expected` are returned; no leaf findings are
+added to the report. Validation pins the selected data/shapes graphs
+and guarded commit failures preserve the entire earlier catalog.
+
+The existing report envelope/version is unchanged. This is a new
+constraint kind using the existing `value` and `expected` fields;
+current Python, Node.js and Java decoders recognise it and require a
+resource-valued list-head term. Older SDKs reject an unknown kind rather
+than return an incomplete or mistyped report; upgrade client and server
+together when adding these shapes. Native C++ consumers rebuild against
+the new header/library. This is a restricted disjunction profile, not
+general `sh:or`, arbitrary logical composition or recursive SHACL.
+It is not a feature of the v0.14.0 download. See the
+[bounded disjunction qualification](benchmarks/p4-shacl-or-leaf-qualification.md)
+for independent and managed-interface evidence.
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

@@ -1,0 +1,1 @@
+exact exit 1 stderr triplebit: unsupported or invalid SHACL shapes: RDF list cells must belong to a sh:in, sh:or or sh:languageIn rule, sh:ignoredProperties, or a supported forward path

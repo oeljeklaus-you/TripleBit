@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Bounded SHACL leaf disjunction](docs/shacl.md#bounded-disjunction-of-leaf-node-shapes)
+  supports one 2–4-member list of targetless datatype/nodeKind/class
+  leaf shapes, with exact outer findings and matched SDK report decoders.
+
 - [SHACL bounded dateTimeStamp datatype validation](docs/shacl.md#timezone-required-timestamp-datatype)
   requires an explicit timezone in the existing 0001–9999 calendar
   profile, without widening range parameters or temporal arithmetic.
@@ -30,7 +34,7 @@
 - [Checked immutable disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md) reduce repeated descriptor searches in a bounded path; measured hot-query gains, mixed HTTP tails and cold-range regressions are retained.
 
 中文：以上为正式 v0.14.0 标签之后的源码功能：Node.js 本机 HTTPS 新建图、
-分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、SHACL 浮点数据类型词法校验及限定带时区时间戳校验、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
+分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、SHACL 浮点数据类型词法校验、限定带时区时间戳校验及受限叶子形状析取、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
 
 ## 0.14.0
 

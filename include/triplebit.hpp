@@ -511,7 +511,7 @@ struct ShaclResult {
     enum class Kind {
         MinCount, MaxCount, Datatype, Class, NodeKind, In, HasValue, MinLength, MaxLength,
         LanguageIn, UniqueLang, Pattern, Closed, MinInclusive, MaxInclusive, MinExclusive, MaxExclusive,
-        Equals, Disjoint, LessThan, LessThanOrEquals
+        Equals, Disjoint, LessThan, LessThanOrEquals, Or
     };
     std::string source_shape, focus_node, path;
     std::uint64_t count = 0, bound = 0;
@@ -519,6 +519,7 @@ struct ShaclResult {
     // A hasValue result only carries the missing term in expected.
     // UniqueLang carries the duplicate tag in expected and its multiplicity in count.
     // LanguageIn carries the language-list node in expected.
+    // Or carries the disjunction-list node in expected.
     // Pattern carries the pattern literal in expected.
     // Closed carries the undeclared predicate in path and its object in value.
     // Inclusive/exclusive numeric limits carry the original limit literal in expected.

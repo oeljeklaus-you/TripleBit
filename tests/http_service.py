@@ -4415,6 +4415,8 @@ def managed_shacl_http(binary, directory):
           <urn:outerFocus> <urn:child> <urn:focus> .
           <urn:focus> <urn:measurement> "nan"^^<http://www.w3.org/2001/XMLSchema#float> ;
               <urn:stamp> "2026-12-25T00:00:00"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp> .
+          <urn:focus> <urn:choice> "7"^^<http://www.w3.org/2001/XMLSchema#integer> .
+          GRAPH <{good}> {{ <urn:focus> <urn:choice> "yes" . }}
           GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> . <urn:outerFocus> <urn:child> <urn:focus> .
             <urn:focus> <urn:measurement> "1e999"^^<http://www.w3.org/2001/XMLSchema#float> ;
                 <urn:stamp> "2026-12-25T00:00:00+14:00"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp> . }}
@@ -4438,6 +4440,15 @@ def managed_shacl_http(binary, directory):
           GRAPH <urn:form> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
               sh:name "Required"@en ; sh:description "Explicit required value" ; sh:order 1 ; sh:defaultValue <urn:value> .
+          }}
+          GRAPH <urn:disjunction> {{
+            <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:or <urn:choiceList> .
+            <urn:choiceList> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:stringLeaf>;
+                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <urn:choiceRest> .
+            <urn:choiceRest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:iriLeaf>;
+                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+            <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+            <urn:iriLeaf> sh:nodeKind sh:IRI .
           }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
@@ -4550,6 +4561,15 @@ def managed_shacl_http(binary, directory):
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:timestamp", version=stale), 409, "stale_dataset")
         expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
             "DEFAULT", "urn:timestamp", version=version), 403, "forbidden")
+        choice = ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "or",
+                                value='"7"^^<http://www.w3.org/2001/XMLSchema#integer>', expected="<urn:choiceList>")
+        assert client.validate_shacl("DEFAULT", "urn:disjunction", version=version) == ShaclReport(
+            False, version, None, "urn:disjunction", (choice,))
+        assert client.validate_shacl(good, "urn:disjunction", version=version) == ShaclReport(
+            True, version, good, "urn:disjunction", ())
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:disjunction", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:disjunction", version=version), 403, "forbidden")
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
@@ -4569,6 +4589,8 @@ def managed_shacl_http(binary, directory):
             {**failed, "results": [dict(failed["results"][0], constraint="unknown")]},
             {**failed, "results": [{}]}, {**failed, "results": "missing"},
         ]
+        malformed.append({**failed, "results": [{"shape": "<urn:r>", "focus": "<urn:f>", "path": None,
+            "constraint": "or", "value": "<urn:v>", "expected": '"not-a-list"'}]})
         raw_reports = [json.dumps(x) for x in malformed] + ['{"version":"1-1",' + json.dumps(failed)[1:]]
         for raw in raw_reports:
             with patch.object(client, "_request", return_value=("application/json", raw)):
@@ -4604,6 +4626,8 @@ def managed_shacl_http(binary, directory):
             assert blocked_floating[:2] == (504, "no-store") and "results" not in blocked_floating[2], blocked_floating
             blocked_timestamp = request(url, target(rules="urn:timestamp"))
             assert blocked_timestamp[:2] == (504, "no-store") and "results" not in blocked_timestamp[2], blocked_timestamp
+            blocked_choice = request(url, target(rules="urn:disjunction"))
+            assert blocked_choice[:2] == (504, "no-store") and "results" not in blocked_choice[2], blocked_choice
     # A fresh ordinary-budget request must succeed after the reader lock
     # is released, with the original catalog and report unchanged.
     with serving(binary, base, False, **opts) as url:
@@ -4643,7 +4667,7 @@ def managed_shacl_http(binary, directory):
     ] + [{"constraint": k, "value": '"value"', "expected": "<urn:expected>"}
          for k in ("pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive", "equals",
                    "disjoint", "lessThan", "lessThanOrEquals", "languageIn", "in", "nodeKind", "datatype",
-                   "class")]
+                   "class", "or")]
     fields[0]["inverse_predicate"] = "<urn:inverse>"
     for field in fields:
         if field["constraint"] in ("lessThan", "lessThanOrEquals"):

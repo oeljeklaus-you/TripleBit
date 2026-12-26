@@ -37,6 +37,20 @@ class ShaclReportTest {
                 read("{\"conforms\":true,\"version\":\"1-2\",\"data_graph\":\"urn:data\",\"shapes_graph\":\"urn:rules\",\"results\":[]}",
                         "urn:data", null));
     }
+    @Test void disjunctionRequiresResourceListHead() throws ServiceException {
+        String report = """
+            {"conforms":false,"version":"1-2","data_graph":null,"shapes_graph":"urn:rules",
+             "results":[{"shape":"<urn:s>","focus":"<urn:f>","path":null,"constraint":"or",
+                         "value":"<urn:v>","expected":"_:list"}]}
+            """;
+        assertEquals("_:list", read(report, null, "1-2").results().get(0).expected());
+        assertEquals("<urn:list>", read(report.replace("_:list", "<urn:list>"), null, "1-2").results().get(0).expected());
+        for (String invalid : List.of(report.replace("_:list", "relative"), report.replace("_:list", "_:"),
+                report.replace("\"_:list\"", "null"), report.replace(",\"expected\":\"_:list\"", ""))) {
+            assertEquals("response_format", assertThrows(ServiceException.class,
+                    () -> read(invalid, null, "1-2")).code());
+        }
+    }
     @Test void rejectsInvalidReportOrScope() {
         for (String bad : new String[] {REPORT.replace("false", "true"), REPORT.replace("false", "0"),
                 REPORT.replace("18446744073709551615", "18446744073709551616"),

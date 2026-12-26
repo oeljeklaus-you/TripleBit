@@ -9241,6 +9241,7 @@ void dataset_shacl_read_cancellation() {
         auto tx = DatasetStore::begin(path);
         std::istringstream update(
             "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+            "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> "
             "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
             "INSERT DATA { <urn:a> <urn:p> <urn:o> . "
             "<urn:a> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
@@ -9252,6 +9253,7 @@ void dataset_shacl_read_cancellation() {
             "<urn:a> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
             "<urn:b> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
             "<urn:c> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
+            "<urn:a> <urn:choice> \"bad\" . <urn:b> <urn:choice> \"bad\" . <urn:c> <urn:choice> \"bad\" . "
             "GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:required> ; sh:minCount 1 . "
             "<urn:calendar> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
@@ -9259,14 +9261,19 @@ void dataset_shacl_read_cancellation() {
             "<urn:floating> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:measure> ; sh:datatype xsd:float . "
             "<urn:aa-stamp> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:stamp> ; sh:datatype xsd:dateTimeStamp . } }");
+            "sh:path <urn:stamp> ; sh:datatype xsd:dateTimeStamp . "
+            "<urn:aa-or> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
+            "sh:path <urn:choice> ; sh:or <urn:list1> . "
+            "<urn:list1> rdf:first <urn:iriLeaf>; rdf:rest <urn:list2> . "
+            "<urn:list2> rdf:first <urn:boolLeaf>; rdf:rest rdf:nil . "
+            "<urn:iriLeaf> sh:nodeKind sh:IRI . <urn:boolLeaf> sh:datatype xsd:boolean . } }");
         tx.apply_sparql(update);
         tx.commit();
     }
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 12, "fixture has three each cardinality, calendar, floating and timestamp violations");
+    require(exact.violations.size() == 15, "fixture has three each cardinality, calendar, floating, timestamp and or violations");
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;

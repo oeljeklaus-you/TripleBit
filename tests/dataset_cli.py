@@ -9,6 +9,7 @@ import tempfile
 from shacl_calendar_reference import shacl_calendar
 from shacl_floating_reference import shacl_floating
 from shacl_timestamp_reference import shacl_timestamp
+from shacl_or_reference import shacl_or
 
 
 def exercise(binary, root):
@@ -5293,6 +5294,7 @@ if __name__ == "__main__":
         shacl_calendar(binary, Path(temp) / "calendar-rules")
         shacl_floating(binary, Path(temp) / "floating-rules")
         shacl_timestamp(binary, Path(temp) / "timestamp-rules")
+        shacl_or(binary, Path(temp) / "or-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")

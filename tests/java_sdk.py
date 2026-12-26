@@ -473,12 +473,23 @@ def shacl_report(binary, work, classpath, sdk):
         PREFIX sh: <http://www.w3.org/ns/shacl#>
         INSERT DATA {{
           <urn:focus> <urn:other> <urn:value> .
+          <urn:focus> <urn:choice> "7"^^<http://www.w3.org/2001/XMLSchema#integer> .
+          GRAPH <{iri}> {{ <urn:focus> <urn:choice> "yes" . }}
           GRAPH <{iri}> {{ <urn:focus> <urn:required> <urn:value> }}
           GRAPH <urn:rules> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
           }}
           GRAPH <urn:invalid> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:hasValue [ ] .
+          }}
+          GRAPH <urn:disjunction> {{
+            <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:or <urn:choiceList> .
+            <urn:choiceList> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:stringLeaf>;
+                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <urn:choiceRest> .
+            <urn:choiceRest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <urn:iriLeaf>;
+                <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+            <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+            <urn:iriLeaf> sh:nodeKind sh:IRI .
           }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;

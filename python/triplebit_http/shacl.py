@@ -63,7 +63,7 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
     common = {"shape", "focus", "path", "constraint"}
     value_expected = {"pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive",
                       "equals", "disjoint", "lessThan", "lessThanOrEquals", "languageIn", "in",
-                      "nodeKind", "datatype", "class"}
+                      "nodeKind", "datatype", "class", "or"}
     for row in doc["results"]:
         if (not isinstance(row, dict) or not common <= row.keys()
                 or not all(isinstance(row[k], str) and row[k] for k in ("shape", "focus", "constraint"))
@@ -105,5 +105,7 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
                 row[key] = tuple(value)
             elif not isinstance(value, str):
                 raise ValueError("invalid SHACL finding value")
+        if kind == "or" and not re.fullmatch(r"(?:<[^<>\s]+>|_:[^<>\s]+)", row["expected"]):
+            raise ValueError("invalid SHACL disjunction list head")
         rows.append(ShaclViolation(**row))
     return ShaclReport(doc["conforms"], doc["version"], data_graph, shapes_graph, tuple(rows))

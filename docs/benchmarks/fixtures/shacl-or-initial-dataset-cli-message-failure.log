@@ -1,0 +1,29 @@
+Managed CLI default/named join, empty graph and graph replacement passed
+Managed disk predicate prebinding preserves graph scope, WAL visibility and HEAD
+Managed disk object prebinding preserves graph-local dictionaries, WAL visibility and HEAD
+Managed disk fixed-predicate joins retain bags, graph scope and WAL-adjusted counts
+Managed buffered WAL lexing keeps exact terms, version and corruption checks
+Ground append preview reports exact plan counts without publishing WAL or changing HEAD
+Ground append returns exact commit versions without storing a request receipt
+Ground append rejects stale catalog versions and accepts a reviewed no-op without publication
+Ground graph append commits only the selected registered graph and retries without changing HEAD
+Whole-dataset info reports all committed graph counts from one reviewed catalog
+Live verification deadlines cover reader admission and preserve exact receipts on retry
+Single-graph verification pins the catalog and checks only the selected snapshot and WAL
+Whole-dataset verification receipts are versioned, read-only and absent on stale or damaged input
+Full Linux verification checks active WAL under 40 MiB, preserves exact fallback and inherited caps, and refuses corruption without writes
+Exact backup verification succeeds under the 40 MiB cap, preserves scoped counts and receipts, and refuses damage/impossible caps without partial success
+Live WAL disk statistics match eager bytes after spilled insert/delete, cancelled tags and predicate changes
+Compacted disk statistics match eager sidecars byte-for-byte, including ties, blank nodes and empty graphs
+Scoped statistics deadline covers writer and reader admission without sidecar changes
+Single-graph analysis can defer a competing publication without replacing statistics
+Single-graph analyze refreshes only the pinned graph's planner statistics
+SHACL relationship targets preserve RDF focus, graph scope and atomic guarded updates
+SHACL node kinds distinguish all six variants and preserve atomic guarded writes
+Traceback (most recent call last):
+  File "<checkout>/tests/dataset_cli.py", line 5287, in <module>
+    shacl_allowlists(binary, Path(temp) / "allowlists")
+  File "<checkout>/tests/dataset_cli.py", line 1268, in shacl_allowlists
+    assert not failure.stdout and message in failure.stderr
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

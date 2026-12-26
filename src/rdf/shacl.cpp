@@ -28,6 +28,7 @@ constexpr std::string_view xsd_integer = "http://www.w3.org/2001/XMLSchema#integ
 constexpr std::size_t shape_budget = 4096;
 constexpr std::size_t list_steps_budget = 16384;
 constexpr std::size_t flat_path_predicate_limit = 4;
+constexpr std::size_t disjunction_branch_limit = 4;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t property_nesting_limit = 4;
@@ -108,7 +109,7 @@ struct PathStep {
 
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path, inverse_predicate, datatype, node_kind, in_list, language_list;
+    std::string path, inverse_predicate, datatype, node_kind, in_list, language_list, or_list;
     ForwardPath forward_path = ForwardPath::None;
     std::vector<std::string> forward_predicates;
     std::vector<PathStep> flat_steps;
@@ -123,10 +124,26 @@ struct Shape {
 
     bool orders_values() const { return !strict_order_paths.empty() || !inclusive_order_paths.empty(); }
 
+    // A bounded disjunction branch is a defined, targetless node shape
+    // containing only a nonempty conjunction of simple term/class checks.
+    // No recursion, sub-property shapes, path computation or other rule
+    // can be hidden inside a branch (even when deactivated).
+    bool disjunction_leaf() const {
+        return kind != ShapeKind::Property && path.empty() && children.empty() &&
+               targets.empty() && target_classes.empty() && target_subjects_of.empty() &&
+               target_objects_of.empty() && !implicit_class && !form_metadata &&
+               or_list.empty() && in_list.empty() && language_list.empty() && required_values.empty() &&
+               !minimum && !maximum && !min_length && !max_length && !unique_language && !closed &&
+               ignored_properties.empty() && pattern.empty() && pattern_flags.empty() &&
+               numeric_bounds.empty() && equal_paths.empty() && disjoint_paths.empty() &&
+               !orders_values() && severity.empty() && messages.empty() &&
+               (!datatype.empty() || allowed_node_kinds || !classes.empty());
+    }
+
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
-               !language_list.empty() || unique_language.value_or(false) || !pattern.empty() ||
+               !language_list.empty() || !or_list.empty() || unique_language.value_or(false) || !pattern.empty() ||
                closed.value_or(false) || !numeric_bounds.empty() || !equal_paths.empty() ||
                !disjoint_paths.empty() || orders_values();
     }
@@ -356,6 +373,7 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
 struct CompiledShapes {
     std::map<std::string, Shape> rules;
     std::map<std::string, TermSet, std::less<>> allowlists, language_ranges, closed_paths, ignored_paths;
+    std::map<std::string, std::vector<std::string>, std::less<>> disjunctions;
     std::map<std::string, std::unique_ptr<detail::BoundedRegex>, std::less<>> patterns;
 };
 struct ListCell {
@@ -514,6 +532,10 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
                 shape_error("sh:nodeKind requires one of the six standard node kind IRIs");
             shape.allowed_node_kinds = mask;
             shape.node_kind = object;
+        } else if (value_types && key == "or>") {
+            if (!shape.or_list.empty() || !shape_id(object))
+                shape_error("sh:or requires one RDF list");
+            shape.or_list = object;
         } else if (value_types && key == "in>") {
             if (!shape.in_list.empty() || !shape_id(object))
                 shape_error("sh:in requires one RDF list");
@@ -677,6 +699,37 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
     };
     for (const auto& [id, shape] : result.rules) {
         shacl_stop(stop);
+        if (!shape.or_list.empty()) {
+            auto [it, fresh] = result.disjunctions.try_emplace(shape.or_list);
+            if (fresh) {
+                std::string_view node = shape.or_list;
+                std::set<std::string_view> visited, members;
+                while (node != rdf_nil) {
+                    shacl_stop(stop);
+                    const auto cell = cells.find(node);
+                    if (it->second.size() == disjunction_branch_limit || !visited.emplace(node).second ||
+                        cell == cells.end() || cell->second.first.empty() || cell->second.rest.empty() ||
+                        result.rules.contains(cell->first) || inverse_paths.contains(node) ||
+                        alternative_paths.contains(node) || repeating_paths.contains(node) ||
+                        annotated_blanks.contains(node))
+                        shape_error("sh:or requires a plain acyclic RDF list of two to four defined leaf node shapes");
+                    if (++list_steps > list_steps_budget)
+                        throw std::length_error("SHACL list traversal exceeds the supported budget");
+                    const auto& member = cell->second.first;
+                    const auto branch = result.rules.find(member);
+                    if (!members.emplace(member).second || branch == result.rules.end() ||
+                        cells.contains(member) || inverse_paths.contains(member) ||
+                        alternative_paths.contains(member) || repeating_paths.contains(member) ||
+                        !branch->second.disjunction_leaf())
+                        shape_error("sh:or branches must be distinct defined targetless leaf node shapes using only datatype, nodeKind and class");
+                    consumed.emplace(cell->first);
+                    it->second.emplace_back(member);
+                    node = cell->second.rest;
+                }
+                if (it->second.size() < 2)
+                    shape_error("sh:or requires two to four leaf node shapes");
+            }
+        }
         if (!shape.in_list.empty()) {
             auto [it, fresh] = result.allowlists.try_emplace(shape.in_list);
             if (fresh) walk_list(shape.in_list, [&](const std::string& value) {
@@ -762,7 +815,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         for (const auto& [id, shape] : result.rules) height(height, id, 0);
     }
     if (consumed.size() != cells.size())
-        shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, sh:ignoredProperties, or a supported forward path");
+        shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, sh:ignoredProperties, or a supported forward path; bounded sh:or lists are also supported");
     shacl_stop(stop);
     return result;
 }
@@ -959,7 +1012,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto charge_range_bytes = [&](std::string_view value, std::string_view bound = {}) {
             const auto remaining = numeric_bytes_budget - numeric_bytes;
             if (value.size() > remaining || bound.size() > remaining - value.size())
-                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range and calendar/floating datatype checks)");
+                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range, calendar/floating datatype and disjunction leaf checks)");
             numeric_bytes += value.size() + bound.size();
         };
         const auto check_value = [&](std::string_view value) {
@@ -998,6 +1051,37 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 step();
                 if (!(shape.allowed_node_kinds & value_node_kind(value)))
                     append(Kind::NodeKind, 0, 0, value, shape.node_kind);
+            }
+            if (!shape.or_list.empty()) {
+                bool conforms = false;
+                // SHACL conformance failure inside any branch must abort
+                // validation, even when an earlier branch conforms. Never
+                // short-circuit or translate stop/resource/read failures into
+                // ordinary nonconformance. Branch findings are not emitted.
+                for (const auto& id : schema.disjunctions.at(shape.or_list)) {
+                    step();
+                    const auto& branch = schema.rules.at(id);
+                    bool branch_conforms = true;
+                    if (!branch.deactivated.value_or(false)) {
+                        if (!branch.datatype.empty()) {
+                            step();
+                            charge_range_bytes(value);
+                            if (!matches_datatype(value, branch.datatype)) branch_conforms = false;
+                        }
+                        if (branch.allowed_node_kinds) {
+                            step();
+                            charge_range_bytes(value);
+                            if (!(branch.allowed_node_kinds & value_node_kind(value))) branch_conforms = false;
+                        }
+                        for (const auto& required : branch.classes) {
+                            step();
+                            charge_range_bytes(value);
+                            if (!matches_class(value, required)) branch_conforms = false;
+                        }
+                    }
+                    conforms |= branch_conforms;
+                }
+                if (!conforms) append(Kind::Or, 0, 0, value, shape.or_list);
             }
             if (shape.min_length || shape.max_length) {
                 // Bound actual lexical work, even if validation produces no violations.
