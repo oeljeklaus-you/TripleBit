@@ -7665,6 +7665,7 @@ void spilled_wal_term_index() {
 void spilled_wal_changes_exact_tags() {
     using triplebit::detail::WalChanges;
     using Key = triplebit::detail::Triple;
+    using triplebit::Id;
     WalChanges changes;
     std::map<Key, bool> expected;
     const auto put = [&](const Key& key, bool tag) {
@@ -7724,6 +7725,62 @@ void spilled_wal_changes_exact_tags() {
     reader.get();
     verify(pinned, original);
     verify(changes, expected);
+
+    // Exactly the same prior tags, sorted scan and point probes through
+    // repeated leaf/internal splits using the checkpoint-only hint.
+    WalChanges ascending;
+    WalChanges::AscendingInsertHint hint;
+    std::map<Key,bool> ascending_expected;
+    const auto append = [&](Key key, bool present) {
+        const auto at = ascending_expected.find(key);
+        const auto prior = ascending.set_ascending(key, present, hint);
+        require(at == ascending_expected.end() ? !prior : prior && *prior == at->second,
+                "ascending WAL exact previous tag");
+        ascending_expected[key] = present;
+    };
+    bool reused = false;
+    for (Id i = 1; i <= 4096; ++i) {
+        const auto prior_leaf = hint.leaf;
+        append({i, 1, 1}, true);
+        reused |= prior_leaf != 0 && hint.leaf == prior_leaf;
+        require(hint.active && hint.last == Key{i, 1, 1}, "strict ascending prefix remains eligible");
+        if (i == 2000) {
+            require(hint.leaf != 0, "actual spilled ascending leaf hint");
+            // Unusable leaf IDs must take ordinary checked descent, not
+            // access any unrelated scratch bytes or omit the new key.
+            hint.leaf = std::numeric_limits<std::uint64_t>::max();
+        }
+    }
+    require(reused, "ascending append exercises a nonfull rightmost leaf");
+    verify(ascending, ascending_expected);
+    // A reversed key or duplicate permanently falls back, preserving prior tag.
+    append({2048, 1, 1}, true);
+    require(!hint.active, "out of order duplicate disables hint");
+    append({2048, 1, 1}, false);
+    append({2048, 1, 1}, true);
+    append({1, 1, 2}, true);
+    verify(ascending, ascending_expected);
+
+    WalChanges copied;
+    WalChanges::AscendingInsertHint copied_hint;
+    std::map<Key,bool> copied_expected;
+    for (Id i=1;i<=1024;++i) {
+        require(!copied.set_ascending({i,2,1},true,copied_hint), "ascending copy fixture");
+        copied_expected[{i,2,1}]=true;
+    }
+    const auto older=copied;
+    require(!copied.set_ascending({1025,2,1},true,copied_hint) && !copied_hint.active,
+            "shared tree disables special append before copy on write");
+    verify(older,copied_expected);
+    copied_expected[{1025,2,1}]=true;
+    verify(copied,copied_expected);
+    WalChanges deletion;
+    WalChanges::AscendingInsertHint deletion_hint;
+    require(!deletion.set_ascending({1,1,1},true,deletion_hint), "initial ascending insert");
+    require(deletion.set_ascending({1,1,1},false,deletion_hint)==std::optional<bool>(true) &&
+            !deletion_hint.active, "delete disables hint and preserves prior tag");
+    require(deletion.set_ascending({1,1,1},true,deletion_hint)==std::optional<bool>(false),
+            "delete/reinsert after hint disable remains exact");
 }
 
 void spilled_triple_overlay() {

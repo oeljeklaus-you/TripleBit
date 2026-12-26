@@ -1026,7 +1026,8 @@ struct Snapshot {
                                             std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode,
                                             bool compacted_input = false);
     static Id add_disk_term(Graph& graph, const std::string& term);
-    static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge);
+    static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge,
+                              WalChanges::AscendingInsertHint* hint = nullptr);
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
     static std::shared_ptr<Graph::Disk> open_disk_layout(Descriptor& fd);
     static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
@@ -3203,12 +3204,14 @@ Id Snapshot::add_disk_term(Graph& graph, const std::string& term) {
     return static_cast<Id>(base + graph.wal_terms_.append(term));
 }
 
-void Snapshot::apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge) {
+void Snapshot::apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge,
+                             WalChanges::AscendingInsertHint* hint) {
     // Only a new inline entry needs to be charged ahead of allocation.
     // A spilled tree resolves and applies the tag in a single descent.
     const auto workspace = graph.disk_changes_.insert_workspace();
     if (workspace != 0 && !graph.disk_changes_.find(triple)) charge(workspace);
-    const auto previous = graph.disk_changes_.set(triple, inserted);
+    const auto previous = hint ? graph.disk_changes_.set_ascending(triple, inserted, *hint) :
+                                 graph.disk_changes_.set(triple, inserted);
     if (previous) {
         if (*previous == inserted) invalid("repeated effective WAL operation");
         if (*previous) --graph.disk_insertions_;
@@ -3476,6 +3479,12 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
     }
     std::optional<Graph::Cursor> verifier;
     if (verify_set_effects) verifier.emplace();
+    // Only a full bounded checkpoint starts a private ascending prefix.
+    // Other replay entry points, validation and existing overlays are unchanged.
+    static_assert(sizeof(WalChanges::AscendingInsertHint) <= 64);
+    WalChanges::AscendingInsertHint ascending;
+    ascending.active = replay_input == ReplayInput::BufferedLargeCanonical &&
+                       skip == 0 && graph.disk_changes_.size() == 0 && !verify_set_effects;
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t batch_bytes) {
         // Even a single published segment can contain a large ingest batch.
         // Enable the same replay-local scratch for such managed canonical
@@ -3489,6 +3498,12 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
         const bool buffered_batch = canonical_batch &&
             (replay_input == ReplayInput::BufferedCanonical ||
              (replay_input == ReplayInput::BufferedLargeCanonical && batch_bytes >= checkpoint_large_batch_bytes));
+        constexpr std::uint64_t checkpoint_ascending_batch_bytes = 8 * 1024 * 1024;
+        if (!canonical_batch || batch_bytes < checkpoint_ascending_batch_bytes ||
+            edit != Store::Edit::Insert) {
+            ascending.active = false;
+            ascending.leaf = 0;
+        }
         if (!resolved && buffered_batch && batch_bytes >= cache_warmup_bytes) {
             resolved.emplace();
             probes.emplace();
@@ -3557,7 +3572,7 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                     return;
                 }
             }
-            apply_overlay(graph, triple, inserted, charge);
+            apply_overlay(graph, triple, inserted, charge, ascending.active ? &ascending : nullptr);
             remaining += lexical_workspace;
         };
         const auto budget = [&] {

@@ -30,6 +30,7 @@ def exercise(baseline, candidate, work):
     value = '"' + "x"*2300 + '"'
     regular = [f'<urn:fixture:bulk:{i:05d}> <urn:fixture:p> {value} .' for i in range(8192)]
     special = [
+        '<urn:fixture:bulk:00000> <urn:fixture:p> <urn:fixture:other-value> .',
         '<urn:fixture:anchor> <urn:fixture:hasBlank> _:bulk .',
         r'_:bulk <urn:fixture:label> "L\"ine\n中"@en .',
         '<urn:fixture:typed> <urn:fixture:value> "42"^^<http://www.w3.org/2001/XMLSchema#integer> .',
@@ -51,7 +52,7 @@ def exercise(baseline, candidate, work):
     del regular  # no need to retain a second 18 MiB copy of generated lexical rows
     assert "<urn:fixture:old> <urn:fixture:p> <urn:fixture:newValue> ." in expected
     assert "<urn:fixture:namedSubject> <urn:fixture:p> <urn:fixture:namedValue> <urn:fixture:named> ." in expected
-    assert special[2] in expected and special[3] in expected
+    assert special[0] in expected and special[3] in expected and special[4] in expected
     blank = next(row.split()[2] for row in expected if row.startswith("<urn:fixture:anchor> "))
     assert blank.startswith("_:") and any(row.startswith(blank+" <urn:fixture:label> ") for row in expected)
     original_version = check(baseline,source,expected)
@@ -75,6 +76,26 @@ def exercise(baseline, candidate, work):
         run(binary,root,"dataset-checkpoint","--expect-version",original_version,*BUDGET)
         assert check(binary,root,expected) != original_version
         shutil.rmtree(root)
+    # A valid CRC batch may arrive in a nonmonotonic physical ID order.
+    # Move one of the first subject's two distinct rows to the very end,
+    # after enough other subjects to have spilled the scratch tree. The
+    # subject already has a physical ID, so this is a true reversal.
+    rows = payload.splitlines(keepends=True)
+    repeated = [i for i,row in enumerate(rows) if row.startswith(b"<urn:fixture:bulk:00000> ")]
+    assert len(repeated) == 2 and repeated[-1] < len(rows)-1
+    rows.append(rows.pop(repeated[-1]))
+    reversed_body = b"".join(rows)
+    assert len(reversed_body) == length and reversed_body != payload
+    reversed_wal = resign(raw[:pos+25]+reversed_body)
+    for label,binary in arms:
+        root = work/f"reverse-{label}"
+        shutil.copytree(source,root)
+        (root/large.name).write_bytes(reversed_wal)
+        run(binary,root,"dataset-checkpoint","--expect-version",original_version,*BUDGET)
+        assert check(binary,root,expected) != original_version
+        shutil.rmtree(root)
+    print(f"valid-CRC reordered batch: {len(arms)} arm(s) exact after physical-key reversal")
+    del rows,reversed_body,reversed_wal
     expected_count = len(expected)
     del expected  # corruption controls only inspect unchanged file hashes
     # Valid-CRC malformed late token and altered generation/sequence/length
@@ -88,7 +109,12 @@ def exercise(baseline, candidate, work):
         body=payload.rstrip()[:-1]+b"!\n"
         assert len(body)>=THRESHOLD
         return resign(raw[:pos+17]+struct.pack("<Q",len(body))+body)
+    def duplicate_body():
+        first = payload.split(b"\n",1)[0]+b"\n"
+        body = payload+first
+        return resign(raw[:pos+17]+struct.pack("<Q",len(body))+body)
     mutations={
+        "duplicate-effective-valid-crc":duplicate_body,
         "crc":lambda:raw[:-1]+bytes([raw[-1]^1]),
         "malformed-valid-crc":invalid_body,
         "wrong-generation-valid-crc":lambda:changed_field(16,bytes([raw[16]^1])),
@@ -115,7 +141,7 @@ def exercise(baseline, candidate, work):
         print(name+f": {len(arms)} arm(s) refuse, catalog bytes unchanged")
         del damaged
     assert manifest(source)==original
-    print(f"Large canonical {length}B batch and small tail: {expected_count} exact RDF rows; six fail-closed controls")
+    print(f"Large canonical {length}B batch and small tail: {expected_count} exact RDF rows; seven fail-closed controls")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)

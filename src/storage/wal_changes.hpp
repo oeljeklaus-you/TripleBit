@@ -37,6 +37,14 @@ public:
     std::optional<bool> find(const Triple& key) const;
     // Return the prior tag. An identical tag leaves the value unchanged.
     std::optional<bool> set(const Triple& key, bool inserted);
+    // Private initial checkpoint replay may carry a small hint for a strictly
+    // increasing insert prefix. Never shared across overlays or readers.
+    struct AscendingInsertHint {
+        std::optional<Triple> last;
+        std::uint64_t leaf = 0;
+        bool active = true;
+    };
+    std::optional<bool> set_ascending(const Triple& key, bool inserted, AscendingInsertHint& hint);
     Cursor lower_bound(const Triple& key) const;
 
 private:

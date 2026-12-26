@@ -1,0 +1,9 @@
+valid-CRC reordered batch: 2 arm(s) exact after physical-key reversal
+duplicate-effective-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+crc: 2 arm(s) refuse, catalog bytes unchanged
+malformed-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+wrong-generation-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+wrong-sequence-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+wrong-length-valid-crc: 2 arm(s) refuse, catalog bytes unchanged
+legacy-managed-header: 2 arm(s) refuse, catalog bytes unchanged
+Large canonical 19227903B batch and small tail: 8199 exact RDF rows; seven fail-closed controls

@@ -122,7 +122,26 @@ struct WalChanges::Tree {
         insert(parent, slot, {separator.key, right_id});
     }
 
-    std::optional<bool> set(const Triple& key, bool inserted) {
+    // No dirty or cached page: read the hinted leaf and require the exact
+    // previous maximum, rightmost link, valid entry count and strict order.
+    // A full leaf or unusable hint must take the ordinary split/descent path.
+    bool append_rightmost(std::uint64_t id, const Triple& previous, const Triple& key) {
+        if (id == 0 || id > pages || !(previous < key)) return false;
+        auto page = read(id);
+        if (page.count > page.entries.size() || page.leaf > 1 || page.link > pages)
+            throw std::runtime_error("invalid WAL scratch page");
+        if (page.leaf != 1 || page.link != 0 || page.count == 0 ||
+            page.count == page.entries.size() || page.entries[page.count-1].key != previous)
+            return false;
+        page.entries[page.count++] = {key, true};
+        ++count;
+        write(id, page);
+        return true;
+    }
+
+    template<bool TrackRightmost = false>
+    std::optional<bool> set(const Triple& key, bool inserted, std::uint64_t* rightmost = nullptr) {
+        if constexpr (TrackRightmost) *rightmost = 0;
         auto id = root;
         auto page = read(id);
         if (page.count == page.entries.size()) {
@@ -161,6 +180,12 @@ struct WalChanges::Tree {
         insert(page, i, {key, inserted});
         ++count;
         write(id, page);
+        if constexpr (TrackRightmost) {
+            // A freshly inserted known maximum on the actual rightmost
+            // leaf, reached through ordinary checked descent.
+            if (page.link == 0 && page.entries[page.count-1].key == key)
+                *rightmost = id;
+        }
         return std::nullopt;
     }
 };
@@ -227,6 +252,32 @@ std::optional<bool> WalChanges::set(const Triple& key, bool inserted) {
         tree_ = std::make_shared<Tree>(*tree_);
     }
     return tree_->set(key, inserted);
+}
+
+std::optional<bool> WalChanges::set_ascending(const Triple& key, bool inserted,
+                                               AscendingInsertHint& hint) {
+    // In particular, do not assume that a hint from a copied overlay is safe.
+    if (!hint.active || !inserted || (!hint.last && size() != 0) ||
+        (hint.last && !(*hint.last < key)) || (tree_ && tree_.use_count() != 1)) {
+        hint.active = false;
+        hint.leaf = 0;
+        return set(key, inserted);
+    }
+    std::optional<bool> prior;
+    if (tree_ && !tree_->flat && hint.last) {
+        if (!tree_->append_rightmost(hint.leaf, *hint.last, key))
+            prior = tree_->set<true>(key, inserted, &hint.leaf);
+    } else {
+        hint.leaf = 0;
+        prior = set(key, inserted);
+    }
+    // An unexpected existing key must preserve the ordinary previous-tag
+    // semantics and disable this prefix optimization.
+    if (prior) {
+        hint.active = false;
+        hint.leaf = 0;
+    } else hint.last = key;
+    return prior;
 }
 
 WalChanges::Cursor WalChanges::lower_bound(const Triple& key) const {
