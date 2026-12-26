@@ -221,6 +221,9 @@ def main():
     from grouped_order_exists_semantics import qualify as qualify_grouped_order
     qualify_grouped_order(cli, jena)
 
+    from conditional_aggregate_exists_semantics import qualify as qualify_conditional_aggregate
+    qualify_conditional_aggregate(cli, jena)
+
 
 if __name__ == "__main__":
     main()

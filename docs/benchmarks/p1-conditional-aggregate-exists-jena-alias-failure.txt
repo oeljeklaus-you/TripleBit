@@ -1,0 +1,26 @@
+Apache Jena RIOT version 5.4.0
+grouped: native exact
+global: native exact
+witness-only-binding: native exact
+anti: native exact
+multiple-witnesses: native exact
+unbound-input: native exact
+companion-distinct: native exact
+empty-global: native exact
+empty-group: native exact
+count-error: native exact
+sum-type-error: native exact
+sum-unbound: inherited native SUM error-policy difference: Jena unbound, native [('"0"^^<http://www.w3.org/2001/XMLSchema#integer>',)]
+sum-unbound: native exact
+sum-mixed-unbound: inherited native SUM error-policy difference: Jena unbound, native [('"1"^^<http://www.w3.org/2001/XMLSchema#integer>',)]
+sum-mixed-unbound: native exact
+Traceback (most recent call last):
+  File "<repository>/tests/conditional_aggregate_exists_semantics.py", line 135, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "<repository>/tests/conditional_aggregate_exists_semantics.py", line 133, in main
+    qualify(a.triplebit.resolve(),a.jena_bin.resolve() if a.jena_bin else None)
+  File "<repository>/tests/conditional_aggregate_exists_semantics.py", line 126, in qualify
+    assert actual==expected,(label,"Jena",actual,expected)
+           ^^^^^^^^^^^^^^^^
+AssertionError: ('group-alias', 'Jena', [('<urn:l1>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>'), ('<urn:l2>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>'), ('<urn:l3>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>'), ('<urn:l4>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>')], [('<urn:l1>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>'), ('<urn:l2>', '"0"^^<http://www.w3.org/2001/XMLSchema#integer>'), ('<urn:l3>', '"1"^^<http://www.w3.org/2001/XMLSchema#integer>'), ('<urn:l4>', '"0"^^<http://www.w3.org/2001/XMLSchema#integer>')])

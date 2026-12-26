@@ -1,0 +1,22 @@
+Apache Jena RIOT version 5.4.0
+grouped: exact
+global: exact
+witness-only-binding: exact
+anti: exact
+multiple-witnesses: exact
+unbound-input: exact
+companion-distinct: exact
+empty-global: exact
+empty-group: exact
+count-error: exact
+sum-type-error: exact
+Traceback (most recent call last):
+  File "<repository>/tests/conditional_aggregate_exists_semantics.py", line 120, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "<repository>/tests/conditional_aggregate_exists_semantics.py", line 118, in main
+    qualify(a.triplebit.resolve(),a.jena_bin.resolve() if a.jena_bin else None)
+  File "<repository>/tests/conditional_aggregate_exists_semantics.py", line 112, in qualify
+    assert actual==expected,(label,"Jena",actual,expected)
+           ^^^^^^^^^^^^^^^^
+AssertionError: ('sum-unbound', 'Jena', [('',)], [('"0"^^<http://www.w3.org/2001/XMLSchema#integer>',)])

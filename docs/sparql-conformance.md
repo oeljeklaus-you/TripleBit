@@ -39,8 +39,10 @@ qualification](benchmarks/p1-grouped-select-exists-qualification.md) extends
 this to a restricted plain triple/GRAPH witness profile. [Post-release
 grouped ordering qualification](benchmarks/p1-grouped-order-exists-qualification.md)
 extends this limited profile to grouped SELECT sort keys. General grouped
-projection and ordering witnesses, aggregate arguments and GROUP BY EXISTS
-remain unsupported.
+projection and ordering witnesses, other aggregate-argument witnesses and
+GROUP BY EXISTS remain unsupported. [Post-release conditional aggregate
+qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
+extends non-DISTINCT COUNT/SUM to IF witnesses with term-only branches.
 The earlier grouping inventory covers four result sets and two negative syntax cases.
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative

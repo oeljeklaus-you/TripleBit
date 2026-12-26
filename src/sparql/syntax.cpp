@@ -1,5 +1,6 @@
 #include "syntax.hpp"
 #include "grouped_exists.hpp"
+#include "aggregate_exists.hpp"
 #include "iri_reference.hpp"
 #include "names.hpp"
 #include "rdf/rdf_value.hpp"
@@ -1270,7 +1271,7 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND, grouped/aggregate SELECT HAVING and supported SELECT projections and ordering");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and documented SELECT projection, HAVING, ordering and conditional aggregate profiles");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
             const auto graph_depth = std::exchange(exists_depth_, std::nullopt);
@@ -1377,9 +1378,17 @@ private:
         aggregate.star = take("*");
         if (aggregate.star && kind != Kind::Count) lexer_.fail("only COUNT accepts '*'");
         if (!aggregate.star) {
-            const auto outer = std::exchange(exists_depth_, std::nullopt);
+            // Only SELECT-level expression contexts set exists_depth_ here.
+            // Keep the graph-pattern parser disabled for other aggregates,
+            // then validate the complete narrow IF witness argument shape.
+            const bool witness_candidate = !aggregate.distinct &&
+                (kind == Kind::Count || kind == Kind::Sum);
+            const auto outer = std::exchange(exists_depth_, witness_candidate ? exists_depth_ : std::nullopt);
             aggregate.expression = expression();
             exists_depth_ = outer;
+            if (detail::aggregate_expression_has_pattern(aggregate.expression) &&
+                !detail::conditional_exists_aggregate(aggregate))
+                lexer_.fail("EXISTS aggregate argument requires non-DISTINCT COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
         }
         if (kind == Kind::GroupConcat && take(";")) {
             expect("SEPARATOR");

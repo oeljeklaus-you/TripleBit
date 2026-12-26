@@ -1,0 +1,30 @@
+Apache Jena RIOT version 5.4.0
+grouped: native exact
+global: native exact
+witness-only-binding: native exact
+anti: native exact
+multiple-witnesses: native exact
+unbound-input: native exact
+companion-distinct: native exact
+empty-global: native exact
+empty-group: native exact
+count-error: native exact
+sum-type-error: native exact
+sum-unbound: inherited native SUM error-policy difference: Jena unbound, native [('"0"^^<http://www.w3.org/2001/XMLSchema#integer>',)]
+sum-unbound: native exact
+sum-mixed-unbound: inherited native SUM error-policy difference: Jena unbound, native [('"1"^^<http://www.w3.org/2001/XMLSchema#integer>',)]
+sum-mixed-unbound: native exact
+group-alias: pinned Jena GROUP alias witness difference: 1,1,1,1 vs 1,0,1,0
+group-alias: native exact
+group-alias-explicit-bind: native exact
+having: native exact
+order: native exact
+explicit-named: native exact
+root-active: native exact
+named-active: native exact
+variable-active: native exact
+explicit-active-control: native exact
+blank-default: native exact
+blank-cross: native exact
+blank-root-active: native exact
+25 exact ordered rows per eager/disk reader; Jena 22 exact, 3 documented differences

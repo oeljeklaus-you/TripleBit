@@ -210,7 +210,10 @@ witnesses with constants, grouping keys or preceding SELECT aliases.
 [Post-release grouped ORDER qualification](benchmarks/p1-grouped-order-exists-qualification.md)
 extends that limited witness scope to grouped SELECT sort keys, using all
 visible SELECT aliases. General grouped projection and ordering witnesses,
-aggregate arguments and GROUP BY expressions with EXISTS remain unsupported. These are individual
+other aggregate-argument witnesses and GROUP BY expressions with EXISTS
+remain unsupported. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
+adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches on original
+input rows. These are individual
 source qualification results, not universal conformance. These grouped
 features, Node.js HTTPS graph creation and the opt-in recorded-write
 execution deadline follow the v0.14.0 release tag.

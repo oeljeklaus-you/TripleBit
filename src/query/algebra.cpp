@@ -7,6 +7,7 @@
 #include "rdf/rdf_value.hpp"
 #include "sparql/triple_template.hpp"
 #include "sparql/grouped_exists.hpp"
+#include "sparql/aggregate_exists.hpp"
 #include "sparql/iri_reference.hpp"
 #include "storage/recovery_test.hpp"
 #include "constant_lookup.hpp"
@@ -569,8 +570,8 @@ public:
     }
 
     Value project_expression(Source source, const Query::Expression& expr, const Binding& row) {
-        // Projection runs on the root active graph (or the subquery's
-        // active graph), not on the last GRAPH step visited in WHERE.
+        // Query-level expressions run on the root active graph (or the
+        // subquery's active graph), not the last GRAPH step in WHERE.
         const ExpressionContext context{nullptr, [&](const Query::Group& inner, const Binding& outer) {
             return exists(source, inner, outer);
         }};
@@ -2194,6 +2195,7 @@ void describe(const Query::Group& group, QueryPlan& plan) {
         else if (step.kind == Query::Step::Kind::Subquery) {
             plan.operators.emplace_back("subquery");
             if (step.subquery->group) describe(*step.subquery->group, plan);
+            for (const auto& aggregate : step.subquery->aggregates) describe_filter(aggregate.expression, plan);
             for (const auto& item : step.subquery->having) describe_filter(item, plan);
             for (const auto& item : step.subquery->select_expressions) describe_filter(item.expression, plan);
             for (const auto& item : step.subquery->order) describe_filter(item.expression, plan);
@@ -2231,7 +2233,10 @@ std::size_t solution_expression_peak(const Query& query) {
     std::size_t peak = 0;
     for (const auto& item : query.select_expressions)
         peak = std::max(peak, expression_peak(item.expression));
-    // HAVING, projection and order key graph probes run serially on one live row.
+    // Aggregate argument, HAVING, projection and order graph probes are
+    // sequential on each live row (before or after group materialization).
+    for (const auto& aggregate : query.aggregates)
+        peak = std::max(peak, expression_peak(aggregate.expression));
     for (const auto& item : query.having)
         peak = std::max(peak, expression_peak(item));
     for (const auto& item : query.order)
@@ -2291,9 +2296,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         (!grouped && !query.having.empty()) ||
         (grouped && (!query.group || !grouped_projection_exists_scope(query)))))
         throw std::invalid_argument("grouped SELECT EXISTS projection requires group keys or preceding SELECT aliases in plain triple/GRAPH witnesses");
-    if (std::any_of(query.aggregates.begin(), query.aggregates.end(),
-            [](const auto& aggregate) { return expression_has_pattern(aggregate.expression); }))
-        throw std::invalid_argument("EXISTS in aggregate arguments is not supported");
+    const bool aggregate_exists = std::any_of(query.aggregates.begin(), query.aggregates.end(),
+        [](const auto& aggregate) { return expression_has_pattern(aggregate.expression); });
+    if (aggregate_exists && (query.form != Query::Form::Select || !query.group ||
+        std::any_of(query.aggregates.begin(), query.aggregates.end(), [](const auto& aggregate) {
+            return expression_has_pattern(aggregate.expression) && !conditional_exists_aggregate(aggregate);
+        })))
+        throw std::invalid_argument("EXISTS aggregate argument requires non-DISTINCT COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
     const bool order_exists = std::any_of(query.order.begin(), query.order.end(),
         [](const auto& item) { return expression_has_pattern(item.expression); });
     // Parsed solution expressions always retain their group, so the
@@ -2329,12 +2338,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             }
         }
     }
-    const auto count_scan = spillable || source.correlation ? std::nullopt : plan_count_scan(graph, root, query, workers);
+    const auto count_scan = spillable || source.correlation || aggregate_exists
+        ? std::nullopt : plan_count_scan(graph, root, query, workers);
     // A single mandatory fixed-predicate triple binds both endpoints in
     // every solution. For non-distinct counts of either endpoint (or *),
     // aggregate exact dictionary IDs before materializing group terms.
     const auto id_group_candidate = [&] {
-        if (!graph.on_disk() || parent_memory || source.correlation || !source.scope.empty() ||
+        if (!graph.on_disk() || parent_memory || source.correlation || !source.scope.empty() || aggregate_exists ||
             limit < 256 * 1024 || query.group_by.size() != 1 || !query.group_expressions.empty() ||
             query.aggregates.empty() || root.steps.size() != 1 || !root.filters.empty() ||
             root.has_anonymous) return false;
@@ -2363,6 +2373,8 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         if (spillable && explicit_group) plan->operators.emplace_back("group-sort");
         if (disk_aggregate_distinct) plan->operators.emplace_back("aggregate-distinct-sort");
         if (grouped) plan->operators.emplace_back("aggregate");
+        if (aggregate_exists)
+            for (const auto& aggregate : query.aggregates) describe_filter(aggregate.expression, *plan);
         if (!query.having.empty()) {
             plan->operators.emplace_back("having");
             if (having_exists)
@@ -2727,17 +2739,36 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             });
         };
         std::optional<AggregateBatch> batch;
-        if (AggregateBatch::eligible(query.aggregates, limit)) batch.emplace(query.aggregates, &memory, stats, limit);
+        // Packed/scalar batch paths do not have the graph expression
+        // context. Only conditional-witness queries use the exact row path.
+        if (!aggregate_exists && AggregateBatch::eligible(query.aggregates, limit))
+            batch.emplace(query.aggregates, &memory, stats, limit);
         const bool packed_counts = batch && batch->count_only();
         std::uint64_t aggregate_ordinal = 0;
-        const auto accumulate = [&](AggregateGroup& group, const Binding& row) {
+        const auto accumulate = [&](AggregateGroup& group, const Binding& row,
+                                    std::optional<std::string_view> precomputed = std::nullopt) {
             auto work = clock.measure(Phase::Aggregate);
             auto* values = distinct_values ? &*distinct_values : nullptr;
             if (batch) return batch->add(group, row, values, aggregate_ordinal++);
             for (std::size_t i = 0; i < group.accumulators.size(); ++i) {
                 evaluator.check();
-                group.accumulators[i].add(row, values, i, aggregate_ordinal);
+                const auto& spec = query.aggregates[i];
+                if (aggregate_exists && has_conditional_aggregate_witness(spec)) {
+                    if (precomputed) {
+                        // A nonempty encoded RDF term is a bound value.
+                        // The zero-length field denotes an expression error.
+                        const auto value = next_part(*precomputed);
+                        if (!value.empty()) group.accumulators[i].add_value(value);
+                    } else {
+                        const auto value = evaluator.project_expression(source, spec.expression, row);
+                        if (value) group.accumulators[i].add_value(*value);
+                    }
+                } else {
+                    group.accumulators[i].add(row, values, i, aggregate_ordinal);
+                }
             }
+            if (precomputed && !precomputed->empty())
+                throw std::runtime_error("unexpected aggregate witness sort fields");
             ++aggregate_ordinal;
         };
         const auto aggregate_index = [](const SortRow& row) {
@@ -2788,6 +2819,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 if (!aliases) return consume(row);
                 auto work = clock.measure(Phase::Group);
                 Binding extended(row, &memory);
+                if (aggregate_exists) extended.blank_scope = row.blank_scope;
                 for (const auto& item : query.group_expressions) {
                     if (item.alias.empty()) continue;
                     evaluator.check();
@@ -2990,6 +3022,21 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     input.add(record);
                     return false;
                 }
+                // Witness arguments must run on the full pre-group row,
+                // before disk grouping drops witness-only bindings or their
+                // blank scope. Store typed optional values as a fixed-count
+                // prefix of length-encoded fields beside the ordinary row;
+                // never add a synthetic variable to the Binding (in
+                // particular, preserve the complete COUNT(DISTINCT *) key).
+                if (aggregate_exists) {
+                    auto aggregate_work = clock.measure(Phase::Aggregate);
+                    for (const auto& spec : query.aggregates) {
+                        if (!has_conditional_aggregate_witness(spec)) continue;
+                        evaluator.check();
+                        const auto value = evaluator.project_expression(source, spec.expression, row);
+                        key_part(record.data, value ? std::string_view(*value) : std::string_view{});
+                    }
+                }
                 for (const auto& [variable, term] : row) {
                     if (!all_columns && !columns.contains(variable)) continue;
                     key_part(record.data, variable);
@@ -3039,13 +3086,20 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     }
                     return false;
                 }
+                std::optional<std::string_view> precomputed;
+                if (aggregate_exists) {
+                    const auto start = data;
+                    for (const auto& spec : query.aggregates)
+                        if (has_conditional_aggregate_witness(spec)) next_part(data);
+                    precomputed = start.substr(0, start.size() - data.size());
+                }
                 Binding row(&memory);
                 while (!data.empty()) {
                     const auto variable = next_part(data);
                     row.try_emplace(variable, next_part(data));
                 }
                 if (new_group) seed_group(*active, row);
-                accumulate(*active, row);
+                accumulate(*active, row, precomputed);
                 return false;
             });
             if (batch) batch->flush();

@@ -73,7 +73,11 @@ for the exact platform qualification. Later main changes are not in that tag.
   projection aliases. [Post-release grouped ordering qualification](benchmarks/p1-grouped-order-exists-qualification.md)
   extends the same limited witnesses to direct sort keys, with all SELECT
   aliases visible at ORDER time. General grouped projection and ordering
-  witnesses, aggregate arguments and GROUP BY expressions with EXISTS remain unsupported.
+  witnesses and GROUP BY expressions with EXISTS remain unsupported.
+  [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
+  adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches, evaluated
+  on complete pre-group input solutions. General aggregate-argument witnesses
+  remain unsupported.
   See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)

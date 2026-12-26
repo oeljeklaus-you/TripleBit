@@ -350,9 +350,33 @@ reference only constants, group keys or visible SELECT aliases. Trailing
 VALUES may only constrain/fill existing group keys. The ordinary keys and
 tie semantics are unchanged. General grouped projection and sort witnesses
 with inner-only/member variables, paths, filters, OPTIONAL or other graph
-algebra remain outside the profile. Non-grouped/non-aggregate HAVING with
-EXISTS, aggregate arguments, GROUP BY, and EXISTS in HAVING or direct
-ordering in non-SELECT forms remain outside the supported scope.
+algebra remain outside the profile. A post-release conditional aggregate profile permits non-DISTINCT
+COUNT or SUM of `IF(EXISTS { ... }, term, term)` or
+`IF(NOT EXISTS { ... }, term, term)` in SELECT-level aggregate expressions.
+For example:
+
+```sparql
+SELECT ?supplier
+       (SUM(IF(EXISTS { ?order <urn:status> <urn:shipped> },?qty,0)) AS ?sent)
+       (COUNT(IF(EXISTS { ?order <urn:status> <urn:shipped> },?order,?missing)) AS ?shippedCount)
+WHERE { ?order <urn:supplier> ?supplier ; <urn:quantity> ?qty }
+GROUP BY ?supplier
+```
+
+The plain triple/GRAPH witness sees the complete original input solution
+and active graph before group materialization. Unlike grouped projection
+or ordering, its local witness variables are permitted. Branches are
+RDF terms or input/group-alias variables (no other scalar operators
+or nested graph expressions). The existing COUNT/SUM value/error
+semantics are unchanged: unbound expression values are skipped by
+these aggregators, an invalid numeric term fails SUM, and empty
+aggregation produces the existing zero count/sum. Ordinary companion
+aggregates, including COUNT(DISTINCT *), retain their original solution
+domain. General aggregate-argument witnesses, including DISTINCT
+conditional COUNT/SUM and AVG/GROUP_CONCAT/SAMPLE witnesses, remain
+unsupported. Non-grouped/non-aggregate HAVING with EXISTS, GROUP BY,
+and EXISTS in HAVING or direct ordering in non-SELECT forms remain
+outside the supported scope.
 The managed disk graph-selection optimizer conservatively falls back
 for graph-bearing expressions rather than inferring a narrower graph scope.
 See [ORDER EXISTS qualification](benchmarks/p1-order-exists-qualification.md)

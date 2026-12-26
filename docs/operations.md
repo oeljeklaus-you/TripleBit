@@ -68,8 +68,11 @@ Additional current-source qualification and operational gates:
   For the post-release restricted grouped projection and ORDER BY profiles,
   verify plain triple/GRAPH witnesses using group keys, visible SELECT aliases
   or constants, explicit graph scopes and distinct/slice ordering. General
-  grouped projection and ordering witnesses, aggregate arguments and GROUP BY
-  expressions with EXISTS remain unsupported. None of these grouped features
+  grouped projection and ordering witnesses, other aggregate-argument witnesses
+  and GROUP BY expressions with EXISTS remain unsupported. For conditional
+  COUNT/SUM IF witnesses, verify complete input-row correlation, bound/error
+  semantics, disk grouping spill and companion COUNT(DISTINCT *) exactness.
+  None of these grouped features
   is in the v0.14.0 download.
 - After readiness, [POSIX SIGTERM](http.md#graceful-service-stop-posix)
   closes admission and drains existing work. Verify the supervisor grace
