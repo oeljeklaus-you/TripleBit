@@ -4413,7 +4413,13 @@ def managed_shacl_http(binary, directory):
         INSERT DATA {{
           <urn:focus> <urn:other> <urn:value> ; a <urn:Order> .
           <urn:outerFocus> <urn:child> <urn:focus> .
-          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> . <urn:outerFocus> <urn:child> <urn:focus> }}
+          <urn:focus> <urn:measurement> "nan"^^<http://www.w3.org/2001/XMLSchema#float> .
+          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> . <urn:outerFocus> <urn:child> <urn:focus> .
+            <urn:focus> <urn:measurement> "1e999"^^<http://www.w3.org/2001/XMLSchema#float> . }}
+          GRAPH <urn:floating> {{
+            <urn:measurementShape> sh:targetSubjectsOf <urn:measurement> ; sh:path <urn:measurement> ;
+                sh:datatype <http://www.w3.org/2001/XMLSchema#float> .
+          }}
           GRAPH <{shapes}> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
           }}
@@ -4518,6 +4524,16 @@ def managed_shacl_http(binary, directory):
         assert client.validate_shacl("DEFAULT", "urn:messages", version=version) == ShaclReport(
             False, version, None, "urn:messages", (replace(expected, messages=messages, severity="<http://www.w3.org/ns/shacl#Warning>"),))
         assert client.validate_shacl(good, shapes) == ShaclReport(True, version, good, shapes, ())
+        floating = ShaclViolation("<urn:measurementShape>", "<urn:focus>", "<urn:measurement>", "datatype",
+                                  value='"nan"^^<http://www.w3.org/2001/XMLSchema#float>',
+                                  expected="<http://www.w3.org/2001/XMLSchema#float>")
+        assert client.validate_shacl("DEFAULT", "urn:floating", version=version) == ShaclReport(
+            False, version, None, "urn:floating", (floating,))
+        assert client.validate_shacl(good, "urn:floating", version=version) == ShaclReport(
+            True, version, good, "urn:floating", ())
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:floating", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:floating", version=version), 403, "forbidden")
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
@@ -4568,6 +4584,8 @@ def managed_shacl_http(binary, directory):
             assert timed[:2] == (504, "no-store") and "results" not in timed[2], timed
             assert time.monotonic() - started < 2
             expect_error(lambda: client.validate_shacl("DEFAULT", shapes), 504, "timeout")
+            blocked_floating = request(url, target(rules="urn:floating"))
+            assert blocked_floating[:2] == (504, "no-store") and "results" not in blocked_floating[2], blocked_floating
     # A fresh ordinary-budget request must succeed after the reader lock
     # is released, with the original catalog and report unchanged.
     with serving(binary, base, False, **opts) as url:

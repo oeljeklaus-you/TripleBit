@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [SHACL floating datatype lexical validation](docs/shacl.md#floating-point-datatype-checks)
+  accepts RDF 1.1 / XSD 1.1 float and double terms without changing numeric
+  comparisons, with bounded checked commits and read-only reports.
+
 - Verified numeric-loopback HTTPS for Node.js generated graph creation; no
   automatic retry or idempotency key for that operation.
 - Correlated EXISTS/NOT EXISTS group conditions in grouped/aggregate SELECT
@@ -22,7 +26,7 @@
 - [Checked immutable disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md) reduce repeated descriptor searches in a bounded path; measured hot-query gains, mixed HTTP tails and cold-range regressions are retained.
 
 中文：以上为正式 v0.14.0 标签之后的源码功能：Node.js 本机 HTTPS 新建图、
-分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
+分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、SHACL 浮点数据类型词法校验、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
 
 ## 0.14.0
 

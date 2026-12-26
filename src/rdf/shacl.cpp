@@ -248,10 +248,57 @@ bool calendar_datatype(std::string_view term) {
            term == "<http://www.w3.org/2001/XMLSchema#date>";
 }
 
+bool floating_datatype(std::string_view term) {
+    return term == "<http://www.w3.org/2001/XMLSchema#float>" ||
+           term == "<http://www.w3.org/2001/XMLSchema#double>";
+}
+
+// SHACL checks the lexical datatype, not whether the engine can use a
+// value in an arithmetic expression. A valid decimal/scientific spelling
+// can round to zero or infinity. Do not use from_chars/sparql numeric
+// evaluation to decide whether the original RDF literal is well typed.
+// RDF 1.1 uses XSD 1.1 float/double: decimal mantissa, optional signed exponent,
+// or one of INF, +INF, -INF, NaN. The whiteSpace facet is collapse.
+bool matches_floating_datatype(std::string_view term, std::string_view expected) {
+    if (term.size() < expected.size() + 4 || !term.starts_with('"') ||
+        !term.ends_with(expected)) return false;
+    term.remove_suffix(expected.size());
+    if (!term.ends_with("\"^^")) return false;
+    term.remove_suffix(3);
+    term.remove_prefix(1);
+    const auto decoded = detail::unescape(term, std::pmr::get_default_resource());
+    std::string_view lexical(decoded);
+    const auto first = lexical.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return false;
+    const auto last = lexical.find_last_not_of(" \t\r\n");
+    lexical = lexical.substr(first, last - first + 1);
+    if (lexical == "INF" || lexical == "+INF" || lexical == "-INF" || lexical == "NaN") return true;
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    std::size_t i = 0;
+    if (lexical[i] == '+' || lexical[i] == '-') ++i;
+    const auto before = i;
+    while (i < lexical.size() && digit(lexical[i])) ++i;
+    bool has_digits = i != before;
+    if (i < lexical.size() && lexical[i] == '.') {
+        const auto fraction = ++i;
+        while (i < lexical.size() && digit(lexical[i])) ++i;
+        has_digits |= i != fraction;
+    }
+    if (!has_digits) return false;
+    if (i < lexical.size() && (lexical[i] == 'e' || lexical[i] == 'E')) {
+        ++i;
+        if (i < lexical.size() && (lexical[i] == '+' || lexical[i] == '-')) ++i;
+        const auto exponent = i;
+        while (i < lexical.size() && digit(lexical[i])) ++i;
+        if (i == exponent) return false;
+    }
+    return i == lexical.size();
+}
+
 bool supported_datatype(std::string_view term) {
     if (!iri(term)) return false;
     const auto type = term.substr(1, term.size() - 2);
-    if (type == rdf_lang_string) return true;
+    if (type == rdf_lang_string || floating_datatype(term)) return true;
     if (!type.starts_with(detail::xsd)) return false;
     const auto local = type.substr(detail::xsd.size());
     constexpr std::string_view supported[] = {"string", "boolean", "decimal", "integer", "dateTime", "date",
@@ -261,6 +308,7 @@ bool supported_datatype(std::string_view term) {
 }
 
 bool matches_datatype(std::string_view term, std::string_view expected) {
+    if (floating_datatype(expected)) return matches_floating_datatype(term, expected);
     using detail::RdfKind;
     const auto rdf = detail::rdf_value(term);
     if (rdf.kind != RdfKind::String && rdf.kind != RdfKind::Language &&
@@ -877,7 +925,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto charge_range_bytes = [&](std::string_view value, std::string_view bound = {}) {
             const auto remaining = numeric_bytes_budget - numeric_bytes;
             if (value.size() > remaining || bound.size() > remaining - value.size())
-                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range and calendar datatype checks)");
+                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range and calendar/floating datatype checks)");
             numeric_bytes += value.size() + bound.size();
         };
         const auto check_value = [&](std::string_view value) {
@@ -903,9 +951,9 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             }
             if (!shape.datatype.empty()) {
                 step();
-                // Calendar lexical parsing may scan arbitrarily long fractions,
+                // Calendar fractions and floating lexical forms can be long,
                 // including valid inputs; share the range token budget.
-                if (calendar_datatype(shape.datatype)) charge_range_bytes(value);
+                if (calendar_datatype(shape.datatype) || floating_datatype(shape.datatype)) charge_range_bytes(value);
                 if (!matches_datatype(value, shape.datatype)) append(Kind::Datatype, 0, 0, value, shape.datatype);
             }
             for (const auto& required : shape.classes) {

@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 from shacl_calendar_reference import shacl_calendar
+from shacl_floating_reference import shacl_floating
 
 
 def exercise(binary, root):
@@ -5289,6 +5290,7 @@ if __name__ == "__main__":
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
         shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
         shacl_calendar(binary, Path(temp) / "calendar-rules")
+        shacl_floating(binary, Path(temp) / "floating-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")

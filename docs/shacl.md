@@ -451,6 +451,37 @@ Plain strings are `xsd:string`, and language-tagged strings are
 or range is a violation. Other datatypes are rejected as unsupported,
 not silently passed.
 
+#### Floating-point datatype checks
+
+**Unreleased source profile:** `sh:datatype` additionally accepts
+`xsd:float` and `xsd:double` on node or property shapes. Exact datatype
+IRI identity is required. The lexical check follows
+[SHACL 1.0 DatatypeConstraintComponent](https://www.w3.org/TR/shacl/#DatatypeConstraintComponent)
+and [RDF 1.1 XSD datatype definitions](https://www.w3.org/TR/rdf11-concepts/#xsd-datatypes),
+using [XSD 1.1 float](https://www.w3.org/TR/xmlschema11-2/#float) and
+[double](https://www.w3.org/TR/xmlschema11-2/#double) lexical grammar.
+It accepts decimal mantissas, optional signed exponents, signed zero,
+`INF`, `+INF`, `-INF` and `NaN`. It checks the decoded lexical
+form with XML whitespace handling; interior whitespace, incomplete
+exponents, hexadecimal notation, lowercase specials and wrong datatype
+IRIs fail. Valid scientific spellings that would round to zero or
+infinity are well typed; this check intentionally does not parse them
+as machine floats or alter their stored RDF terms.
+
+This is a **datatype lexical validation** extension only. It does not
+change arithmetic, ordering, casts, or SHACL numerical comparisons,
+which keep their existing limitations. The shared 16 MiB numerical and
+calendar lexical check budget also applies to these terms, including
+successful checks. The same compiled rules apply to the selected data
+graph, read-only/version-pinned reports and opt-in checked commits;
+invalid findings or resource exhaustion cannot publish a guarded update.
+
+The synthetic regression uses both eager and bounded disk readers,
+independent Apache Jena 5.4.0, exact graph scope and guarded rollback.
+See the [floating datatype qualification](benchmarks/p4-shacl-floating-datatype-qualification.md)
+for scope and exact evidence. It does not imply broad XSD/SHACL support,
+and is not a feature of the published v0.14.0 package.
+
 A value satisfies `sh:class` if it is a resource with a matching
 `rdf:type/rdfs:subClassOf*` path in the **selected data graph**. Multiple
 required classes are checked independently. The traversal is cycle-safe;

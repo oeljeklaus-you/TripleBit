@@ -9105,17 +9105,22 @@ void dataset_shacl_read_cancellation() {
             "<urn:a> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
             "<urn:b> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
             "<urn:c> <urn:time> \"2026-12-24T00:00:00Z\"^^xsd:dateTime . "
+            "<urn:a> <urn:measure> \"invalid\"^^xsd:float . "
+            "<urn:b> <urn:measure> \"invalid\"^^xsd:float . "
+            "<urn:c> <urn:measure> \"invalid\"^^xsd:float . "
             "GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:required> ; sh:minCount 1 . "
             "<urn:calendar> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:time> ; sh:minInclusive \"2026-12-25T00:00:00Z\"^^xsd:dateTime . } }");
+            "sh:path <urn:time> ; sh:minInclusive \"2026-12-25T00:00:00Z\"^^xsd:dateTime . "
+            "<urn:floating> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
+            "sh:path <urn:measure> ; sh:datatype xsd:float . } }");
         tx.apply_sparql(update);
         tx.commit();
     }
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 6, "fixture has three cardinality and three calendar violations");
+    require(exact.violations.size() == 9, "fixture has three cardinality, three calendar and three floating violations");
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;
