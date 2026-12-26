@@ -9263,7 +9263,7 @@ void dataset_shacl_read_cancellation() {
             "<urn:aa-stamp> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:stamp> ; sh:datatype xsd:dateTimeStamp . "
             "<urn:aa-or> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:choice> ; sh:or <urn:list1>; sh:and <urn:list1>; sh:xone <urn:list1>; sh:not <urn:stringLeaf> . "
+            "sh:path <urn:choice> ; sh:or <urn:list1>; sh:and <urn:list1>; sh:xone <urn:list1>; sh:not <urn:stringLeaf>; sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 2; sh:qualifiedMaxCount 0 . "
             "<urn:list1> rdf:first <urn:iriLeaf>; rdf:rest <urn:list2> . "
             "<urn:list2> rdf:first <urn:boolLeaf>; rdf:rest rdf:nil . "
             "<urn:iriLeaf> sh:nodeKind sh:IRI . <urn:boolLeaf> sh:datatype xsd:boolean . <urn:stringLeaf> sh:datatype xsd:string . } }");
@@ -9273,7 +9273,7 @@ void dataset_shacl_read_cancellation() {
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 24, "fixture has three each cardinality, calendar, floating, timestamp, or, and, xone and not violations");
+    require(exact.violations.size() == 30, "fixture has three each ordinary and qualified cardinality, calendar, floating, timestamp and logical violations");
     for (auto logical : {triplebit::ShaclResult::Kind::Or, triplebit::ShaclResult::Kind::And, triplebit::ShaclResult::Kind::Xone}) {
         require(std::count_if(exact.violations.begin(), exact.violations.end(), [&](const auto& v) {
                     return v.kind == logical && v.source_shape == "<urn:aa-or>" &&
@@ -9284,6 +9284,13 @@ void dataset_shacl_read_cancellation() {
                 return v.kind == triplebit::ShaclResult::Kind::Not && v.source_shape == "<urn:aa-or>" &&
                        v.value == "\"bad\"" && v.expected == "<urn:stringLeaf>";
             }) == 3, "exact NOT finding identities before cancellation");
+    for (auto kind : {triplebit::ShaclResult::Kind::QualifiedMinCount, triplebit::ShaclResult::Kind::QualifiedMaxCount}) {
+        const std::uint64_t bound = kind == triplebit::ShaclResult::Kind::QualifiedMinCount ? 2 : 0;
+        require(std::count_if(exact.violations.begin(), exact.violations.end(), [&](const auto& v) {
+                    return v.kind == kind && v.source_shape == "<urn:aa-or>" && v.value.empty() &&
+                           v.expected == "<urn:stringLeaf>" && v.count == 1 && v.bound == bound;
+                }) == 3, "exact qualified cardinality before cancellation");
+    }
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;

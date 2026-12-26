@@ -73,6 +73,8 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
         optional = {"inverse_predicate", "messages", "severity"}
         if kind in {"minCount", "maxCount"}:
             required = {"count", "bound"}
+        elif kind in {"qualifiedMinCount", "qualifiedMaxCount"}:
+            required = {"count", "bound", "expected"}
         elif kind in {"minLength", "maxLength"}:
             required = {"value", "length", "bound"}
         elif kind == "uniqueLang":
@@ -108,5 +110,10 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
         if kind in {"or", "and", "xone", "not"} and not re.fullmatch(r"(?:<[^<>\s]+>|_:[^<>\s]+)", row["expected"]):
             raise ValueError("invalid SHACL disjunction list head" if kind == "or" else
                              "invalid SHACL negated shape resource" if kind == "not" else "invalid SHACL logical list head")
+        if kind in {"qualifiedMinCount", "qualifiedMaxCount"}:
+            if not re.fullmatch(r"(?:<[^<>\s]+>|_:[^<>\s]+)", row["expected"]):
+                raise ValueError("invalid SHACL qualified shape resource")
+            if not (row["count"] < row["bound"] if kind == "qualifiedMinCount" else row["count"] > row["bound"]):
+                raise ValueError("invalid SHACL qualified cardinality result")
         rows.append(ShaclViolation(**row))
     return ShaclReport(doc["conforms"], doc["version"], data_graph, shapes_graph, tuple(rows))

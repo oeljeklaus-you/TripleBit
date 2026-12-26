@@ -318,6 +318,60 @@ negation, arbitrary recursive SHACL, or full SHACL Core conformance.
 It is not contained in the v0.14.0 downloads. See the
 [bounded NOT qualification](benchmarks/p4-shacl-not-leaf-qualification.md).
 
+
+### Bounded qualified cardinality of leaf node shapes
+
+**Unreleased source profile:** [SHACL 1.0 qualified value shape cardinality](https://www.w3.org/TR/shacl/#QualifiedValueShapeConstraintComponent)
+supports one defined, targetless leaf node shape referencing a nonempty
+conjunction of supported datatype, node-kind and/or class checks, and at
+least one of `sh:qualifiedMinCount` or `sh:qualifiedMaxCount`.
+These bounds count only distinct value nodes conforming to the referenced
+leaf, not the total number of property values. Each bound uses the
+existing nonnegative `xsd:integer`, unsigned 64-bit cardinality profile.
+The outer shape must be a property shape with a direct predicate or single
+inverse path. `sh:qualifiedValueShapesDisjoint` may be absent or explicitly
+false; true (sibling exclusion), nested/recursive members, target-bearing
+or non-leaf members, other unsupported leaf rules or report annotations,
+complex paths and malformed/orphan parameters are rejected. Deactivation
+does not bypass shape compilation.
+
+For example, require at least two approved suppliers among at most five
+linked suppliers:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:SupplyRule> sh:targetSubjectsOf <urn:supplier> ;
+    sh:path <urn:supplier> ;
+    sh:maxCount 5 ;
+    sh:qualifiedValueShape [ sh:class <urn:ApprovedSupplier> ] ;
+    sh:qualifiedMinCount 2 .
+```
+
+A distinct RDF value node is counted once when its entire leaf conforms,
+including a valid deactivated leaf. Missing property values give a
+qualified count of zero. The ordinary cardinality rule remains independent;
+several sibling qualified rules do not exclude each other's values. Both
+qualified bounds share one complete evaluation per value, with no
+threshold shortcut: cancellation, class/read errors and shared step/lexical
+budget refusals are not ordinary mismatches and must abort validation.
+
+Each failed qualified bound has one outer finding of
+`qualifiedMinCount` or `qualifiedMaxCount` with source shape, focus,
+path, actual matching `count`, required `bound` and the exact leaf shape
+resource in `expected`, with no per-value field or leaf findings. This
+count/shape payload is TripleBit's typed report enrichment; SHACL
+standard reference findings identify the outer constraint and path,
+not these extra fields. Inverse paths retain the existing path and
+inverse predicate representation. All three SDKs enforce the new kind's
+unsigned bounds, resource field and actual violation inequality.
+Graph/version pins and atomic checked-commit behavior are unchanged;
+older SDKs reject new unknown kinds, and native users rebuild header and
+library together. This is a bounded qualified-leaf profile, not general
+qualified cardinality with sibling exclusion, nested SHACL or full
+SHACL Core conformance. It is not part of v0.14.0 downloads. See the
+[qualified cardinality qualification](benchmarks/p4-shacl-qualified-cardinality-qualification.md).
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

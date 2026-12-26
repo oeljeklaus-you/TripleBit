@@ -54,6 +54,17 @@ class InstalledShacl {
         require(client.validateShacl(named, "urn:negation", version).equals(
                 new ShaclReport(false, version, named, "urn:negation", List.of(negated))));
         error(() -> client.validateShacl("DEFAULT", "urn:negation", stale), 409, "stale_dataset");
+        var qMin = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMinCount",
+                null, BigInteger.ZERO, BigInteger.ONE, null, null, null, "<urn:stringLeaf>", null);
+        var qMax = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMaxCount",
+                null, BigInteger.TWO, BigInteger.ONE, null, null, null, "<urn:stringLeaf>", null);
+        require(client.validateShacl("DEFAULT", "urn:qualified", version).equals(
+                new ShaclReport(false, version, null, "urn:qualified", List.of(qMin))));
+        require(client.validateShacl(named, "urn:qualified", version).equals(
+                new ShaclReport(true, version, named, "urn:qualified", List.of())));
+        require(client.validateShacl("urn:qualifiedMany", "urn:qualified", version).equals(
+                new ShaclReport(false, version, "urn:qualifiedMany", "urn:qualified", List.of(qMax))));
+        error(() -> client.validateShacl("DEFAULT", "urn:qualified", stale), 409, "stale_dataset");
         error(() -> client.validateShacl("DEFAULT", rules, stale), 409, "stale_dataset");
         error(() -> client.validateShacl("urn:missing", rules), 404, "graph_not_found");
         error(() -> client.validateShacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl");
@@ -61,6 +72,7 @@ class InstalledShacl {
         error(() -> reader.validateShacl("DEFAULT", rules), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:logical", version), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:negation", version), 403, "forbidden");
+        error(() -> reader.validateShacl("DEFAULT", "urn:qualified", version), 403, "forbidden");
         try {
             new TripleBitClient(uri).validateShacl("DEFAULT", rules);
             throw new AssertionError("anonymous validation accepted");

@@ -504,6 +504,12 @@ def shacl_report(binary, work, classpath, sdk):
             <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:not <urn:stringLeaf> .
             <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
           }}
+          GRAPH <urn:qualifiedMany> {{ <urn:focus> <urn:choice> "a", "b" . }}
+          GRAPH <urn:qualified> {{
+            <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>;
+              sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 1; sh:qualifiedMaxCount 1 .
+            <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+          }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .

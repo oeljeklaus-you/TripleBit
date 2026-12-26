@@ -4463,6 +4463,12 @@ def managed_shacl_http(binary, directory):
             <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:not <urn:stringLeaf> .
             <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
           }}
+          GRAPH <urn:qualifiedMany> {{ <urn:focus> <urn:choice> "a", "b" . }}
+          GRAPH <urn:qualified> {{
+            <urn:choiceRule> sh:targetNode <urn:focus>; sh:path <urn:choice>;
+              sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 1; sh:qualifiedMaxCount 1 .
+            <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
+          }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
@@ -4600,6 +4606,18 @@ def managed_shacl_http(binary, directory):
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:negation", version=stale), 409, "stale_dataset")
         expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
             "DEFAULT", "urn:negation", version=version), 403, "forbidden")
+        q_min = ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMinCount",
+                               count=0, bound=1, expected="<urn:stringLeaf>")
+        q_max = replace(q_min, constraint="qualifiedMaxCount", count=2)
+        assert client.validate_shacl("DEFAULT", "urn:qualified", version=version) == ShaclReport(
+            False, version, None, "urn:qualified", (q_min,))
+        assert client.validate_shacl(good, "urn:qualified", version=version) == ShaclReport(
+            True, version, good, "urn:qualified", ())
+        assert client.validate_shacl("urn:qualifiedMany", "urn:qualified", version=version) == ShaclReport(
+            False, version, "urn:qualifiedMany", "urn:qualified", (q_max,))
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:qualified", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:qualified", version=version), 403, "forbidden")
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
@@ -4628,6 +4646,17 @@ def managed_shacl_http(binary, directory):
             for bad_head in ('"not-a-list"', "relative", None, "_:", "_:list\n"):
                 malformed.append({**doc, "results": [{**finding, "expected": bad_head}]})
             malformed.append({**doc, "results": [{k: v for k, v in finding.items() if k != "expected"}]})
+        for kind, count, bound in (("qualifiedMinCount", 0, 2**64-1), ("qualifiedMaxCount", 2**64-1, 0)):
+            row = {"shape":"<urn:r>","focus":"<urn:f>","path":"<urn:p>","constraint":kind,
+                   "expected":"_:leaf","count":count,"bound":bound}
+            doc = {**failed,"results":[row]}
+            decoded = decode_shacl_report(json.dumps(doc), data_graph=None,
+                                          shapes_graph=shapes, version=version).results[0]
+            assert decoded.expected == "_:leaf" and decoded.count == count and decoded.bound == bound
+            for invalid in (dict(row,count=bound), dict(row,count=True), dict(row,count=-1),
+                            dict(row,bound=2**64), dict(row,expected='"literal"'), dict(row,expected=None),
+                            dict(row,value="<urn:unexpected>"), {k:v for k,v in row.items() if k!="expected"}):
+                malformed.append({**doc,"results":[invalid]})
         raw_reports = [json.dumps(x) for x in malformed] + ['{"version":"1-1",' + json.dumps(failed)[1:]]
         for raw in raw_reports:
             with patch.object(client, "_request", return_value=("application/json", raw)):

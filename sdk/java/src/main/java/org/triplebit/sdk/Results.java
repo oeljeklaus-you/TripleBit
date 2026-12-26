@@ -364,6 +364,7 @@ final class Results {
             String kind = row.get("constraint").textValue();
             Set<String> required = switch (kind) {
                 case "minCount", "maxCount" -> Set.of("count", "bound");
+                case "qualifiedMinCount", "qualifiedMaxCount" -> Set.of("count", "bound", "expected");
                 case "minLength", "maxLength" -> Set.of("value", "length", "bound");
                 case "uniqueLang" -> Set.of("language", "count");
                 case "hasValue" -> Set.of("expected");
@@ -389,6 +390,13 @@ final class Results {
             if (Set.of("or", "and", "xone", "not").contains(kind) && !row.get("expected").textValue().matches("(?:<[^<>\\s]+>|_:[^<>\\s]+)"))
                 throw invalid(kind.equals("or") ? "Invalid SHACL disjunction list head" :
                               kind.equals("not") ? "Invalid SHACL negated shape resource" : "Invalid SHACL logical list head");
+            if (Set.of("qualifiedMinCount", "qualifiedMaxCount").contains(kind)) {
+                if (!row.get("expected").textValue().matches("(?:<[^<>\\s]+>|_:[^<>\\s]+)"))
+                    throw invalid("Invalid SHACL qualified shape resource");
+                int compare = row.get("count").bigIntegerValue().compareTo(row.get("bound").bigIntegerValue());
+                if (!(kind.equals("qualifiedMinCount") ? compare < 0 : compare > 0))
+                    throw invalid("Invalid SHACL qualified cardinality result");
+            }
             if (row.has("inverse_predicate") && !row.get("inverse_predicate").isTextual())
                 throw invalid("Invalid SHACL inverse predicate");
             if (row.has("severity") && (!row.get("severity").isTextual() ||

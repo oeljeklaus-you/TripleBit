@@ -78,7 +78,7 @@ def project_jena_report(nt):
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
              for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In',
                           'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang', 'Pattern', 'Closed',
-                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'Or', 'And', 'Xone', 'Not')}
+                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'Or', 'And', 'Xone', 'Not', 'QualifiedMinCount', 'QualifiedMaxCount')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -141,6 +141,8 @@ def expected(manifest, prefixes):
                       "EqualsConstraintComponent>": "equals", "DisjointConstraintComponent>": "disjoint",
                       "OrConstraintComponent>": "or", "AndConstraintComponent>": "and",
                       "XoneConstraintComponent>": "xone", "NotConstraintComponent>": "not",
+                      "QualifiedMinCountConstraintComponent>": "qualifiedMinCount",
+                      "QualifiedMaxCountConstraintComponent>": "qualifiedMaxCount",
                       "LanguageInConstraintComponent>": "languageIn", "UniqueLangConstraintComponent>": "uniqueLang",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))

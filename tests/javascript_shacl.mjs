@@ -49,6 +49,18 @@ if (state === 'timeout') {
        value:'"yes"',expected:'<urn:stringLeaf>'}]});
   await assert.rejects(operator.validateShacl({...options,shapesGraph:negation,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:negation}),errorCode('forbidden',403));
+  const qualified = 'urn:qualified';
+  const qMin = {shape:'<urn:choiceRule>',focus:'<urn:focus>',path:'<urn:choice>',
+                constraint:'qualifiedMinCount',count:0n,bound:1n,expected:'<urn:stringLeaf>'};
+  assert.deepEqual(await operator.validateShacl({...options,shapesGraph:qualified}),
+    {conforms:false,version,dataGraph:null,shapesGraph:qualified,results:[qMin]});
+  assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:qualified,version}),
+    {conforms:true,version,dataGraph:iri,shapesGraph:qualified,results:[]});
+  assert.deepEqual(await operator.validateShacl({dataGraph:'urn:qualifiedMany',shapesGraph:qualified,version}),
+    {conforms:false,version,dataGraph:'urn:qualifiedMany',shapesGraph:qualified,results:[
+      {...qMin,constraint:'qualifiedMaxCount',count:2n}]});
+  await assert.rejects(operator.validateShacl({...options,shapesGraph:qualified,version:stale}),errorCode('stale_dataset',409));
+  await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:qualified}),errorCode('forbidden',403));
   await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(operator.validateShacl({...options,dataGraph:'urn:missing'}),errorCode('graph_not_found',404));
   await assert.rejects(operator.validateShacl({...options,shapesGraph:'urn:invalid'}),errorCode('invalid_shacl',400));
@@ -104,6 +116,20 @@ if (state === 'timeout') {
       }
       response = JSON.stringify({...logicalDoc,results:[{shape:'<urn:s>',focus:'<urn:f>',path:null,constraint,value:'<urn:v>'}]});
       await assert.rejects(probe(),errorCode('response_format',200));
+    }
+    for (const [kind, count, bound] of [['qualifiedMinCount','0','18446744073709551615'],
+                                         ['qualifiedMaxCount','18446744073709551615','0']]) {
+      const doc = `{"conforms":false,"version":"1-2","data_graph":null,"shapes_graph":"urn:rules","results":[{"shape":"<urn:s>","focus":"<urn:f>","path":"<urn:p>","constraint":"${kind}","count":${count},"bound":${bound},"expected":"_:leaf"}]}`;
+      response=doc;
+      const row=(await probe()).results[0];
+      assert.equal(row.count,BigInt(count)); assert.equal(row.bound,BigInt(bound)); assert.equal(row.expected,'_:leaf');
+      for (const bad of [doc.replace('"count":'+count,'"count":'+bound),doc.replace('"count":'+count,'"count":true'),
+                        doc.replace('"bound":'+bound,'"bound":18446744073709551616'),
+                        doc.replace('"expected":"_:leaf"','"expected":null'),doc.replace('_:leaf','relative'),
+                        doc.replace('"expected":"_:leaf"','"expected":"_:leaf","value":"<urn:v>"'),
+                        doc.replace(',"expected":"_:leaf"','')]) {
+        response=bad; await assert.rejects(probe(),errorCode('response_format',200));
+      }
     }
     response = correct; oversize = true;
     await assert.rejects(probe(),errorCode('response_too_large',200));

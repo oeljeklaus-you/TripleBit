@@ -109,18 +109,18 @@ struct PathStep {
 
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path, inverse_predicate, datatype, node_kind, in_list, language_list, or_list, and_list, xone_list, not_shape;
+    std::string path, inverse_predicate, datatype, node_kind, in_list, language_list, or_list, and_list, xone_list, not_shape, qualified_shape;
     ForwardPath forward_path = ForwardPath::None;
     std::vector<std::string> forward_predicates;
     std::vector<PathStep> flat_steps;
     std::string pattern, pattern_flags, ignored_properties, severity;
-    std::optional<bool> unique_language, closed, deactivated;
+    std::optional<bool> unique_language, closed, deactivated, qualified_disjoint;
     bool form_metadata = false, form_order = false, form_default = false, implicit_class = false;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths, messages;
     std::vector<NumericBound> numeric_bounds;
-    std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
+    std::optional<std::uint64_t> minimum, maximum, min_length, max_length, qualified_min, qualified_max;
 
     bool orders_values() const { return !strict_order_paths.empty() || !inclusive_order_paths.empty(); }
 
@@ -133,6 +133,7 @@ struct Shape {
                targets.empty() && target_classes.empty() && target_subjects_of.empty() &&
                target_objects_of.empty() && !implicit_class && !form_metadata &&
                or_list.empty() && and_list.empty() && xone_list.empty() && not_shape.empty() &&
+               qualified_shape.empty() && !qualified_min && !qualified_max && !qualified_disjoint &&
                in_list.empty() && language_list.empty() && required_values.empty() &&
                !minimum && !maximum && !min_length && !max_length && !unique_language && !closed &&
                ignored_properties.empty() && pattern.empty() && pattern_flags.empty() &&
@@ -145,6 +146,7 @@ struct Shape {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
                !language_list.empty() || !or_list.empty() || !and_list.empty() || !xone_list.empty() || !not_shape.empty() ||
+               !qualified_shape.empty() || qualified_min || qualified_max || qualified_disjoint ||
                unique_language.value_or(false) || !pattern.empty() ||
                closed.value_or(false) || !numeric_bounds.empty() || !equal_paths.empty() ||
                !disjoint_paths.empty() || orders_values();
@@ -497,6 +499,20 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             auto& bound = key == "minCount>" ? shape.minimum : shape.maximum;
             if (bound) shape_error("cardinality bounds must be single values");
             bound = bound_term(object, "cardinality");
+        } else if (value_types && key == "qualifiedValueShape>") {
+            if (!shape.qualified_shape.empty() || !shape_id(object))
+                shape_error("sh:qualifiedValueShape requires one resource-valued leaf shape");
+            shape.qualified_shape = object;
+        } else if (value_types && (key == "qualifiedMinCount>" || key == "qualifiedMaxCount>")) {
+            auto& bound = key == "qualifiedMinCount>" ? shape.qualified_min : shape.qualified_max;
+            if (bound) shape_error("qualified cardinality bounds must be single values");
+            bound = bound_term(object, "qualified cardinality");
+        } else if (value_types && key == "qualifiedValueShapesDisjoint>") {
+            if (shape.qualified_disjoint)
+                shape_error("sh:qualifiedValueShapesDisjoint requires one boolean");
+            shape.qualified_disjoint = boolean_parameter(object, "sh:qualifiedValueShapesDisjoint");
+            if (*shape.qualified_disjoint)
+                shape_error("sh:qualifiedValueShapesDisjoint true is outside the supported subset");
         } else if (value_types && (key == "minLength>" || key == "maxLength>")) {
             auto& bound = key == "minLength>" ? shape.min_length : shape.max_length;
             if (bound) shape_error("string length bounds must be single values");
@@ -745,6 +761,14 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         compile_logical_list(shape.xone_list, "sh:xone");
         if (!shape.not_shape.empty() && !valid_logical_leaf(shape.not_shape))
             shape_error("sh:not requires a defined targetless leaf node shape using only datatype, nodeKind and class");
+        if (!shape.qualified_shape.empty() || shape.qualified_min || shape.qualified_max || shape.qualified_disjoint) {
+            if (shape.qualified_shape.empty() || (!shape.qualified_min && !shape.qualified_max) ||
+                !valid_logical_leaf(shape.qualified_shape))
+                shape_error("qualified cardinality requires one defined targetless leaf node shape and at least one bound");
+            if (shape.path.empty() || shape.kind == ShapeKind::Node || shape.forward_path != ForwardPath::None ||
+                (!iri(shape.path) && shape.inverse_predicate.empty()))
+                shape_error("qualified cardinality requires a direct predicate or single inverse property path");
+        }
         if (!shape.in_list.empty()) {
             auto [it, fresh] = result.allowlists.try_emplace(shape.in_list);
             if (fresh) walk_list(shape.in_list, [&](const std::string& value) {
@@ -1027,9 +1051,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto charge_range_bytes = [&](std::string_view value, std::string_view bound = {}) {
             const auto remaining = numeric_bytes_budget - numeric_bytes;
             if (value.size() > remaining || bound.size() > remaining - value.size())
-                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range, calendar/floating datatype and disjunction leaf checks; includes sh:and and sh:xone and sh:not)");
+                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range, calendar/floating datatype and disjunction leaf checks; includes sh:and and sh:xone and sh:not and qualified cardinality)");
             numeric_bytes += value.size() + bound.size();
         };
+        std::uint64_t qualified_count = 0;
         const auto check_value = [&](std::string_view value) {
             shacl_stop(stop);
             // On a property shape sh:property validates each value node.
@@ -1109,6 +1134,12 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             check_logical(shape.xone_list, Kind::Xone);
             if (!shape.not_shape.empty() && leaf_conforms(shape.not_shape))
                 append(Kind::Not, 0, 0, value, shape.not_shape);
+            // For the admitted direct/inverse path, a fixed predicate
+            // and focus identify exactly one RDF triple per distinct value.
+            // Evaluate the leaf once even when both bounds apply, never
+            // stop at the threshold or swallow a processing refusal.
+            if (!shape.qualified_shape.empty() && leaf_conforms(shape.qualified_shape))
+                ++qualified_count;
             if (shape.min_length || shape.max_length) {
                 // Bound actual lexical work, even if validation produces no violations.
                 if (value.size() > length_bytes_budget - length_bytes)
@@ -1332,6 +1363,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         }
         if (shape.minimum && count < *shape.minimum) append(Kind::MinCount, count, *shape.minimum);
         if (shape.maximum && count > *shape.maximum) append(Kind::MaxCount, count, *shape.maximum);
+        if (shape.qualified_min && qualified_count < *shape.qualified_min)
+            append(Kind::QualifiedMinCount, qualified_count, *shape.qualified_min, {}, shape.qualified_shape);
+        if (shape.qualified_max && qualified_count > *shape.qualified_max)
+            append(Kind::QualifiedMaxCount, qualified_count, *shape.qualified_max, {}, shape.qualified_shape);
         for (const auto& required : shape.required_values) {
             step();
             if (!present.contains(required)) append(Kind::HasValue, 0, 0, {}, required);

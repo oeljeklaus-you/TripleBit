@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Bounded SHACL qualified cardinality](docs/shacl.md#bounded-qualified-cardinality-of-leaf-node-shapes)
+  counts distinct values conforming to a supported targetless leaf shape
+  on direct or inverse property paths, with strict matching-count reports
+  and guarded rollback; sibling exclusion is not supported.
+
 - [Bounded SHACL leaf negation](docs/shacl.md#bounded-negation-of-a-leaf-node-shape)
   checks one targetless datatype/nodeKind/class leaf shape, preserving
   actual processing errors, typed outer reports and guarded rollback.
@@ -42,7 +47,7 @@
 - [Checked immutable disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md) reduce repeated descriptor searches in a bounded path; measured hot-query gains, mixed HTTP tails and cold-range regressions are retained.
 
 中文：以上为正式 v0.14.0 标签之后的源码功能：Node.js 本机 HTTPS 新建图、
-分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、SHACL 浮点数据类型词法校验、限定带时区时间戳校验及受限叶子形状析取、合取、互斥选择和否定、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
+分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、SHACL 浮点数据类型词法校验、限定带时区时间戳校验及受限叶子形状析取、合取、互斥选择、否定和限定基数、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
 
 ## 0.14.0
 

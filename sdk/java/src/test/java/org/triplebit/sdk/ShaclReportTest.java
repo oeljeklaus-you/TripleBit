@@ -54,6 +54,28 @@ class ShaclReportTest {
             }
         }
     }
+    @Test void qualifiedCountsRequireResourceAndActualViolation() throws ServiceException {
+        for (String[] example : List.of(new String[]{"qualifiedMinCount", "0", "18446744073709551615"},
+                                        new String[]{"qualifiedMaxCount", "18446744073709551615", "0"})) {
+            String report = ("""
+                {"conforms":false,"version":"1-2","data_graph":null,"shapes_graph":"urn:rules",
+                 "results":[{"shape":"<urn:s>","focus":"<urn:f>","path":"<urn:p>","constraint":"%s",
+                             "count":%s,"bound":%s,"expected":"_:leaf"}]}
+                """).formatted(example[0], example[1], example[2]);
+            var row = read(report,null,"1-2").results().get(0);
+            assertEquals(new BigInteger(example[1]),row.count());
+            assertEquals(new BigInteger(example[2]),row.bound());
+            assertEquals("_:leaf",row.expected());
+            for (String bad : List.of(report.replace("\"count\":"+example[1],"\"count\":"+example[2]),
+                report.replace("\"count\":"+example[1],"\"count\":true"),
+                report.replace("\"bound\":"+example[2],"\"bound\":18446744073709551616"),
+                report.replace("_:leaf","relative"), report.replace("\"_:leaf\"","null"),
+                report.replace("\"expected\":\"_:leaf\"","\"expected\":\"_:leaf\",\"value\":\"<urn:v>\""),
+                report.replace(",\"expected\":\"_:leaf\"",""))) {
+                assertEquals("response_format",assertThrows(ServiceException.class,()->read(bad,null,"1-2")).code());
+            }
+        }
+    }
     @Test void rejectsInvalidReportOrScope() {
         for (String bad : new String[] {REPORT.replace("false", "true"), REPORT.replace("false", "0"),
                 REPORT.replace("18446744073709551615", "18446744073709551616"),

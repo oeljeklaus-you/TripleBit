@@ -962,6 +962,7 @@ function decodeShaclReport(data, requested) {
     let required;
     switch (row.constraint) {
       case 'minCount': case 'maxCount': required = ['count','bound']; break;
+      case 'qualifiedMinCount': case 'qualifiedMaxCount': required = ['count','bound','expected']; break;
       case 'minLength': case 'maxLength': required = ['value','length','bound']; break;
       case 'uniqueLang': required = ['language','count']; break;
       case 'hasValue': required = ['expected']; break;
@@ -979,6 +980,9 @@ function decodeShaclReport(data, requested) {
       } else if (typeof row[k] !== 'string') throw invalid();
     }
     if (['or','and','xone','not'].includes(row.constraint) && (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected))) throw invalid();
+    if (['qualifiedMinCount','qualifiedMaxCount'].includes(row.constraint) &&
+        (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected) ||
+         !(row.constraint === 'qualifiedMinCount' ? row.count < row.bound : row.count > row.bound))) throw invalid();
     if (own(row, 'severity') && (typeof row.severity !== 'string' || !/^<[^<>\s]+>$/u.test(row.severity))) throw invalid();
     if (own(row, 'messages') && (!Array.isArray(row.messages) || !row.messages.length ||
         !row.messages.every(v => typeof v === 'string' && v.length) || new Set(row.messages).size !== row.messages.length)) throw invalid();

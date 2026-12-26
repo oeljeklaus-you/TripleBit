@@ -1040,6 +1040,10 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
         if (result.kind == Kind::MinCount || result.kind == Kind::MaxCount) {
             out << ",\"constraint\":\"" << (result.kind == Kind::MinCount ? "minCount" : "maxCount")
                 << "\",\"count\":" << result.count << ",\"bound\":" << result.bound;
+        } else if (result.kind == Kind::QualifiedMinCount || result.kind == Kind::QualifiedMaxCount) {
+            out << ",\"constraint\":\"" << (result.kind == Kind::QualifiedMinCount ? "qualifiedMinCount" : "qualifiedMaxCount")
+                << "\",\"count\":" << result.count << ",\"bound\":" << result.bound << ",\"expected\":";
+            json_string(out, result.expected);
         } else if (result.kind == Kind::MinLength || result.kind == Kind::MaxLength) {
             out << ",\"constraint\":\"" << (result.kind == Kind::MinLength ? "minLength" : "maxLength")
                 << "\",\"value\":";
