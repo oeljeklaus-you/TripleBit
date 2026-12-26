@@ -378,6 +378,21 @@ bool Graph::Cursor::next_disk_bucket() {
         throw std::runtime_error("invalid disk bucket chunk range");
     }
     const auto last = first + chunks;
+    // Ordinary fixed-predicate probes can revisit a checked chunk in
+    // the same cursor/view (reset preserves it only for that Graph).
+    // Strictly interior keys cannot span adjacent chunks in the sorted
+    // disk index. Like the monotone ordered probe, use its already
+    // CRC/order-validated boundaries, not a degree estimate. Leave the
+    // regular descriptor searches for endpoints, both-bound probes,
+    // variable predicates and every live overlay.
+    if (p != 0 && ((s == 0) != (o == 0)) && graph_->has_exact_degrees() &&
+        cached_block_ && *cached_block_ >= first && *cached_block_ < last &&
+        disk_block_.object_first == reversed && disk_block_.min_key < key_filter &&
+        key_filter < disk_block_.max_key) {
+        block_index = *cached_block_;
+        block_end = block_index + 1;
+        return true;
+    }
     block_index = key_filter == 0 ? first : disk.lower(Disk::Chunks, first, last, 1, key_filter);
     block_end = key_filter == 0 ? last :
         disk.lower(Disk::Chunks, block_index, last, 0, std::uint64_t{key_filter} + 1);

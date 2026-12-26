@@ -1,0 +1,21 @@
+--- a/src/storage/scan.cpp
++++ b/src/storage/scan.cpp
+@@ -5,0 +6 @@
++#include <iostream>
+@@ -12,0 +14,9 @@
++struct ProbeDiag {
++    std::uint64_t ordinary = 0, strict_interior = 0;
++    ~ProbeDiag() {
++        std::cerr << "ordinary_fixed_probe_count=" << ordinary
++                  << " strict_checked_interior_count=" << strict_interior << '\n';
++    }
++};
++ProbeDiag probe_diag;
++
+@@ -380,0 +391,6 @@
++    if (p != 0 && ((s == 0) != (o == 0)) && graph_->has_exact_degrees()) {
++        ++probe_diag.ordinary;
++        if (cached_block_ && *cached_block_ >= first && *cached_block_ < last &&
++            disk_block_.object_first == reversed && disk_block_.min_key < key_filter &&
++            key_filter < disk_block_.max_key) ++probe_diag.strict_interior;
++    }

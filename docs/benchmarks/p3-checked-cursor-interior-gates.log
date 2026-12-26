@@ -1,0 +1,39 @@
+--- diagnostic exit 1 ---
+{"algebra_disk_hits": 2733, "algebra_disk_reads": 34, "algebra_scan_opens": 2766, "bgp_rows": 198, "case": "range-fixed_control", "ordinary_fixed_probe_count": 2766, "result_sha256": "8ecc928eb781ec99661cf518c7047686042f7543333a5f03704c7004afc75fcc", "strict_checked_interior_count": 2730}
+{"algebra_disk_hits": 2656, "algebra_disk_reads": 34, "algebra_scan_opens": 2689, "bgp_rows": 168, "case": "range-hot", "ordinary_fixed_probe_count": 2689, "result_sha256": "5f719e6d71d8348a9c05f904343dca6c925be28cba713f09da01785058ffa5de", "strict_checked_interior_count": 2656}
+{"algebra_disk_hits": 65, "algebra_disk_reads": 30, "algebra_scan_opens": 95, "bgp_rows": 5, "case": "range-cold", "ordinary_fixed_probe_count": 95, "result_sha256": "9785a982e362493f5ea577b8fcb72551136db2f45a73c7440234b57dd6e22ea7", "strict_checked_interior_count": 65}
+{"algebra_disk_hits": 0, "algebra_disk_reads": 0, "algebra_scan_opens": 0, "bgp_rows": 0, "case": "range-missing", "ordinary_fixed_probe_count": 0, "result_sha256": "23ce955ce9e7126d8b47cbb3f745f70de80b801226c707ce600809fa2a33c68f", "strict_checked_interior_count": 0}
+{"algebra_disk_hits": 3572, "algebra_disk_reads": 34, "algebra_scan_opens": 3605, "bgp_rows": 593, "case": "group-fixed_control", "ordinary_fixed_probe_count": 3605, "result_sha256": "2c1469fed80037a05c533102ec7d01f3e447b2b101d72c55a91a955fee6370f7", "strict_checked_interior_count": 3568}
+{"algebra_disk_hits": 3526, "algebra_disk_reads": 34, "algebra_scan_opens": 3559, "bgp_rows": 581, "case": "group-hot", "ordinary_fixed_probe_count": 3559, "result_sha256": "a9f94086c2f4739fb0a5ea271f3403729b4ca1870ad05e3a39616d78918f9c27", "strict_checked_interior_count": 3526}
+{"algebra_disk_hits": 106, "algebra_disk_reads": 33, "algebra_scan_opens": 139, "bgp_rows": 25, "case": "group-cold", "ordinary_fixed_probe_count": 139, "result_sha256": "bbe384f07bb3317802830fb80acefb11daaa9f97acd6f9da6527f273adf36081", "strict_checked_interior_count": 106}
+{"algebra_disk_hits": 0, "algebra_disk_reads": 0, "algebra_scan_opens": 0, "bgp_rows": 0, "case": "group-missing", "ordinary_fixed_probe_count": 0, "result_sha256": "544261b4aa153228d984fae79461737e9502f5b9a43a7fdb2117b8a84d44c2c7", "strict_checked_interior_count": 0}
+Traceback (most recent call last):
+  File "<stdin>", line 45, in <module>
+AssertionError: trace
+--- test-candidate exit 127 ---
+/bin/bash: line 142: ../tb-parallel-cached-interior-probe-evidence/test-candidate: No such file or directory
+--- test-candidate-2 exit 134 ---
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  eager/disk exact oracle
+--- test-candidate-3 exit 0 ---
+Ordinary checked cursor: exact SO/OS, missing and boundary keys, repeated bag, CRC, cancellation, WAL and checkpoint passed
+--- test-baseline exit 0 ---
+Ordinary checked cursor: exact SO/OS, missing and boundary keys, repeated bag, CRC, cancellation, WAL and checkpoint passed
+--- profile exit 1 ---
+Traceback (most recent call last):
+  File "tests/benchmark_checked_cursor_interior.py", line 73, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "tests/benchmark_checked_cursor_interior.py", line 63, in main
+    counters[mode]={k:vals[k] for k in keys}
+                      ~~~~^^^
+KeyError: 'bgp_rows'
+--- abba exit 0 ---
+--- full isolated native gate ---
+Source 2d7cb98dadcc532f98ba08f71e6c87d30345d4f4 (product scan unchanged from 43ed91e)
+timeout 600 make -j2 BUILD=build-exact test: exit 0
+Complete Make native regression: receipt page, vacuum prepare, engine, repeated managed recovery (3 rounds, 9 interruptions), contention phases/admission exact verification, embedded admission, personalized rank, checked cursor fixture.
+Uncompressed full log SHA256 30c1094ccb9be599ae248af19ad7b61f1de627fdc2190657849b2f411e5c5f36
+Native engine test binary SHA256 6096cb4c8b3a9d95f37a06eb97b69e88274dd7c3e4da1c1696d57df0dcf26862
+Focused checked cursor test binary SHA256 dcf93699c16f11b84e703e6a7463f3204cfec1c546a1eed152e54cfafb8ae86e
+Existing compiler warnings unrelated to new scan guard remain; this is local Linux, not hosted or Mac test evidence.
