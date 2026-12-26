@@ -55,8 +55,8 @@ CASES=(
  ("empty-group","SELECT ?line (SUM(IF("+W+",1,0)) AS ?sum) { ?line ex:absent ?qty } GROUP BY ?line",[],("line","sum")),
  ("count-error","SELECT (COUNT(IF(EXISTS {},?missing,1)) AS ?n) {}",rows((0,)),("n",)),
  ("sum-type-error",'SELECT (SUM(IF(EXISTS {},"bad",0)) AS ?sum) {}',rows(("",)),("sum",)),
- ("sum-unbound","SELECT (SUM(IF(EXISTS {},?missing,0)) AS ?sum) {}",rows((0,)),("sum",)),
- ("sum-mixed-unbound","SELECT (SUM(IF(EXISTS {},?x,0)) AS ?sum) { VALUES ?x { 1 UNDEF } }",rows((1,)),("sum",)),
+ ("sum-unbound","SELECT (SUM(IF(EXISTS {},?missing,0)) AS ?sum) {}",rows(("",)),("sum",)),
+ ("sum-mixed-unbound","SELECT (SUM(IF(EXISTS {},?x,0)) AS ?sum) { VALUES ?x { 1 UNDEF } }",rows(("",)),("sum",)),
  ("group-alias","SELECT ?k (SUM(IF(EXISTS { ?k ex:flag ex:yes },1,0)) AS ?n)"+G+" GROUP BY (?line AS ?k) ORDER BY ?k",rows(("<urn:l1>",1),("<urn:l2>",0),("<urn:l3>",1),("<urn:l4>",0)),("k","n")),
  ("group-alias-explicit-bind","SELECT ?k (SUM(IF(EXISTS { ?k ex:flag ex:yes },1,0)) AS ?n) { ?line ex:factory ?f ; ex:qty ?qty BIND(?line AS ?k) } GROUP BY ?k ORDER BY ?k",rows(("<urn:l1>",1),("<urn:l2>",0),("<urn:l3>",1),("<urn:l4>",0)),("k","n")),
  ("having","SELECT ?f (COUNT(*) AS ?n)"+G+" GROUP BY ?f HAVING("+S+" >= 5) ORDER BY ?f",rows((F2,2)),("f","n")),
@@ -114,16 +114,7 @@ def qualify(cli,jena):
                 assert actual==expected,(label,mode,actual,expected)
             if jena:
                 actual=reference_rows(run(jena/"tdb2.tdbquery","--loc",tdb,"--query",q,"--results=JSON").stdout,columns)
-                if label in ("sum-unbound","sum-mixed-unbound") and actual!=expected:
-                    # Existing ordinary SUM skips an unbound expression input.
-                    # Prior native SUM(?missing), SUM(?x) with mixed UNDEF,
-                    # and the BIND rewrite return the same values as this new
-                    # conditional path; Jena 5.4 leaves the aggregate unbound.
-                    assert jena_version=="Apache Jena RIOT version 5.4.0" and actual==rows(("",)),(
-                        label,jena_version,actual,expected)
-                    ref_differences+=1
-                    print(f"{label}: inherited native SUM error-policy difference: Jena unbound, native {expected}",flush=True)
-                elif label=="group-alias" and actual!=expected:
+                if label=="group-alias" and actual!=expected:
                     # W3C GROUP BY (expr AS ?key) is equivalent to BIND
                     # followed by GROUP BY ?key. Explicit control must match
                     # both native readers and Jena; only this pinned shorthand

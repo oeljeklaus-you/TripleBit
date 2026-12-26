@@ -1444,7 +1444,7 @@ void conditional_aggregate_exists_expressions() {
     check("SELECT ?line (SUM(IF("+witness+",1,0)) AS ?sum) { ?line <urn:absent> ?qty } GROUP BY ?line",{});
     check("SELECT (COUNT(IF(EXISTS {},?missing,1)) AS ?n) {}",{{integer(0)}});
     check("SELECT (SUM(IF(EXISTS {},\"bad\",0)) AS ?sum) {}",{{""}});
-    check("SELECT (SUM(IF(EXISTS {},?missing,0)) AS ?sum) {}",{{integer(0)}});
+    check("SELECT (SUM(IF(EXISTS {},?missing,0)) AS ?sum) {}",{{""}});
     check("SELECT ?k (SUM(IF(EXISTS { ?k <urn:flag> <urn:yes> },1,0)) AS ?n)"+where+" GROUP BY (?line AS ?k) ORDER BY ?k",
           {{"<urn:l1>",integer(1)},{"<urn:l2>",integer(0)},{"<urn:l3>",integer(1)},{"<urn:l4>",integer(0)}});
     check("SELECT ?f (COUNT(*) AS ?n)"+where+" GROUP BY ?f HAVING("+selected+" >= 5) ORDER BY ?f",{{f2,integer(2)}});
@@ -1521,6 +1521,15 @@ void conditional_aggregate_exists_expressions() {
         p.algebra.exists_checks==7200 && p.algebra.exists_matches==2400 &&
         p.algebra.group_spill_runs>0 && p.algebra.aggregate_distinct_spill_runs>0,
         "forced grouping spill preserves witness prefix and exact DISTINCT solution domain");
+    const auto error_query=parse("SELECT ?f (SUM(IF(EXISTS { ?line <urn:flag> <urn:yes> . ?line <urn:factory> <urn:f1> },?missing,0)) AS ?n) "
+                                 "(COUNT(DISTINCT *) AS ?d) { ?line <urn:factory> ?f VALUES ?copy { 1 1 2 } } GROUP BY ?f ORDER BY ?f");
+    Rows error_rows;
+    const auto error_profile=spill_disk.profile(error_query,[&](const auto& r){error_rows.emplace_back(r.begin(),r.end());});
+    require(error_rows==run(spill_eager,error_query) &&
+        error_rows==Rows{{f1,"",integer(2400)},{f2,integer(0),integer(2400)}} &&
+        error_profile.algebra.exists_checks==7200 && error_profile.algebra.exists_matches==1200 &&
+        error_profile.algebra.group_spill_runs>0 && error_profile.algebra.aggregate_distinct_spill_runs>0,
+        "spilled conditional SUM error field poisons only its group without changing DISTINCT solution domain");
     std::cout<<"Conditional aggregate EXISTS exact pre-group values, spill/DISTINCT, graph scopes, budget, cancel and CRC\n";
 }
 
@@ -5892,32 +5901,61 @@ void numeric_aggregate_batches() {
     };
     std::string query = "SELECT ?g (SUM(?v) AS ?s) (AVG(?v) AS ?a) (COUNT(?v) AS ?n) { VALUES (?g ?v) { ";
     for (int i = 0; i < 70; ++i) query += "(<x> 9223372036854775807) (<y> -9223372036854775808) ";
-    query += "(<x> 0.5) (<y> 1000000000000000000000) (<x> UNDEF) (<bad> 1) (<bad> \"invalid\") ";
-    const auto grouped = parse(query + "} } GROUP BY ?g");
+    const auto valid_inputs = query + "(<x> 0.5) (<y> 1000000000000000000000) (<bad> 1) (<bad> \"invalid\") ";
+    const auto grouped_valid = parse(valid_inputs + "} } GROUP BY ?g");
+    const auto grouped = parse(valid_inputs + "(<x> UNDEF) } } GROUP BY ?g");
     for (const auto& store : {Store::open(path), Store::open_disk(path, 1024 * 1024)}) {
+        const auto valid = run(store, grouped_valid);
+        require(valid.size() == 3 && valid[0] == Rows::value_type{"<bad>", "", "", value("2", "integer")} &&
+                valid[1][1] == value("645636042579834306490.5", "decimal") &&
+                valid[2][1] == value("354363957420165693440", "integer") &&
+                valid[1][3] == value("71", "integer") && valid[2][3] == value("71", "integer"),
+                "batched exact totals preserve overflowing subtotals, promotion and invalid numeric terms");
         const auto rows = run(store, grouped);
-        require(rows.size() == 3 && rows[0] == Rows::value_type{"<bad>", "", "", value("2", "integer")} &&
-                rows[1][1] == value("645636042579834306490.5", "decimal") &&
-                rows[2][1] == value("354363957420165693440", "integer") &&
-                rows[1][3] == value("71", "integer") && rows[2][3] == value("71", "integer"),
-                "batched exact totals preserve overflowing subtotals, promotion, unbound and invalid values");
+        auto expected = valid;
+        expected[1][1].clear();
+        require(rows == expected, "SUM error poisons only its group and not AVG/COUNT or other groups");
         const auto p = store.profile(grouped, [](const auto&) {});
         require(p.algebra.numeric_batches >= 3, "mixed numeric aggregates execute typed batches");
         const auto q = parse("SELECT (SUM(?v) AS ?s) (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 UNDEF } }");
-        require(run(store, q) == Rows{{value("12", "integer"), value("4.0", "decimal")}},
-                "typed integer average uses the bound-value count");
+        require(run(store, q) == Rows{{"", value("4.0", "decimal")}},
+                "SUM input errors do not change the existing bound-value AVG policy");
+        require(run(store, parse("SELECT (SUM(?v) AS ?s) (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 } }")) ==
+                Rows{{value("12", "integer"), value("4.0", "decimal")}}, "valid integer SUM/AVG control");
         std::string arithmetic = "SELECT (SUM(?x+?y) AS ?plus) (SUM(?x-?y) AS ?minus) (SUM(?x*?y) AS ?times) { VALUES (?x ?y) { ";
         for (int i = 0; i < 70; ++i) arithmetic += "(3 -2) ";
-        arithmetic += "(2147483647 -2147483648) (2147483648 1) (UNDEF 2) (\"bad\" 1) } }";
-        const auto expr_query = parse(arithmetic);
+        arithmetic += "(2147483647 -2147483648) (2147483648 1) ";
+        const auto expr_query = parse(arithmetic + "} }");
         require(run(store, expr_query) == Rows{{value("2147483718", "integer"), value("6442451292", "integer"),
                                                 value("-4611686014132421028", "integer")}} &&
                 store.profile(expr_query, [](const auto&) {}).algebra.integer_expression_rows == 213,
-                "batched arithmetic preserves wide fallback values, expression errors and missing operands");
+                "batched arithmetic preserves wide fallback values and exact pending integer lanes");
+        require(run(store, parse(arithmetic + "(UNDEF 2) } }")) == Rows{{"", "", ""}},
+                "missing narrow arithmetic operands poison SUM across an earlier flushed batch");
+        require(run(store, parse(arithmetic + "(\"bad\" 1) } }")) == Rows{{"", "", ""}},
+                "invalid generic arithmetic expressions poison SUM");
+        std::string interleaved = "SELECT ?g (SUM(?x+?y) AS ?s) (COUNT(?x+?y) AS ?n) { VALUES (?g ?x ?y) { (<urn:bad> UNDEF 3) ";
+        for (int i = 0; i < 70; ++i) interleaved += "(<urn:bad> 2 3) (<urn:good> 2 3) ";
+        const auto mixed = parse(interleaved + "} } GROUP BY ?g ORDER BY ?g");
+        require(run(store, mixed) == Rows{{"<urn:bad>", "", value("70", "integer")},
+                                         {"<urn:good>", value("350", "integer"), value("70", "integer")}} &&
+                store.profile(mixed, [](const auto&) {}).algebra.numeric_batches >= 2,
+                "early SUM error and pending typed lanes cannot poison another group's accumulator");
         const auto floats = parse("SELECT (SUM(?v) AS ?s) { VALUES ?v { 3 2.5 1e0 4 5 } }");
         require(run(store, floats) == Rows{{value("15.5", "double")}},
                 "floating-point promotion incorporates pending exact integer lanes in order");
     }
+    const auto bounded = Store::open_disk(path, 65536);
+    std::string scalar_query = "SELECT ";
+    for (int i = 0; i < 8; ++i)
+        scalar_query += "(SUM(?v+" + std::to_string(i) + ") AS ?s" + std::to_string(i) + ") ";
+    scalar_query += "(COUNT(?v) AS ?n) { VALUES ?v { 1 UNDEF } }";
+    Rows scalar_rows;
+    const auto scalar_profile = bounded.profile(parse(scalar_query), [&](const auto& row) { scalar_rows.emplace_back(row.begin(), row.end()); });
+    Rows::value_type scalar_expected(8, "");
+    scalar_expected.push_back(value("1", "integer"));
+    require(scalar_rows == Rows{scalar_expected} && scalar_profile.algebra.numeric_batches == 0,
+            "bounded low workspace scalar SUM path poisons all independent errors without batching");
 }
 
 void lexical_aggregate_batches() {
@@ -8301,11 +8339,32 @@ void disk_distinct_aggregates() {
         "(GROUP_CONCAT(DISTINCT ?label; SEPARATOR=\",\") AS ?labels) (SAMPLE(DISTINCT ?label) AS ?first) "
         "{ VALUES (?v ?label) { (1e30 \"z\") (-1e30 \"a\") (1e0 \"m\") (1e30 \"z\") (UNDEF UNDEF) } }");
     const auto ordered = run(disk, order);
-    require(ordered == run(eager, order) && ordered.size() == 1 && ordered[0][2] == "\"z,a,m\"" &&
-            ordered[0][3] == "\"z\"", "distinct replay preserves first occurrence and skips unbound values");
+    require(ordered == run(eager, order) && ordered.size() == 1 && ordered[0][0].empty() && ordered[0][2] == "\"z,a,m\"" &&
+            ordered[0][3] == "\"z\"", "distinct SUM errors preserve companion first occurrence and unbound policies");
     const auto invalid = parse("SELECT (SUM(DISTINCT ?v) AS ?sum) (COUNT(DISTINCT ?v) AS ?n) "
                                "{ VALUES ?v { 1 \"bad\" 2 \"bad\" } }");
     require(run(disk, invalid) == run(eager, invalid), "invalid distinct aggregate does not affect other aggregates");
+    const auto integer=[](std::uint64_t n){return "\"" + std::to_string(n) + "\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const auto poisoned=parse("SELECT ?g (SUM(DISTINCT ?x) AS ?sum) (COUNT(DISTINCT ?x) AS ?n) (COUNT(*) AS ?all) "
+        "{ ?s <urn:number> ?v BIND(IF(?v<500,<urn:bad>,<urn:good>) AS ?g) BIND(IF(?v=0,1/0,?v) AS ?x) } GROUP BY ?g ORDER BY ?g");
+    Rows poisoned_rows;
+    // Both the original and repaired engines refuse this combined BIND/group
+    // shape at 64 KiB; 128 KiB still forces all three external spill phases.
+    const auto grouped_disk=Store::open_disk(path,131072);
+    const auto poisoned_profile=grouped_disk.profile(poisoned,[&](const auto& row){poisoned_rows.emplace_back(row.begin(),row.end());});
+    require(poisoned_rows==run(eager,poisoned) &&
+        poisoned_rows==Rows{{"<urn:bad>","",integer(499),integer(1000)},
+                           {"<urn:good>",integer(12372750),integer(4500),integer(9000)}} &&
+        poisoned_profile.algebra.group_spill_runs>0 && poisoned_profile.algebra.aggregate_distinct_spill_runs>0 &&
+        poisoned_profile.algebra.aggregate_replay_spill_runs>0,
+        "disk grouped distinct spill preserves SUM input poison without affecting valid group or COUNT");
+    const auto late=parse("SELECT (SUM(DISTINCT ?v) AS ?sum) (COUNT(DISTINCT ?v) AS ?n) "
+                          "{ { ?s <urn:number> ?v } UNION { VALUES ?v { UNDEF } } }");
+    Rows late_rows;
+    const auto late_profile=disk.profile(late,[&](const auto& row){late_rows.emplace_back(row.begin(),row.end());});
+    require(late_rows==run(eager,late) && late_rows==Rows{{"",integer(5000)}} &&
+        late_profile.algebra.aggregate_distinct_spill_runs>0 && late_profile.algebra.aggregate_replay_spill_runs>0,
+        "late unbound SUM(DISTINCT) invalidates already queued distinct replay records");
 }
 
 struct CheckpointPause {

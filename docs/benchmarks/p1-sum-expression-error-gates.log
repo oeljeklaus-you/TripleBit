@@ -1,0 +1,126 @@
+baseline-oracle: exit 1; observed raw SHA256 959cffb243779a57bbbe832c00f2e1c968134327dd177f9082b124c9d5a8b746; retained uncompressed SHA256 22f94ad8517f5d7cadbf7453e9fcea60f64cfa3bcf67beb5cfbd9d5cd26a9d0d
+native-oracle: exit 0; observed raw SHA256 c6e0fd73cb6900d644f63d569fba8ba3d6fc2de7905af6d140aee3d42d87e309; retained uncompressed SHA256 c6e0fd73cb6900d644f63d569fba8ba3d6fc2de7905af6d140aee3d42d87e309
+empty-implicit: exact
+empty-explicit: exact
+only-unbound: exact
+early-unbound: exact
+late-unbound: exact
+only-nonnumeric: exact
+valid-numeric: exact
+binary-missing: exact
+binary-invalid: exact
+division-error: exact
+optional-unbound: exact
+distinct-only: exact
+distinct-companions: exact
+distinct-valid: exact
+coalesce-error: exact
+coalesce-input: exact
+group-isolation: exact
+hidden-having: exact
+term-lane-0: exact
+binary-lane-0: exact
+term-lane-63: exact
+binary-lane-63: exact
+term-lane-64: exact
+binary-lane-64: exact
+term-lane-69: exact
+binary-lane-69: exact
+if-exists-error: exact
+distinct-paired-bind-error: exact
+paired-bind-error: exact
+if-lazy-valid: exact
+if-not-exists-error: exact
+31 exact native eager/disk and explicit oracle only
+
+jena-oracle: exit 0; observed raw SHA256 85b763ade4c9ec45ed77d99f7f40761168875f87dcf24c0f18572f0211025bb4; retained uncompressed SHA256 85b763ade4c9ec45ed77d99f7f40761168875f87dcf24c0f18572f0211025bb4
+Apache Jena RIOT version 5.4.0
+empty-implicit: exact
+empty-explicit: exact
+only-unbound: exact
+early-unbound: exact
+late-unbound: exact
+only-nonnumeric: exact
+valid-numeric: exact
+binary-missing: exact
+binary-invalid: exact
+division-error: exact
+optional-unbound: exact
+distinct-only: exact
+distinct-companions: exact
+distinct-valid: exact
+coalesce-error: exact
+coalesce-input: exact
+group-isolation: exact
+hidden-having: exact
+term-lane-0: exact
+binary-lane-0: exact
+term-lane-63: exact
+binary-lane-63: exact
+term-lane-64: exact
+binary-lane-64: exact
+term-lane-69: exact
+binary-lane-69: exact
+if-exists-error: exact
+distinct-paired-bind-error: exact
+paired-bind-error: exact
+if-lazy-valid: exact
+if-not-exists-error: exact
+31 exact native eager/disk and Jena 31 exact
+
+http-oracle: exit 0; observed raw SHA256 afcba1a5adb6b33ff7d92ced086f34f09a965d0a8e548de9537f92f618cd14e0; retained uncompressed SHA256 efc8a89b2bde97232bd7ed3090cd1c547d52f35f4b8e6f2ddaf353a0956789b6
+rdF-native: exit 0; observed raw SHA256 ba438ce0a57d6bb914fa068d2c912a13a368f9f828087ee31eb3f46496b05347; retained uncompressed SHA256 ba438ce0a57d6bb914fa068d2c912a13a368f9f828087ee31eb3f46496b05347
+conditional-jena: exit 0; observed raw SHA256 0c8eef70594b445120c50d263dfba56ca46dad1b4b289ff7013773df5930599e; retained uncompressed SHA256 0c8eef70594b445120c50d263dfba56ca46dad1b4b289ff7013773df5930599e
+Apache Jena RIOT version 5.4.0
+grouped: native exact
+global: native exact
+witness-only-binding: native exact
+anti: native exact
+multiple-witnesses: native exact
+unbound-input: native exact
+companion-distinct: native exact
+empty-global: native exact
+empty-group: native exact
+count-error: native exact
+sum-type-error: native exact
+sum-unbound: native exact
+sum-mixed-unbound: native exact
+group-alias: pinned Jena GROUP alias witness difference: 1,1,1,1 vs 1,0,1,0
+group-alias: native exact
+group-alias-explicit-bind: native exact
+having: native exact
+order: native exact
+explicit-named: native exact
+root-active: native exact
+named-active: native exact
+variable-active: native exact
+explicit-active-control: native exact
+blank-default: native exact
+blank-cross: native exact
+blank-root-active: native exact
+25 exact ordered rows per eager/disk reader; Jena 24 exact, 1 documented differences
+
+existing-aggregate-http: exit 0; observed raw SHA256 e071a00ad89cb0ad2388cc767f0c74344c32dee71102af4200be2823a48dd056; retained uncompressed SHA256 b6e1c8e008dcc79a8bec9b571d560de1d7946a85749c57acf6a514ffc3d8c9c4
+full-native: exit 2; observed raw SHA256 97c9492a5de27f595ed572dc0c2d16095bcf67c4c9ed1f73fe91282dc831748e; retained uncompressed SHA256 97c9492a5de27f595ed572dc0c2d16095bcf67c4c9ed1f73fe91282dc831748e
+full-native-2: exit 0; observed raw SHA256 2a9426fa1e944b5f97f3a983d8022fb029d5e350260dfa4c362e1dc30c2c0179; retained uncompressed SHA256 2a9426fa1e944b5f97f3a983d8022fb029d5e350260dfa4c362e1dc30c2c0179
+spill-probe-baseline: exit 0; observed raw SHA256 896768ceca94c833c93cef8c29989cb8a23a650a40f3e0df867fcdd1b46559e1; retained uncompressed SHA256 896768ceca94c833c93cef8c29989cb8a23a650a40f3e0df867fcdd1b46559e1
+spill-probe-candidate: exit 0; observed raw SHA256 ee1714864a6f8b3355fc54784a71c963904caf67b1ab6830f6bc5178cfa71237; retained uncompressed SHA256 ee1714864a6f8b3355fc54784a71c963904caf67b1ab6830f6bc5178cfa71237
+spill-probe-2-baseline: exit 0; observed raw SHA256 a1e1be9513f0cd7cc6933cc5d3764131d11d2dd7a3cae71541eb5bbd14cba651; retained uncompressed SHA256 a1e1be9513f0cd7cc6933cc5d3764131d11d2dd7a3cae71541eb5bbd14cba651
+65536 grouped: ERROR query algebra memory budget exceeded
+65536 late: ["12497500"^^<http://www.w3.org/2001/XMLSchema#integer>]["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=1250 replay=313 workspace=3087
+131072 grouped: [<urn:bad>]["124750"^^<http://www.w3.org/2001/XMLSchema#integer>]["499"^^<http://www.w3.org/2001/XMLSchema#integer>]["1000"^^<http://www.w3.org/2001/XMLSchema#integer>][<urn:good>]["12372750"^^<http://www.w3.org/2001/XMLSchema#integer>]["4500"^^<http://www.w3.org/2001/XMLSchema#integer>]["9000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=79 distinct=314 replay=79 workspace=23054
+131072 late: ["12497500"^^<http://www.w3.org/2001/XMLSchema#integer>]["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=158 replay=40 workspace=14953
+262144 grouped: [<urn:bad>]["124750"^^<http://www.w3.org/2001/XMLSchema#integer>]["499"^^<http://www.w3.org/2001/XMLSchema#integer>]["1000"^^<http://www.w3.org/2001/XMLSchema#integer>][<urn:good>]["12372750"^^<http://www.w3.org/2001/XMLSchema#integer>]["4500"^^<http://www.w3.org/2001/XMLSchema#integer>]["9000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=40 distinct=79 replay=20 workspace=44686
+262144 late: ["12497500"^^<http://www.w3.org/2001/XMLSchema#integer>]["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=79 replay=20 workspace=28767
+524288 grouped: [<urn:bad>]["124750"^^<http://www.w3.org/2001/XMLSchema#integer>]["499"^^<http://www.w3.org/2001/XMLSchema#integer>]["1000"^^<http://www.w3.org/2001/XMLSchema#integer>][<urn:good>]["12372750"^^<http://www.w3.org/2001/XMLSchema#integer>]["4500"^^<http://www.w3.org/2001/XMLSchema#integer>]["9000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=12 distinct=40 replay=9 workspace=154216
+524288 late: ["12497500"^^<http://www.w3.org/2001/XMLSchema#integer>]["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=40 replay=10 workspace=56159
+
+spill-probe-2-candidate: exit 0; observed raw SHA256 bb6cd608eca10a535b14ed4579e8ab63361488443e45b511c5bea394143964f3; retained uncompressed SHA256 bb6cd608eca10a535b14ed4579e8ab63361488443e45b511c5bea394143964f3
+65536 grouped: ERROR query algebra memory budget exceeded
+65536 late: []["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=1250 replay=313 workspace=3087
+131072 grouped: [<urn:bad>][]["499"^^<http://www.w3.org/2001/XMLSchema#integer>]["1000"^^<http://www.w3.org/2001/XMLSchema#integer>][<urn:good>]["12372750"^^<http://www.w3.org/2001/XMLSchema#integer>]["4500"^^<http://www.w3.org/2001/XMLSchema#integer>]["9000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=79 distinct=298 replay=71 workspace=23054
+131072 late: []["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=158 replay=40 workspace=14953
+262144 grouped: [<urn:bad>][]["499"^^<http://www.w3.org/2001/XMLSchema#integer>]["1000"^^<http://www.w3.org/2001/XMLSchema#integer>][<urn:good>]["12372750"^^<http://www.w3.org/2001/XMLSchema#integer>]["4500"^^<http://www.w3.org/2001/XMLSchema#integer>]["9000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=40 distinct=75 replay=18 workspace=44686
+262144 late: []["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=79 replay=20 workspace=28767
+524288 grouped: [<urn:bad>][]["499"^^<http://www.w3.org/2001/XMLSchema#integer>]["1000"^^<http://www.w3.org/2001/XMLSchema#integer>][<urn:good>]["12372750"^^<http://www.w3.org/2001/XMLSchema#integer>]["4500"^^<http://www.w3.org/2001/XMLSchema#integer>]["9000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=12 distinct=38 replay=9 workspace=154216
+524288 late: []["5000"^^<http://www.w3.org/2001/XMLSchema#integer>] group=0 distinct=40 replay=10 workspace=56159

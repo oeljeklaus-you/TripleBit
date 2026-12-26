@@ -118,6 +118,11 @@ LIMIT 10
 - Aggregates use `(FUNCTION(expression) AS ?name)`. Supported functions
   are `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `SAMPLE` and
   `GROUP_CONCAT`. Aggregate DISTINCT and `COUNT(*)` are supported.
+  On post-release main, a `SUM` or `SUM(DISTINCT ...)` expression
+  error (including an unbound input) leaves the aggregate result unbound;
+  a genuinely empty implicit group still returns integer zero. `COUNT`
+  drops expression errors. Use e.g. `SUM(COALESCE(?v,0))` when missing
+  inputs should count as zero. Other aggregate error policies are unchanged.
   `GROUP BY` accepts variables, parenthesized expressions, supported
   built-in calls, and aliases such as `GROUP BY (STR(?v) AS ?key)`.
   Grouped queries use explicit projections.
@@ -367,10 +372,11 @@ The plain triple/GRAPH witness sees the complete original input solution
 and active graph before group materialization. Unlike grouped projection
 or ordering, its local witness variables are permitted. Branches are
 RDF terms or input/group-alias variables (no other scalar operators
-or nested graph expressions). The existing COUNT/SUM value/error
-semantics are unchanged: unbound expression values are skipped by
-these aggregators, an invalid numeric term fails SUM, and empty
-aggregation produces the existing zero count/sum. Ordinary companion
+or nested graph expressions). COUNT skips unbound or erroneous expression
+inputs. SUM instead leaves its aggregate result unbound if any selected
+input is unbound, an expression error or a nonnumeric term; a genuinely
+empty implicit group still produces zero count/sum. Only the selected
+branch contributes to this error policy. Ordinary companion
 aggregates, including COUNT(DISTINCT *), retain their original solution
 domain. General aggregate-argument witnesses, including DISTINCT
 conditional COUNT/SUM and AVG/GROUP_CONCAT/SAMPLE witnesses, remain

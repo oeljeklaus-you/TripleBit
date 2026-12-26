@@ -56,6 +56,11 @@ repeated VALUES inputs, requiring 7,200 witnessed input rows and the
 exact per-group aggregate bags, plus bounded cursor/CRC/cancellation
 and profile/EXPLAIN checks. These are synthetic correctness tests.
 
+**Subsequent follow-up:** [SUM expression-error qualification](p1-sum-expression-errors.md)
+repairs the two historical inherited SUM differences below for ordinary,
+DISTINCT and supported conditional SUM. The original observed results and
+the unrelated grouped alias reference divergence are retained.
+
 During the first strict Jena 5.4.0 comparison, 11 cases matched before
 SUM of a selected unbound branch differed: the existing native SUM
 accumulator skips unbound expression values and produced integer zero;

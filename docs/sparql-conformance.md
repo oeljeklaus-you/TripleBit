@@ -43,6 +43,11 @@ projection and ordering witnesses, other aggregate-argument witnesses and
 GROUP BY EXISTS remain unsupported. [Post-release conditional aggregate
 qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
 extends non-DISTINCT COUNT/SUM to IF witnesses with term-only branches.
+[Post-release SUM expression-error qualification](benchmarks/p1-sum-expression-errors.md)
+corrects ordinary and DISTINCT SUM (including supported conditional witnesses)
+without changing other aggregate policies. The same 31 independent cases
+match eager/disk execution and Jena TDB2 5.4.0; this does not establish
+full SPARQL aggregate conformance.
 The earlier grouping inventory covers four result sets and two negative syntax cases.
 The 33 property-path entries cover inverse and negated paths, nested closures,
 VALUES and zero-length paths. When both endpoints are variables, a tentative

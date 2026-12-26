@@ -223,6 +223,15 @@ if(BUILD_TESTING)
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/personalized_rank_http.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(personalized_rank_http PROPERTIES TIMEOUT 120)
+        add_test(NAME sum_error_semantics
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sum_error_semantics.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(sum_error_semantics PROPERTIES TIMEOUT 120)
+        add_test(NAME sum_error_http
+                 COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sum_error_http.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(sum_error_http PROPERTIES TIMEOUT 120)
         add_test(NAME audit_rollover
                  COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/audit_rollover.py"

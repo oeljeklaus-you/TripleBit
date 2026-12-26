@@ -1786,7 +1786,10 @@ public:
     void add(const Binding& row, SortBuffer* distinct_values, std::size_t index, std::uint64_t ordinal) {
         if (failed_ || (spec_->kind == Kind::Sample && best_)) return;
         const auto value = spec_->star ? Value{} : expression(spec_->expression, row, memory_);
-        if (!spec_->star && !value) return;
+        if (!spec_->star && !value) {
+            input_error();
+            return;
+        }
         if (needs_distinct_keys(*spec_)) {
             Text key(memory_);
             if (distinct_values) {
@@ -1811,11 +1814,18 @@ public:
 
     void add_count(std::uint64_t n) { count_ += n; }
 
+    // SPARQL ListEval preserves expression errors; COUNT drops them,
+    // SUM does not. An actual empty input group never calls input_error.
+    // Keep the existing error policy of the other aggregate kinds.
+    void input_error() {
+        if (spec_->kind == Kind::Sum) failed_ = true;
+    }
+
     bool skip_input() const { return failed_ || (spec_->kind == Kind::Sample && best_); }
     bool exact_numeric() const { return promoted_ <= RdfKind::Decimal; }
 
     void add_integers(const std::array<std::int64_t, 64>& column, std::uint64_t mask) {
-        if (!mask) return;
+        if (failed_ || !mask) return;
         count_ += std::popcount(mask);
         std::int64_t subtotal = 0;
         const auto commit = [&] {
@@ -2017,7 +2027,10 @@ public:
                 auto& binary = expressions_[expression_index_[col]];
                 const auto left = resolve(expr.args[0].term, row);
                 const auto right = resolve(expr.args[1].term, row);
-                if (!left || !right) return false;
+                if (!left || !right) {
+                    accumulator.input_error();
+                    return false;
+                }
                 if (narrow_integer(*left, binary.left[lanes_]) && narrow_integer(*right, binary.right[lanes_])) {
                     binary.pending |= std::uint64_t{1} << lanes_;
                     return true;
@@ -2054,10 +2067,18 @@ public:
             };
             if (expr.op == Op::Term) {
                 const auto value = resolve(expr.term, row);
-                return value && take(*value);
+                if (!value) {
+                    accumulator.input_error();
+                    return false;
+                }
+                return take(*value);
             }
             const auto value = expression(expr, row, memory_);
-            return value && take(*value);
+            if (!value) {
+                accumulator.input_error();
+                return false;
+            }
+            return take(*value);
         });
     }
 
@@ -2759,9 +2780,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                         // The zero-length field denotes an expression error.
                         const auto value = next_part(*precomputed);
                         if (!value.empty()) group.accumulators[i].add_value(value);
+                        else group.accumulators[i].input_error();
                     } else {
                         const auto value = evaluator.project_expression(source, spec.expression, row);
                         if (value) group.accumulators[i].add_value(*value);
+                        else group.accumulators[i].input_error();
                     }
                 } else {
                     group.accumulators[i].add(row, values, i, aggregate_ordinal);
