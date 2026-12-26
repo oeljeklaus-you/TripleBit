@@ -78,9 +78,10 @@ for the exact platform qualification. Later main changes are not in that tag.
   IRI GRAPH, optional variable keys. Other graph-bearing GROUP BY expressions
   remain unsupported.
   [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
-  adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches, evaluated
-  on complete pre-group input solutions. General aggregate-argument witnesses
-  remain unsupported.
+  adds the original non-DISTINCT COUNT/SUM IF witnesses with term-only branches,
+  evaluated on complete pre-group input solutions. [Conditional DISTINCT successor qualification](benchmarks/p1-conditional-distinct-aggregate-qualification.md)
+  adds optional DISTINCT to the same narrow shape with exact RDF-term keys.
+  General aggregate-argument witnesses remain unsupported.
   See the [conformance profile](sparql-conformance.md).
 - P2: narrowly scoped [named GRAPH OPTIONAL](benchmarks/p3-named-optional-seed.md)
   and [constant integer windows](benchmarks/p3-business-constant-range-candidate.md)

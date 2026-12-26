@@ -25,6 +25,20 @@ The next deployment gates are exact target-host installation and upgrade,
 representative application pilot and license/provenance review. Publication
 does not certify the application's latency, security or recovery objectives.
 
+## Post-release main functional evidence (not in v0.14.0 assets)
+
+At reviewed source [`63cdef2`](https://github.com/oeljeklaus-you/TripleBit/commit/63cdef2e9adc1ee171e8a97d963d48c9c7c2d552),
+the following changes are present in unreleased main. Each linked report
+identifies its actual tested revision and scope; these are separate local
+qualification results, not a claim that the latest hosted matrix or a new
+release package has passed.
+
+| Area | Scoped evidence |
+| --- | --- |
+| Query and validation | [One aliased GROUP BY witness](benchmarks/p1-group-key-exists-qualification.md) supports nonempty plain triples/fixed IRI GRAPH and optional variable keys. [Conditional DISTINCT COUNT/SUM](benchmarks/p1-conditional-distinct-aggregate-qualification.md) retains the restricted IF witness and term branches: 18 exact typed eager/disk/Jena cases and actual 256 KiB workspace group/DISTINCT/replay spills, lexical RDF keys and SUM errors. [Reusable bounded SHACL node validation](benchmarks/p4-shacl-node-conformance-qualification.md) is a limited nonrecursive profile, not full SHACL/SPARQL conformance. |
+| Local interfaces | [Opt-in managed disk bulk TSV](benchmarks/bulk-tsv-functional-qualification.md) uses one reviewed catalog/graph-scope SELECT, with 48,000 exact rows / 37,824,039 bytes and matching CLI digest; existing interactive cap/refusal is unchanged. [Lossless Graph Store selectors](benchmarks/lossless-graph-selector-qualification.md) reject 14 malformed targets across five methods (70 requests) before native dispatch, preserving HEAD and valid encoded Unicode/percent/fragment identity; no new authorization scope. |
+| Operator safety and recovery | [Receipt quota fence](benchmarks/p3-receipt-quota-fence-qualification.md) includes same-limit stale no-op rejection; [ordinary transaction script fence](benchmarks/p3-transaction-script-version-fence-qualification.md) checks reviewed BEGIN/COMMIT, including no-op, with stale exit 4 and staged output not a commit receipt. [Interrupted private copy qualification](benchmarks/p3-interrupted-copy-residue-qualification.md) verifies deterministic process SIGKILL before/after backup/restore publication, exact source/archive/RDF/receipts and retry. It adds test evidence, not power-loss certification or automatic residue cleanup. |
+
 ## Historical assessment before publication
 
 At source [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f),
@@ -88,7 +102,7 @@ its hashes remain distinct. It does not widen the official archive's OS scope.
 | Area | Evidence and boundary |
 | --- | --- |
 | Native database and CLI | Default/named RDF graphs, supported SPARQL Query/Update, managed atomic multi-graph transactions, WAL recovery, checkpoint and version-pinned backup/restore. See [capabilities](capability-evidence.md) and [operations](operations.md#qualify-a-single-node-deployment). |
-| Query semantics | Correlated EXISTS/NOT EXISTS in BIND and non-grouped, non-aggregate SELECT projections and direct ORDER BY. The [projection qualification](benchmarks/p1-select-exists-qualification.md) matched 27 explicit RDF cases in each native reader; Jena matched 26, with one documented trailing-VALUES divergence. [Ordering qualification](benchmarks/p1-order-exists-qualification.md) matched 18 ordered cases in each native reader; Jena matched 16 with two documented named-active subquery ORDER/LIMIT differences. [Post-release source HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds correlated group conditions for grouped/aggregate SELECT. [Post-release restricted grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md) adds plain triple/GRAPH witnesses with constants, group keys and preceding SELECT aliases. [Post-release restricted grouped ORDER qualification](benchmarks/p1-grouped-order-exists-qualification.md) extends the same profile to direct sort keys with all SELECT aliases visible. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md) adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches. [Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md) adds one direct EXISTS/NOT EXISTS key, nonempty plain triple/fixed IRI GRAPH and optional variable keys. General grouped projection/ordering witnesses, other aggregate-argument witnesses and general graph-bearing GROUP BY expressions remain unsupported. SHACL includes a bounded calendar profile; no full SPARQL/SHACL/RDFS/OWL conformance claim. |
+| Query semantics | Correlated EXISTS/NOT EXISTS in BIND and non-grouped, non-aggregate SELECT projections and direct ORDER BY. The [projection qualification](benchmarks/p1-select-exists-qualification.md) matched 27 explicit RDF cases in each native reader; Jena matched 26, with one documented trailing-VALUES divergence. [Ordering qualification](benchmarks/p1-order-exists-qualification.md) matched 18 ordered cases in each native reader; Jena matched 16 with two documented named-active subquery ORDER/LIMIT differences. [Post-release source HAVING qualification](benchmarks/p1-having-exists-qualification.md) adds correlated group conditions for grouped/aggregate SELECT. [Post-release restricted grouped projection qualification](benchmarks/p1-grouped-select-exists-qualification.md) adds plain triple/GRAPH witnesses with constants, group keys and preceding SELECT aliases. [Post-release restricted grouped ORDER qualification](benchmarks/p1-grouped-order-exists-qualification.md) extends the same profile to direct sort keys with all SELECT aliases visible. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md) adds COUNT/SUM IF witnesses with term-only branches; the [successor DISTINCT qualification](benchmarks/p1-conditional-distinct-aggregate-qualification.md) supports optional DISTINCT with the same restricted witness and exact RDF-term keys. [Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md) adds one direct EXISTS/NOT EXISTS key, nonempty plain triple/fixed IRI GRAPH and optional variable keys. General grouped projection/ordering witnesses, other aggregate-argument witnesses and general graph-bearing GROUP BY expressions remain unsupported. SHACL includes a bounded calendar profile; no full SPARQL/SHACL/RDFS/OWL conformance claim. |
 | Interfaces, authorization and recovery | C++/CLI, Python and Java SDKs, Node.js source preview, opt-in authenticated numeric-loopback HTTP/verified HTTPS, scoped graph credentials, bounded personalized rank, explicit staged recorded writes and recovery. Staging is volatile, with no read-your-writes or automatic replay; retain the original ID/version/body for explicit reconciliation. POSIX graceful stop, fixed-label metrics and bounded audit rollover are scoped operational features, not remote tenancy, arbitrary graph ACLs, automatic audit retention or a hard stop deadline. See [HTTP](http.md) and [operations](operations.md#qualify-a-single-node-deployment). |
 | Performance | The [fictional business comparison](benchmarks/p2-current-reference-business-0b95865.md) validated 3,200 timed +64 warm results at 158,625 triples. Oxigraph had lower p50/p95 for all eight queries in both orders; the million-triple comparison stopped before timing at a chosen RSS guard, not an OOM. The [phase diagnostic](benchmarks/p3-managed-read-phases.md) validated 6,480 timed +432 warm results and rejected speculative graph-view caching. The earlier [mixed test](benchmarks/p3-business-mixed-constant-range.md) matched 4,800 reads and 480 fenced transactions but established no reproducible concurrent speedup. These are synthetic results, not an SLA. |
 
@@ -109,7 +123,32 @@ representative pilot and provenance review remain applicable.
 3. **Representative pilot.** Use the [private pilot input manifest and offline preflight](private-pilot-input.md) to prepare the inputs; it does not execute the workload or qualify the application. Obtain a sanitized dataset or schema/cardinality distribution, predicate/degree skew, representative parameterized query/write mix, result-size distribution, peak concurrency, target host RAM/disk/OS and agreed p95/error-rate/resource targets. Test an isolated disposable catalog with exact result oracles, real maintenance overlap, budget exhaustion, disk-pressure refusal, unknown-reply reconciliation and verified backup/restore. Agree and measure recovery point/time objectives (RPO/RTO: acceptable data loss and restoration time). Retain exact inputs, configurations and failures; do not exercise fault injection against a live dataset.
 4. **License and provenance.** This source revision adopts [Apache License 2.0](../LICENSE) for the project’s own materials, with [NOTICE](../NOTICE) and separate third-party terms. Earlier release tags and artifacts are unchanged. Continue reviewing source/fixture provenance and distribution inventories; no third-party legal clearance or compliance certification is implied.
 
-This gate sequence concerns single-node use. Public service security, distributed transactions, replication, automatic failover and production SLA require separately defined acceptance.
+### Remaining acceptance gates for the current source
+
+Qualify the exact intended artifact on supported Linux and native arm64 macOS,
+including a verified v0.14.0-to-candidate upgrade, backup-based rollback and
+the SDKs actually deployed. The historical package/upgrade tests above do
+not substitute for this version's installed acceptance. Before claiming the
+tracked 10M scale, complete the fixed 64 MiB / 120 s initial checkpoint,
+then independently verify and export the exact RDF and run the sustained
+mix. The [same-fixture 10M retest](benchmarks/p3-checkpoint-10m-initial-retest.md)
+returned typed prepublication refusal at 120.215 s with byte-identical
+catalog; neither completed checkpoint/export nor sustained 10M workload
+was reached. The [independent 1M synthetic pilot](benchmarks/p3-sustained-grid-pilot.md)
+completed 120 fenced writes and 4,423 measured read HTTP requests (including
+metadata and expected stale 409 refusals), with maintenance overlap (write P95/P99 163.908/319.114 ms in that paced loopback
+fixture). These are not production targets or maximum throughput.
+
+For an owner-authorized representative disposable workload, agree latency
+(P95/P99), error, resource and recovery targets first. Under fixed guards
+and matched host/cache/input conditions, retain exact result checks, P50/P95/P99,
+throughput, RSS, disk, maintenance overlap and adverse outcomes. Exercise the
+trusted-local verified TLS, role-denial and audit matrix, exact receipt replay
+and unknown-reply handling, and measure backup cut and verified RPO/RTO.
+Continue source/fixture/distribution provenance review under Apache-2.0 and
+NOTICE; earlier public assets are unchanged. This remains single-node trusted-local
+acceptance, not public-network tenancy, HA/failover, power-loss certification,
+hard deadline, distributed transactions, replication or a production SLA.
 
 ---
 
@@ -122,6 +161,12 @@ This gate sequence concerns single-node use. Public service security, distribute
 [Linux 安装](operations.md#install-and-start) · [macOS 安装](macos-package.md#install-the-published-v0140-macos-arm64-package)。
 下方 26.3.1 本机候选包并非公开下载。main 中后续的 Node.js HTTPS 新建图、分组 HAVING EXISTS、[受限分组 SELECT 投影](benchmarks/p1-grouped-select-exists-qualification.md)及[排序](benchmarks/p1-grouped-order-exists-qualification.md)、[受限条件聚合](benchmarks/p1-conditional-aggregate-exists-qualification.md)、记录写入执行超时及[限定磁盘游标优化](benchmarks/p3-checked-cursor-interior.md)均不包含在该发布标签中。
 目标机器安装、升级、代表性试点和许可证/来源审查仍须单独验收，发布不代表生产认证。
+
+**发布后 main 功能证据（未包含在 v0.14.0 下载资产中）：** 以下为审阅源码 `63cdef2` 已包含的独立实测证据；各报告记录精确测试版本与范围，不代表该最新源码的托管 CI 矩阵或新发行包已全绿。
+
+- 查询与校验：[单个带别名 GROUP BY 见证](benchmarks/p1-group-key-exists-qualification.md)限定于非空普通三元组、固定 IRI GRAPH 和可选普通变量键；[受限条件 DISTINCT COUNT/SUM](benchmarks/p1-conditional-distinct-aggregate-qualification.md) 的 18 个类型化用例与原生 eager/disk 及 Jena 结果一致，256 KiB 工作区实际触发分组、去重与 SUM 重放溢写，保留 RDF 词法键及 SUM 错误规则；[限定可复用 SHACL 节点形状](benchmarks/p4-shacl-node-conformance-qualification.md) 非递归、非完整标准实现。
+- 本机接口：[可选磁盘托管图批量 TSV](benchmarks/bulk-tsv-functional-qualification.md) 固定一个审阅版本与图范围，48,000 行、37,824,039 字节与 CLI 摘要一致，交互上限及拒绝行为不变；[Graph Store 无损选择器](benchmarks/lossless-graph-selector-qualification.md) 的 14 类错误目标 × 5 种方法共 70 请求均在原生分派前拒绝，HEAD 不变，合法编码的 Unicode、百分号和片段保持原身份，不扩展权限。
+- 运维恢复：[写入回执配额版本约束](benchmarks/p3-receipt-quota-fence-qualification.md) 覆盖过期同值空操作；[普通事务脚本版本约束](benchmarks/p3-transaction-script-version-fence-qualification.md) 覆盖 BEGIN、COMMIT 和空提交，过期退出码 4，暂存查询输出非提交凭证；[中断私有备份/恢复阶段](benchmarks/p3-interrupted-copy-residue-qualification.md) 在发布前后确定性进程 SIGKILL 验证原文件、归档、RDF、回执及重试，属于新增测试证据，不宣称断电恢复或自动清理残留。
 
 以下早期验收基于源码 [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f)，产品代码与 `0b95865` 相同，期间仅新增实测证据和测试同步修复。当时正式发布版本为 v0.13.0（`81879f0`），v0.14.0 尚为源码候选版。以下保留历史证据，不作为当前发布状态。
 
@@ -163,7 +208,7 @@ Git tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`。归档
 **已有功能及限定验证：**
 
 - 原生数据库、CLI：RDF 默认图/命名图、已支持的 SPARQL 查询和更新、有管理的跨图原子事务、WAL 恢复、检查点、固定版本备份和恢复。见[能力证据](capability-evidence.md)和[运维验收](operations.md#qualify-a-single-node-deployment)。
-- 查询：BIND 及非分组、非聚合 SELECT 投影支持关联 EXISTS/NOT EXISTS；[原生两个读取器各 27 个用例](benchmarks/p1-select-exists-qualification.md)与明确预期一致，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。非分组非聚合直接 ORDER BY 也已有限验收；正式发布后 main 新增分组 HAVING EXISTS 和受限分组投影及排序（仅常量、分组键和可见 SELECT 别名的简单三元组/GRAPH 见证）；受限条件聚合支持非 DISTINCT COUNT/SUM 的 IF(EXISTS/NOT EXISTS, term, term)；[单个带别名的直接 GROUP BY EXISTS/NOT EXISTS 键](benchmarks/p1-group-key-exists-qualification.md)支持非空普通三元组、固定 IRI GRAPH 与可选普通变量键；通用分组投影及排序见证、其他聚合参数见证及通用含图模式的 GROUP BY 表达式仍不支持；SHACL 日期时间规则为限定子集，不宣称完整 SPARQL/SHACL/RDFS/OWL 一致性。
+- 查询：BIND 及非分组、非聚合 SELECT 投影支持关联 EXISTS/NOT EXISTS；[原生两个读取器各 27 个用例](benchmarks/p1-select-exists-qualification.md)与明确预期一致，Jena 26 个一致，另 1 个尾部 VALUES 差异单独记录。非分组非聚合直接 ORDER BY 也已有限验收；正式发布后 main 新增分组 HAVING EXISTS 和受限分组投影及排序（仅常量、分组键和可见 SELECT 别名的简单三元组/GRAPH 见证）；受限条件聚合支持可选 DISTINCT 的 COUNT/SUM IF(EXISTS/NOT EXISTS, term, term)，[DISTINCT 后续验收](benchmarks/p1-conditional-distinct-aggregate-qualification.md)保持相同见证限制及精确 RDF 词法去重；[单个带别名的直接 GROUP BY EXISTS/NOT EXISTS 键](benchmarks/p1-group-key-exists-qualification.md)支持非空普通三元组、固定 IRI GRAPH 与可选普通变量键；通用分组投影及排序见证、其他聚合参数见证及通用含图模式的 GROUP BY 表达式仍不支持；SHACL 日期时间规则为限定子集，不宣称完整 SPARQL/SHACL/RDFS/OWL 一致性。
 - 接口与运维：Python、Java SDK、Node.js 源码预览，认证本机 HTTP/显式验证 HTTPS、限定图权限、有界个性化 PageRank、显式暂存事务和记录写入恢复。暂存数据非持久化，不支持读己之写或自动重试；保留原始请求 ID、版本和内容供显式恢复。POSIX 有序关闭、固定标签指标、有界审计分段不代表远程租户权限、任意图 ACL、自动审计清理或硬停止期限。见 [HTTP 文档](http.md)。
 - 性能：[15.86 万三元组虚构业务数据](benchmarks/p2-current-reference-business-0b95865.md)的 3,200 次计时和 64 次预热结果均准确，Oxigraph 在八个查询的两轮 P50/P95 中均更低；百万规模比较因预设 RSS 保护阈值在计时前停止，不是内存溢出。[阶段诊断](benchmarks/p3-managed-read-phases.md)的 6,480 次计时和 432 次预热均精确匹配，并否决缺乏收益证据的图视图缓存方案。此前[混合测试](benchmarks/p3-business-mixed-constant-range.md)4,800 次读取、480 笔事务准确，但无可复现的并发提速。均为合成实验，不代表生产 SLA。
 
@@ -176,4 +221,6 @@ Git tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`。归档
 3. **代表性真实业务试点。** 需要脱敏图结构/规模、按图和谓词的基数及度数偏斜、常用参数化查询/写入及返回行数分布、峰值并发、目标机器内存/磁盘/OS、可接受的 P95、错误率和资源上限。在独立可丢弃数据库中核对精确结果，验证维护并行、资源耗尽、磁盘保护拒绝、未知回执恢复和备份恢复。约定并实测 RPO/RTO（可接受的数据损失和恢复时间），保留输入、配置与失败证据；不对生产数据做故障注入。
 4. **许可证及代码来源。** 当前源码版本的项目自有材料采用 [Apache License 2.0](../LICENSE)，第三方条款参见 [NOTICE](../NOTICE)。此前发布的标签和制品不变；持续维护代码、测试数据来源及分发清单，不代表第三方权利已全面清理或获得合规认证。
 
-上述是单机验收范围，不宣称生产级公网安全、分布式事务、复制、自动故障切换或 SLA。它们需独立验收。
+**当前源码仍需完成的验收条件：** 在受支持 Linux 和原生 arm64 macOS 目标机器上独立安装精确候选制品，验证 v0.14.0→候选版升级、备份回滚及实际部署的 SDK。对于跟踪的 1,000 万三元组规模，应先在固定 64 MiB 工作区和 120 秒期限内完成初始检查点，再独立核对完整 RDF 导出、校验及持续混合负载。[同输入 10M 复测](benchmarks/p3-checkpoint-10m-initial-retest.md)在 120.215 秒返回发布前类型化超时拒绝，目录字节不变，未完成检查点、完整导出或持续负载；[独立 1M 合成试点](benchmarks/p3-sustained-grid-pilot.md)实际完成 120 笔有版本约束的写入、4,423 次计时读取 HTTP 请求（含元数据及预期过期 409 拒绝）并与维护重叠（该限速本机用例写入 P95/P99 为 163.908/319.114 ms），均不代表生产目标或最大吞吐。
+
+对经所有者授权的代表性脱敏可丢弃负载，先约定延迟 P95/P99、错误率、资源及恢复目标；固定保护条件、主机/缓存/输入，记录精确结果、P50/P95/P99、吞吐、RSS、磁盘、维护重叠及不利结果。实测受信任本机 TLS、角色拒绝及审计矩阵、精确回执重放和未知响应恢复，测量备份切点及验证就绪的 RPO/RTO；持续审核 Apache-2.0、NOTICE 下源码/数据/分发来源，旧发行资产不变。不宣称生产级公网租户安全、分布式事务、复制、自动故障切换、断电认证、硬期限或 SLA。

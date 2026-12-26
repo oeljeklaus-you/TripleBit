@@ -6,6 +6,7 @@
   UTF-8, raw fragments and unescaped non-ASCII targets before native
   graph dispatch, preventing unintended aliases to a different existing
   graph while retaining valid percent-encoded Unicode and IRI escapes.
+  See the [lossless selector qualification](docs/benchmarks/lossless-graph-selector-qualification.md).
 
 - An [opt-in local managed disk bulk TSV export](docs/http.md#opt-in-managed-disk-bulk-tsv-export)
   returns a complete version-pinned single-graph SELECT spool with an
@@ -18,10 +19,16 @@
   `--expect-version TOKEN` to guard both BEGIN and COMMIT against the
   reviewed catalog, including no-op and SHACL-validated commits.
   Graph-edits-only receipt behavior and staged-query output are unchanged.
+  See [transaction script fence qualification](docs/benchmarks/p3-transaction-script-version-fence-qualification.md).
 
 - An optional `dataset-write-receipt-limit --expect-version TOKEN` local
   operator fence rejects stale quota changes and same-limit no-ops before
   publication, without changing receipt retention or restore defaults.
+  See [receipt quota fence qualification](docs/benchmarks/p3-receipt-quota-fence-qualification.md).
+
+- [Interrupted managed backup/restore private-stage qualification](docs/benchmarks/p3-interrupted-copy-residue-qualification.md)
+  adds process SIGKILL recovery controls before and after publication,
+  without changing runtime, cleanup policy or power-loss guarantees.
 
 - [Restricted GROUP BY EXISTS/NOT EXISTS keys](docs/benchmarks/p1-group-key-exists-qualification.md)
   evaluate one direct fresh aliased witness per pre-group WHERE row,
@@ -73,18 +80,20 @@
   preceding SELECT aliases; general grouped witnesses remain unsupported.
 - [Restricted grouped SELECT ORDER BY EXISTS/NOT EXISTS](docs/benchmarks/p1-grouped-order-exists-qualification.md)
   uses group keys and SELECT aliases in plain triple/GRAPH witnesses.
-  General grouped ordering witnesses and GROUP BY expressions with EXISTS
-  remain unsupported.
+  General grouped ordering witnesses and general graph-bearing GROUP BY
+  expressions remain unsupported; the limited aliased key is listed above.
 - [Conditional aggregate EXISTS/NOT EXISTS](docs/benchmarks/p1-conditional-aggregate-exists-qualification.md)
-  supports non-DISTINCT COUNT/SUM of IF(witness, term, term), with plain
-  triple/GRAPH witnesses evaluated on original input rows. General aggregate
-  argument witnesses remain unsupported.
+  supports COUNT/SUM of IF(witness, term, term), with plain triple/GRAPH
+  witnesses evaluated on original input rows. The
+  [conditional DISTINCT successor](docs/benchmarks/p1-conditional-distinct-aggregate-qualification.md)
+  extends the same narrow shape to optional DISTINCT using exact RDF-term
+  keys. General aggregate argument witnesses remain unsupported.
 - Opt-in recorded-write execution deadline for direct/fenced/staged SPARQL
   writes, with dedicated child cleanup and unknown-outcome reconciliation.
 - [Checked immutable disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md) reduce repeated descriptor searches in a bounded path; measured hot-query gains, mixed HTTP tails and cold-range regressions are retained.
 
 中文：以上为正式 v0.14.0 标签之后的源码功能：Node.js 本机 HTTPS 新建图、
-分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件聚合、单个带别名的直接 GROUP BY EXISTS/NOT EXISTS 分组键、SHACL 浮点数据类型词法校验、限定带时区时间戳校验及受限叶子形状析取、合取、互斥选择、否定、限定基数及受限兄弟形状互斥计数、单层可复用节点形状校验、可选记录写入执行超时，以及限定磁盘游标优化，均不包含在 v0.14.0 下载包中。
+分组 HAVING EXISTS、受限分组 SELECT 投影及排序、受限条件 COUNT/SUM 聚合（可选 DISTINCT）、单个带别名的直接 GROUP BY EXISTS/NOT EXISTS 分组键、SHACL 浮点数据类型词法校验、限定带时区时间戳校验及受限叶子形状析取、合取、互斥选择、否定、限定基数及受限兄弟形状互斥计数、单层可复用节点形状校验、可选记录写入执行超时，限定磁盘游标优化、可选批量 TSV、无损 Graph Store 选择器、配额及普通事务脚本版本约束，均不包含在 v0.14.0 下载包中；中断备份/恢复为后续测试证据。
 
 ## 0.14.0
 

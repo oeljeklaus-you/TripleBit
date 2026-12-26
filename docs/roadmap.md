@@ -214,8 +214,10 @@ other aggregate-argument witnesses and general graph-bearing GROUP BY
 expressions remain unsupported. [Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md)
 adds one direct EXISTS/NOT EXISTS key before grouping, with nonempty plain
 triples/fixed IRI GRAPH and optional simple variable keys. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
-adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches on original
-input rows. These are individual
+adds the original non-DISTINCT COUNT/SUM IF witnesses with term-only branches
+on original input rows; [conditional DISTINCT successor qualification](benchmarks/p1-conditional-distinct-aggregate-qualification.md)
+extends the same narrow shape to optional DISTINCT, with exact RDF-term keys.
+These are individual
 source qualification results, not universal conformance. These grouped
 features, Node.js HTTPS graph creation and the opt-in recorded-write
 execution deadline follow the v0.14.0 release tag.
