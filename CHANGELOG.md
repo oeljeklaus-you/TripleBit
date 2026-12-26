@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- [Restricted GROUP BY EXISTS/NOT EXISTS keys](docs/benchmarks/p1-group-key-exists-qualification.md)
+  evaluate one direct fresh aliased witness per pre-group WHERE row,
+  with nonempty plain triples, fixed IRI GRAPH and optional variable keys.
+  Typed results, duplicate solutions, spill and graph scopes retain the
+  preceding BIND rewrite semantics.
+
 - [Bounded SHACL qualified sibling exclusion](docs/shacl.md#bounded-qualified-sibling-exclusion)
   handles disjoint qualified cardinality over at most eight distinct
   other targetless leaf resources across all shapes-graph parents,

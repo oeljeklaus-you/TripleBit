@@ -1533,6 +1533,190 @@ void conditional_aggregate_exists_expressions() {
     std::cout<<"Conditional aggregate EXISTS exact pre-group values, spill/DISTINCT, graph scopes, budget, cancel and CRC\n";
 }
 
+void group_key_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto data=build(R"(<urn:t1> <urn:note> "x" .
+<urn:t2> <urn:note> "y" .
+<urn:o1> <urn:step1> <urn:ds> .
+<urn:ds> <urn:step2> <urn:dc> .
+<urn:dc> <urn:step3> <urn:done> .
+_:same <urn:blank> <urn:x> .
+_:same <urn:flag> <urn:yes> .
+)");
+    const auto ship=build(R"(<urn:o1> <urn:step1> <urn:s1> .
+<urn:o1> <urn:step1> <urn:s2> .
+<urn:s1> <urn:step2> <urn:c> .
+<urn:s2> <urn:step2> <urn:c> .
+<urn:c> <urn:step3> <urn:done> .
+_:same <urn:flag> <urn:yes> .
+)");
+    const auto other=build(R"(<urn:o2> <urn:step1> <urn:os> .
+<urn:os> <urn:step2> <urn:oc> .
+<urn:oc> <urn:step3> <urn:done> .
+)");
+    const auto empty=build("");
+    const auto path=temp.path/"group-key-exists.tb", sp=temp.path/"group-key-ship.tb",
+        op=temp.path/"group-key-other.tb", ep=temp.path/"group-key-empty.tb";
+    data.save(path);ship.save(sp);other.save(op);empty.save(ep);
+    const auto disk=Store::open_disk(path,1024*1024);
+    Dataset eager(data),stored(disk);
+    eager.add_graph("<urn:ship>",ship);eager.add_graph("<urn:other>",other);eager.add_graph("<urn:empty>",empty);
+    stored.add_graph("<urn:ship>",Store::open_disk(sp,1024*1024));stored.add_graph("<urn:other>",Store::open_disk(op,1024*1024));
+    stored.add_graph("<urn:empty>",Store::open_disk(ep,1024*1024));
+    const std::string yes="\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>",no="\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const auto integer=[](int n){return "\""+std::to_string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const std::string values=" VALUES (?order ?tag) { (<urn:o1> <urn:t1>) (<urn:o1> <urn:t1>) (<urn:o2> <urn:t2>) (UNDEF <urn:t3>) }";
+    const std::string where=values+" OPTIONAL { ?tag <urn:note> ?note } ";
+    const std::string hops="?order <urn:step1> ?s . ?s <urn:step2> ?c . ?c <urn:step3> <urn:done>";
+    const std::string witness="EXISTS { GRAPH <urn:ship> { "+hops+" } }";
+    const std::string select="SELECT ?sent (COUNT(*) AS ?n) (COUNT(?order) AS ?bound) (COUNT(DISTINCT *) AS ?unique) (COUNT(?note) AS ?notes)";
+    const auto direct=[&](const std::string& w,const std::string& grouping=""){return select+" {"+where+"} GROUP BY "+grouping+" ("+w+" AS ?sent) ORDER BY ?sent";};
+    const auto rewrite=[&](const std::string& w){return select+" {"+where+" BIND("+w+" AS ?sent) } GROUP BY ?sent ORDER BY ?sent";};
+    const auto collect=[&](const Dataset& dataset,const triplebit::Query& q){Rows out;dataset.select(q,[&](const auto& r){out.emplace_back(r.begin(),r.end());});return out;};
+    const auto compare=[&](const std::string& text,const Rows& truth){
+        const auto q=parse(text);require(collect(eager,q)==truth && collect(stored,q)==truth,text.c_str());
+    };
+    const Rows positive{{no,integer(1),integer(1),integer(1),integer(1)},{yes,integer(3),integer(2),integer(2),integer(2)}};
+    const Rows negative{{no,integer(3),integer(2),integer(2),integer(2)},{yes,integer(1),integer(1),integer(1),integer(1)}};
+    compare(direct(witness),positive);compare(rewrite(witness),positive);
+    compare(direct("NOT "+witness),negative);compare(rewrite("NOT "+witness),negative);
+    compare(direct("EXISTS { "+hops+" }"),positive);
+    compare(direct("EXISTS { GRAPH <urn:other> { "+hops+" } }"),{{no,integer(2),integer(2),integer(1),integer(2)},{yes,integer(2),integer(1),integer(2),integer(1)}});
+    compare(direct("EXISTS { GRAPH <urn:empty> { "+hops+" } }"),{{no,integer(4),integer(3),integer(3),integer(3)}});
+    compare("SELECT ?tag ?sent (COUNT(*) AS ?n) {"+where+"} GROUP BY ?tag ("+witness+" AS ?sent) ORDER BY ?tag",
+        {{"<urn:t1>",yes,integer(2)},{"<urn:t2>",no,integer(1)},{"<urn:t3>",yes,integer(1)}});
+    compare("SELECT ?sent (COUNT(*) AS ?n) {"+where+" FILTER(false)} GROUP BY ("+witness+" AS ?sent)",{});
+    // Query-level witness uses the active graph of a subquery, not an
+    // arbitrary named graph previously visited by its WHERE.
+    compare("SELECT ?sent ?n { GRAPH <urn:other> { { SELECT ?sent (COUNT(*) AS ?n) {"+values+
+        "} GROUP BY (EXISTS { "+hops+" } AS ?sent) } } } ORDER BY ?sent",
+        {{no,integer(2)},{yes,integer(2)}});
+    compare("SELECT ?sent (COUNT(*) AS ?n) { ?b <urn:blank> <urn:x> } GROUP BY (EXISTS { ?b <urn:flag> <urn:yes> } AS ?sent)",{{yes,integer(1)}});
+    compare("SELECT ?sent (COUNT(*) AS ?n) { ?b <urn:blank> <urn:x> } GROUP BY (EXISTS { GRAPH <urn:ship> { ?b <urn:flag> <urn:yes> } } AS ?sent)",{{no,integer(1)}});
+
+    for (const auto text:{
+        "SELECT ?g { VALUES ?g { UNDEF } } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT ?g { BIND(1 AS ?g) } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT ?g { OPTIONAL { ?g <urn:p> ?x } } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT ?g { { SELECT ?g { VALUES ?g { UNDEF } } } } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) ?g",
+        "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (EXISTS { ?a <urn:q> ?b } AS ?g)",
+        "SELECT ?g ?h { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (NOT EXISTS { ?a <urn:q> ?b } AS ?h)",
+        "SELECT ?g ?x { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (1 AS ?x)",
+        "SELECT (COUNT(*) AS ?g) { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT (1 AS ?g) { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { ?g <urn:p> ?b } AS ?g)",
+        "SELECT (COUNT(*) AS ?n) {} GROUP BY (EXISTS { ?a <urn:p> ?b })",
+        "SELECT ?g { } GROUP BY (IF(EXISTS { ?a <urn:p> ?b },1,0) AS ?g)",
+        "SELECT ?g { } GROUP BY (!EXISTS { ?a <urn:p> ?b } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS {} AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { GRAPH <urn:ship> {} } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { [] <urn:p> ?b } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p>+ ?b } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p> ?b FILTER(true) } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { OPTIONAL { ?a <urn:p> ?b } } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p> ?b MINUS { ?a <urn:q> ?b } } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { { ?a <urn:p> ?b } UNION { ?a <urn:q> ?b } } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { { SELECT ?a { ?a <urn:p> ?b } } } AS ?g)",
+        "SELECT ?g { } GROUP BY (EXISTS { GRAPH ?graph { ?a <urn:p> ?b } } AS ?g)",
+        "ASK {} GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)"
+    }) require_error([&]{parse(text);},"excluded GROUP BY EXISTS profile stays rejected");
+    const auto valid=parse("SELECT ?g (COUNT(*) AS ?n) { VALUES ?x { UNDEF } } GROUP BY (EXISTS { ?x <urn:step1> ?y } AS ?g)");
+    auto manual=valid;manual.group.reset();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic group-less EXISTS rejected");
+    manual=valid;manual.group_expressions.front().alias="x";
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic GROUP alias collides with UNDEF column");
+    manual=valid;manual.form=triplebit::Query::Form::Ask;
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic non-SELECT GROUP witness rejected");
+    manual=valid;manual.group_expressions.front().alias.clear();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic unaliased GROUP witness rejected");
+    manual=valid;manual.group_expressions.front().expression.pattern.reset();
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic missing witness rejected");
+    manual=valid;manual.group_expressions.push_back(manual.group_expressions.front());
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic multiple witness keys rejected");
+    manual=valid;manual.group_by.push_back("g");
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic duplicate GROUP alias rejected");
+    manual=valid;manual.aggregates.front().alias="g";
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic GROUP/aggregate alias collision rejected");
+    manual=valid;manual.group_expressions.front().expression.op=triplebit::Query::Expression::Op::If;
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic nested graph expression rejected");
+    manual=valid;
+    auto bad=std::make_shared<triplebit::Query::Group>();
+    auto bad_graph=triplebit::Query::Step{};bad_graph.kind=triplebit::Query::Step::Kind::Graph;
+    bad_graph.graph={true,"named"};bad_graph.group=manual.group_expressions.front().expression.pattern;
+    bad->steps.push_back(std::move(bad_graph));manual.group_expressions.front().expression.pattern=std::move(bad);
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic variable GRAPH rejected");
+
+    const auto small=Store::open_disk(path,64*1024);
+    const std::string wide="?a <urn:p> ?b . ?b <urn:p> ?c . ?c <urn:p> ?d . ?d <urn:p> ?e . ?e <urn:p> ?f";
+    const auto cursor_query=parse("SELECT ?g (COUNT(*) AS ?n) {} GROUP BY (EXISTS { "+wide+" } AS ?g)");
+    const auto nested_cursor=parse("SELECT ?g { { SELECT ?g (COUNT(*) AS ?n) {} GROUP BY (EXISTS { "+wide+" } AS ?g) } }");
+    const auto exact_runtime_error=[&](const Store& reader,const triplebit::Query& query,std::string_view wanted){
+        try {run(reader,query);}
+        catch(const std::runtime_error& error) {
+            if(std::string_view(error.what())==wanted) return;
+            throw std::runtime_error("unexpected GROUP key runtime diagnostic: "+std::string(error.what()));
+        }
+        throw std::runtime_error("missing expected GROUP key runtime diagnostic: "+std::string(wanted));
+    };
+    exact_runtime_error(small,cursor_query,"query algebra memory budget exceeded by cursors");
+    exact_runtime_error(small,nested_cursor,"query algebra memory budget exceeded by cursors");
+    const auto corrupt_path=temp.path/"group-key-exists-corrupt.tb";
+    build("<urn:x> <urn:p> \"unique-group-key-exists-crc-marker\" .").save(corrupt_path);
+    auto raw=read(corrupt_path);const std::string marker="unique-group-key-exists-crc-marker";
+    auto at=raw.find(marker);
+    require(at!=std::string::npos && raw.find(marker,at+1)==std::string::npos,"unique GROUP key CRC marker");
+    raw[at]^=1;write(corrupt_path,raw);
+    const auto damaged=Store::open_disk(corrupt_path,1024*1024);
+    const auto crc_query=parse("SELECT ?g (COUNT(*) AS ?n) {} GROUP BY (EXISTS { <urn:x> <urn:p> ?v } AS ?g)");
+    exact_runtime_error(damaged,crc_query,"invalid TripleBit snapshot: disk term checksum mismatch");
+
+    const auto spill_path=temp.path/"group-key-exists-spill.tb";
+    constexpr int items=1600, hot=1200;
+    std::ostringstream input;
+    // One high-cardinality group forces DISTINCT companion spill; the
+    // other groups independently force external group sorting.
+    Rows truth{{"<urn:key:00000>",yes,integer(hot*3),integer(hot*2),integer(hot*4)}};
+    for(int i=0;i<hot;++i) {
+        const auto id="<urn:hot:"+std::to_string(10000+i)+">";
+        input<<id<<" <urn:key> <urn:key:00000> .\n"<<id<<" <urn:flag> <urn:yes> .\n";
+    }
+    for(int i=0;i<items;++i) {
+        const auto index=std::to_string(10000+i);
+        const auto id="<urn:item:"+index+">",key="<urn:key:"+index+">";
+        input<<id<<" <urn:key> "<<key<<" .\n";
+        if(i%3==0) input<<id<<" <urn:flag> <urn:yes> .\n";
+        truth.push_back({key,i%3==0?yes:no,integer(3),integer(2),integer(4)});
+    }
+    const auto spill_eager=build(input.str());spill_eager.save(spill_path);
+    const auto spill_disk=Store::open_disk(spill_path,256*1024);
+    const auto query=parse("SELECT ?key ?sent (COUNT(*) AS ?n) (COUNT(DISTINCT *) AS ?d) (SUM(?copy) AS ?sum) "
+        "{ ?line <urn:key> ?key VALUES ?copy { 1 1 2 } } GROUP BY ?key "
+        "(EXISTS { ?line <urn:flag> <urn:yes> } AS ?sent) ORDER BY ?key");
+    const auto spilled_rewrite=parse("SELECT ?key ?sent (COUNT(*) AS ?n) (COUNT(DISTINCT *) AS ?d) (SUM(?copy) AS ?sum) "
+        "{ ?line <urn:key> ?key VALUES ?copy { 1 1 2 } BIND(EXISTS { ?line <urn:flag> <urn:yes> } AS ?sent) } "
+        "GROUP BY ?key ?sent ORDER BY ?key");
+    require(run(spill_eager,query)==truth && run(spill_eager,spilled_rewrite)==truth && run(spill_disk,spilled_rewrite)==truth,
+        "independent exact GROUP BY/BIND rewrite result including repeated rows");
+    Rows actual;
+    const auto p=spill_disk.profile(query,[&](const auto& row){actual.emplace_back(row.begin(),row.end());});
+    require(actual==truth && p.algebra.exists_checks==(items+hot)*3 && p.algebra.exists_matches==((items+2)/3+hot)*3 &&
+        p.algebra.group_spill_runs>0 && p.algebra.aggregate_distinct_spill_runs>0 &&
+        std::find(p.plan.operators.begin(),p.plan.operators.end(),"exists")!=p.plan.operators.end(),
+        "real group and distinct spill evaluates each GROUP witness exactly once");
+    std::stop_source pre;pre.request_stop();std::size_t emitted=0;bool cancelled=false;
+    try {spill_disk.select_parallel(query,[&](const auto&){++emitted;},1,pre.get_token());}
+    catch(const std::runtime_error& error){cancelled=std::string_view(error.what())=="query cancelled";}
+    require(cancelled && emitted==0,"pre-cancelled GROUP witness emits no rows");
+    std::stop_source during;emitted=0;cancelled=false;
+    try {spill_disk.select_parallel(query,[&](const auto&){++emitted;during.request_stop();},1,during.get_token());}
+    catch(const std::runtime_error& error){cancelled=std::string_view(error.what())=="query cancelled";}
+    require(cancelled && emitted==1,"GROUP witness external grouping output cancellation");
+    std::cout<<"Aliased GROUP BY EXISTS exact pre-group typed keys, BIND equivalence, spill, scope and cancellation\n";
+}
+
 void grouped_order_exists_expressions() {
     using triplebit::Dataset;
     using triplebit::Store;
@@ -10961,6 +11145,7 @@ int main(int argc, char** argv) {
         grouped_select_exists_expressions();
         grouped_order_exists_expressions();
         conditional_aggregate_exists_expressions();
+        group_key_exists_expressions();
         construct_queries();
         describe_queries();
         numeric_expressions();

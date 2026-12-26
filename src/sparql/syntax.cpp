@@ -1,5 +1,6 @@
 #include "syntax.hpp"
 #include "grouped_exists.hpp"
+#include "group_key_exists.hpp"
 #include "aggregate_exists.hpp"
 #include "iri_reference.hpp"
 #include "names.hpp"
@@ -412,9 +413,11 @@ public:
         }
         if (take("GROUP")) {
             expect("BY");
-            do group_key(query); while (!at_end() && !is("HAVING") && !is("ORDER") &&
+            do group_key(query, depth); while (!at_end() && !is("HAVING") && !is("ORDER") &&
                                         !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
         }
+        const bool group_key_exists = std::any_of(query.group_expressions.begin(), query.group_expressions.end(),
+            [](const auto& item) { return detail::group_key_has_witness(item.expression); });
         if (take("HAVING")) {
             do {
                 const auto outer = std::exchange(exists_depth_, query.form == Query::Form::Select
@@ -532,6 +535,8 @@ public:
         } else {
             query.group = std::move(root);
         }
+        if (group_key_exists && (!query.group || !detail::group_key_exists_scope(query, *query.group)))
+            lexer_.fail("GROUP BY EXISTS requires one fresh aliased direct witness of nonempty plain triples/fixed IRI GRAPH");
         return query;
     }
 
@@ -654,13 +659,16 @@ public:
     }
 
 private:
-    void group_key(Query& query) {
+    void group_key(Query& query, std::size_t depth) {
         if (current_.starts_with('?')) {
             query.group_by.push_back(variable());
             return;
         }
         const bool parenthesized = take("(");
+        const auto outer = std::exchange(exists_depth_, parenthesized && query.form == Query::Form::Select
+            ? std::optional<std::size_t>(depth + 1) : std::nullopt);
         auto key = parenthesized ? expression() : primary(0, nullptr);
+        exists_depth_ = outer;
         if (parenthesized && take("AS")) {
             auto alias = variable();
             if (seen_.contains(alias)) lexer_.fail("GROUP BY alias is already in scope: ?" + alias);
@@ -1271,7 +1279,7 @@ private:
 
     Expression primary(unsigned depth, Query* aggregate_query) {
         if (is("EXISTS") || is("NOT")) {
-            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and documented SELECT projection, HAVING, ordering and conditional aggregate profiles");
+            if (!exists_depth_) lexer_.fail("EXISTS is currently supported in FILTER, BIND and documented SELECT projection, GROUP BY, HAVING, ordering and conditional aggregate profiles");
             const auto op = take("NOT") ? Op::NotExists : Op::Exists;
             expect("EXISTS");
             const auto graph_depth = std::exchange(exists_depth_, std::nullopt);

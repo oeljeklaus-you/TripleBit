@@ -224,6 +224,9 @@ def main():
     from conditional_aggregate_exists_semantics import qualify as qualify_conditional_aggregate
     qualify_conditional_aggregate(cli, jena)
 
+    from group_key_exists_semantics import qualify as qualify_group_key_exists
+    qualify_group_key_exists(cli, jena)
+
     from sum_error_semantics import qualify as qualify_sum_errors
     qualify_sum_errors(cli, jena)
 

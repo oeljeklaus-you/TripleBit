@@ -73,7 +73,10 @@ for the exact platform qualification. Later main changes are not in that tag.
   projection aliases. [Post-release grouped ordering qualification](benchmarks/p1-grouped-order-exists-qualification.md)
   extends the same limited witnesses to direct sort keys, with all SELECT
   aliases visible at ORDER time. General grouped projection and ordering
-  witnesses and GROUP BY expressions with EXISTS remain unsupported.
+  witnesses remain unsupported. [Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md)
+  adds one direct EXISTS/NOT EXISTS key with nonempty plain triples and fixed
+  IRI GRAPH, optional variable keys. Other graph-bearing GROUP BY expressions
+  remain unsupported.
   [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
   adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches, evaluated
   on complete pre-group input solutions. General aggregate-argument witnesses

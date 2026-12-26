@@ -109,6 +109,8 @@ and [restricted grouped ORDER BY profile](docs/benchmarks/p1-grouped-order-exist
 (plain triple/GRAPH witnesses using constants, grouping keys or visible SELECT aliases),
 [conditional COUNT/SUM aggregate arguments](docs/benchmarks/p1-conditional-aggregate-exists-qualification.md)
 (non-DISTINCT IF(EXISTS/NOT EXISTS, term, term) with plain triple/GRAPH witnesses),
+[one aliased direct GROUP BY EXISTS/NOT EXISTS key](docs/benchmarks/p1-group-key-exists-qualification.md)
+(nonempty plain triples and fixed IRI GRAPH, optional simple variable keys),
 [SHACL float/double datatype validation](docs/shacl.md#floating-point-datatype-checks),
 [bounded timezone-required timestamps](docs/shacl.md#timezone-required-timestamp-datatype),
 [SHACL bounded leaf disjunction](docs/shacl.md#bounded-disjunction-of-leaf-node-shapes),
@@ -120,7 +122,7 @@ verified Node.js HTTPS graph creation, an opt-in recorded-write execution
 deadline, and [checked disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md)
 are later source changes, not features of the v0.14.0 downloads. General
 grouped projection and ordering witnesses, other aggregate-argument witnesses and
-GROUP BY expressions with EXISTS remain excluded.
+general graph-bearing GROUP BY expressions remain excluded.
 
 See [capability evidence](docs/capability-evidence.md) for the verified
 surface, limits and tested revisions, the [single-node readiness checklist](docs/single-node-readiness.md)

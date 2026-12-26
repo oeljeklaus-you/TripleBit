@@ -69,7 +69,9 @@ Additional current-source qualification and operational gates:
   verify plain triple/GRAPH witnesses using group keys, visible SELECT aliases
   or constants, explicit graph scopes and distinct/slice ordering. General
   grouped projection and ordering witnesses, other aggregate-argument witnesses
-  and GROUP BY expressions with EXISTS remain unsupported. For conditional
+  and general graph-bearing GROUP BY expressions remain unsupported. For one
+  direct aliased GROUP BY EXISTS/NOT EXISTS key, verify exact pre-group boolean
+  keys, duplicate/UNDEF rows, explicit fixed IRI GRAPH scope, and spill. For conditional
   COUNT/SUM IF witnesses, verify complete input-row correlation, bound/error
   semantics, disk grouping spill and companion COUNT(DISTINCT *) exactness.
   None of these grouped features

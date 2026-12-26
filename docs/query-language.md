@@ -387,9 +387,35 @@ branch contributes to this error policy. Ordinary companion
 aggregates, including COUNT(DISTINCT *), retain their original solution
 domain. General aggregate-argument witnesses, including DISTINCT
 conditional COUNT/SUM and AVG/GROUP_CONCAT/SAMPLE witnesses, remain
-unsupported. Non-grouped/non-aggregate HAVING with EXISTS, GROUP BY,
-and EXISTS in HAVING or direct ordering in non-SELECT forms remain
-outside the supported scope.
+unsupported. A post-release narrow GROUP BY witness profile accepts one
+direct aliased EXISTS or NOT EXISTS expression, optionally with simple
+variable group keys:
+
+```sparql
+SELECT ?sent (COUNT(*) AS ?orders)
+WHERE { ?order <urn:supplier> ?supplier }
+GROUP BY (EXISTS { GRAPH <urn:shipping> { ?order <urn:shipment> ?local } } AS ?sent)
+ORDER BY ?sent
+```
+
+The witness is evaluated once per complete WHERE solution, on the active
+graph (or fixed IRI named GRAPH), before group key calculation and aggregate
+evaluation. Witness-local variables do not extend the outer solution;
+the fresh alias binds a typed boolean. Duplicates stay duplicates, and an
+UNDEF correlation variable may match any witness. An empty input gives
+no explicit groups. As in the
+[SPARQL GROUP BY translation](https://www.w3.org/TR/sparql11-query/#groupby),
+this is equivalent to a preceding BIND of the expression followed by grouping
+on its alias. The profile requires nonempty plain triple patterns and
+recursively nonempty fixed IRI GRAPH blocks, a single fresh alias (not an
+existing WHERE, GROUP, SELECT or aggregate alias), and excludes the alias
+from its own witness. Other graph-bearing GROUP BY expressions, variable
+GRAPH, anonymous/empty witnesses, paths, filters, OPTIONAL, MINUS, UNION,
+subqueries and direct unaliased or nested scalar witnesses remain outside
+this profile. Cursor budgets and spill/cancellation remain enforced
+([qualification](benchmarks/p1-group-key-exists-qualification.md)).
+Non-grouped/non-aggregate HAVING with EXISTS and EXISTS in HAVING or
+direct ordering in non-SELECT forms remain outside the supported scope.
 The managed disk graph-selection optimizer conservatively falls back
 for graph-bearing expressions rather than inferring a narrower graph scope.
 See [ORDER EXISTS qualification](benchmarks/p1-order-exists-qualification.md)

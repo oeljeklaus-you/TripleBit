@@ -37,7 +37,7 @@ The installation pages pin [v0.14.0](https://github.com/oeljeklaus-you/TripleBit
 (`4b7f88d`), with eight independently verified assets including separate
 macOS arm64 files. Match package versions and checksums. Later main-only
 features (Node.js HTTPS graph creation, grouped HAVING EXISTS, restricted
-grouped SELECT EXISTS projection and ordering, conditional aggregate witnesses, recorded-write execution timeout and
+grouped SELECT EXISTS projection and ordering, conditional aggregate witnesses, one direct aliased GROUP BY witness, recorded-write execution timeout and
 checked disk cursor interior probes) require a matching source build.
 TripleBit currently targets single-node and trusted-local workloads;
 general remote production access, distribution/automatic failover and

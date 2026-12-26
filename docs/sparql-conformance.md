@@ -40,7 +40,11 @@ this to a restricted plain triple/GRAPH witness profile. [Post-release
 grouped ordering qualification](benchmarks/p1-grouped-order-exists-qualification.md)
 extends this limited profile to grouped SELECT sort keys. General grouped
 projection and ordering witnesses, other aggregate-argument witnesses and
-GROUP BY EXISTS remain unsupported. [Post-release conditional aggregate
+general graph-bearing GROUP BY expressions remain unsupported.
+[Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md)
+adds one direct EXISTS/NOT EXISTS key with nonempty plain triples and fixed
+IRI GRAPH, optional simple variables, 18 exact eager/disk/Jena direct/BIND
+cases and real group/DISTINCT spill validation. [Post-release conditional aggregate
 qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
 extends non-DISTINCT COUNT/SUM to IF witnesses with term-only branches.
 [Post-release SUM expression-error qualification](benchmarks/p1-sum-expression-errors.md)

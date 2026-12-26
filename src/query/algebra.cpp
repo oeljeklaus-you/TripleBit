@@ -7,6 +7,7 @@
 #include "rdf/rdf_value.hpp"
 #include "sparql/triple_template.hpp"
 #include "sparql/grouped_exists.hpp"
+#include "sparql/group_key_exists.hpp"
 #include "sparql/aggregate_exists.hpp"
 #include "sparql/iri_reference.hpp"
 #include "storage/recovery_test.hpp"
@@ -2277,6 +2278,7 @@ void describe(const Query::Group& group, QueryPlan& plan) {
         else if (step.kind == Query::Step::Kind::Subquery) {
             plan.operators.emplace_back("subquery");
             if (step.subquery->group) describe(*step.subquery->group, plan);
+            for (const auto& item : step.subquery->group_expressions) describe_filter(item.expression, plan);
             for (const auto& aggregate : step.subquery->aggregates) describe_filter(aggregate.expression, plan);
             for (const auto& item : step.subquery->having) describe_filter(item, plan);
             for (const auto& item : step.subquery->select_expressions) describe_filter(item.expression, plan);
@@ -2315,8 +2317,10 @@ std::size_t solution_expression_peak(const Query& query) {
     std::size_t peak = 0;
     for (const auto& item : query.select_expressions)
         peak = std::max(peak, expression_peak(item.expression));
-    // Aggregate argument, HAVING, projection and order graph probes are
-    // sequential on each live row (before or after group materialization).
+    // GROUP key, aggregate argument, HAVING, projection and order graph
+    // probes run sequentially on each live row, before or after grouping.
+    for (const auto& item : query.group_expressions)
+        peak = std::max(peak, expression_peak(item.expression));
     for (const auto& aggregate : query.aggregates)
         peak = std::max(peak, expression_peak(aggregate.expression));
     for (const auto& item : query.having)
@@ -2369,6 +2373,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     const auto& root = query.group ? *query.group : basic;
     const bool explicit_group = !query.group_by.empty() || !query.group_expressions.empty();
     const bool grouped = explicit_group || !query.aggregates.empty();
+    const bool group_key_exists = std::any_of(query.group_expressions.begin(), query.group_expressions.end(),
+        [](const auto& item) { return group_key_has_witness(item.expression); });
+    if (group_key_exists && !group_key_exists_scope(query, root))
+        throw std::invalid_argument("GROUP BY EXISTS requires one fresh aliased direct witness of nonempty plain triples/fixed IRI GRAPH");
     const bool having_exists = std::any_of(query.having.begin(), query.having.end(), expression_has_pattern);
     if (having_exists && (query.form != Query::Form::Select || !grouped || !query.group))
         throw std::invalid_argument("EXISTS in HAVING requires grouped or aggregate SELECT with a group");
@@ -2452,6 +2460,8 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             describe(root, *plan);
         }
         if (!query.group_expressions.empty()) plan->operators.emplace_back("group-expression");
+        if (group_key_exists)
+            for (const auto& item : query.group_expressions) describe_filter(item.expression, *plan);
         if (spillable && explicit_group) plan->operators.emplace_back("group-sort");
         if (disk_aggregate_distinct) plan->operators.emplace_back("aggregate-distinct-sort");
         if (grouped) plan->operators.emplace_back("aggregate");
@@ -2903,13 +2913,18 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 if (!aliases) return consume(row);
                 auto work = clock.measure(Phase::Group);
                 Binding extended(row, &memory);
-                if (aggregate_exists) extended.blank_scope = row.blank_scope;
+                if (aggregate_exists || group_key_exists) extended.blank_scope = row.blank_scope;
                 for (const auto& item : query.group_expressions) {
                     if (item.alias.empty()) continue;
                     evaluator.check();
-                    if (auto value = expression(item.expression, extended, &memory)) {
-                        extended.try_emplace(item.alias, std::move(*value));
-                    }
+                    // A qualifying direct witness sees the original full WHERE
+                    // solution and active graph, before grouping or spill drops
+                    // witness-local inputs. The resulting boolean alias is the
+                    // only field consumed by make_key and is never re-evaluated.
+                    auto value = group_key_exists
+                        ? evaluator.project_expression(source, item.expression, extended)
+                        : expression(item.expression, extended, &memory);
+                    if (value) extended.try_emplace(item.alias, std::move(*value));
                 }
                 return consume(extended);
             });

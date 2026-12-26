@@ -210,8 +210,10 @@ witnesses with constants, grouping keys or preceding SELECT aliases.
 [Post-release grouped ORDER qualification](benchmarks/p1-grouped-order-exists-qualification.md)
 extends that limited witness scope to grouped SELECT sort keys, using all
 visible SELECT aliases. General grouped projection and ordering witnesses,
-other aggregate-argument witnesses and GROUP BY expressions with EXISTS
-remain unsupported. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
+other aggregate-argument witnesses and general graph-bearing GROUP BY
+expressions remain unsupported. [Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md)
+adds one direct EXISTS/NOT EXISTS key before grouping, with nonempty plain
+triples/fixed IRI GRAPH and optional simple variable keys. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
 adds non-DISTINCT COUNT/SUM IF witnesses with term-only branches on original
 input rows. These are individual
 source qualification results, not universal conformance. These grouped
