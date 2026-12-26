@@ -741,6 +741,63 @@ void checkpoint_cooperative_publication_boundary() {
     };
     const auto before = components();
     using Phase = DatasetStore::CheckpointProgress::Phase;
+    // Pin the old catalog and capture every directory entry, not just final
+    // component names: cancelled encoding must reclaim its private temp too.
+    const auto old_view = DatasetStore::open_disk(source, workspace);
+    const auto entries = [&] {
+        std::vector<std::string> names;
+        for (const auto& f : std::filesystem::directory_iterator(source))
+            names.push_back(f.path().filename().string());
+        std::sort(names.begin(), names.end());
+        return names;
+    };
+    const auto original_entries = entries();
+    const auto head_bytes = [&] {
+        std::ifstream head(source / "HEAD", std::ios::binary);
+        check(static_cast<bool>(head), "read committed HEAD");
+        std::ostringstream bytes;
+        bytes << head.rdbuf();
+        return bytes.str();
+    };
+    const auto original_head = head_bytes();
+    std::stop_source during;
+    bool saw_chunk = false, mid_cancelled = false, staged = false, published = false;
+    {
+        static thread_local std::stop_source* mid_stop = nullptr;
+        static thread_local bool* mid_seen = nullptr;
+        mid_stop = &during;
+        mid_seen = &saw_chunk;
+        struct ResetMid {
+            ~ResetMid() { detail::recovery_test_hook = nullptr; mid_stop = nullptr; mid_seen = nullptr; }
+        } reset;
+        // Existing private bounded encoding hook, after first generated chunk
+        // and before any staged-file sync or publication. It is only reached
+        // with a real stoppable token, so the formerly missing propagation
+        // deterministically fails this regression even for a tiny fixture.
+        detail::recovery_test_hook = [](RecoveryStage stage) {
+            if (stage == RecoveryStage::DatasetCopyWalCheckpoint) {
+                *mid_seen = true;
+                mid_stop->request_stop();
+            }
+        };
+        try {
+            DatasetStore::checkpoint_interruptible(source, workspace, DatasetStore::CheckpointPolicy::EnsureProgress,
+                pinned, {}, {}, [&](const auto& event) {
+                    if (event.phase == Phase::GraphStaged) staged = true;
+                    if (event.phase == Phase::Publishing || event.phase == Phase::Complete) published = true;
+                }, during.get_token());
+        } catch (const std::runtime_error& error) {
+            if (std::string_view(error.what()) != "query cancelled") throw;
+            mid_cancelled = true;
+        }
+    }
+    check(saw_chunk && mid_cancelled && !staged && !published &&
+          entries() == original_entries && head_bytes() == original_head &&
+          DatasetStore::committed_version(source) == pinned && DatasetStore::health(source).wal_segments == 2,
+          "cancelled bounded encoding must stop before staging, reclaim temp and keep exact HEAD");
+    check(rows(old_view, "SELECT ?o { <urn:row> <urn:p> ?o }") == Rows{{"<urn:default>"}} &&
+          rows(old_view, "SELECT ?o { GRAPH <urn:checkpoint:named> { <urn:row> <urn:p> ?o } }") == Rows{{"<urn:named>"}},
+          "old pinned view remains exact after cancelled encoding");
     std::stop_source early;
     bool ready = false, completed = false, cancelled = false;
     try {
@@ -778,7 +835,10 @@ void checkpoint_cooperative_publication_boundary() {
     check(rows(view, "SELECT ?o { <urn:row> <urn:p> ?o }") == Rows{{"<urn:default>"}} &&
           rows(view, "SELECT ?o { GRAPH <urn:checkpoint:named> { <urn:row> <urn:p> ?o } }") == Rows{{"<urn:named>"}},
           "reopened scoped RDF is unchanged after the retry");
-    std::cout << "Checkpoint cancellation respects the catalog publication boundary\n";
+    check(rows(old_view, "SELECT ?o { <urn:row> <urn:p> ?o }") == Rows{{"<urn:default>"}} &&
+          rows(old_view, "SELECT ?o { GRAPH <urn:checkpoint:named> { <urn:row> <urn:p> ?o } }") == Rows{{"<urn:named>"}},
+          "old pin still exact after successful retry");
+    std::cout << "Checkpoint cancellation during bounded encoding and at publication boundary verified\n";
 }
 
 // Test-only subprocess entry point used by the synthetic loopback harness.

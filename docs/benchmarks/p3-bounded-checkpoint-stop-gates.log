@@ -1,0 +1,26 @@
+Baseline recovery with new regression: exit 1
+Paged write receipts survive checkpoint interruptions, vacuum and exact replay
+Full checkpoints yield before publication to an actual staged managed write
+A recorded write refused by checkpoint has no effect and its fresh retry commits once
+Bounded managed DATA preserves recovery, read isolation and commit conflicts
+Multi-graph bounded DATA and recorded publication recover atomically
+Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics
+Pinned live backup survives a recorded write, checkpoint and deferred vacuum
+WAL compaction receipt names each version across a compatible rebase
+cancelled bounded encoding must stop before staging, reclaim temp and keep exact HEAD
+
+Candidate recovery with new regression: exit 0
+Paged write receipts survive checkpoint interruptions, vacuum and exact replay
+Full checkpoints yield before publication to an actual staged managed write
+A recorded write refused by checkpoint has no effect and its fresh retry commits once
+Bounded managed DATA preserves recovery, read isolation and commit conflicts
+Multi-graph bounded DATA and recorded publication recover atomically
+Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics
+Pinned live backup survives a recorded write, checkpoint and deferred vacuum
+WAL compaction receipt names each version across a compatible rebase
+Checkpoint cancellation during bounded encoding and at publication boundary verified
+Repeated managed recovery: 3 rounds, 9 interruptions, whole dataset verified
+
+SHA256 baseline and candidate logs:
+b5c50b7316d87a1287351e1c2be8cb477bae8e882f3550a36d0e3b0148dd245f baseline.log
+f8dd245ab7e4669ce0559ae91946ab5b938045dfcad9380583dd0116ed0559ae candidate.log

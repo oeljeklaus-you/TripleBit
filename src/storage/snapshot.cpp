@@ -7120,7 +7120,10 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 throw std::runtime_error("invalid dataset snapshot generation for checkpoint");
             ++identity.version;
             auto temporary = std::make_unique<detail::TemporaryPath>(root, detail::identity_generation(identity));
-            detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, stage_stats);
+            // The bounded encoder already checks cancellation during checksum,
+            // sort, merge and index output. Forward the managed deadline into
+            // it instead of waiting until the entire private stage finishes.
+            detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, stage_stats, stop);
             detail::check_read_stop(stop);
             staged.push_back({&name, identity, std::move(temporary)});
             if (stats) {

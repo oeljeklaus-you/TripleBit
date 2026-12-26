@@ -1479,10 +1479,11 @@ bin/triplebit dataset-backup-verify backup-001 --expect-archive-id "$archive_id"
 
 For full managed checkpoints, `dataset-checkpoint ... --timeout-ms N` lets
 the caller cancel before the catalog is published. This covers admission
-and lock waiting, graph opening, and boundaries around encoding, sync and
-installation. A single already running graph encoding or blocking I/O call
-can exceed the budget. A timeout leaves the previous catalog active and emits
-no success result. Once the catalog publication begins, the command reports
+and lock waiting, graph opening, cooperative checks within bounded
+snapshot encoding (with a nonzero graph workspace), and boundaries around
+sync and installation. An individual sort, unbounded graph encoding, or
+blocking I/O call can exceed the budget. A timeout leaves the previous
+catalog active and emits no success result. Once the catalog publication begins, the command reports
 the real publication result. Do not combine a timeout with `--dry-run`.
 
 ### Rehearse two online backups under sustained writes
