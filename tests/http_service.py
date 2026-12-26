@@ -10182,6 +10182,8 @@ if __name__ == "__main__":
         write_receipt_usage_cli(args.binary.resolve(), Path(temp))
         write_receipt_rotation_preflight(args.binary.resolve(), Path(temp))
         recorded_write_python_sdk(args.binary.resolve(), Path(temp))
+        from recorded_write_execution_timeout import check as recorded_execution_timeout
+        recorded_execution_timeout(args.binary.resolve(), Path(temp))
         recorded_storage_reserve_http(args.binary.resolve(), Path(temp))
         managed_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))

@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from io import BufferedReader, RawIOBase
+from io import BufferedReader, RawIOBase, BytesIO
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
@@ -28,6 +28,7 @@ from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .update_preview import decode_update_preview
 from .guarded_write import GuardedWriteDeadline, GuardedWriteStale, GuardedWriteStorageRefused, GuardedWriteUnknown, run_guarded_write
 from .recorded_append import RecordedAppendDeadline, RecordedAppendRefused, RecordedAppendUnknown, run_recorded_append
+from .recorded_worker import RecordedWorkerDeadline, RecordedWorkerUnknown, run_recorded_worker
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership
@@ -702,7 +703,8 @@ class Endpoint(HTTPServer):
                  recorded_cold_warning_segments=None, dataset_recorded_append_address_space_mib=None,
                  recorded_append_min_free_bytes=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False,
-                 tls_context=None, dataset_staged_transactions=False, dataset_personalized_rank=False):
+                 tls_context=None, dataset_staged_transactions=False, dataset_personalized_rank=False,
+                 recorded_write_execution_timeout_ms=None):
         if tls_context is not None and (auth_policy is None or dataset_direct_graph_store
                                         or not isinstance(tls_context, ssl.SSLContext)
                                         or tls_context.protocol != ssl.PROTOCOL_TLS_SERVER
@@ -855,6 +857,11 @@ class Endpoint(HTTPServer):
         if dataset_write_receipts and (not dataset_coordinate_writes or fixed_catalog_version is not None):
             raise ValueError("write receipts require coordinated managed updates")
         self.dataset_write_receipts = dataset_write_receipts
+        if recorded_write_execution_timeout_ms is not None and (
+                not dataset_write_receipts or type(recorded_write_execution_timeout_ms) is not int
+                or not 100 <= recorded_write_execution_timeout_ms <= 600000):
+            raise ValueError("recorded write execution timeout requires receipts and 100..600000 ms")
+        self.recorded_write_execution_timeout_ms = recorded_write_execution_timeout_ms
         if dataset_staged_transactions and (
                 not (dataset and updates and dataset_coordinate_writes and dataset_write_receipts)
                 or auth_policy is None or auth_policy.version != 2
@@ -1699,7 +1706,52 @@ class Endpoint(HTTPServer):
         finally:
             self.metrics.protocol_worker_stats(update, queued_at, observation)
 
+    def _protocol_worker_args(self):
+        args = [self.binary, "dataset-protocol-worker" if self.dataset else "protocol-worker",
+                str(self.snapshot)]
+        if self.dataset_bounded_data_writes:
+            args.append("--bounded-data-writes")
+        if self.dataset_coordinate_writes:
+            args.append("--coordinate-writes")
+        if self.dataset_write_receipts:
+            args.append("--write-receipts")
+        if self.recorded_min_free_bytes is not None:
+            args.extend(("--recorded-min-free-bytes", str(self.recorded_min_free_bytes)))
+        if self.fixed_catalog_version is not None:
+            args.extend(("--expect-version", self.fixed_catalog_version))
+        if self.dataset_scope_default_reads:
+            args.append("--scope-default-reads")
+        if self.dataset_reuse_default_reads:
+            args.append("--reuse-default-reads")
+        if self.dataset_scope_named_reads:
+            args.append("--scope-named-reads")
+        if self.dataset_reuse_named_reads:
+            args.append("--reuse-named-reads")
+        args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
+        if self.dataset_disk_reads:
+            args.extend(("--graph-memory-mib", str(self.memory_mib)))
+        return args
+
+    def _execute_recorded_once(self, body, output, receipt_opcode):
+        # The writer owns a dedicated child, not a pooled pipe. Never make
+        # the result visible before the process is reaped, even on timeout.
+        deadline = time.monotonic() + self.recorded_write_execution_timeout_ms / 1000
+        try:
+            frame = receipt_opcode + b" " + str(len(body)).encode() + b"\n" + body
+            reply = run_recorded_worker(self._protocol_worker_args(), frame, deadline)
+            return self._read_worker_response(BytesIO(reply), True, output, receipt_opcode, strict=True)
+        except RecordedWorkerDeadline:
+            raise Problem(504, "recorded_write_execution_timeout",
+                          "recorded write deadline elapsed; inspect receipt and use the identical request",
+                          write_outcome="unknown") from None
+        except (RecordedWorkerUnknown, OSError, ValueError, EOFError):
+            raise Problem(503, "recorded_write_outcome_unknown",
+                          "recorded write outcome unknown; inspect receipt and use the identical request",
+                          write_outcome="unknown") from None
+
     def _execute(self, update, body, output, control, *, scoped=False, receipt_opcode=None):
+        if receipt_opcode in (b"R", b"T") and self.recorded_write_execution_timeout_ms is not None:
+            return self._execute_recorded_once(body, output, receipt_opcode)
         # Each HTTP pool thread owns its pipe exclusively for the life of a request.
         owner = get_ident()
         with self._child_lock:
@@ -1707,29 +1759,7 @@ class Endpoint(HTTPServer):
             if child is None or child.poll() is not None:
                 if child is not None:
                     self._close_child(child)
-                args = [self.binary, "dataset-protocol-worker" if self.dataset else "protocol-worker",
-                        str(self.snapshot)]
-                if self.dataset_bounded_data_writes:
-                    args.append("--bounded-data-writes")
-                if self.dataset_coordinate_writes:
-                    args.append("--coordinate-writes")
-                if self.dataset_write_receipts:
-                    args.append("--write-receipts")
-                if self.recorded_min_free_bytes is not None:
-                    args.extend(("--recorded-min-free-bytes", str(self.recorded_min_free_bytes)))
-                if self.fixed_catalog_version is not None:
-                    args.extend(("--expect-version", self.fixed_catalog_version))
-                if self.dataset_scope_default_reads:
-                    args.append("--scope-default-reads")
-                if self.dataset_reuse_default_reads:
-                    args.append("--reuse-default-reads")
-                if self.dataset_scope_named_reads:
-                    args.append("--scope-named-reads")
-                if self.dataset_reuse_named_reads:
-                    args.append("--reuse-named-reads")
-                args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
-                if self.dataset_disk_reads:
-                    args.extend(("--graph-memory-mib", str(self.memory_mib)))
+                args = self._protocol_worker_args()
                 child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 self._children[owner] = child
         if control is not None:
@@ -1739,48 +1769,7 @@ class Endpoint(HTTPServer):
             child.stdin.write(opcode + b" " + str(len(body)).encode() + b"\n")
             child.stdin.write(body)
             child.stdin.flush()
-            header = child.stdout.readline(192)
-            if header in (b"ERR STORAGE_RESERVE 0\n", b"ERR STORAGE_PROBE_UNAVAILABLE 0\n"):
-                # Only a native, pre-application recorded-write refusal
-                # proves this attempt did not commit. Unexpected frames
-                # are a protocol failure, never a safe retry.
-                if not update or receipt_opcode not in (b"R", b"T") or self.recorded_min_free_bytes is None:
-                    raise ValueError("unexpected engine reserve response")
-                if header == b"ERR STORAGE_RESERVE 0\n":
-                    self.metrics.recorded_storage_refusal("reserve")
-                    raise Problem(507, "storage_reserve", "recorded write refused before application: storage reserve reached",
-                                  write_outcome="not_committed")
-                self.metrics.recorded_storage_refusal("probe_unavailable")
-                raise Problem(503, "storage_probe_unavailable", "recorded write refused before application: capacity unavailable",
-                              write_outcome="not_committed")
-            if header == b"ERR STORAGE_FULL 0\n":
-                # The worker reports ENOSPC by its native error code, not a
-                # localized exception message. The error may occur around
-                # publication; never promise that a write did not commit.
-                raise Problem(507, "storage_full", "database storage capacity exhausted; free space and check the write result",
-                              write_outcome="unknown" if update else None)
-            error = re.fullmatch(rb"ERR ([0-9]{1,4})\n", header)
-            if error:
-                length = int(error[1])
-                detail = child.stdout.read(length)
-                if len(detail) != length:
-                    raise EOFError
-                raise engine_problem(detail.decode("utf-8", "replace"), managed_update=self.dataset and update)
-            reply = re.fullmatch(rb"OK ([a-z+/.-]+) (\d+) (\d+) (\d+) (\d+)\n", header)
-            if not reply or int(reply[5]) > 16 * 1024 * 1024:
-                raise ValueError("invalid engine frame")
-            media = reply[1].decode("ascii")
-            if (media == "-") != update:
-                raise ValueError("unexpected engine response")
-            remaining = int(reply[5])
-            while remaining:
-                chunk = child.stdout.read(min(65536, remaining))
-                if not chunk:
-                    raise EOFError
-                output.write(chunk)
-                remaining -= len(chunk)
-            self.metrics.query_stats(int(reply[2]), int(reply[3]), int(reply[4]))
-            return None if update else media
+            return self._read_worker_response(child.stdout, update, output, receipt_opcode)
         except (OSError, ValueError, EOFError) as exc:
             with self._child_lock:
                 del self._children[owner]
@@ -1789,6 +1778,56 @@ class Endpoint(HTTPServer):
         finally:
             if control is not None:
                 control.detach()
+
+    def _read_worker_response(self, stream, update, output, receipt_opcode, *, strict=False):
+        header = stream.readline(192)
+        if header in (b"ERR STORAGE_RESERVE 0\n", b"ERR STORAGE_PROBE_UNAVAILABLE 0\n"):
+            if strict and stream.read(1):
+                raise ValueError("trailing engine frame")
+            # Only a native, pre-application recorded-write refusal
+            # proves this attempt did not commit. Unexpected frames
+            # are a protocol failure, never a safe retry.
+            if not update or receipt_opcode not in (b"R", b"T") or self.recorded_min_free_bytes is None:
+                raise ValueError("unexpected engine reserve response")
+            if header == b"ERR STORAGE_RESERVE 0\n":
+                self.metrics.recorded_storage_refusal("reserve")
+                raise Problem(507, "storage_reserve", "recorded write refused before application: storage reserve reached",
+                              write_outcome="not_committed")
+            self.metrics.recorded_storage_refusal("probe_unavailable")
+            raise Problem(503, "storage_probe_unavailable", "recorded write refused before application: capacity unavailable",
+                          write_outcome="not_committed")
+        if header == b"ERR STORAGE_FULL 0\n":
+            if strict and stream.read(1):
+                raise ValueError("trailing engine frame")
+            # The worker reports ENOSPC by its native error code, not a
+            # localized exception message. The error may occur around
+            # publication; never promise that a write did not commit.
+            raise Problem(507, "storage_full", "database storage capacity exhausted; free space and check the write result",
+                          write_outcome="unknown" if update else None)
+        error = re.fullmatch(rb"ERR ([0-9]{1,4})\n", header)
+        if error:
+            length = int(error[1])
+            detail = stream.read(length)
+            if len(detail) != length or strict and stream.read(1):
+                raise EOFError
+            raise engine_problem(detail.decode("utf-8", "replace"), managed_update=self.dataset and update)
+        reply = re.fullmatch(rb"OK ([a-z+/.-]+) (\d+) (\d+) (\d+) (\d+)\n", header)
+        if not reply or int(reply[5]) > 16 * 1024 * 1024:
+            raise ValueError("invalid engine frame")
+        media = reply[1].decode("ascii")
+        if (media == "-") != update:
+            raise ValueError("unexpected engine response")
+        remaining = int(reply[5])
+        if strict and (remaining or stream.read(1)):
+            raise ValueError("unexpected recorded engine body")
+        while remaining:
+            chunk = stream.read(min(65536, remaining))
+            if not chunk:
+                raise EOFError
+            output.write(chunk)
+            remaining -= len(chunk)
+        self.metrics.query_stats(int(reply[2]), int(reply[3]), int(reply[4]))
+        return None if update else media
 
     @staticmethod
     def _close_child(child, terminate=False):
@@ -3734,6 +3773,8 @@ def main():
                         help="enable recorded SPARQL updates with --dataset-coordinate-writes")
     parser.add_argument("--dataset-staged-transactions", action="store_true",
                         help="opt in to bounded owner-scoped staged recorded SPARQL update sessions")
+    parser.add_argument("--recorded-write-execution-timeout-ms", type=int, metavar="N",
+                        help="opt in to a dedicated recorded-write child deadline after dispatch (100..600000 ms)")
     parser.add_argument("--recorded-min-free-bytes", type=int, metavar="N",
                         help="refuse fresh recorded writes below N service-available bytes; exact receipt replay still works")
     parser.add_argument("--recorded-receipt-warning-slots", type=int, metavar="N",
@@ -3839,6 +3880,9 @@ def main():
         parser.error("--dataset-coordinate-writes requires --dataset and --allow-update")
     if args.dataset_write_receipts and (not args.dataset_coordinate_writes or args.fixed_catalog_version is not None):
         parser.error("--dataset-write-receipts requires coordinated managed updates")
+    if args.recorded_write_execution_timeout_ms is not None and (
+            not args.dataset_write_receipts or not 100 <= args.recorded_write_execution_timeout_ms <= 600000):
+        parser.error("--recorded-write-execution-timeout-ms requires --dataset-write-receipts and 100..600000")
     if args.recorded_min_free_bytes is not None:
         if not args.dataset_write_receipts or not 1 <= args.recorded_min_free_bytes <= 2**63 - 1:
             parser.error("--recorded-min-free-bytes requires --dataset-write-receipts and 1..9223372036854775807 bytes")
@@ -3947,6 +3991,7 @@ def main():
                                 dataset_recorded_append_address_space_mib=args.dataset_recorded_append_address_space_mib,
                                 recorded_append_min_free_bytes=args.recorded_append_min_free_bytes,
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
+                                recorded_write_execution_timeout_ms=args.recorded_write_execution_timeout_ms,
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
                                 recorded_cold_warning_segments=args.recorded_cold_warning_segments,
                                 dataset_personalized_rank=args.dataset_personalized_rank,
@@ -3959,6 +4004,7 @@ def main():
                     and not args.dataset_staged_transactions and not args.dataset_personalized_rank
                     and args.recorded_append_min_free_bytes is None
                     and args.recorded_min_free_bytes is None
+                    and args.recorded_write_execution_timeout_ms is None
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):
                 raise
             parser.error(str(error))

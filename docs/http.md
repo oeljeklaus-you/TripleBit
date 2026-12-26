@@ -1242,9 +1242,32 @@ read time budget, including waiting for the reader pin and catalog lock.
 A 504 `timeout` from one of these reads does not establish the write outcome
 and is not a `receipt_not_observed` response. The admission
 deadline does not include HTTP queue time, interrupt filesystem calls, or
-bound an admitted update once its SPARQL starts. A
+bound an admitted update once its SPARQL starts by default. A
 transport failure or a 504 without that code does not prove an update was
 rejected before commit; check its effect before retrying.
+
+For managed recorded SPARQL writes, optionally set
+`--recorded-write-execution-timeout-ms N` (100..600000, requires
+`--dataset-write-receipts`). The dedicated one-shot native child runs the
+same R/T protocol and receipt contract under the existing writer admission.
+The budget starts when the worker obtains the service writer gate (not
+while queued), covers the child exchange including native admission, and
+requires the child to exit before accepting its acknowledgement. On expiry
+the service kills and reaps that child before releasing writer capacity.
+It reports 504 `recorded_write_execution_timeout` with
+`write_outcome: "unknown"` (staged commits use their existing 503
+`transaction_outcome_unknown`). Publication may already have happened.
+Inspect receipts and use only the original request ID, exact bytes and
+original version for explicit replay; do not automatically resubmit.
+Unrecorded, guarded and fixed-graph append operations retain their own
+existing semantics. This is opt-in; each recorded request incurs a process
+launch. Process creation and uninterruptible kernel/filesystem waits are
+not forcibly preemptible, so process cleanup is not a hard wall-clock SLA.
+
+**中文说明：** 可为普通及分阶段的已记录 SPARQL 写入单独启用执行超时。
+超时会等待独立原生进程退出后释放写入容量，结果仍为未知，必须核查回执，
+只用原始请求 ID、内容以及版本显式重放；不会自动重试。不包含排队时间，
+也不是不可中断系统调用的硬实时保证。
 
 ## Operator checkpoint preview
 
