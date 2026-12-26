@@ -6,6 +6,12 @@ Each generated unit contains `<uI> <p> <vI>`, `<uI> <q> <wI>`,
 unit. This graph is useful for regressions. The paper's LUBM, UniProt and
 BTC datasets and results are separate workloads.
 
+Recent [sustained single-node reliability evidence](benchmarks/p3-sustained-grid-pilot.md)
+records the distinct exact 1M compact-grid, 120-write/4,423-read HTTP run
+with periodic checkpoints, and preserves the failed initial 10M checkpoint
+under the declared time budget. These are synthetic qualification results,
+not a competitive throughput or production-capacity claim.
+
 ## Reproduce
 
 Run from the project root with a C++20 compiler, GNU Make and Python 3.
