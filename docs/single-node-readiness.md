@@ -1,6 +1,20 @@
 # Single-node v0.14.0 candidate readiness / 单机候选版验收状态
 
-Assessment at source [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f). Product code is unchanged from `0b95865`; the intervening commits record measurements and synchronize a test fixture. The latest [published distribution](https://github.com/oeljeklaus-you/TripleBit/releases/latest) at this assessment is **v0.13.0** (`81879f0`). v0.14.0 is a source candidate, not a published release. This is a readiness checklist for trusted-local single-node deployment, not production certification.
+Earlier assessment at source [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f). Product code is unchanged from `0b95865`; the intervening commits record measurements and synchronize a test fixture. The latest [published distribution](https://github.com/oeljeklaus-you/TripleBit/releases/latest) at this assessment is **v0.13.0** (`81879f0`). v0.14.0 is a source candidate, not a published release. This is a readiness checklist for trusted-local single-node deployment, not production certification.
+
+## Evidence update — 2026-12-26
+
+At exact source [`652dab1`](https://github.com/oeljeklaus-you/TripleBit/commit/652dab171995acfd53bbebaea4b01ce77efbc12d):
+
+- **Hosted source tests:** [CI run 51862089888](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51862089888) finished all five jobs successfully, including Linux/macOS same-shipment witness tests. This supersedes the *pending hosted test* status below; it does not erase the earlier macOS HTTP 503 failure or establish an installed-platform support matrix.
+- **Ubuntu candidate artifact:** the earlier [`6fd85ce` workflow artifact](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51814465195/artifacts/17859664284) (Ubuntu 24.04 x86-64, GCC 13.3, glibc 2.39) was downloaded and independently verified, including the embedded wheel. Outer ZIP SHA-256 `b5c5c29357f7dd47816031e43bbb8b9c85a22693366cb4a898307e478025b834`; inner archive `1175c1a1d25ceda27a7039bff69d0bac9fb1cf81dc71c0425d0494ad13632dc3`; wheel `0e5079178feba8640a0c5c23f7b644120162354a259398525a6755086c6ddeae`. Native, HTTP service and SDK product source are unchanged since that revision; later commits add pilot tooling, tests and documentation. The newer release-artifacts CI job passed, but its exact newer artifact was not independently downloaded/verified. These are dated CI candidates, not published release assets or a wider OS support claim.
+- **Synthetic recovery pilot:** [`fd818fd` fixed-fixture smoke](benchmarks/p3-private-pilot-smoke.md) executed one fenced recorded write and independently verified the 2→3→2 RDF states and before-state restore. The reviewed tiny run measured restore-to-verified-ready at 1.33542 s; this is not a representative application or production RPO/RTO/SLA. A real owner-approved pilot and target-host acceptance remain missing.
+- **Unresolved distribution gates:** [macOS package workflow 51862089875](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51862089875) only selected a ref; there is no actual arm64 qualification artifact from that run, no Intel/older-OS support qualification, and no signed/notarized macOS package claim. Windows remains deferred. v0.13.0 is still the latest public release; v0.14.0 publication awaits the authorized owner-controlled release workflow and exact asset verification.
+
+The historical assessment and failures below remain evidence. Hosted source
+tests are now green in the stated matrix; installed-platform qualification,
+release publication, a representative pilot and license/provenance review
+remain separate gates. This update does not certify production readiness.
 
 ## Verified within the stated scope
 
@@ -19,6 +33,8 @@ On Debian x86-64 (GCC 14.2, glibc 2.41, PCRE2 10.46, OpenSSL 3.5.10, Python 3.12
 
 ## Remaining gates, in order
 
+Historical status from the earlier assessment; apply the dated evidence update above.
+
 1. **Hosted and installed-platform qualification.** [The earlier macOS CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51804909094/job/160156393772) passed 50 CTest cases but failed a queue-admission fixture with HTTP 503. The [test-only synchronization](benchmarks/p1-sparql-observability-fixture-sync.md) at `0976c1b` passed six fixed-order native-backed targeted runs and the full local HTTP regression. It preserves explicit busy rejection rather than retrying it. [Hosted CI for this revision](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51809400166) was not green at this assessment; the [macOS package workflow](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51809400070) only selected a ref, skipping actual arm64 qualification. Recheck the exact candidate on supported Linux and native macOS, verify installed artifacts and the SDKs actually deployed. Windows qualification is deferred.
 2. **Release publication.** After exact-revision qualification, complete the authorized owner-controlled release workflow and verify the published tag, asset manifest and checksums. Publication remains a separate permission and workflow gate; no local archive or green source test substitutes for it. Update release-pinned documentation only after verification. No v0.14.0 publication is claimed here.
 3. **Representative pilot.** Use the [private pilot input manifest and offline preflight](private-pilot-input.md) to prepare the inputs; it does not execute the workload or qualify the application. Obtain a sanitized dataset or schema/cardinality distribution, predicate/degree skew, representative parameterized query/write mix, result-size distribution, peak concurrency, target host RAM/disk/OS and agreed p95/error-rate/resource targets. Test an isolated disposable catalog with exact result oracles, real maintenance overlap, budget exhaustion, disk-pressure refusal, unknown-reply reconciliation and verified backup/restore. Agree and measure recovery point/time objectives (RPO/RTO: acceptable data loss and restoration time). Retain exact inputs, configurations and failures; do not exercise fault injection against a live dataset.
@@ -30,7 +46,16 @@ This gate sequence concerns single-node use. Public service security, distribute
 
 ## 中文：单机候选版验收清单
 
-本说明基于源码 [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f)，产品代码与 `0b95865` 相同，期间仅新增实测证据和测试同步修复。本次核查时 [GitHub 正式发布版本](https://github.com/oeljeklaus-you/TripleBit/releases/latest)仍为 **v0.13.0**（`81879f0`），v0.14.0 是未发布源码候选版。本清单用于可信本机单机部署验收，不代表生产认证。
+以下早期验收基于源码 [`0976c1b`](https://github.com/oeljeklaus-you/TripleBit/commit/0976c1b05ce0f1ea60aed2c31e12944be1f3642f)，产品代码与 `0b95865` 相同，期间仅新增实测证据和测试同步修复。本次核查时 [GitHub 正式发布版本](https://github.com/oeljeklaus-you/TripleBit/releases/latest)仍为 **v0.13.0**（`81879f0`），v0.14.0 是未发布源码候选版。本清单用于可信本机单机部署验收，不代表生产认证。
+
+**2026-12-26 更新（精确源码 [`652dab1`](https://github.com/oeljeklaus-you/TripleBit/commit/652dab171995acfd53bbebaea4b01ce77efbc12d)）：**
+
+- **托管源码测试：** [CI 51862089888](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51862089888) 的五项任务全部成功，包括 Linux/macOS 同一出运批次关联用例。下方早期 macOS HTTP 503 失败证据保留；最新源码测试全绿不等于实际安装平台矩阵已验收。
+- **Ubuntu 候选包：** 早先 [`6fd85ce` CI 候选资产](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51814465195/artifacts/17859664284)（Ubuntu 24.04 x86-64、GCC 13.3、glibc 2.39）已实际下载并独立核对，含内嵌 wheel；精确外层 ZIP、内层归档及 wheel SHA-256 见上文。此后原生、HTTP 服务和 SDK 产品源码不变，仅增加试点工具、测试及文档。最新 release-artifacts 任务成功，但尚未独立下载核对该次精确资产；两者均非正式发行资产，不据此扩大 OS 支持范围。
+- **合成恢复试点：** [`fd818fd` 固定小数据试点](benchmarks/p3-private-pilot-smoke.md)执行一笔带原始版本约束的记录写入，独立核对 2→3→2 RDF 状态及恢复前态。复核后的微型用例测得从恢复开始到验证就绪 1.33542 秒，不代表真实业务、生产 RPO/RTO 或 SLA。仍缺经所有者批准的代表性试点及目标机器验收。
+- **分发仍有待完成：** [macOS 包流程 51862089875](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51862089875)仅选择源码引用，未产出该次 arm64 实际验收资产；不宣称 Intel、旧版系统支持或已签名/公证 macOS 包。Windows 暂缓。正式公开版本仍为 v0.13.0，v0.14.0 待经授权的仓库所有者发布流程及精确资产核对。
+
+以下早期核查与失败记录仍保留。最新源码 CI 已全绿，但平台安装、正式发布、代表性试点、许可证及来源审查仍为独立验收条件；不代表生产认证。
 
 **已有功能及限定验证：**
 
@@ -41,7 +66,7 @@ This gate sequence concerns single-node use. Public service security, distribute
 
 **实际安装和升级证据：** 源码 `0b95865` 的标准 Linux 候选包在 Debian x86-64（glibc 2.41、GCC 14.2、Python 3.12.16）上干净构建，原生二进制、包内清单和 SHA-256 已核对（精确哈希见上文）；新建环境离线安装，通过原生/HTTP 布尔查询、PageRank、暂存事务重复提交、有序关闭、备份恢复、[安装操作员测试](../tests/installed_operator_workflow.py)和基础 RDF 测试。[与正式 v0.13.0 的合成升级/回滚](../tests/candidate_upgrade_rollback.py)验证旧版 Python/Java 接入、旧版拒绝新写入回执格式、新版精确重放、无回执备份恢复与独立写入。升级辅助脚本使用候选源码服务和已安装原生二进制，另有实际安装 wheel 的独立验证。不代表 Ubuntu、macOS、Windows、可选 RDF 适配器或真实应用通过验收；本地包未发布。
 
-**剩余实际工作（优先顺序）：**
+**早期剩余工作（优先顺序，以前述更新为准）：**
 
 1. **托管 CI 与平台安装。** 先前 [macOS CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51804909094/job/160156393772)通过 50 个 CTest 用例，后因 HTTP 503 队列测试失败；[测试同步修复](benchmarks/p1-sparql-observability-fixture-sync.md)在本机六次定向运行及完整 HTTP 回归通过，不取消忙碌拒绝或重试。当前[托管 CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51809400166)在核查时尚未全绿，arm64 包实际验收跳过。完成精确版本的受支持 Linux 和原生 macOS 安装、升级及实际 SDK 验收，Windows 暂缓。
 2. **正式发布。** 在精确版本通过验收后，完成经授权的仓库所有者发布流程，回读 tag、资产清单及 SHA-256；不绕过权限和发布步骤，验证后再同步版本固定文档。源码推送、本机候选包及测试通过均不等于正式发布。
