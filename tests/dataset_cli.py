@@ -2314,10 +2314,23 @@ def scoped_full_checkpoint(binary, root):
     held_directory = os.open(root, os.O_RDONLY)
     try:
         fcntl.flock(held_directory, fcntl.LOCK_EX)
-        timed = call("dataset-checkpoint", "--timeout-ms", "20", "--timing", "--progress",
+        timed = call("dataset-checkpoint", "--timeout-ms", "250", "--timing", "--progress",
                      "--expect-version", before["version"], code=1)
         assert "checkpoint timed out before publication" in timed.stderr
-        assert all(json.loads(line)["phase"] != "complete" for line in timed.stderr.splitlines() if line.startswith("{"))
+        stages = [json.loads(line) for line in timed.stderr.splitlines() if line.startswith("{")]
+        assert all(row["phase"] != "complete" for row in stages)
+        diagnostic, = [row for row in stages if row.get("event") == "checkpoint_timeout_phase"]
+        assert diagnostic["phase"] != "catalog_publish"
+        if any(row["phase"] == "waiting_to_publish" for row in stages):
+            assert diagnostic["phase"] == "writer_wait"
+        phase_wall = diagnostic["phase_wall_ns"]
+        assert diagnostic["phase"] in phase_wall and all(type(v) is int and v >= 0 for v in phase_wall.values())
+        assert 0 <= diagnostic["partial_wall_ns"] - sum(phase_wall.values()) < 1000
+        assert diagnostic["attempts"] <= 3 and diagnostic["staged_graphs"] <= 2
+        assert capture() == frozen
+        untimed = call("dataset-checkpoint", "--timeout-ms", "20",
+                       "--expect-version", before["version"], code=1)
+        assert untimed.stderr == "triplebit: checkpoint timed out before publication\n"
         assert capture() == frozen
     finally:
         os.close(held_directory)
@@ -2336,6 +2349,7 @@ def scoped_full_checkpoint(binary, root):
         timing = json.loads(result.stdout)
         assert timing["compacted_graphs"] == 1 and timing["deferred"] is False
         stages = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+        assert not any(row.get("event") == "checkpoint_timeout_phase" for row in stages)
         assert [row["graph"] for row in stages if row["phase"] == "graph_staged"] == [name]
     finally:
         unneeded.rename(default)

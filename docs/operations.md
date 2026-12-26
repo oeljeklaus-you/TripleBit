@@ -1960,6 +1960,21 @@ applicable phases and synchronous observers); do not add it to phase sums.
 no staging or publication. A discarded attempt has zero install and
 catalog publication time; a failure emits no completed timing object.
 
+When an explicit `--timing --timeout-ms N` managed checkpoint is refused
+before publication, stdout remains empty and exit 1 still carries the typed
+`checkpoint timed out before publication` error. An additional advisory,
+bounded JSON line on stderr has `event: "checkpoint_timeout_phase"`, the
+last entered `phase`, `partial_wall_ns`, cumulative `phase_wall_ns` for
+coarse stages (including bounded checksum, changes, sort/merge and index
+output), attempts, fully staged graphs, completed replay operations,
+examined/effective changes and spill graph counts. These are accumulated
+across attempts; the last phase can include exception unwinding/cleanup
+and they are not CPU-time measurements. No graph names, terms, paths or
+completed-success inference are reported. The line can be dropped if its
+diagnostic sink is closed/full. Normal success timing/progress output,
+untimed refusals, non-deadline errors and publication semantics are
+unchanged.
+
 ### Managed vacuum progress
 
 ```sh

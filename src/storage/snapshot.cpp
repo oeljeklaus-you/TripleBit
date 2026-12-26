@@ -5,6 +5,7 @@
 #include "common/external_sort.hpp"
 #include "query/algebra.hpp"
 #include "recovery_test.hpp"
+#include "checkpoint_diagnostic.hpp"
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "receipt_page.hpp"
@@ -2251,6 +2252,7 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
 
 void Snapshot::stage_snapshot(const Graph& graph, TemporaryPath& temporary, Identity identity,
                               bool bounded_checkpoint, Store::CheckpointTiming* timing, std::stop_token stop) {
+    checkpoint_phase(CheckpointDiagnosticPhase::EncodeSetup);
     const auto begin = checkpoint_mark(timing);
     Descriptor fd(temporary.create(), "create temporary snapshot");
     auto file = stream(fd, "wb");
@@ -2282,6 +2284,7 @@ void Snapshot::stage_snapshot(const Graph& graph, TemporaryPath& temporary, Iden
     }
     const auto encoded = checkpoint_mark(timing);
     if (timing) timing->encode_ns += checkpoint_elapsed(begin, encoded);
+    checkpoint_phase(CheckpointDiagnosticPhase::SnapshotSync);
     sync_and_close(file);
     if (timing) timing->snapshot_sync_ns += checkpoint_elapsed(encoded, CheckpointClock::now());
 }
@@ -2684,9 +2687,12 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     if (new_terms) charge(1, graph.wal_terms_.longest() + 1);
     const auto capacity = graph.disk_changes_.size();
     const auto spill = capacity > remaining / (2 * sizeof(CheckpointChange));
+    auto* diagnostic = active_checkpoint_diagnostic;
+    if (diagnostic && spill) ++diagnostic->spill_graphs;
     if (!spill) charge(capacity, 2 * sizeof(CheckpointChange));
 
     // Validate the old sequential payload before using its dictionary and indexes.
+    checkpoint_phase(CheckpointDiagnosticPhase::BaseChecksum);
     verify_base_checksum(graph, stop);
     check_read_stop(stop);
     // One shared fixed-size buffer from the disk working reserve. Only
@@ -2732,6 +2738,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     base.disk_ = graph.disk_;
     base.triple_count_ = disk.triples;
     Graph::Cursor cursor;
+    checkpoint_phase(CheckpointDiagnosticPhase::CollectChanges);
     CheckpointChanges changes(capacity, spill), reverse(capacity, spill);
     auto pending = graph.disk_changes_.lower_bound({});
     Triple triple{};
@@ -2740,13 +2747,19 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         check_read_stop(stop);
         cursor.reset(base, triple);
         Triple found{};
-        if (cursor.next(found) == inserted) continue;
+        const auto unchanged = cursor.next(found) == inserted;
+        if (diagnostic) ++diagnostic->examined_changes;
+        if (unchanged) continue;
         CheckpointChange change{triple, inserted ? 1 : -1};
         changes.append(change);
         reverse.append(change);
+        if (diagnostic) ++diagnostic->effective_changes;
     }
+    checkpoint_phase(CheckpointDiagnosticPhase::SortSO);
     changes.sort({1, 0, 2}, remaining, stop);
+    checkpoint_phase(CheckpointDiagnosticPhase::SortOS);
     reverse.sort({1, 2, 0}, remaining, stop);
+    checkpoint_phase(CheckpointDiagnosticPhase::PredicateCounts);
     const auto group = [&](std::size_t first, Id predicate) {
         std::int64_t delta = 0;
         while (first < changes.size()) {
@@ -2771,6 +2784,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     const auto base_terms = disk.count(Disk::Terms);
     const auto term_count = base_terms + new_terms;
     if (predicates > term_count || term_count > std::numeric_limits<Id>::max()) invalid("checkpoint dictionary counts");
+    checkpoint_phase(CheckpointDiagnosticPhase::Dictionary);
     write_snapshot_header(out, identity.high, identity.low, identity.version,
                           static_cast<Id>(term_count), static_cast<Id>(predicates));
     const auto dictionary_start = out.position();
@@ -2806,6 +2820,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         out.bytes(term.data(), term.size());
     }
 
+    checkpoint_phase(CheckpointDiagnosticPhase::MatrixMerge);
     std::vector<Pair> pairs;
     pairs.reserve(Graph::block_rows);
     bool merge_observed = false;
@@ -2900,7 +2915,9 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         footer[2 + 2 * index] = out.position();
         footer[3 + 2 * index] = write();
     };
+    checkpoint_phase(CheckpointDiagnosticPhase::TermIndex);
     table(Disk::Terms, [&] { terms.append_to(out, stop); return terms.size(); });
+    checkpoint_phase(CheckpointDiagnosticPhase::LexicalIndex);
     table(Disk::Lexical, [&] {
         Budget memory(remaining, nullptr);
         SortBuffer lexical(memory, remaining, true, std::nullopt, [&](const SortRow& a, const SortRow& b) {
@@ -2934,12 +2951,17 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         copy_base(base_terms);
         return term_count;
     });
+    checkpoint_phase(CheckpointDiagnosticPhase::BucketChunkIndexes);
     table(Disk::Buckets, [&] { buckets.append_to(out, stop); return buckets.size(); });
     table(Disk::Chunks, [&] { chunks.append_to(out, stop); return chunks.size(); });
 
     const auto postings = [&](Disk::Table index, std::size_t endpoint) {
         const auto key = [&](const CheckpointChange& change) { return Pair{change.triple[endpoint], change.triple[1]}; };
+        checkpoint_phase(endpoint == 0 ? CheckpointDiagnosticPhase::OutgoingSort :
+                                         CheckpointDiagnosticPhase::IncomingSort);
         changes.sort(endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0}, remaining, stop);
+        checkpoint_phase(endpoint == 0 ? CheckpointDiagnosticPhase::OutgoingMerge :
+                                         CheckpointDiagnosticPhase::IncomingMerge);
         const Pair sentinel{0, 0};
         auto read = [&](std::uint64_t i) { return i < disk.count(index) ? scan_record(index, i) : Record{}; };
         auto previous = sentinel;
@@ -2977,6 +2999,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     };
     table(Disk::Outgoing, [&] { return postings(Disk::Outgoing, 0); });
     table(Disk::Incoming, [&] { return postings(Disk::Incoming, 2); });
+    checkpoint_phase(CheckpointDiagnosticPhase::Footer);
     out.record(footer.data(), footer.size());
     out.bytes(disk_footer.data(), disk_footer.size(), false);
     check_read_stop(stop);
@@ -3481,6 +3504,7 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
     if (verify_set_effects) verifier.emplace();
     // Only a full bounded checkpoint starts a private ascending prefix.
     // Other replay entry points, validation and existing overlays are unchanged.
+    auto* diagnostic = active_checkpoint_diagnostic;
     static_assert(sizeof(WalChanges::AscendingInsertHint) <= 64);
     WalChanges::AscendingInsertHint ascending;
     ascending.active = replay_input == ReplayInput::BufferedLargeCanonical &&
@@ -3573,6 +3597,7 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 }
             }
             apply_overlay(graph, triple, inserted, charge, ascending.active ? &ascending : nullptr);
+            if (diagnostic) ++diagnostic->replay_operations;
             remaining += lexical_workspace;
         };
         const auto budget = [&] {
@@ -7036,6 +7061,9 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                                           std::optional<std::string_view> expected_version,
                                           std::optional<std::string_view> selected_graph, bool yield_to_writes,
                                           std::optional<std::size_t> minimum_segments, std::stop_token stop) {
+    using DiagnosticPhase = detail::CheckpointDiagnosticPhase;
+    auto* diagnostic = detail::active_checkpoint_diagnostic;
+    detail::checkpoint_phase(DiagnosticPhase::Prepare);
     detail::check_read_stop(stop);
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
@@ -7058,7 +7086,9 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     };
     bool oversized_tail = false, admission_busy = false;
     const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
+        detail::checkpoint_phase(DiagnosticPhase::Prepare);
         detail::check_read_stop(stop);
+        if (diagnostic) ++diagnostic->attempts;
         oversized_tail = false;
         auto* stats = timing ? &timing->attempts[timing->attempt_count++] : nullptr;
         if (stats) stats->locked_rebuild = exclusive;
@@ -7080,6 +7110,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         WriterUse writer{stats, std::nullopt};
         const auto acquire = [&] {
             using Wait = detail::SnapshotWriterLock::Wait;
+            detail::checkpoint_phase(DiagnosticPhase::WriterWait);
             const auto waiting = now();
             writer.lock.emplace(path, LOCK_EX, detail::AdmissionDeadline{}, stop,
                                 yield_to_writes ? Wait::Try : Wait::Block);
@@ -7099,6 +7130,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         // safe from vacuum. Vacuum takes the writer lock first but *does not
         // wait* for reader pins; this attempt can acquire the writer lock
         // while holding its pin, just like a managed write transaction.
+        detail::checkpoint_phase(DiagnosticPhase::CatalogPin);
         const auto pin_start = now();
         const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
         const auto captured = detail::read_pinned_dataset(root, reader, stop);
@@ -7134,6 +7166,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             if ((selected_graph && name != *selected_graph) ||
                 (minimum_segments && entry.segments.size() < *minimum_segments))
                 continue;
+            detail::checkpoint_phase(DiagnosticPhase::GraphOpenReplay);
             const auto open_start = now();
             if (entry.segments.empty()) {
                 detail::dataset_base(root, entry);
@@ -7154,6 +7187,8 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, stage_stats, stop);
             detail::check_read_stop(stop);
             staged.push_back({&name, identity, std::move(temporary)});
+            if (diagnostic) ++diagnostic->staged_graphs;
+            detail::checkpoint_phase(DiagnosticPhase::BetweenGraphs);
             if (stats) {
                 stats->staged_graphs = staged.size();
                 stats->encode_ns = stage_stats->encode_ns;
@@ -7166,6 +7201,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             notify(Phase::WaitingToPublish, staged.size(), changed);
             if (!acquire()) return std::nullopt;
         }
+        detail::checkpoint_phase(DiagnosticPhase::Revalidate);
         const auto check_start = now();
         auto current = detail::read_pinned_dataset(root, reader, stop);
         require_expected(current.id);
@@ -7232,6 +7268,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         std::vector<std::filesystem::path> installed;
         installed.reserve(staged.size() + tail_segments);
         auto tail_remaining = tail_bytes;
+        detail::checkpoint_phase(DiagnosticPhase::Install);
         const auto install_start = now();
         try {
             for (auto& replacement : staged) {
@@ -7268,6 +7305,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 detail::io_error("sync rebased managed WAL files");
             if (stats) stats->install_ns = elapsed(install_start);
             detail::check_read_stop(stop);
+            detail::checkpoint_phase(DiagnosticPhase::BeforePublish);
             notify(Phase::Publishing, staged.size(), changed);
             detail::check_read_stop(stop);
         } catch (...) {
@@ -7278,6 +7316,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         }
         // A failure syncing a renamed HEAD leaves publication uncertain, so
         // no installed component is removed after entering this call.
+        detail::checkpoint_phase(DiagnosticPhase::CatalogPublish);
         const auto publish_start = now();
         detail::publish_dataset_head(path, current, writer.lock->parent_fd());
         if (stats) stats->catalog_publish_ns = elapsed(publish_start);

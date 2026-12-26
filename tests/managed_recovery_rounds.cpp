@@ -1,5 +1,6 @@
 #include <triplebit.hpp>
 #include "storage/recovery_test.hpp"
+#include "storage/checkpoint_diagnostic.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -760,9 +762,60 @@ void checkpoint_cooperative_publication_boundary() {
         return bytes.str();
     };
     const auto original_head = head_bytes();
+    const auto catalog_bytes = [&] {
+        std::map<std::string, std::string> result;
+        for (const auto& f : std::filesystem::directory_iterator(source)) {
+            if (!f.is_regular_file()) continue;
+            std::ifstream file(f.path(), std::ios::binary);
+            check(static_cast<bool>(file), "read private fixture catalog component");
+            std::ostringstream bytes;
+            bytes << file.rdbuf();
+            result.emplace(f.path().filename().string(), bytes.str());
+        }
+        return result;
+    };
+    const auto original_bytes = catalog_bytes();
+    using DiagnosticPhase = detail::CheckpointDiagnosticPhase;
+    detail::CheckpointDiagnostic replay_trace;
+    std::stop_source replay_stop;
+    bool replay_seen = false, replay_cancelled = false;
+    {
+        const detail::CheckpointDiagnosticScope scope(&replay_trace);
+        static thread_local std::stop_source* stop_at_refill = nullptr;
+        static thread_local bool* saw_refill = nullptr;
+        stop_at_refill = &replay_stop;
+        saw_refill = &replay_seen;
+        struct ResetReplay {
+            ~ResetReplay() {
+                detail::recovery_test_hook = nullptr;
+                stop_at_refill = nullptr;
+                saw_refill = nullptr;
+            }
+        } reset;
+        detail::recovery_test_hook = [](RecoveryStage stage) {
+            if (stage == RecoveryStage::WalReplayPayloadRefill) {
+                *saw_refill = true;
+                stop_at_refill->request_stop();
+            }
+        };
+        try {
+            DatasetStore::checkpoint_interruptible(source, workspace, DatasetStore::CheckpointPolicy::EnsureProgress,
+                pinned, {}, {}, {}, replay_stop.get_token());
+        } catch (const std::runtime_error& error) {
+            if (std::string_view(error.what()) != "query cancelled") throw;
+            replay_cancelled = true;
+        }
+        replay_trace.finish();
+    }
+    check(replay_seen && replay_cancelled && replay_trace.phase == DiagnosticPhase::GraphOpenReplay &&
+          replay_trace.attempts == 1 && replay_trace.staged_graphs == 0 && replay_trace.replay_operations == 0 &&
+          catalog_bytes() == original_bytes && entries() == original_entries,
+          "interrupted replay diagnostic identifies the phase without changing any catalog bytes");
+    detail::CheckpointDiagnostic encode_trace;
     std::stop_source during;
     bool saw_chunk = false, mid_cancelled = false, staged = false, published = false;
     {
+        const detail::CheckpointDiagnosticScope scope(&encode_trace);
         static thread_local std::stop_source* mid_stop = nullptr;
         static thread_local bool* mid_seen = nullptr;
         mid_stop = &during;
@@ -790,8 +843,13 @@ void checkpoint_cooperative_publication_boundary() {
             if (std::string_view(error.what()) != "query cancelled") throw;
             mid_cancelled = true;
         }
+        encode_trace.finish();
     }
     check(saw_chunk && mid_cancelled && !staged && !published &&
+          encode_trace.phase == DiagnosticPhase::MatrixMerge && encode_trace.attempts == 1 &&
+          encode_trace.staged_graphs == 0 && encode_trace.replay_operations == 1 &&
+          encode_trace.examined_changes == 1 && encode_trace.effective_changes == 1 &&
+          encode_trace.spill_graphs == 0 && catalog_bytes() == original_bytes &&
           entries() == original_entries && head_bytes() == original_head &&
           DatasetStore::committed_version(source) == pinned && DatasetStore::health(source).wal_segments == 2,
           "cancelled bounded encoding must stop before staging, reclaim temp and keep exact HEAD");

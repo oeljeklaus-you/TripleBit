@@ -4,6 +4,7 @@
 #include "../rdf/rdf_value.hpp"
 #include "../sparql/iri_reference.hpp"
 #include "../storage/dataset_backup.hpp"
+#include "../storage/checkpoint_diagnostic.hpp"
 #include "export_file.hpp"
 #include "worker_deadline.hpp"
 
@@ -1436,6 +1437,35 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
     }
     line << "}\n";
     maintenance_progress_line(line.str());
+}
+
+void checkpoint_timeout_diagnostic(triplebit::detail::CheckpointDiagnostic& trace) noexcept {
+    // Advisory only: keep the typed timeout error/exit status even if the
+    // observer is closed, full or fails to allocate the small JSON line.
+    trace.finish();
+    try {
+        using triplebit::detail::checkpoint_phase_names;
+        std::ostringstream line;
+        line << "{\"event\":\"checkpoint_timeout_phase\",\"phase\":\""
+             << checkpoint_phase_names[static_cast<std::size_t>(trace.phase)]
+             << "\",\"partial_wall_ns\":" << trace.total_ns
+             << ",\"attempts\":" << trace.attempts << ",\"staged_graphs\":" << trace.staged_graphs
+             << ",\"replay_operations\":" << trace.replay_operations
+             << ",\"examined_changes\":" << trace.examined_changes
+             << ",\"effective_changes\":" << trace.effective_changes
+             << ",\"spill_graphs\":" << trace.spill_graphs << ",\"phase_wall_ns\":{";
+        for (std::size_t i = 0; i < checkpoint_phase_names.size(); ++i) {
+            if (i) line << ',';
+            line << '\"' << checkpoint_phase_names[i] << "\":" << trace.elapsed_ns[i];
+        }
+        line << "}}\n";
+        // The checkpoint has already unwound; do not let an advisory write
+        // to a closed pipe replace the ordinary typed timeout with SIGPIPE.
+        std::signal(SIGPIPE, SIG_IGN);
+        maintenance_progress_line(line.str());
+    } catch (...) {
+        // Reporting must never alter the authoritative failure.
+    }
 }
 
 void print_checkpoint_timing(const triplebit::DatasetStore::CheckpointTiming& t, std::optional<bool> deferred) {
@@ -4031,11 +4061,20 @@ int main(int argc, char** argv) {
                 : "checkpoint deferred: dataset changed before publication; retry later\n";
             if (options.timeout.count()) {
                 triplebit::DatasetStore::CheckpointResult result;
-                with_deadline(options.timeout, [&](std::stop_token stop) {
-                    result = triplebit::DatasetStore::checkpoint_interruptible(argv[2], options.memory, policy,
-                        options.checkpoint_version, options.checkpoint_graph, options.minimum_checkpoint_segments,
-                        observer, stop);
-                }, "checkpoint timed out before publication");
+                std::optional<triplebit::detail::CheckpointDiagnostic> diagnostic;
+                if (options.timing) diagnostic.emplace();
+                const triplebit::detail::CheckpointDiagnosticScope trace(diagnostic ? &*diagnostic : nullptr);
+                try {
+                    with_deadline(options.timeout, [&](std::stop_token stop) {
+                        result = triplebit::DatasetStore::checkpoint_interruptible(argv[2], options.memory, policy,
+                            options.checkpoint_version, options.checkpoint_graph, options.minimum_checkpoint_segments,
+                            observer, stop);
+                    }, "checkpoint timed out before publication");
+                } catch (const std::runtime_error& error) {
+                    if (diagnostic && std::string_view(error.what()) == "checkpoint timed out before publication")
+                        checkpoint_timeout_diagnostic(*diagnostic);
+                    throw;
+                }
                 if (options.timing) print_checkpoint_timing(result.timing,
                     can_defer ? std::optional<bool>(result.deferred) : std::nullopt);
                 if (result.deferred) {
