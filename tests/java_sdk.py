@@ -518,6 +518,12 @@ def shacl_report(binary, work, classpath, sdk):
             <urn:literalLeaf> sh:nodeKind sh:Literal .
             <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
           }}
+          GRAPH <urn:nodeRules> {{
+            <urn:nodeRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:node <urn:nested> .
+            <urn:nested> sh:property <urn:fieldRule> .
+            <urn:fieldRule> sh:path [ sh:inversePath <urn:nodeLink> ]; sh:minCount 1 .
+          }}
+          GRAPH <{iri}> {{ <urn:owner> <urn:nodeLink> "yes" . }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .

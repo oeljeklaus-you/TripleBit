@@ -4487,6 +4487,12 @@ def managed_shacl_http(binary, directory):
             <urn:literalLeaf> sh:nodeKind sh:Literal .
             <urn:stringLeaf> sh:datatype <http://www.w3.org/2001/XMLSchema#string> .
           }}
+          GRAPH <urn:nodeRules> {{
+            <urn:nodeRule> sh:targetNode <urn:focus>; sh:path <urn:choice>; sh:node <urn:nested> .
+            <urn:nested> sh:property <urn:fieldRule> .
+            <urn:fieldRule> sh:path [ sh:inversePath <urn:nodeLink> ]; sh:minCount 1 .
+          }}
+          GRAPH <{good}> {{ <urn:owner> <urn:nodeLink> "yes" . }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
@@ -4624,6 +4630,15 @@ def managed_shacl_http(binary, directory):
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:negation", version=stale), 409, "stale_dataset")
         expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
             "DEFAULT", "urn:negation", version=version), 403, "forbidden")
+        nested = ShaclViolation("<urn:nodeRule>", "<urn:focus>", "<urn:choice>", "node",
+                                value='"7"^^<http://www.w3.org/2001/XMLSchema#integer>', expected="<urn:nested>")
+        assert client.validate_shacl("DEFAULT", "urn:nodeRules", version=version) == ShaclReport(
+            False, version, None, "urn:nodeRules", (nested,))
+        assert client.validate_shacl(good, "urn:nodeRules", version=version) == ShaclReport(
+            True, version, good, "urn:nodeRules", ())
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:nodeRules", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:nodeRules", version=version), 403, "forbidden")
         q_min = ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMinCount",
                                count=0, bound=1, expected="<urn:stringLeaf>")
         q_max = replace(q_min, constraint="qualifiedMaxCount", count=2)
@@ -4663,7 +4678,7 @@ def managed_shacl_http(binary, directory):
             {**failed, "results": [dict(failed["results"][0], constraint="unknown")]},
             {**failed, "results": [{}]}, {**failed, "results": "missing"},
         ]
-        for kind in ("or", "and", "xone", "not"):
+        for kind in ("or", "and", "xone", "not", "node"):
             finding = {"shape": "<urn:r>", "focus": "<urn:f>", "path": None,
                        "constraint": kind, "value": "<urn:v>", "expected": "_:list"}
             doc = {**failed, "results": [finding]}
@@ -4672,6 +4687,9 @@ def managed_shacl_http(binary, directory):
             for bad_head in ('"not-a-list"', "relative", None, "_:", "_:list\n"):
                 malformed.append({**doc, "results": [{**finding, "expected": bad_head}]})
             malformed.append({**doc, "results": [{k: v for k, v in finding.items() if k != "expected"}]})
+            if kind == "node":
+                malformed.append({**doc, "results": [{**finding, "count": 1}]})
+                malformed.append({**doc, "results": [{k: v for k, v in finding.items() if k != "value"}]})
         for kind, count, bound in (("qualifiedMinCount", 0, 2**64-1), ("qualifiedMaxCount", 2**64-1, 0)):
             row = {"shape":"<urn:r>","focus":"<urn:f>","path":"<urn:p>","constraint":kind,
                    "expected":"_:leaf","count":count,"bound":bound}

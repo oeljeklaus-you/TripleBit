@@ -511,7 +511,7 @@ struct ShaclResult {
     enum class Kind {
         MinCount, MaxCount, Datatype, Class, NodeKind, In, HasValue, MinLength, MaxLength,
         LanguageIn, UniqueLang, Pattern, Closed, MinInclusive, MaxInclusive, MinExclusive, MaxExclusive,
-        Equals, Disjoint, LessThan, LessThanOrEquals, Or, And, Xone, Not, QualifiedMinCount, QualifiedMaxCount
+        Equals, Disjoint, LessThan, LessThanOrEquals, Or, And, Xone, Not, QualifiedMinCount, QualifiedMaxCount, Node
     };
     std::string source_shape, focus_node, path;
     std::uint64_t count = 0, bound = 0;

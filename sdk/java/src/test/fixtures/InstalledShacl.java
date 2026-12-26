@@ -54,6 +54,14 @@ class InstalledShacl {
         require(client.validateShacl(named, "urn:negation", version).equals(
                 new ShaclReport(false, version, named, "urn:negation", List.of(negated))));
         error(() -> client.validateShacl("DEFAULT", "urn:negation", stale), 409, "stale_dataset");
+        var nested = new ShaclViolation("<urn:nodeRule>", "<urn:focus>", "<urn:choice>", "node",
+                null, null, null, "\"7\"^^<http://www.w3.org/2001/XMLSchema#integer>", null, null,
+                "<urn:nested>", null);
+        require(client.validateShacl("DEFAULT", "urn:nodeRules", version).equals(
+                new ShaclReport(false, version, null, "urn:nodeRules", List.of(nested))));
+        require(client.validateShacl(named, "urn:nodeRules", version).equals(
+                new ShaclReport(true, version, named, "urn:nodeRules", List.of())));
+        error(() -> client.validateShacl("DEFAULT", "urn:nodeRules", stale), 409, "stale_dataset");
         var qMin = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMinCount",
                 null, BigInteger.ZERO, BigInteger.ONE, null, null, null, "<urn:stringLeaf>", null);
         var qMax = new ShaclViolation("<urn:choiceRule>", "<urn:focus>", "<urn:choice>", "qualifiedMaxCount",
@@ -79,6 +87,7 @@ class InstalledShacl {
         error(() -> reader.validateShacl("DEFAULT", rules), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:logical", version), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:negation", version), 403, "forbidden");
+        error(() -> reader.validateShacl("DEFAULT", "urn:nodeRules", version), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:qualified", version), 403, "forbidden");
         error(() -> reader.validateShacl("DEFAULT", "urn:qualifiedDisjoint", version), 403, "forbidden");
         try {

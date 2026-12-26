@@ -43,7 +43,7 @@ class ShaclReportTest {
              "results":[{"shape":"<urn:s>","focus":"<urn:f>","path":null,"constraint":"or",
                          "value":"<urn:v>","expected":"_:list"}]}
             """;
-        for (String kind : List.of("or", "and", "xone", "not")) {
+        for (String kind : List.of("or", "and", "xone", "not", "node")) {
             String doc = report.replace("\"or\"", "\"" + kind + "\"");
             assertEquals("_:list", read(doc, null, "1-2").results().get(0).expected());
             assertEquals("<urn:list>", read(doc.replace("_:list", "<urn:list>"), null, "1-2").results().get(0).expected());
@@ -51,6 +51,13 @@ class ShaclReportTest {
                     doc.replace("\"_:list\"", "null"), doc.replace(",\"expected\":\"_:list\"", ""))) {
                 assertEquals("response_format", assertThrows(ServiceException.class,
                         () -> read(invalid, null, "1-2")).code());
+            }
+            if (kind.equals("node")) {
+                for (String invalid : List.of(doc.replace("\"expected\":\"_:list\"", "\"expected\":\"_:list\",\"count\":1"),
+                        doc.replace("\"value\":\"<urn:v>\",", ""))) {
+                    assertEquals("response_format", assertThrows(ServiceException.class,
+                            () -> read(invalid, null, "1-2")).code());
+                }
             }
         }
     }

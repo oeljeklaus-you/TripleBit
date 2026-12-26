@@ -58,6 +58,7 @@ enum class RecoveryStage {
     DiskDegreeUpperRead,
     DiskDegreeUpperReuse,
     DatasetCopyWalCheckpoint,
+    ShaclNodeChildValue,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

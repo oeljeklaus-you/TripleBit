@@ -30,6 +30,7 @@ constexpr std::size_t list_steps_budget = 16384;
 constexpr std::size_t flat_path_predicate_limit = 4;
 constexpr std::size_t logical_branch_limit = 4;
 constexpr std::size_t qualified_sibling_limit = 8;
+constexpr std::size_t node_property_limit = 4;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t property_nesting_limit = 4;
@@ -110,7 +111,7 @@ struct PathStep {
 
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path, inverse_predicate, datatype, node_kind, in_list, language_list, or_list, and_list, xone_list, not_shape, qualified_shape;
+    std::string path, inverse_predicate, datatype, node_kind, in_list, language_list, or_list, and_list, xone_list, not_shape, qualified_shape, node_shape;
     ForwardPath forward_path = ForwardPath::None;
     std::vector<std::string> forward_predicates;
     std::vector<PathStep> flat_steps;
@@ -129,29 +130,47 @@ struct Shape {
 
     bool orders_values() const { return !strict_order_paths.empty() || !inclusive_order_paths.empty(); }
 
-    // A bounded logical branch is a defined, targetless node shape
-    // containing only a nonempty conjunction of simple term/class checks.
-    // No recursion, sub-property shapes, path computation or other rule
-    // can be hidden inside a branch (even when deactivated).
-    bool logical_leaf() const {
-        return kind != ShapeKind::Property && path.empty() && children.empty() &&
-               targets.empty() && target_classes.empty() && target_subjects_of.empty() &&
+    // Non-reporting conformance may only use this explicit common
+    // conjunction; recursion or a constraint not handled by its evaluator
+    // cannot be hidden in a nested rule, even when deactivated.
+    bool simple_conformance_rules() const {
+        return targets.empty() && target_classes.empty() && target_subjects_of.empty() &&
                target_objects_of.empty() && !implicit_class && !form_metadata &&
                or_list.empty() && and_list.empty() && xone_list.empty() && not_shape.empty() &&
-               qualified_shape.empty() && !qualified_min && !qualified_max && !qualified_disjoint &&
+               node_shape.empty() && qualified_shape.empty() && !qualified_min && !qualified_max && !qualified_disjoint &&
                in_list.empty() && language_list.empty() && required_values.empty() &&
-               !minimum && !maximum && !min_length && !max_length && !unique_language && !closed &&
+               !min_length && !max_length && !unique_language && !closed &&
                ignored_properties.empty() && pattern.empty() && pattern_flags.empty() &&
                numeric_bounds.empty() && equal_paths.empty() && disjoint_paths.empty() &&
-               !orders_values() && severity.empty() && messages.empty() &&
-               (!datatype.empty() || allowed_node_kinds || !classes.empty());
+               !orders_values() && severity.empty() && messages.empty();
+    }
+
+    bool simple_term_rules() const {
+        return !datatype.empty() || allowed_node_kinds || !classes.empty();
+    }
+
+    bool logical_leaf() const {
+        return kind != ShapeKind::Property && path.empty() && children.empty() &&
+               !minimum && !maximum && simple_conformance_rules() && simple_term_rules();
+    }
+
+    bool node_conformance_shape() const {
+        return kind != ShapeKind::Property && path.empty() && !minimum && !maximum &&
+               simple_conformance_rules() && children.size() <= node_property_limit &&
+               (simple_term_rules() || !children.empty());
+    }
+
+    bool node_conformance_property() const {
+        return kind != ShapeKind::Node && !path.empty() && children.empty() &&
+               forward_path == ForwardPath::None && simple_conformance_rules() &&
+               (minimum || maximum || simple_term_rules());
     }
 
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
                !language_list.empty() || !or_list.empty() || !and_list.empty() || !xone_list.empty() || !not_shape.empty() ||
-               !qualified_shape.empty() || qualified_min || qualified_max || qualified_disjoint ||
+               !qualified_shape.empty() || qualified_min || qualified_max || qualified_disjoint || !node_shape.empty() ||
                unique_language.value_or(false) || !pattern.empty() ||
                closed.value_or(false) || !numeric_bounds.empty() || !equal_paths.empty() ||
                !disjoint_paths.empty() || orders_values();
@@ -558,6 +577,10 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             if (!list.empty() || !shape_id(object))
                 shape_error("sh:" + std::string(key.substr(0, key.size() - 1)) + " requires one RDF list");
             list = object;
+        } else if (value_types && key == "node>") {
+            if (!shape.node_shape.empty() || !shape_id(object))
+                shape_error("sh:node requires one resource-valued node shape");
+            shape.node_shape = object;
         } else if (value_types && key == "not>") {
             if (!shape.not_shape.empty() || !shape_id(object))
                 shape_error("sh:not requires one resource-valued leaf node shape");
@@ -723,11 +746,13 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             node = cell->second.rest;
         }
     };
-    const auto valid_logical_leaf = [&](const std::string& member) {
-        const auto branch = result.rules.find(member);
-        return branch != result.rules.end() && !cells.contains(member) &&
+    const auto defined_shape = [&](const std::string& member) {
+        return result.rules.contains(member) && !cells.contains(member) &&
                !inverse_paths.contains(member) && !alternative_paths.contains(member) &&
-               !repeating_paths.contains(member) && branch->second.logical_leaf();
+               !repeating_paths.contains(member);
+    };
+    const auto valid_logical_leaf = [&](const std::string& member) {
+        return defined_shape(member) && result.rules.at(member).logical_leaf();
     };
     for (const auto& [id, shape] : result.rules) {
         shacl_stop(stop);
@@ -764,6 +789,21 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         compile_logical_list(shape.xone_list, "sh:xone");
         if (!shape.not_shape.empty() && !valid_logical_leaf(shape.not_shape))
             shape_error("sh:not requires a defined targetless leaf node shape using only datatype, nodeKind and class");
+        if (!shape.node_shape.empty()) {
+            if (!defined_shape(shape.node_shape) || !result.rules.at(shape.node_shape).node_conformance_shape())
+                shape_error("sh:node requires a defined targetless node shape with simple term checks and at most four leaf properties");
+            if (!shape.path.empty() && (shape.forward_path != ForwardPath::None ||
+                (!iri(shape.path) && shape.inverse_predicate.empty())))
+                shape_error("sh:node on a property requires a direct predicate or single inverse path");
+            for (const auto& child : result.rules.at(shape.node_shape).children) {
+                shacl_stop(stop);
+                if (!defined_shape(child) || !result.rules.at(child).node_conformance_property())
+                    shape_error("sh:node child requires a defined targetless direct or single inverse leaf property with simple checks or cardinality");
+                const auto& property = result.rules.at(child);
+                if (!iri(property.path) && property.inverse_predicate.empty())
+                    shape_error("sh:node child requires a direct predicate or single inverse path");
+            }
+        }
         if (!shape.qualified_shape.empty() || shape.qualified_min || shape.qualified_max || shape.qualified_disjoint) {
             if (shape.qualified_shape.empty() || (!shape.qualified_min && !shape.qualified_max) ||
                 !valid_logical_leaf(shape.qualified_shape))
@@ -1106,8 +1146,61 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto charge_range_bytes = [&](std::string_view value, std::string_view bound = {}) {
             const auto remaining = numeric_bytes_budget - numeric_bytes;
             if (value.size() > remaining || bound.size() > remaining - value.size())
-                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range, calendar/floating datatype and disjunction leaf checks; includes sh:and and sh:xone and sh:not and qualified cardinality)");
+                throw std::length_error("SHACL numeric checks exceed the supported byte budget (shared numeric/calendar range, calendar/floating datatype and disjunction leaf checks; includes sh:and and sh:xone and sh:not and qualified cardinality and sh:node)");
             numeric_bytes += value.size() + bound.size();
+        };
+        // Report-free simple term checks, also used by prior logical and
+        // qualified leaf constraints. Every active predicate runs.
+        const auto simple_conforms = [&](const Shape& branch, std::string_view value) {
+            bool conforms = true;
+            if (!branch.datatype.empty()) {
+                step();
+                charge_range_bytes(value);
+                if (!matches_datatype(value, branch.datatype)) conforms = false;
+            }
+            if (branch.allowed_node_kinds) {
+                step();
+                charge_range_bytes(value);
+                if (!(branch.allowed_node_kinds & value_node_kind(value))) conforms = false;
+            }
+            for (const auto& required : branch.classes) {
+                step();
+                charge_range_bytes(value);
+                if (!matches_class(value, required)) conforms = false;
+            }
+            return conforms;
+        };
+        const auto node_conforms = [&](const std::string& id, std::string_view focus) {
+            // No worklist, report allocation, memoized answers, or unbounded
+            // recursion. Each active invocation consumes shared work, even a
+            // missing field; every matched RDF value, including pure
+            // cardinality, is charged independently of term predicates.
+            step();
+            const auto& nested = schema.rules.at(id);
+            if (nested.deactivated.value_or(false)) return true;
+            charge_range_bytes(focus);
+            bool conforms = simple_conforms(nested, focus);
+            for (const auto& child : nested.children) {
+                step();
+                const auto& property = schema.rules.at(child);
+                if (property.deactivated.value_or(false)) continue;
+                charge_range_bytes(focus);
+                std::uint64_t count = 0;
+                const bool inverse = !property.inverse_predicate.empty();
+                read_path(focus, inverse ? property.inverse_predicate : property.path, inverse,
+                          [&](std::string_view term) {
+                    detail::observe_recovery_stage(detail::RecoveryStage::ShaclNodeChildValue);
+                    step();
+                    charge_range_bytes(term);
+                    ++count;
+                    if (!simple_conforms(property, term)) conforms = false;
+                });
+                if ((property.minimum && count < *property.minimum) ||
+                    (property.maximum && count > *property.maximum)) conforms = false;
+                // Continue other children despite false: later processing
+                // refusal or cancellation must abort, not be hidden.
+            }
+            return conforms;
         };
         std::uint64_t qualified_count = 0;
         const auto check_value = [&](std::string_view value) {
@@ -1147,31 +1240,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 if (!(shape.allowed_node_kinds & value_node_kind(value)))
                     append(Kind::NodeKind, 0, 0, value, shape.node_kind);
             }
-            // A processing failure is never ordinary nonconformance.
-            // Evaluate every active leaf condition, even if one is false,
-            // and share the same stop, class, step and lexical budgets.
             const auto leaf_conforms = [&](const std::string& id) {
                 step();
-                const auto& branch = schema.rules.at(id);
-                bool branch_conforms = true;
-                if (!branch.deactivated.value_or(false)) {
-                    if (!branch.datatype.empty()) {
-                        step();
-                        charge_range_bytes(value);
-                        if (!matches_datatype(value, branch.datatype)) branch_conforms = false;
-                    }
-                    if (branch.allowed_node_kinds) {
-                        step();
-                        charge_range_bytes(value);
-                        if (!(branch.allowed_node_kinds & value_node_kind(value))) branch_conforms = false;
-                    }
-                    for (const auto& required : branch.classes) {
-                        step();
-                        charge_range_bytes(value);
-                        if (!matches_class(value, required)) branch_conforms = false;
-                    }
-                }
-                return branch_conforms;
+                const auto& leaf = schema.rules.at(id);
+                return leaf.deactivated.value_or(false) || simple_conforms(leaf, value);
             };
             const auto check_logical = [&](const std::string& list, Kind kind) {
                 if (list.empty()) return;
@@ -1189,6 +1261,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             check_logical(shape.xone_list, Kind::Xone);
             if (!shape.not_shape.empty() && leaf_conforms(shape.not_shape))
                 append(Kind::Not, 0, 0, value, shape.not_shape);
+            if (!shape.node_shape.empty() && !node_conforms(shape.node_shape, value))
+                append(Kind::Node, 0, 0, value, shape.node_shape);
             // For the admitted direct/inverse path, a fixed predicate
             // and focus identify exactly one RDF triple per distinct value.
             // Evaluate the leaf once even when both bounds apply, never

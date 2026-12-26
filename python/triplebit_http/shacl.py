@@ -63,7 +63,7 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
     common = {"shape", "focus", "path", "constraint"}
     value_expected = {"pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive",
                       "equals", "disjoint", "lessThan", "lessThanOrEquals", "languageIn", "in",
-                      "nodeKind", "datatype", "class", "or", "and", "xone", "not"}
+                      "nodeKind", "datatype", "class", "or", "and", "xone", "not", "node"}
     for row in doc["results"]:
         if (not isinstance(row, dict) or not common <= row.keys()
                 or not all(isinstance(row[k], str) and row[k] for k in ("shape", "focus", "constraint"))
@@ -107,9 +107,10 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
                 row[key] = tuple(value)
             elif not isinstance(value, str):
                 raise ValueError("invalid SHACL finding value")
-        if kind in {"or", "and", "xone", "not"} and not re.fullmatch(r"(?:<[^<>\s]+>|_:[^<>\s]+)", row["expected"]):
+        if kind in {"or", "and", "xone", "not", "node"} and not re.fullmatch(r"(?:<[^<>\s]+>|_:[^<>\s]+)", row["expected"]):
             raise ValueError("invalid SHACL disjunction list head" if kind == "or" else
-                             "invalid SHACL negated shape resource" if kind == "not" else "invalid SHACL logical list head")
+                             "invalid SHACL negated shape resource" if kind == "not" else
+                             "invalid SHACL nested shape resource" if kind == "node" else "invalid SHACL logical list head")
         if kind in {"qualifiedMinCount", "qualifiedMaxCount"}:
             if not re.fullmatch(r"(?:<[^<>\s]+>|_:[^<>\s]+)", row["expected"]):
                 raise ValueError("invalid SHACL qualified shape resource")

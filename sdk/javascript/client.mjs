@@ -953,7 +953,7 @@ function decodeShaclReport(data, requested) {
   }
   const common = ['shape','focus','path','constraint'];
   const valueExpected = ['pattern','minInclusive','maxInclusive','minExclusive','maxExclusive',
-    'equals','disjoint','languageIn','in','nodeKind','datatype','class','or','and','xone','not'];
+    'equals','disjoint','languageIn','in','nodeKind','datatype','class','or','and','xone','not','node'];
   const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
   const findings = data.results.map(row => {
     if (!isRecord(row) || !common.every(k => own(row,k)) ||
@@ -979,7 +979,7 @@ function decodeShaclReport(data, requested) {
         if (!u64(row[k]) && !(k === 'length' && row[k] === null)) throw invalid();
       } else if (typeof row[k] !== 'string') throw invalid();
     }
-    if (['or','and','xone','not'].includes(row.constraint) && (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected))) throw invalid();
+    if (['or','and','xone','not','node'].includes(row.constraint) && (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected))) throw invalid();
     if (['qualifiedMinCount','qualifiedMaxCount'].includes(row.constraint) &&
         (!/^(?:<[^<>\s]+>|_:[^<>\s]+)$/u.test(row.expected) || /\s/u.test(row.expected) ||
          !(row.constraint === 'qualifiedMinCount' ? row.count < row.bound : row.count > row.bound))) throw invalid();

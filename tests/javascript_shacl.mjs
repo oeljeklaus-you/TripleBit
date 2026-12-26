@@ -49,6 +49,15 @@ if (state === 'timeout') {
        value:'"yes"',expected:'<urn:stringLeaf>'}]});
   await assert.rejects(operator.validateShacl({...options,shapesGraph:negation,version:stale}),errorCode('stale_dataset',409));
   await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:negation}),errorCode('forbidden',403));
+  const nested = 'urn:nodeRules';
+  assert.deepEqual(await operator.validateShacl({...options,shapesGraph:nested}),
+    {conforms:false,version,dataGraph:null,shapesGraph:nested,results:[
+      {shape:'<urn:nodeRule>',focus:'<urn:focus>',path:'<urn:choice>',constraint:'node',
+       value:'"7"^^<http://www.w3.org/2001/XMLSchema#integer>',expected:'<urn:nested>'}]});
+  assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:nested,version}),
+    {conforms:true,version,dataGraph:iri,shapesGraph:nested,results:[]});
+  await assert.rejects(operator.validateShacl({...options,shapesGraph:nested,version:stale}),errorCode('stale_dataset',409));
+  await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl({...options,shapesGraph:nested}),errorCode('forbidden',403));
   const qualified = 'urn:qualified';
   const qMin = {shape:'<urn:choiceRule>',focus:'<urn:focus>',path:'<urn:choice>',
                 constraint:'qualifiedMinCount',count:0n,bound:1n,expected:'<urn:stringLeaf>'};
@@ -112,7 +121,7 @@ if (state === 'timeout') {
       response = malformed;
       await assert.rejects(probe(),errorCode('response_format',200));
     }
-    for (const constraint of ['or','and','xone','not']) {
+    for (const constraint of ['or','and','xone','not','node']) {
       const logicalDoc = {conforms:false,version:'1-2',data_graph:null,shapes_graph:rules,results:[
         {shape:'<urn:s>',focus:'<urn:f>',path:null,constraint,value:'<urn:v>',expected:'_:list'}]};
       response = JSON.stringify(logicalDoc);
@@ -123,6 +132,13 @@ if (state === 'timeout') {
       }
       response = JSON.stringify({...logicalDoc,results:[{shape:'<urn:s>',focus:'<urn:f>',path:null,constraint,value:'<urn:v>'}]});
       await assert.rejects(probe(),errorCode('response_format',200));
+      if (constraint === 'node') {
+        response=JSON.stringify({...logicalDoc,results:[{...logicalDoc.results[0],count:1}]});
+        await assert.rejects(probe(),errorCode('response_format',200));
+        const {value,...missing}=logicalDoc.results[0];
+        response=JSON.stringify({...logicalDoc,results:[missing]});
+        await assert.rejects(probe(),errorCode('response_format',200));
+      }
     }
     for (const [kind, count, bound] of [['qualifiedMinCount','0','18446744073709551615'],
                                          ['qualifiedMaxCount','18446744073709551615','0']]) {

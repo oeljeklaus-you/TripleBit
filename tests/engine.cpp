@@ -9438,6 +9438,8 @@ void dataset_shacl_read_cancellation() {
             "<urn:b> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
             "<urn:c> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
             "<urn:a> <urn:choice> \"bad\" . <urn:b> <urn:choice> \"bad\" . <urn:c> <urn:choice> \"bad\" . "
+            "<urn:a> <urn:address> <urn:addr> . <urn:b> <urn:address> <urn:addr> . <urn:c> <urn:address> <urn:addr> . "
+            "<urn:addr> <urn:zip> <urn:wrong> . "
             "GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:required> ; sh:minCount 1 . "
             "<urn:calendar> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
@@ -9450,6 +9452,8 @@ void dataset_shacl_read_cancellation() {
             "sh:path <urn:choice> ; sh:or <urn:list1>; sh:and <urn:list1>; sh:xone <urn:list1>; sh:not <urn:stringLeaf>; sh:qualifiedValueShape <urn:stringLeaf>; sh:qualifiedMinCount 2; sh:qualifiedMaxCount 0; sh:qualifiedValueShapesDisjoint true . "
             "<urn:sibling> sh:path <urn:choice>; sh:qualifiedValueShape <urn:boolLeaf>; sh:qualifiedMinCount 0 . "
             "<urn:parent> sh:property <urn:aa-or>, <urn:sibling> . "
+            "<urn:aa-node> sh:targetNode <urn:a>, <urn:b>, <urn:c>; sh:path <urn:address>; sh:node <urn:nested> . "
+            "<urn:nested> sh:property <urn:nestedProp> . <urn:nestedProp> sh:path <urn:zip>; sh:datatype xsd:string . "
             "<urn:list1> rdf:first <urn:iriLeaf>; rdf:rest <urn:list2> . "
             "<urn:list2> rdf:first <urn:boolLeaf>; rdf:rest rdf:nil . "
             "<urn:iriLeaf> sh:nodeKind sh:IRI . <urn:boolLeaf> sh:datatype xsd:boolean . <urn:stringLeaf> sh:datatype xsd:string . } }");
@@ -9459,7 +9463,7 @@ void dataset_shacl_read_cancellation() {
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 30, "fixture has three each ordinary and qualified cardinality, calendar, floating, timestamp and logical violations");
+    require(exact.violations.size() == 33, "fixture has three each ordinary and qualified cardinality, calendar, floating, timestamp and logical violations");
     for (auto logical : {triplebit::ShaclResult::Kind::Or, triplebit::ShaclResult::Kind::And, triplebit::ShaclResult::Kind::Xone}) {
         require(std::count_if(exact.violations.begin(), exact.violations.end(), [&](const auto& v) {
                     return v.kind == logical && v.source_shape == "<urn:aa-or>" &&
@@ -9477,6 +9481,10 @@ void dataset_shacl_read_cancellation() {
                            v.expected == "<urn:stringLeaf>" && v.count == 1 && v.bound == bound;
                 }) == 3, "exact qualified disjoint cardinality before cancellation");
     }
+    require(std::count_if(exact.violations.begin(), exact.violations.end(), [](const auto& v) {
+                return v.kind == triplebit::ShaclResult::Kind::Node && v.source_shape == "<urn:aa-node>" &&
+                       v.value == "<urn:addr>" && v.expected == "<urn:nested>";
+            }) == 3, "exact outer nested node finding before cancellation");
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;
@@ -9485,7 +9493,7 @@ void dataset_shacl_read_cancellation() {
         if (stage == trigger && ++seen == 2 && cancellation) cancellation->request_stop();
     };
     for (const auto workspace : {std::size_t{0}, std::size_t{1024 * 1024}}) {
-        for (const auto phase : {Stage::ShaclShapeRow, Stage::ShaclFocusCheck}) {
+        for (const auto phase : {Stage::ShaclShapeRow, Stage::ShaclFocusCheck, Stage::ShaclNodeChildValue}) {
             std::stop_source stop;
             trigger = phase;
             seen = 0;
@@ -9495,7 +9503,7 @@ void dataset_shacl_read_cancellation() {
                 require(false, "cancelled SHACL cannot report partial findings");
             } catch (const std::runtime_error& error) {
                 require(seen == 2 && std::string_view(error.what()) == "query cancelled",
-                        "SHACL cancellation checks shape rows and focus checks");
+                        "SHACL cancellation checks shape rows, focus checks and nested values");
             }
             seen = 0;
             require_error([&] {

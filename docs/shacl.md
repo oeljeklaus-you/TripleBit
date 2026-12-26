@@ -319,6 +319,54 @@ It is not contained in the v0.14.0 downloads. See the
 [bounded NOT qualification](benchmarks/p4-shacl-not-leaf-qualification.md).
 
 
+### Bounded one-level node conformance
+
+**Unreleased source profile.** [SHACL 1.0 node conformance](https://www.w3.org/TR/shacl/#NodeConstraintComponent)
+checks each value against one defined targetless node shape. Unlike direct
+`sh:property` traversal, a nonconforming referenced shape produces one
+outer `node` finding per failing value, not the individual inner findings.
+For example, reuse the address constraint for multiple customer records:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<urn:Customer> sh:targetClass <urn:CustomerType>;
+    sh:property <urn:addressRule> .
+<urn:addressRule> sh:path <urn:address>; sh:minCount 1;
+    sh:node <urn:Address> .
+<urn:Address> a sh:NodeShape; sh:property <urn:postalRule> .
+<urn:postalRule> sh:path <urn:postalCode>; sh:minCount 1;
+    sh:maxCount 1; sh:datatype xsd:string .
+```
+
+The outer node shape or direct/single-inverse property shape has exactly
+one resource-valued `sh:node`. The referenced node shape must be targetless
+and have a nonempty conjunction of supported datatype, node-kind and/or
+class checks and/or at most four defined targetless leaf property shapes.
+Each child has a direct predicate or single inverse path, no children or
+references, and at least one supported term check or nonnegative u64
+minimum/maximum cardinality. Inner messages, severity, targets, implicit
+class targets, form metadata, list/logical/qualified constraints and other
+nested predicates are not supported in this profile. Malformed definitions
+also fail when disabled or unreachable. There is no recursive node
+conformance, multiple `sh:node` parameters or arbitrary nested SHACL.
+
+Deactivated referenced shapes conform; deactivated children contribute no
+constraint. A missing child value set conforms to per-value checks but not
+a positive minimum count. Forward paths from literals have no values;
+inverse paths can match literal objects. Each active inner predicate and
+each child value is checked even after ordinary nonconformance. The
+validator streams distinct RDF terms and counts without retaining child
+value sets, uses only the selected data graph, and shares cancellation,
+class/step, lexical-byte and inverse-edge limits across all checks.
+Processing errors and exhausted budgets abort, never become an ordinary
+outer finding or allow a guarded commit. Outer reports use `constraint:
+"node"`, `value` and `expected` (the referenced shape's RDF resource);
+outer focus, path, optional inverse predicate, message and severity retain
+their existing meaning. No inner detail graph is returned. This new result
+kind requires a matching decoder, not a compatibility claim for older SDKs.
+See the [exact local qualification](benchmarks/p4-shacl-node-conformance-qualification.md).
+
 ### Bounded qualified cardinality of leaf node shapes
 
 **Unreleased source profile:** [SHACL 1.0 qualified value shape cardinality](https://www.w3.org/TR/shacl/#QualifiedValueShapeConstraintComponent)

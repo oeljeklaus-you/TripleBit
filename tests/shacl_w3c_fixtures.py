@@ -78,7 +78,7 @@ def project_jena_report(nt):
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
              for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In',
                           'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang', 'Pattern', 'Closed',
-                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'Or', 'And', 'Xone', 'Not', 'QualifiedMinCount', 'QualifiedMaxCount')}
+                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'Or', 'And', 'Xone', 'Not', 'Node', 'QualifiedMinCount', 'QualifiedMaxCount')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -90,7 +90,7 @@ def project_jena_report(nt):
         # value; the manifest does not require that field or pick a representative.
         has_value = constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength',
                                    'languageIn', 'pattern', 'closed', 'minInclusive', 'maxInclusive',
-                                   'minExclusive', 'maxExclusive', 'equals', 'disjoint', 'or', 'and', 'xone', 'not'}
+                                   'minExclusive', 'maxExclusive', 'equals', 'disjoint', 'or', 'and', 'xone', 'not', 'node'}
         value, = r['value'] if has_value else [None]
         if value and value.startswith('"') and '@' in value[value.rfind('"') + 1:]:
             i = value.rfind('"') + 1
@@ -141,6 +141,7 @@ def expected(manifest, prefixes):
                       "EqualsConstraintComponent>": "equals", "DisjointConstraintComponent>": "disjoint",
                       "OrConstraintComponent>": "or", "AndConstraintComponent>": "and",
                       "XoneConstraintComponent>": "xone", "NotConstraintComponent>": "not",
+                      "NodeConstraintComponent>": "node",
                       "QualifiedMinCountConstraintComponent>": "qualifiedMinCount",
                       "QualifiedMaxCountConstraintComponent>": "qualifiedMaxCount",
                       "LanguageInConstraintComponent>": "languageIn", "UniqueLangConstraintComponent>": "uniqueLang",
