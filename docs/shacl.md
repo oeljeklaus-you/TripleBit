@@ -451,6 +451,31 @@ Plain strings are `xsd:string`, and language-tagged strings are
 or range is a violation. Other datatypes are rejected as unsupported,
 not silently passed.
 
+#### Timezone-required timestamp datatype
+
+**Unreleased source profile:** `sh:datatype xsd:dateTimeStamp` accepts
+a literal with that exact datatype IRI and a timezone-qualified
+calendar spelling in the existing bounded years 0001–9999. Per
+[XSD 1.1 dateTimeStamp](https://www.w3.org/TR/xmlschema11-2/#dateTimeStamp)
+the timezone must be present: `Z` or a signed hour/minute offset through
+±14:00. The same Gregorian date/day/leap, fractional second and
+24:00:00 boundary checks used by the existing calendar parser apply.
+The new check decodes literal escapes and handles XML whitespace at
+the ends; stored RDF terms and report identities are not rewritten.
+Wider years permitted by XSD 1.1 (including year 0000, BCE and beyond
+9999) are **outside the bounded TripleBit profile**, not generally
+ill-typed XSD. A violation here is a failure of this stated profile.
+
+This extension is datatype-only: `xsd:dateTime` and `xsd:date` checks,
+SPARQL temporal arithmetic and ordering, and the existing accepted
+SHACL range parameter datatypes do not change. The new constraint
+shares the same 16 MiB calendar/numerical lexical budget and existing
+per-check, graph, report and cancellation boundaries. It is available
+in read-only validation and guarded commits; the v0.14.0 download does
+not include it. See the [timestamp datatype qualification](benchmarks/p4-shacl-timestamp-datatype-qualification.md)
+for scoped evidence, including the high-precision case the pinned Jena
+reference could not parse.
+
 #### Floating-point datatype checks
 
 **Unreleased source profile:** `sh:datatype` additionally accepts

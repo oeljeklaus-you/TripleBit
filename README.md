@@ -110,6 +110,7 @@ and [restricted grouped ORDER BY profile](docs/benchmarks/p1-grouped-order-exist
 [conditional COUNT/SUM aggregate arguments](docs/benchmarks/p1-conditional-aggregate-exists-qualification.md)
 (non-DISTINCT IF(EXISTS/NOT EXISTS, term, term) with plain triple/GRAPH witnesses),
 [SHACL float/double datatype validation](docs/shacl.md#floating-point-datatype-checks),
+[bounded timezone-required timestamps](docs/shacl.md#timezone-required-timestamp-datatype),
 verified Node.js HTTPS graph creation, an opt-in recorded-write execution
 deadline, and [checked disk cursor interior probes](docs/benchmarks/p3-checked-cursor-interior.md)
 are later source changes, not features of the v0.14.0 downloads. General

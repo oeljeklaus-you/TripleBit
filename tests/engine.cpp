@@ -9167,19 +9167,24 @@ void dataset_shacl_read_cancellation() {
             "<urn:a> <urn:measure> \"invalid\"^^xsd:float . "
             "<urn:b> <urn:measure> \"invalid\"^^xsd:float . "
             "<urn:c> <urn:measure> \"invalid\"^^xsd:float . "
+            "<urn:a> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
+            "<urn:b> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
+            "<urn:c> <urn:stamp> \"2026-12-25T00:00:00\"^^xsd:dateTimeStamp . "
             "GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:required> ; sh:minCount 1 . "
             "<urn:calendar> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
             "sh:path <urn:time> ; sh:minInclusive \"2026-12-25T00:00:00Z\"^^xsd:dateTime . "
             "<urn:floating> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
-            "sh:path <urn:measure> ; sh:datatype xsd:float . } }");
+            "sh:path <urn:measure> ; sh:datatype xsd:float . "
+            "<urn:aa-stamp> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
+            "sh:path <urn:stamp> ; sh:datatype xsd:dateTimeStamp . } }");
         tx.apply_sparql(update);
         tx.commit();
     }
     const auto version = DatasetStore::committed_version(path);
     const auto before = read(path / "HEAD");
     const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
-    require(exact.violations.size() == 9, "fixture has three cardinality, three calendar and three floating violations");
+    require(exact.violations.size() == 12, "fixture has three each cardinality, calendar, floating and timestamp violations");
     static std::stop_source* cancellation;
     static Stage trigger;
     static unsigned seen;

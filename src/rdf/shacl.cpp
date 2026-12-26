@@ -243,14 +243,39 @@ detail::Text pattern_parameter(std::string_view term, std::string_view rule) {
     return detail::unescape(value.lexical, std::pmr::get_default_resource());
 }
 
+bool stamp_datatype(std::string_view term) {
+    return term == "<http://www.w3.org/2001/XMLSchema#dateTimeStamp>";
+}
+
 bool calendar_datatype(std::string_view term) {
     return term == "<http://www.w3.org/2001/XMLSchema#dateTime>" ||
-           term == "<http://www.w3.org/2001/XMLSchema#date>";
+           term == "<http://www.w3.org/2001/XMLSchema#date>" || stamp_datatype(term);
 }
 
 bool floating_datatype(std::string_view term) {
     return term == "<http://www.w3.org/2001/XMLSchema#float>" ||
            term == "<http://www.w3.org/2001/XMLSchema#double>";
+}
+
+// Keep exact RDF IRI identity before interpreting a typed literal's
+// decoded spelling. Store terms are existing validated RDF tokens.
+std::optional<detail::Text> decoded_typed_lexical(std::string_view term, std::string_view expected) {
+    if (term.size() < expected.size() + 4 || !term.starts_with('"') ||
+        !term.ends_with(expected)) return {};
+    term.remove_suffix(expected.size());
+    if (!term.ends_with("\"^^")) return {};
+    term.remove_suffix(3);
+    term.remove_prefix(1);
+    return detail::unescape(term, std::pmr::get_default_resource());
+}
+
+// For these grammars, XML whiteSpace collapse amounts to trimming the
+// supported whitespace from the ends: internal spaces cannot match.
+std::string_view trim_xml_space(std::string_view lexical) {
+    const auto first = lexical.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    const auto last = lexical.find_last_not_of(" \t\r\n");
+    return lexical.substr(first, last - first + 1);
 }
 
 // SHACL checks the lexical datatype, not whether the engine can use a
@@ -260,18 +285,10 @@ bool floating_datatype(std::string_view term) {
 // RDF 1.1 uses XSD 1.1 float/double: decimal mantissa, optional signed exponent,
 // or one of INF, +INF, -INF, NaN. The whiteSpace facet is collapse.
 bool matches_floating_datatype(std::string_view term, std::string_view expected) {
-    if (term.size() < expected.size() + 4 || !term.starts_with('"') ||
-        !term.ends_with(expected)) return false;
-    term.remove_suffix(expected.size());
-    if (!term.ends_with("\"^^")) return false;
-    term.remove_suffix(3);
-    term.remove_prefix(1);
-    const auto decoded = detail::unescape(term, std::pmr::get_default_resource());
-    std::string_view lexical(decoded);
-    const auto first = lexical.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos) return false;
-    const auto last = lexical.find_last_not_of(" \t\r\n");
-    lexical = lexical.substr(first, last - first + 1);
+    const auto decoded = decoded_typed_lexical(term, expected);
+    if (!decoded) return false;
+    const auto lexical = trim_xml_space(*decoded);
+    if (lexical.empty()) return false;
     if (lexical == "INF" || lexical == "+INF" || lexical == "-INF" || lexical == "NaN") return true;
     const auto digit = [](char c) { return c >= '0' && c <= '9'; };
     std::size_t i = 0;
@@ -295,10 +312,26 @@ bool matches_floating_datatype(std::string_view term, std::string_view expected)
     return i == lexical.size();
 }
 
+// The same calendar parser already checks the engine's bounded years,
+// Gregorian day/time/fraction fields and mandatory dateTimeStamp zone.
+// Decode and normalize whitespace only for this new datatype constraint.
+// Do not widen SPARQL arithmetic, existing date/dateTime datatype checks,
+// or the independently bounded SHACL range-parameter profile.
+bool matches_stamp_datatype(std::string_view term, std::string_view expected) {
+    const auto decoded = decoded_typed_lexical(term, expected);
+    if (!decoded) return false;
+    const auto lexical = trim_xml_space(*decoded);
+    if (lexical.empty() || lexical.find_first_not_of("0123456789-+:TZ.") != std::string_view::npos)
+        return false;
+    const auto normalized = detail::literal(lexical, "dateTimeStamp", std::pmr::get_default_resource());
+    const auto value = detail::rdf_value(normalized);
+    return value.kind == detail::RdfKind::DateTime && value.zoned;
+}
+
 bool supported_datatype(std::string_view term) {
     if (!iri(term)) return false;
     const auto type = term.substr(1, term.size() - 2);
-    if (type == rdf_lang_string || floating_datatype(term)) return true;
+    if (type == rdf_lang_string || floating_datatype(term) || stamp_datatype(term)) return true;
     if (!type.starts_with(detail::xsd)) return false;
     const auto local = type.substr(detail::xsd.size());
     constexpr std::string_view supported[] = {"string", "boolean", "decimal", "integer", "dateTime", "date",
@@ -309,6 +342,7 @@ bool supported_datatype(std::string_view term) {
 
 bool matches_datatype(std::string_view term, std::string_view expected) {
     if (floating_datatype(expected)) return matches_floating_datatype(term, expected);
+    if (stamp_datatype(expected)) return matches_stamp_datatype(term, expected);
     using detail::RdfKind;
     const auto rdf = detail::rdf_value(term);
     if (rdf.kind != RdfKind::String && rdf.kind != RdfKind::Language &&

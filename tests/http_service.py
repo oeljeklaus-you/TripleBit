@@ -4413,12 +4413,18 @@ def managed_shacl_http(binary, directory):
         INSERT DATA {{
           <urn:focus> <urn:other> <urn:value> ; a <urn:Order> .
           <urn:outerFocus> <urn:child> <urn:focus> .
-          <urn:focus> <urn:measurement> "nan"^^<http://www.w3.org/2001/XMLSchema#float> .
+          <urn:focus> <urn:measurement> "nan"^^<http://www.w3.org/2001/XMLSchema#float> ;
+              <urn:stamp> "2026-12-25T00:00:00"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp> .
           GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> . <urn:outerFocus> <urn:child> <urn:focus> .
-            <urn:focus> <urn:measurement> "1e999"^^<http://www.w3.org/2001/XMLSchema#float> . }}
+            <urn:focus> <urn:measurement> "1e999"^^<http://www.w3.org/2001/XMLSchema#float> ;
+                <urn:stamp> "2026-12-25T00:00:00+14:00"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp> . }}
           GRAPH <urn:floating> {{
             <urn:measurementShape> sh:targetSubjectsOf <urn:measurement> ; sh:path <urn:measurement> ;
                 sh:datatype <http://www.w3.org/2001/XMLSchema#float> .
+          }}
+          GRAPH <urn:timestamp> {{
+            <urn:stampShape> sh:targetSubjectsOf <urn:stamp> ; sh:path <urn:stamp> ;
+                sh:datatype <http://www.w3.org/2001/XMLSchema#dateTimeStamp> .
           }}
           GRAPH <{shapes}> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
@@ -4534,6 +4540,16 @@ def managed_shacl_http(binary, directory):
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:floating", version=stale), 409, "stale_dataset")
         expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
             "DEFAULT", "urn:floating", version=version), 403, "forbidden")
+        timestamp = ShaclViolation("<urn:stampShape>", "<urn:focus>", "<urn:stamp>", "datatype",
+                                   value='"2026-12-25T00:00:00"^^<http://www.w3.org/2001/XMLSchema#dateTimeStamp>',
+                                   expected="<http://www.w3.org/2001/XMLSchema#dateTimeStamp>")
+        assert client.validate_shacl("DEFAULT", "urn:timestamp", version=version) == ShaclReport(
+            False, version, None, "urn:timestamp", (timestamp,))
+        assert client.validate_shacl(good, "urn:timestamp", version=version) == ShaclReport(
+            True, version, good, "urn:timestamp", ())
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:timestamp", version=stale), 409, "stale_dataset")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl(
+            "DEFAULT", "urn:timestamp", version=version), 403, "forbidden")
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
         expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
@@ -4586,6 +4602,8 @@ def managed_shacl_http(binary, directory):
             expect_error(lambda: client.validate_shacl("DEFAULT", shapes), 504, "timeout")
             blocked_floating = request(url, target(rules="urn:floating"))
             assert blocked_floating[:2] == (504, "no-store") and "results" not in blocked_floating[2], blocked_floating
+            blocked_timestamp = request(url, target(rules="urn:timestamp"))
+            assert blocked_timestamp[:2] == (504, "no-store") and "results" not in blocked_timestamp[2], blocked_timestamp
     # A fresh ordinary-budget request must succeed after the reader lock
     # is released, with the original catalog and report unchanged.
     with serving(binary, base, False, **opts) as url:
