@@ -14,9 +14,11 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <limits>
 #include <sstream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -557,6 +559,181 @@ void bounded_catalog_interleavings() {
     std::cout << "Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics\n";
 }
 
+// This tiny synthetic fixture owns its parent directory. Inventory is evidence,
+// not a way to identify or remove abandoned copies in an operator's directory.
+void interrupted_copy_residue() {
+    namespace fs = std::filesystem;
+    const FixtureDirectory tmp;
+    const auto parent = tmp.path / "copies";
+    fs::create_directory(parent);
+    const auto live = parent / "live";
+    const auto backup = parent / "backup";
+    const auto backup_lost_reply = parent / "backup-lost-reply";
+    const auto restored = parent / "restored";
+    const auto restore_lost_reply = parent / "restore-lost-reply";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:copy:named>", Store{});
+    initial.add_graph("<urn:copy:empty>", Store{});
+    DatasetStore::create(live, initial);
+    const std::string key(32, 'a'), absent(32, 'b'), digest(64, 'c');
+    const auto initial_version = DatasetStore::committed_version(live);
+    std::istringstream update(R"(INSERT DATA {
+        <urn:copy:s> <urn:copy:p> "01"^^<http://www.w3.org/2001/XMLSchema#integer> .
+        GRAPH <urn:copy:named> { <urn:copy:s> <urn:copy:p> "name"@en }
+    })");
+    const auto receipt = DatasetStore::update_recorded_at(live, update, key, digest,
+                                                           initial_version, {}, workspace);
+    const auto pinned = DatasetStore::committed_version(live);
+    check(receipt.previous_version == initial_version && receipt.committed_version == pinned &&
+          receipt.changes.inserted == 2 && receipt.changes.deleted == 0 &&
+          DatasetStore::health(live).wal_segments > 0, "copy fixture has a recorded two-graph live WAL write");
+
+    // All components are deliberately tiny; bound even this test's evidence read.
+    const auto files = [&](const fs::path& path) {
+        std::map<std::string, std::string> out;
+        std::uintmax_t bytes = 0;
+        for (const auto& entry : fs::directory_iterator(path)) {
+            check(fs::is_regular_file(entry.symlink_status()), "fixture inventory is flat regular files");
+            const auto size = entry.file_size();
+            check(out.size() < 64 && size <= workspace - bytes, "fixture inventory byte/file bound");
+            bytes += size;
+            std::ifstream input(entry.path(), std::ios::binary);
+            check(input.good(), "open fixture inventory component");
+            std::string contents(static_cast<std::size_t>(size), '\0');
+            input.read(contents.data(), static_cast<std::streamsize>(size));
+            check(input && input.peek() == std::char_traits<char>::eof(), "read exact fixture inventory component");
+            out.emplace(entry.path().filename().string(), std::move(contents));
+        }
+        return out;
+    };
+    const auto inventory = [&] {
+        std::set<fs::path> entries;
+        for (const auto& entry : fs::directory_iterator(parent)) entries.insert(entry.path());
+        return entries;
+    };
+    const auto source_files = files(live);
+    const auto verify_receipt = [&](const auto& observed) {
+        check(observed && observed->digest == receipt.digest &&
+              observed->previous_version == receipt.previous_version &&
+              observed->committed_version == receipt.committed_version &&
+              observed->changes.inserted == 2 && observed->changes.deleted == 0,
+              "copy retains the exact original recorded receipt");
+    };
+    const auto verify_live = [&](const fs::path& path) {
+        check(DatasetStore::verify(path) == 3 &&
+              DatasetStore::list_graphs(path) ==
+                  std::vector<std::string>{"", "<urn:copy:empty>", "<urn:copy:named>"},
+              "copy preserves exact graph roster including empty graph");
+        const Rows expected_default{{"<urn:copy:s>", "<urn:copy:p>",
+                                     "\"01\"^^<http://www.w3.org/2001/XMLSchema#integer>"}};
+        const Rows expected_named{{"<urn:copy:named>", "<urn:copy:s>", "<urn:copy:p>", "\"name\"@en"}};
+        for (const bool disk : {false, true}) {
+            auto view = disk ? DatasetStore::open_disk(path, workspace) : DatasetStore::open(path);
+            check(rows(view, "SELECT ?s ?p ?o { ?s ?p ?o }") == expected_default &&
+                  rows(view, "SELECT ?g ?s ?p ?o { GRAPH ?g { ?s ?p ?o } }") == expected_named,
+                  "copy retains whole exact RDF in eager and disk mode");
+        }
+        verify_receipt(DatasetStore::recorded_write(path, key));
+        check(DatasetStore::write_receipt_usage(path).used == 1 &&
+              !DatasetStore::recorded_write(path, absent), "copy receipt inventory exact");
+    };
+    const auto unchanged_source = [&] {
+        verify_live(live);
+        check(DatasetStore::committed_version(live) == pinned && files(live) == source_files,
+              "copy crash or retry leaves source HEAD and every component byte unchanged");
+    };
+
+    using FileInventory = decltype(files(live));
+    std::map<fs::path, FileInventory> residues;
+    const auto before_publish = [&](const fs::path& target, const auto& operation, const char* label) {
+        const auto before = inventory();
+        crash_at(RecoveryStage::DatasetCopyBeforePublish, operation);
+        const auto after = inventory();
+        check(!fs::exists(target) && std::includes(after.begin(), after.end(), before.begin(), before.end()) &&
+              after.size() == before.size() + 1, "pre-publication crash leaves only one new private entry");
+        std::vector<fs::path> added;
+        std::set_difference(after.begin(), after.end(), before.begin(), before.end(), std::back_inserter(added));
+        const auto& stage = added.at(0);
+        check(stage.filename().string().starts_with(".triplebit-copy-") &&
+              fs::is_directory(fs::symlink_status(stage)), "new private stage in owned fixture parent");
+        auto staged = files(stage);
+        std::uintmax_t bytes = 0;
+        for (const auto& [name, content] : staged) bytes += content.size();
+        check(!staged.empty() && bytes > 0, "crashed synthetic stage retains payload");
+        std::cout << label << ": " << staged.size() << " private files, " << bytes
+                  << " logical file bytes; destination absent\n";
+        residues.emplace(stage, std::move(staged));
+    };
+    const auto unchanged_residues = [&] {
+        for (const auto& [stage, expected] : residues)
+            check(files(stage) == expected, "subsequent copy never changes previous private stage");
+    };
+    const auto exactly_target_added = [&](std::set<fs::path> before, const fs::path& target) {
+        check(before.insert(target).second && inventory() == before,
+              "published copy adds only final target; no extra private stage");
+        unchanged_residues();
+    };
+
+    before_publish(backup, [&] { (void)DatasetStore::backup_with_archive_id(live, backup, pinned); },
+                   "SIGKILL before backup rename");
+    unchanged_source();
+    auto before = inventory();
+    const auto saved = DatasetStore::backup_with_archive_id(live, backup, pinned);
+    exactly_target_added(before, backup);
+    check(saved.source_version == pinned && saved.graphs == 3, "retry returns pinned backup receipt");
+    const auto archive_files = files(backup);
+    const auto verify_archive = [&](const fs::path& path, const std::string& id) {
+        const auto report = DatasetStore::verify_backup_receipt_usage(path, id);
+        check(report.archive.archive_id == id && report.archive.graphs == 3 && report.used == 1,
+              "published archive verification and receipt inventory exact");
+        verify_receipt(DatasetStore::backup_recorded_write(path, id, key));
+        check(!DatasetStore::backup_recorded_write(path, id, absent), "archive absent receipt");
+    };
+    verify_archive(backup, saved.archive_id);
+    before = inventory();
+    crash_at(RecoveryStage::DatasetCopyPublished, [&] {
+        (void)DatasetStore::backup_with_archive_id(live, backup_lost_reply, pinned);
+    });
+    exactly_target_added(before, backup_lost_reply);
+    const auto recovered = DatasetStore::verify_backup_archive(backup_lost_reply);
+    check(recovered.archive_id != saved.archive_id, "separate backup publication has a distinct archive ID");
+    verify_archive(backup_lost_reply, recovered.archive_id);
+    const auto recovered_archive_files = files(backup_lost_reply);
+    // This post-publication, lost-reply backup must itself restore correctly.
+    before = inventory();
+    const auto lost_reply_check = parent / "backup-lost-reply-restored";
+    const auto recovered_restore = DatasetStore::restore_with_receipt(backup_lost_reply, lost_reply_check,
+                                                                      recovered.archive_id);
+    exactly_target_added(before, lost_reply_check);
+    check(recovered_restore.restored_version == DatasetStore::committed_version(lost_reply_check),
+          "lost-reply archive restores a new exact catalog");
+    verify_live(lost_reply_check);
+    check(files(backup_lost_reply) == recovered_archive_files, "lost-reply archive remains byte-exact");
+    unchanged_source();
+
+    before_publish(restored, [&] { (void)DatasetStore::restore_with_receipt(backup, restored, saved.archive_id); },
+                   "SIGKILL before restore rename");
+    check(files(backup) == archive_files, "pre-publication restore crash leaves archive unchanged");
+    before = inventory();
+    const auto retry = DatasetStore::restore_with_receipt(backup, restored, saved.archive_id);
+    exactly_target_added(before, restored);
+    check(retry.archive_id == saved.archive_id && retry.graphs == 3 &&
+          retry.restored_version == DatasetStore::committed_version(restored) && retry.restored_version != pinned,
+          "same-target restore retry returns exact new catalog receipt");
+    verify_live(restored);
+    before = inventory();
+    crash_at(RecoveryStage::DatasetCopyPublished, [&] {
+        (void)DatasetStore::restore_with_receipt(backup, restore_lost_reply, saved.archive_id);
+    });
+    exactly_target_added(before, restore_lost_reply);
+    check(DatasetStore::committed_version(restore_lost_reply) != retry.restored_version,
+          "lost-reply restore publishes separate new catalog");
+    verify_live(restore_lost_reply);
+    check(files(backup) == archive_files && residues.size() == 2, "copy inputs and both private residues preserved");
+    unchanged_source();
+    std::cout << "Backup and restore before/after publication SIGKILL: exact retry, RDF, receipts and inventory\n";
+}
+
 void backup_during_recorded_writes() {
     const FixtureDirectory tmp;
     const auto live = tmp.path / "live";
@@ -1015,6 +1192,10 @@ int main(int argc, char** argv) {
     try {
         if (argc == 3 && std::string_view(argv[1]) == "--interrupt-maintenance-fixture")
             interrupt_maintenance_fixture(argv[2]);
+        if (argc == 2 && std::string_view(argv[1]) == "--copy-residue-only") {
+            interrupted_copy_residue();
+            return 0;
+        }
         check(argc == 1, "unexpected managed recovery test arguments");
         run();
         recorded_checkpoint_recovery();
@@ -1022,6 +1203,7 @@ int main(int argc, char** argv) {
         bounded_multi_graph_data();
         bounded_catalog_interleavings();
         backup_during_recorded_writes();
+        interrupted_copy_residue();
         wal_compaction_receipt_after_rebase();
         checkpoint_diagnostic_pipe_budget();
         checkpoint_cooperative_publication_boundary();

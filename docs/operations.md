@@ -477,6 +477,42 @@ its ID after full validation, but cannot recover its original source
 version. The flags do not change the backup format or legacy command
 output. Bare commands still work, including when no receipt was retained.
 
+#### Interrupted backup or restore: inspect before reclaiming space
+
+Backup and restore build a private sibling directory in the destination's
+parent before renaming it to the requested, previously absent path. A hard
+process termination before that rename can leave a private
+`.triplebit-copy-*` directory with copied payloads even though the requested
+destination is absent. Its name does **not** identify its source, intended
+target, completeness, or whether another copy is still using it. A successful
+reported copy publishes the requested path and syncs the parent directory.
+
+After an interrupted or lost-response operation:
+
+- Inspect the **requested final path** and the original operation's outcome.
+  If it exists, leave it intact and verify the published archive or restored
+  live catalog using the appropriate version/ID verification and independent
+  data/receipt checks. Do not assume a transport failure means it was not
+  published. The original source-version provenance of a backup still
+  requires its saved receipt, as described above.
+- If the final path is absent and the prior operation is confirmed stopped,
+  an ordinary retry to that path is possible; account for the space already
+  consumed by private stages. Reuse a reviewed source version/archive ID
+  expectation if still applicable. Do not promote a private stage to a
+  backup or restore by renaming it yourself.
+- Quiesce copy/create jobs sharing the parent and establish ownership and
+  abandoned status from the actual operations before even considering
+  separately authorized manual cleanup. Retain uncertain entries. Do not
+  sweep by filename, age, size, or apparent contents, and do not remove
+  published archives, live datasets, or unrelated directories. There is no
+  automatic orphan-copy reclaimer. Dataset vacuum operates on obsolete
+  components inside a live dataset, not these sibling directories.
+
+The private-stage inventory in the synthetic managed recovery fixture is
+measured only within a test-owned temporary parent. Its logical byte count
+is not an estimate of filesystem allocated space or a bound for real backup
+residue. A process SIGKILL rehearsal is not a filesystem power-loss claim.
+
 #### Check receipt capacity before restoring
 
 Use the opt-in read-only report to see how many write receipts would be
