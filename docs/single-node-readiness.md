@@ -16,6 +16,43 @@ tests are now green in the stated matrix; installed-platform qualification,
 release publication, a representative pilot and license/provenance review
 remain separate gates. This update does not certify production readiness.
 
+### Independent local macOS arm64 package — 2026-12-26
+
+A separate [native macOS package qualification](macos-package.md) completed
+on actual arm64 macOS 26.3.1, with requested linker minimum OS 26.3, Clang 21,
+SDK 26.5, Python 3.13.9 and static PCRE2 10.50. Exact package source:
+[`5a093f1`](https://github.com/oeljeklaus-you/TripleBit/commit/5a093f1fc09e0f0b78e31930608329e0aedb9522),
+tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`. The 1,504,921-byte
+`TripleBit-0.14.0-macos-arm64.tar.gz` SHA-256 is
+`ea5b63e9df59648ac054602ed242608c5137123857621c5cc016ca6c5c43af9d`;
+the separate `SHA256SUMS.macos-arm64` file SHA-256 is
+`bbd46f52e63af69d848e8bf72b04196d730dfaf28834988a53a9e2df19cf6159`.
+
+- Extracted archive, independent checksum/manifest verification, offline
+  wheel install, native suite and [installed operator workflow](../tests/installed_operator_workflow.py)
+  passed. Receipt restore verified 1,070/4,096, first write 1,071/4,096
+  and an unchanged exact replay. [Installed crash recovery](../tests/installed_http_crash_receipts.py)
+  passed three actual crash rounds each in bounded and unbounded modes
+  (36 acknowledged batches per mode and exact final RDF).
+- Supplemental installed smoke also passed current BIND, projection,
+  trailing VALUES and direct ORDER EXISTS semantics, native/HTTP rank
+  parity, staged exact replay, SIGTERM service exit 0, and exact four-triple
+  backup/restore. The packager's final qualification marker was observed;
+  its outer shell exited 1 *after* completion due to a reserved zsh variable.
+  Independent archive verification and supplemental smoke exited 0. This is
+  not a claim that every shell command exited 0.
+
+The exact package was provided as a **private candidate preview**, not
+a release or Actions asset from the select-only workflow above. The later
+[`aad6abc`](https://github.com/oeljeklaus-you/TripleBit/commit/aad6abcb8c8b9e4e4a8f5088587a0c6ea3034931)
+changes only the changelog; no artifact is claimed for that later exact
+revision. The requested 26.3 linker floor is not a test on every 26.3 patch
+version; actual qualification is limited to the stated native host. No Intel
+or earlier macOS support is claimed. This package is not Developer ID signed
+or notarized. The public release remains v0.13.0,
+and v0.14.0 release asset verification/publication, representative pilot
+and license/provenance review are still pending.
+
 ## Verified within the stated scope
 
 | Area | Evidence and boundary |
@@ -56,6 +93,32 @@ This gate sequence concerns single-node use. Public service security, distribute
 - **分发仍有待完成：** [macOS 包流程 51862089875](https://github.com/oeljeklaus-you/TripleBit/actions/runs/51862089875)仅选择源码引用，未产出该次 arm64 实际验收资产；不宣称 Intel、旧版系统支持或已签名/公证 macOS 包。Windows 暂缓。正式公开版本仍为 v0.13.0，v0.14.0 待经授权的仓库所有者发布流程及精确资产核对。
 
 以下早期核查与失败记录仍保留。最新源码 CI 已全绿，但平台安装、正式发布、代表性试点、许可证及来源审查仍为独立验收条件；不代表生产认证。
+
+**2026-12-26 独立本机 macOS arm64 实际候选包验收：**
+
+在真实 arm64 macOS 26.3.1 上完成[原生 macOS 独立打包验收](macos-package.md)，
+指定链接最低系统版本 26.3，Clang 21、SDK 26.5、Python 3.13.9、静态 PCRE2 10.50。
+包内精确源码为 [`5a093f1`](https://github.com/oeljeklaus-you/TripleBit/commit/5a093f1fc09e0f0b78e31930608329e0aedb9522)，
+Git tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`。归档
+`TripleBit-0.14.0-macos-arm64.tar.gz`（1,504,921 字节）的 SHA-256 为
+`ea5b63e9df59648ac054602ed242608c5137123857621c5cc016ca6c5c43af9d`，
+独立校验文件 `SHA256SUMS.macos-arm64` 的 SHA-256 为
+`bbd46f52e63af69d848e8bf72b04196d730dfaf28834988a53a9e2df19cf6159`。
+
+- 实际解包、独立核验归档与清单、离线安装 wheel、原生测试及[安装操作员工作流](../tests/installed_operator_workflow.py)通过；
+  恢复回执 1,070/4,096，首次写入 1,071/4,096，精确重放不重复计数。
+  [安装后故障恢复](../tests/installed_http_crash_receipts.py)在有界与非有界模式各三轮真实崩溃测试通过
+  （每种模式累计 36 笔已确认批次，最终 RDF 精确一致）。
+- 补充安装测试覆盖当前 BIND、投影、尾部 VALUES、直接 ORDER EXISTS、原生/HTTP PageRank
+  一致性、暂存写入精确重放、SIGTERM 服务退出码 0、四条三元组备份与恢复，均通过。
+  打包器已打印最终验收完成标记；外层 shell 在完成后因 zsh 保留变量退出码为 1。
+  独立归档核验和补充测试均退出码 0，不宣称所有 shell 命令均退出码 0。
+
+该精确包仅为已提供的**私有候选预览**，非公开发行资产，也并非前述仅选取源码引用的托管流程产物。
+后续 [`aad6abc`](https://github.com/oeljeklaus-you/TripleBit/commit/aad6abcb8c8b9e4e4a8f5088587a0c6ea3034931)
+只修改 CHANGELOG，不宣称该精确新版本已打包。26.3 是指定链接最低版本，不代表每个 26.3 小版本均已实测；
+实际验收仅限所述原生机器。不宣称 Intel、旧版 macOS 支持，未做 Developer ID 签名或公证。正式公开发行仍为 v0.13.0，
+v0.14.0 正式资产核验与发布、代表性真实试点以及许可证和来源审查仍待完成。
 
 **已有功能及限定验证：**
 
