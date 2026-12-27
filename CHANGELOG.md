@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **AVG compatibility change:** ordinary and DISTINCT AVG now preserve
+  expression errors (including missing OPTIONAL/UNDEF values) as an
+  unbound aggregate result, matching the SPARQL 1.1 aggregate-error
+  interpretation rather than the previous bound-only policy. A truly
+  empty implicit group still returns integer zero; COUNT, valid numeric
+  promotion, lexical DISTINCT keys and other aggregate policies are
+  unchanged. For deliberate bound-only variable averages, filter
+  `BOUND(?v)` (affects all input aggregates); to count missing inputs as
+  zero, use `AVG(COALESCE(?v,0))`. No claim about a final SPARQL 1.2 policy.
+
 - Graph Store URI selectors reject malformed percent escapes, invalid
   UTF-8, raw fragments and unescaped non-ASCII targets before native
   graph dispatch, preventing unintended aliases to a different existing

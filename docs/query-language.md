@@ -118,11 +118,17 @@ LIMIT 10
 - Aggregates use `(FUNCTION(expression) AS ?name)`. Supported functions
   are `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `SAMPLE` and
   `GROUP_CONCAT`. Aggregate DISTINCT and `COUNT(*)` are supported.
-  On post-release main, a `SUM` or `SUM(DISTINCT ...)` expression
-  error (including an unbound input) leaves the aggregate result unbound;
-  a genuinely empty implicit group still returns integer zero. `COUNT`
-  drops expression errors. Use e.g. `SUM(COALESCE(?v,0))` when missing
-  inputs should count as zero. Other aggregate error policies are unchanged.
+  On post-release main, a `SUM`, `AVG`, or their DISTINCT versions
+  preserve expression errors (including an unbound input) as an unbound
+  aggregate result; a genuinely empty implicit group still returns integer
+  zero. This deliberately changes the former bound-only AVG policy for
+  SPARQL 1.1 aggregate error compatibility. `COUNT` drops expression errors.
+  Use `FILTER(BOUND(?v))` for a bound-only variable average, or
+  `AVG(COALESCE(?v,0))` to include missing values as zero.
+  The filter changes the input solutions of all companion aggregates;
+  use a separate grouping query/subquery when those inputs must differ.
+  Valid numeric promotion, RDF-term DISTINCT identity, and other
+  aggregate error policies are unchanged. See the [AVG expression-error qualification](benchmarks/p1-avg-expression-error-qualification.md).
   `GROUP BY` accepts variables, parenthesized expressions, supported
   built-in calls, and aliases such as `GROUP BY (STR(?v) AS ?key)`.
   Grouped queries use explicit projections.

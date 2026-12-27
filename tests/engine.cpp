@@ -6649,12 +6649,17 @@ void numeric_aggregate_batches() {
         const auto rows = run(store, grouped);
         auto expected = valid;
         expected[1][1].clear();
-        require(rows == expected, "SUM error poisons only its group and not AVG/COUNT or other groups");
+        expected[1][2].clear();
+        require(rows == expected, "SUM and AVG errors poison only their group, not COUNT or other groups");
         const auto p = store.profile(grouped, [](const auto&) {});
         require(p.algebra.numeric_batches >= 3, "mixed numeric aggregates execute typed batches");
         const auto q = parse("SELECT (SUM(?v) AS ?s) (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 UNDEF } }");
-        require(run(store, q) == Rows{{"", value("4.0", "decimal")}},
-                "SUM input errors do not change the existing bound-value AVG policy");
+        require(run(store, q) == Rows{{"", ""}},
+                "SUM and AVG preserve unbound expression errors");
+        require(run(store, parse("SELECT (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 UNDEF } FILTER(BOUND(?v)) }")) ==
+                Rows{{value("4.0", "decimal")}}, "bound-only variable AVG remains expressible");
+        require(run(store, parse("SELECT (AVG(DISTINCT ?v) AS ?a) { VALUES ?v { 1 \"01\"^^<http://www.w3.org/2001/XMLSchema#integer> 4 } }")) ==
+                Rows{{value("2.0", "decimal")}}, "AVG DISTINCT retains lexical RDF term identity");
         require(run(store, parse("SELECT (SUM(?v) AS ?s) (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 } }")) ==
                 Rows{{value("12", "integer"), value("4.0", "decimal")}}, "valid integer SUM/AVG control");
         std::string arithmetic = "SELECT (SUM(?x+?y) AS ?plus) (SUM(?x-?y) AS ?minus) (SUM(?x*?y) AS ?times) { VALUES (?x ?y) { ";
@@ -6691,6 +6696,14 @@ void numeric_aggregate_batches() {
     scalar_expected.push_back(value("1", "integer"));
     require(scalar_rows == Rows{scalar_expected} && scalar_profile.algebra.numeric_batches == 0,
             "bounded low workspace scalar SUM path poisons all independent errors without batching");
+    std::string scalar_avg_query = "SELECT ";
+    for (int i = 0; i < 8; ++i)
+        scalar_avg_query += "(AVG(?v+" + std::to_string(i) + ") AS ?a" + std::to_string(i) + ") ";
+    scalar_avg_query += "(COUNT(?v) AS ?n) { VALUES ?v { 1 UNDEF } }";
+    Rows scalar_avg_rows;
+    const auto scalar_avg_profile = bounded.profile(parse(scalar_avg_query), [&](const auto& row) { scalar_avg_rows.emplace_back(row.begin(), row.end()); });
+    require(scalar_avg_rows == Rows{scalar_expected} && scalar_avg_profile.algebra.numeric_batches == 0,
+            "bounded low workspace scalar AVG path poisons all independent errors without batching");
 }
 
 void lexical_aggregate_batches() {
@@ -9131,8 +9144,9 @@ void disk_distinct_aggregates() {
         "(GROUP_CONCAT(DISTINCT ?label; SEPARATOR=\",\") AS ?labels) (SAMPLE(DISTINCT ?label) AS ?first) "
         "{ VALUES (?v ?label) { (1e30 \"z\") (-1e30 \"a\") (1e0 \"m\") (1e30 \"z\") (UNDEF UNDEF) } }");
     const auto ordered = run(disk, order);
-    require(ordered == run(eager, order) && ordered.size() == 1 && ordered[0][0].empty() && ordered[0][2] == "\"z,a,m\"" &&
-            ordered[0][3] == "\"z\"", "distinct SUM errors preserve companion first occurrence and unbound policies");
+    require(ordered == run(eager, order) && ordered.size() == 1 && ordered[0][0].empty() && ordered[0][1].empty() &&
+            ordered[0][2] == "\"z,a,m\"" && ordered[0][3] == "\"z\"",
+            "distinct SUM/AVG errors preserve companion first occurrence and unbound policies");
     const auto invalid = parse("SELECT (SUM(DISTINCT ?v) AS ?sum) (COUNT(DISTINCT ?v) AS ?n) "
                                "{ VALUES ?v { 1 \"bad\" 2 \"bad\" } }");
     require(run(disk, invalid) == run(eager, invalid), "invalid distinct aggregate does not affect other aggregates");
@@ -9157,6 +9171,23 @@ void disk_distinct_aggregates() {
     require(late_rows==run(eager,late) && late_rows==Rows{{"",integer(5000)}} &&
         late_profile.algebra.aggregate_distinct_spill_runs>0 && late_profile.algebra.aggregate_replay_spill_runs>0,
         "late unbound SUM(DISTINCT) invalidates already queued distinct replay records");
+    const auto avg_poisoned=parse("SELECT ?g (AVG(DISTINCT ?x) AS ?avg) (COUNT(DISTINCT ?x) AS ?n) (COUNT(*) AS ?all) "
+        "{ ?s <urn:number> ?v BIND(IF(?v<500,<urn:bad>,<urn:good>) AS ?g) BIND(IF(?v=0,1/0,?v) AS ?x) } GROUP BY ?g ORDER BY ?g");
+    Rows avg_poisoned_rows;
+    const auto avg_profile=grouped_disk.profile(avg_poisoned,[&](const auto& row){avg_poisoned_rows.emplace_back(row.begin(),row.end());});
+    require(avg_poisoned_rows==run(eager,avg_poisoned) &&
+        avg_poisoned_rows==Rows{{"<urn:bad>","",integer(499),integer(1000)},
+                               {"<urn:good>","\"2749.5\"^^<http://www.w3.org/2001/XMLSchema#decimal>",integer(4500),integer(9000)}} &&
+        avg_profile.algebra.group_spill_runs>0 && avg_profile.algebra.aggregate_distinct_spill_runs>0 &&
+        avg_profile.algebra.aggregate_replay_spill_runs>0,
+        "disk grouped distinct spill preserves AVG input poison without affecting valid group or COUNT");
+    const auto avg_late=parse("SELECT (AVG(DISTINCT ?v) AS ?avg) (COUNT(DISTINCT ?v) AS ?n) "
+                              "{ { ?s <urn:number> ?v } UNION { VALUES ?v { UNDEF } } }");
+    Rows avg_late_rows;
+    const auto avg_late_profile=disk.profile(avg_late,[&](const auto& row){avg_late_rows.emplace_back(row.begin(),row.end());});
+    require(avg_late_rows==run(eager,avg_late) && avg_late_rows==Rows{{"",integer(5000)}} &&
+        avg_late_profile.algebra.aggregate_distinct_spill_runs>0 && avg_late_profile.algebra.aggregate_replay_spill_runs>0,
+        "late unbound AVG(DISTINCT) invalidates already queued distinct replay records");
 }
 
 struct CheckpointPause {

@@ -1882,11 +1882,11 @@ public:
 
     void add_count(std::uint64_t n) { count_ += n; }
 
-    // SPARQL ListEval preserves expression errors; COUNT drops them,
-    // SUM does not. An actual empty input group never calls input_error.
+    // SPARQL 1.1 ListEval preserves expression errors; COUNT drops them,
+    // SUM and AVG do not. An actual empty group never calls input_error.
     // Keep the existing error policy of the other aggregate kinds.
     void input_error() {
-        if (spec_->kind == Kind::Sum) failed_ = true;
+        if (spec_->kind == Kind::Sum || spec_->kind == Kind::Avg) failed_ = true;
     }
 
     bool skip_input() const { return failed_ || (spec_->kind == Kind::Sample && best_); }
