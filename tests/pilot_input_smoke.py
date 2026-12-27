@@ -27,7 +27,6 @@ import tarfile
 from threading import Event, Lock, Thread
 from time import monotonic, perf_counter_ns, sleep
 
-import psutil
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tools"))
@@ -55,7 +54,18 @@ def need(ok,message):
 
 def sha(data):return hashlib.sha256(data).hexdigest()
 
+def require_psutil():
+    # Offline validation and mock oracle tests do not inspect the host or run
+    # a process. Actual guarded execution must have the real dependency.
+    try:
+        import psutil
+    except ImportError as error:
+        raise Failure("psutil required for guarded synthetic execution") from error
+    return psutil
+
+
 def host_profile(scratch):
+    psutil=require_psutil()
     need(platform.system()=="Linux" and platform.machine()=="x86_64",
          "synthetic smoke requires Linux x86_64")
     need((os.confstr("CS_GNU_LIBC_VERSION") or "").startswith("glibc "),"glibc profile required")
@@ -111,10 +121,10 @@ def private_scratch(path):
     return p
 
 
-def private_service_source(work):
+def private_service_source(work, source=BASE):
     # Execute a private copy of the exact committed service source,
     # not importable ignored files or stale pycache in the working tree.
-    archive=subprocess.check_output(["git","archive","--format=tar",BASE,"python"],
+    archive=subprocess.check_output(["git","archive","--format=tar",source,"python"],
                                     cwd=ROOT,timeout=5)
     need(len(archive)<=8*MIB,"service source archive cap")
     target=work/"service-src"
@@ -194,8 +204,10 @@ def reread(bundle,ref):
     finally:os.close(fd)
 
 class Guard:
-    def __init__(self,work,output,prlimit,started):
-        self.work=work;self.output=output;self.prlimit=prlimit;self.deadline=started+WALL_S
+    def __init__(self,work,output,prlimit,started,*,expected_sha=NATIVE_SHA,wall_s=WALL_S,rss_cap=RSS_CAP,disk_cap=DISK_CAP,free_floor=MIN_FREE,tmp_floor=0):
+        require_psutil()
+        self.work=work;self.output=output;self.prlimit=prlimit;self.deadline=started+wall_s
+        self.expected_sha=expected_sha;self.rss_cap=rss_cap;self.disk_cap=disk_cap;self.free_floor=free_floor;self.tmp_floor=tmp_floor
         self.procs=[];self.members={};self.identities={};self.lock=Lock();self.log_lock=Lock();self.stop=Event();self.failure=None
         self.peak_rss=0;self.disk_peak=0;self.free_min=shutil.disk_usage(work).free;self.samples=0;self.serial=0
         self.binary=work/"native";self.env={"PATH":os.defpath,"HOME":str(work),"LC_ALL":"C.UTF-8","TZ":"UTC",
@@ -210,6 +222,7 @@ class Guard:
         need(left>0,"overall synthetic smoke deadline")
         return left
     def same_session_members(self, proc):
+        psutil=require_psutil()
         # Linux children of our start_new_session leader retain the session
         # ID. Recover short-lived-parent descendants even if observation
         # missed them; never send a group signal solely by a vanished PID.
@@ -235,6 +248,7 @@ class Guard:
                 continue
         return result
     def terminate(self,proc):
+        psutil=require_psutil()
         # Capture child identities before the leader exits, and inspect
         # the private group afterwards to catch children the monitor missed.
         # Never send a signal to a vanished/recycled group solely by ID.
@@ -269,6 +283,7 @@ class Guard:
         with self.lock:self.members.pop(proc.pid,None)
 
     def observe(self):
+        psutil=require_psutil()
         while not self.stop.is_set():
             try:
                 self.remaining()
@@ -287,7 +302,7 @@ class Guard:
                     try:rss+=member.memory_info().rss
                     except psutil.NoSuchProcess:pass
                 self.samples+=1;self.peak_rss=max(self.peak_rss,rss)
-                need(rss<=RSS_CAP and len(children)<=16,"aggregate sampled process guard exceeded")
+                need(rss<=self.rss_cap and len(children)<=16,"aggregate sampled process guard exceeded")
                 size=files=0
                 for parent,dirs,names in os.walk(self.work,followlinks=False):
                     for name in dirs:
@@ -300,7 +315,8 @@ class Guard:
                         except FileNotFoundError:pass
                 self.disk_peak=max(self.disk_peak,size)
                 free=shutil.disk_usage(self.work).free;self.free_min=min(self.free_min,free)
-                need(size<=DISK_CAP and files<=256 and free>=MIN_FREE,"private disk guard exceeded")
+                need(size<=self.disk_cap and files<=256 and free>=self.free_floor and
+                     (not self.tmp_floor or shutil.disk_usage("/tmp").free>=self.tmp_floor),"private disk guard exceeded")
             except (Failure, OSError, psutil.Error) as e:
                 self.failure=str(e) if isinstance(e,Failure) else "resource monitor failed"
                 with self.lock:active=[p for p in self.procs if p.poll() is None]
@@ -310,8 +326,9 @@ class Guard:
                 return
             self.stop.wait(.05)
     def spawn(self,args,cap,out,err):
+        psutil=require_psutil()
         self.remaining()
-        need(sha(self.binary.read_bytes())==NATIVE_SHA,"private executable digest changed")
+        need(sha(self.binary.read_bytes())==self.expected_sha,"private executable digest changed")
         # Defer the hard-wall signal while the newly spawned leader is
         # registered; a pending alarm is delivered only after the cleanup
         # bookkeeping is installed.

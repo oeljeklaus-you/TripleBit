@@ -85,3 +85,70 @@ without emitting a success summary. These checks are validation-tool
 qualification only; they do not execute an application workload. The same
 two bounded unit-test commands are included in the Linux/macOS CI source
 matrix; local success does not mean a new hosted pipeline has passed.
+
+## Opt-in source-checkout synthetic runner (restricted profile)
+
+The experimental `tools/pilot_run.py` runner accepts a separately reviewed **fictional
+synthetic** v1 bundle only. `classification: "synthetic"` is a caller assertion,
+not automatic detection of customer data or authorization to use it. This is
+not the representative application runner or production acceptance gate. Never
+supply actual customer, company, production or personal data. It accepts no
+existing catalog or endpoint, no credentials, no external HTTP traffic, and
+no arbitrary shell or script. It generates private synthetic loopback credentials.
+
+From the exact clean source checkout, prepare an owner-only scratch directory,
+review the bundle and independently verify its manifest and native artifact
+hashes/source identity. Do not take these pins solely from the manifest. Then,
+**only after approval for this disposable synthetic execution**, invoke:
+
+```sh
+python3 tools/pilot_run.py --execute-synthetic \
+  --manifest /private/approved-fictional-bundle/pilot.json \
+  --expect-manifest-sha256 <reviewed-manifest-sha256> \
+  --binary /private/approved-native/triplebit \
+  --expect-binary-sha256 <reviewed-native-sha256> \
+  --expect-source <exact-checked-out-source-revision> \
+  --scratch /private/owner-only-scratch --run-name fresh-synthetic-run
+```
+
+This initial profile supports Linux x86-64/glibc source distributions and the
+existing local authenticated HTTP profile (two workers, one queue slot,
+8 MiB graph memory, 10-second requests). Reads are serial within groups;
+no concurrent workload or P95 qualification is claimed. Caps are four graphs,
+four epochs, 64 scheduled business calls, 64 input references, 8 MiB referenced
+bytes, 1 MiB per referenced/export/result file and 10,000 RDF records per
+expected state. Hard wall 120 s, sampled process-group RSS 512 MiB, private
+logical size 64 MiB, CLI/server AS 128/512 MiB and per-file 16 MiB, with at least
+5 GiB workspace and 2 GiB temporary free space; tighter declared wall/RSS/disk
+limits apply. Sampling is not a hard instantaneous resource guarantee.
+
+The runner checks the independent manifest and native pins, exact source and
+private copied inputs before native dispatch. It accepts the existing conservative
+SELECT/ASK envelope and only explicit ground, dot-terminated DATA triples in
+the declared graph roster; it rejects unknown graphs, extra operations, variables
+or shorthand in updates, and no network LOAD/SERVICE. Initial graph creation is
+constructed from validated roster names and fixed private file aliases. The
+native binary is byte-pinned but not independently rebuilt by this runner.
+
+Each write is sent once with its original bytes and fenced request ID/version,
+then compared to the exact durable receipt and full expected RDF/graph roster.
+All reads match the independent typed boolean/bag/ordered result. At the declared
+backup cut, archive identity and receipt inventory are verified; independent
+restore checks the cut's exact RDF/empty graph roster, retained receipts, absent
+later receipts, and final original catalog remains exact. Failure/unknown outcome
+stops without automatic replay or retry. The private directory is retained for
+review; no customer catalog is touched. Exact synthetic correctness is separate
+from all latency and production targets (including P95/P99 and RPO/RTO); the
+completion marker never declares application acceptance. Offline regression
+entry: `python3 tests/pilot_run_test.py` (also with `-O`); actual synthetic execution
+is a separate bounded gate. Offline validation/tests require no psutil; actual
+guarded execution requires a locally available psutil and fails closed before
+any native dispatch if it is unavailable. The original built-in fixture smoke is unchanged in
+scope/defaults. See the [exact restricted synthetic runner
+qualification](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md) for the
+three-epoch fictional run and its retained offline setup failure.
+
+中文：新增受限、显式启动的**纯虚构合成** v1 试点执行工具；分类由调用方声明，并非系统识别隐私
+数据。仅允许审核后的固定哈希输入、精确制品及源码，在全新私有目录运行，不接入已有库、真实数据、
+外部网络或生产系统。逐阶段验证精确查询结果、图清单、全量 RDF、写入回执及原备份切点恢复；失败或
+不确定结果立即停止，不自动重试。仅证明该合成任务的正确性，不代表真实应用、吞吐、P95/P99 或生产 SLA。

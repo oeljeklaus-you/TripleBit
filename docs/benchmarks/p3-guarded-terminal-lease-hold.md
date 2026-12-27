@@ -129,3 +129,94 @@ ID、版本及精确字节/清单。普通带回执写入应核对原持久回�
 观察到就认定之前回滚。
 现有错误语义与不自动重试策略未改。资源采样与精确证据摘要见上文。定向及独立 TLS 通过，
 但完整 HTTP 和候选合入/发布仍为 **HOLD**；不声明生产就绪、因果归因或性能改善。
+
+
+## Isolated forensic pair and preserved-state proof — HOLD maintained
+
+A subsequent **one-time isolated diagnostic pair** used the unchanged
+recorded-write execution timeout test, the same baseline/candidate and
+native CLI pins above, and the original 900 ms dedicated worker deadline.
+External test-only observers recorded bounded typed errors and callback
+outcomes; their presence may affect scheduling. No full HTTP suite was
+retried, no failed transaction was resubmitted outside the original test's
+explicit replay sequence, and no product source changed.
+
+The baseline stopped earlier than the staged replay: an ordinary recorded
+write returned typed 504 `recorded_write_execution_timeout`, and the native
+worker observer recorded `RecordedWorkerDeadline`. It did not execute
+the staged e/f cases. Read-only postmortem verified its exact one-triple
+state and one receipt. This does not identify the earlier full candidate
+suite's unknown status or cause.
+
+The candidate reached both staged e/f replay checkpoints. The deliberate
+pre-publication uncertainty left HEAD unchanged; the eventual acknowledged
+commit changed HEAD once. The deliberate post-publication uncertainty
+already changed HEAD; its exact acknowledged replay did not. The next
+identical replay on each plan returned HTTP 204 with identical HEAD, and
+the later restart replay likewise acknowledged without a HEAD change.
+The worker observer reported successful, complete native replies for those
+acknowledgements. However, a later `TimeoutExpired` (exact failed step not
+captured) and one missing server observer prevented completion of the
+isolated candidate test and its initial postmortem. The pair therefore
+remains **HOLD**; neither an isolated complete pass nor causality for either
+earlier full-suite failure is established.
+
+One separately approved read-only postmortem subsequently examined the
+preserved candidate catalog, without replaying any transaction. The same
+pinned CLI verified the exact eight synthetic RDF triples, eight committed
+receipts (one insertion and zero deletions each), version chain and current
+receipt usage, and five absent control receipts. A fresh owned backup
+exposed durable receipt digests through the existing archive read API.
+For e/f/restart, all three stored digests matched independent framing of
+the exact test fragments and versions derived from the preceding committed
+receipt chain. The original observer did **not** preserve the client plan
+fields independently; these checks are chain-derived, not confirmation
+of separately captured client request bytes. All 21 live catalog files
+including HEAD were byte-identical before and after these checks. The
+postmortem exited zero, all 31 owned native commands were reaped, with
+no guard or leftover process. This verifies the preserved synthetic state,
+not the missing observer record, the later timeout's cause, full HTTP
+qualification, or the candidate's eligibility for merge/release.
+
+| Additional evidence | SHA-256 |
+| --- | --- |
+| Exact forensic plan manifest | `015e502042d2a52e8f1378299744a0b5c0fdd964964d75f3334bc75809c3e228` |
+| Baseline isolated diagnostic result | `5e5499cfdd0be82ec2f9e942ac2a0cf9783197d5d6e66c44b24c29630307334c` |
+| Candidate partial client observer | `ffbcab6271c2bb8966938aab58b476cd17e4ed8e37eafed6116dd9e94919da84` |
+| Forensic HOLD supervisor evidence | `4404d85152b79cfc976b0513aa4c21e57f0e43795972956a97f5779e2161dbe4` |
+| Preserved-state evidence manifest (37 files) | `65de50a295627ceba1b0541c104bf0cc2a7182873a0745421d3b826d8531a761` |
+| Preserved-state summary | `fff4a646b25b9131a861696573bf113254e0ccb24c0fb69124fac016db1dd964` |
+| Exact RDF export | `422a24abee1c468a539906aafc7f16b909337c390a3201c002e0351ee76c8693` |
+| Unchanged 21-file live inventory (before and after) | `21af1963ca2be1a248751db17d14de4143aa1d16497dfe0edbccaa30906827bd` |
+
+## 中文补充：独立诊断与保留状态核验，不解除 HOLD
+
+后续仅执行一次独立配对诊断，使用原有记录写入执行超时测试、相同基线/
+候选及原生二进制，保留原定 900ms 独立写入执行期限；外部测试观察器
+记录有界的类型化错误和执行结果，可能影响调度。未重跑完整 HTTP，
+未修改产品源码，也未在原测试显式重放序列之外重新提交失败事务。
+
+基线在到达分阶段 e/f 用例之前停止：普通记录写入返回类型化 504
+`recorded_write_execution_timeout`，观察器记录原生执行期限耗尽；
+随后只读核验恰有一条 RDF 和一条回执。它不能说明前次完整候选测试
+的实际错误类型或原因。
+
+候选实际通过两个目标分阶段重放点：预发布故意丢失确认时 HEAD 不变，
+首次确认提交后 HEAD 改变一次；发布后故意丢失确认时 HEAD 已改变，
+相同确认重放不再改变。e/f 各自再次精确重放均实际返回 HTTP 204，
+HEAD 字节一致，重启后原计划重放也成功且 HEAD 不变；观察器核实
+相应的原生完整回复。但是后续出现 `TimeoutExpired`（未捕获具体失败
+阶段），并缺失一个服务观察器完成记录，无法完成候选独立测试及首次
+后验核验。整个配对诊断仍为 **HOLD**，不能追溯认定完整 HTTP 通过，
+更不能将先前失败归因于宿主环境。
+
+随后另行批准一次保留候选状态的只读后验核验，未重新提交事务。相同
+精确原生 CLI 核实八条 RDF、八条已提交回执（各插入一条、删除零条）、
+完整版本链和当前回执用量，以及五个不存在的对照回执。独立新备份仅
+用于通过归档读取接口核对持久化摘要；e/f/重启计划三个摘要均与精确
+测试片段及前一提交回执版本链独立推导结果一致。原观察器没有独立
+保存客户端计划字段，因此这是版本链推导核验，而非直接捕获客户端
+请求字节的确认。包括 HEAD 的 21 个原目录文件前后字节完全一致，
+31 个原生子进程全部回收，未触发资源保护或留下进程。该结果只证明
+保留的合成数据状态，不补齐缺失观察记录，也不解除完整 HTTP 或候选
+合入/发布的 **HOLD**，不进行因果归因或性能声明。
