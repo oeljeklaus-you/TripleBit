@@ -329,8 +329,10 @@ with tempfile.TemporaryDirectory(prefix="tb-http-rank-") as directory:
     services = []
     config = opts | dict(auth_policy=policy, dataset_personalized_rank=True)
     journal = Path(directory) / "rank-audit.jsonl"
+    workers, queue_size = 1, 16
     with AuthorizationAudit(journal, version=2) as audit, serving(
-            cli, db, False, endpoint=Captured, **config, auth_audit=audit, workers=1, timeout_ms=3000) as url:
+            cli, db, False, endpoint=Captured, **config, auth_audit=audit,
+            workers=workers, queue_size=queue_size, timeout_ms=3000) as url:
         service = services[-1]
         read, op = (Client(url, token=tokens[r], timeout=8) for r in ("read", "operator"))
         count = service.count
@@ -370,12 +372,17 @@ with tempfile.TemporaryDirectory(prefix="tb-http-rank-") as directory:
                 fail(url, (500, "engine_error"))
             with patch.object(read, "_request", return_value=("application/json", malformed.decode())):
                 expect_error(lambda: request(read), 200, "response_format")
+        # Receipt of the preceding HTTP response does not guarantee the handler
+        # has returned its execution permit yet. Acquire the entire configured
+        # capacity, including any permit still held during response cleanup.
         count = 0
         try:
-            while service.admission.acquire(blocking=False):
+            for _ in range(workers + queue_size):
+                assert service.admission.acquire(timeout=2), "rank admission permit not returned"
                 count += 1
-            assert count > 0
+            dispatched = service.count
             expect_error(lambda: request(read), 503, "busy")
+            assert service.count == dispatched, "busy rank reached native dispatch"
         finally:
             for _ in range(count):
                 service.admission.release()

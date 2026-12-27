@@ -128,15 +128,21 @@ representative pilot and provenance review remain applicable.
 Qualify the exact intended artifact on supported Linux and native arm64 macOS,
 including a verified v0.14.0-to-candidate upgrade, backup-based rollback and
 the SDKs actually deployed. The historical package/upgrade tests above do
-not substitute for this version's installed acceptance. Before claiming the
-tracked 10M scale, complete the fixed 64 MiB / 120 s initial checkpoint,
-then independently verify and export the exact RDF and run the sustained
-mix. The [same-fixture 10M retest](benchmarks/p3-checkpoint-10m-initial-retest.md)
+not substitute for this version's installed acceptance. Separate [exact Linux package upgrade/rollback qualification](benchmarks/p3-linux-package-upgrade-qualification.md) passed on Debian 13 x86-64 using the official v0.14.0 and `5639a88` CI candidate, including installed Python SDK, fenced recovery, and rollback from the original backup into a new catalog. The candidate is unreleased; other target hosts and SDK packages remain separate. The tracked fixed
+10M initial checkpoint/full-export gate has now passed on source `5639a88`:
+[one guarded 10M run](benchmarks/p3-checkpoint-10m-initial-qualified.md)
+completed the native checkpoint in 74.158865 s under the original 64 MiB /
+120 s bound, matched all 10,000,002 RDF statements and fully verified both
+graphs at the reviewed version. The sampled private logical disk peak was
+only 33,278,079 bytes below the 3 GiB cap. The historical
+[same-fixture 10M timeout](benchmarks/p3-checkpoint-10m-initial-retest.md)
 returned typed prepublication refusal at 120.215 s with byte-identical
-catalog; neither completed checkpoint/export nor sustained 10M workload
-was reached. Separate [2.2M initial checkpoint comparisons](benchmarks/p3-checkpoint-spill-order-qualification.md)
+catalog on a different source and host; preserve it as adverse evidence,
+not a matched speed comparison. Separate [2.2M initial checkpoint comparisons](benchmarks/p3-checkpoint-spill-order-qualification.md)
 showed both single-predicate pairs faster, but mixed-predicate timing was
-inconclusive; this does not close the 10M or sustained-workload gates. The
+inconclusive. Sustained 10M mixed workload, measured checkpoint-overlap
+HTTP latency, 10M backup/restore and representative application qualification
+remain open. The
 [independent 1M synthetic pilot](benchmarks/p3-sustained-grid-pilot.md)
 completed 120 fenced writes and 4,423 measured read HTTP requests (including
 metadata and expected stale 409 refusals), with maintenance overlap (write P95/P99 163.908/319.114 ms in that paced loopback
@@ -224,6 +230,6 @@ Git tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`。归档
 3. **代表性真实业务试点。** 需要脱敏图结构/规模、按图和谓词的基数及度数偏斜、常用参数化查询/写入及返回行数分布、峰值并发、目标机器内存/磁盘/OS、可接受的 P95、错误率和资源上限。在独立可丢弃数据库中核对精确结果，验证维护并行、资源耗尽、磁盘保护拒绝、未知回执恢复和备份恢复。约定并实测 RPO/RTO（可接受的数据损失和恢复时间），保留输入、配置与失败证据；不对生产数据做故障注入。
 4. **许可证及代码来源。** 当前源码版本的项目自有材料采用 [Apache License 2.0](../LICENSE)，第三方条款参见 [NOTICE](../NOTICE)。此前发布的标签和制品不变；持续维护代码、测试数据来源及分发清单，不代表第三方权利已全面清理或获得合规认证。
 
-**当前源码仍需完成的验收条件：** 在受支持 Linux 和原生 arm64 macOS 目标机器上独立安装精确候选制品，验证 v0.14.0→候选版升级、备份回滚及实际部署的 SDK。对于跟踪的 1,000 万三元组规模，应先在固定 64 MiB 工作区和 120 秒期限内完成初始检查点，再独立核对完整 RDF 导出、校验及持续混合负载。[同输入 10M 复测](benchmarks/p3-checkpoint-10m-initial-retest.md)在 120.215 秒返回发布前类型化超时拒绝，目录字节不变，未完成检查点、完整导出或持续负载；[独立 220 万初次检查点对照](benchmarks/p3-checkpoint-spill-order-qualification.md)两组单谓词配对均更快，但混合谓词计时结论不确定，不关闭千万级或持续负载验收条件；[独立 1M 合成试点](benchmarks/p3-sustained-grid-pilot.md)实际完成 120 笔有版本约束的写入、4,423 次计时读取 HTTP 请求（含元数据及预期过期 409 拒绝）并与维护重叠（该限速本机用例写入 P95/P99 为 163.908/319.114 ms），均不代表生产目标或最大吞吐。
+**当前源码仍需完成的验收条件：** 在受支持 Linux 和原生 arm64 macOS 目标机器上独立安装精确候选制品，验证 v0.14.0→候选版升级、备份回滚及实际部署的 SDK。[精确 Linux 安装升级及回滚验收](benchmarks/p3-linux-package-upgrade-qualification.md)已在 Debian 13 x86-64 上通过正式 v0.14.0 与 `5639a88` CI 候选制品的安装、Python SDK、写入回执恢复及原始备份独立目标回滚；候选尚非正式发布版，其他目标机器及 SDK 制品仍须单独验收。跟踪的固定千万级初始检查点及全量精确导出条件在源码 `5639a88` 上已通过：[仅一次有界千万级测试](benchmarks/p3-checkpoint-10m-initial-qualified.md)在原定 64 MiB 工作区及 120 秒期限内，以 74.158865 秒完成原生检查点，10,000,002 条 RDF 精确匹配，同一核对版本的两张图完整验证通过。私有逻辑磁盘采样峰值距 3 GiB 上限仅 33,278,079 字节。此前[同输入 10M 超时记录](benchmarks/p3-checkpoint-10m-initial-retest.md)在不同源码及主机上于 120.215 秒返回发布前类型化超时拒绝，目录字节不变，保留为不利证据，不构成匹配提速对照。[独立 220 万初次检查点对照](benchmarks/p3-checkpoint-spill-order-qualification.md)两组单谓词配对均更快，但混合谓词计时结论不确定。千万级持续混合负载、检查点重叠 HTTP 延迟、千万级备份恢复以及代表性真实应用验收仍未关闭；[独立 1M 合成试点](benchmarks/p3-sustained-grid-pilot.md)实际完成 120 笔有版本约束的写入、4,423 次计时读取 HTTP 请求（含元数据及预期过期 409 拒绝）并与维护重叠（该限速本机用例写入 P95/P99 为 163.908/319.114 ms），均不代表生产目标或最大吞吐。
 
 对经所有者授权的代表性脱敏可丢弃负载，先约定延迟 P95/P99、错误率、资源及恢复目标；固定保护条件、主机/缓存/输入，记录精确结果、P50/P95/P99、吞吐、RSS、磁盘、维护重叠及不利结果。实测受信任本机 TLS、角色拒绝及审计矩阵、精确回执重放和未知响应恢复，测量备份切点及验证就绪的 RPO/RTO；持续审核 Apache-2.0、NOTICE 下源码/数据/分发来源，旧发行资产不变。不宣称生产级公网租户安全、分布式事务、复制、自动故障切换、断电认证、硬期限或 SLA。

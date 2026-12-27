@@ -100,7 +100,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
 [直接 ORDER BY 验证](benchmarks/p1-order-exists-qualification.md)扩展到非分组、非聚合 SELECT 的关联排序表达式：两种原生读取模式均准确匹配 18 个有序结果，Jena 匹配 16 个，另有 2 个命名图活跃子查询 ORDER/LIMIT 差异已记录。[发布后 main HAVING 验证](benchmarks/p1-having-exists-qualification.md)扩展至分组/聚合 SELECT 的关联 EXISTS/NOT EXISTS 条件。[发布后受限分组投影验证](benchmarks/p1-grouped-select-exists-qualification.md)采用简单三元组/GRAPH 见证，只能引用常量、分组键和先前 SELECT 别名。[发布后受限分组排序验证](benchmarks/p1-grouped-order-exists-qualification.md)扩展同一见证范围至直接 ORDER BY 表达式，并可引用全部可见 SELECT 别名。[发布后条件聚合验证](benchmarks/p1-conditional-aggregate-exists-qualification.md)实现原受限非 DISTINCT COUNT/SUM 的 IF(EXISTS/NOT EXISTS, term, term)，在完整原始输入上计算；[DISTINCT 后续验收](benchmarks/p1-conditional-distinct-aggregate-qualification.md)扩展同一限制范围至可选 DISTINCT，按精确 RDF 词法键去重。[带别名 GROUP BY 见证](benchmarks/p1-group-key-exists-qualification.md)支持一个直接 EXISTS/NOT EXISTS 键（非空普通三元组、固定 IRI GRAPH，可选普通变量键）。仍不支持通用分组投影及排序见证、其他聚合参数见证和通用含图模式的 GROUP BY 表达式。
 这些是各项源码功能的限定验证，不代表完整标准覆盖。上述分组功能、Node.js HTTPS 新建图及可选记录写入执行超时均晚于 v0.14.0 标签。参见[单机部署验收清单](operations.md#qualify-a-single-node-deployment)。
 [合成混合负载](benchmarks/p3-business-mixed-constant-range.md)读写结果均经精确核对，但未发现可复现的并发提速。
-下一阶段仍须进行目标机器安装验收及有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。
+[固定千万级初始检查点及精确 RDF 条件](benchmarks/p3-checkpoint-10m-initial-qualified.md)已在发布后 main `5639a88` 到达一次有界通过：原 64 MiB／120 秒保护条件下原生检查点耗时 74.158865 秒，10,000,002 条 RDF 精确一致且两张图完整验证。此前超时和狭窄的采样磁盘余量仍需保留；不代表千万级持续负载或备份恢复容量。
+尚须分别验收固定到达速率下检查点重叠 HTTP 长尾、持续混合负载、其他目标机器安装与升级回滚、有代表性的脱敏应用试点，并约定资源、延迟和恢复目标。[精确 Linux 安装包验收](benchmarks/p3-linux-package-upgrade-qualification.md)已在一台 Debian 13 x86-64 目标上通过正式 v0.14.0 与未发布 `5639a88` CI 候选制品。
 
 ### 对标缺口与实施顺序
 

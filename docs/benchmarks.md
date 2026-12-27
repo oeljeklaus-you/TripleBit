@@ -9,8 +9,12 @@ BTC datasets and results are separate workloads.
 Recent [sustained single-node reliability evidence](benchmarks/p3-sustained-grid-pilot.md)
 records the distinct exact 1M compact-grid, 120-write/4,423-read HTTP run
 with periodic checkpoints, and preserves the failed initial 10M checkpoint
-under the declared time budget. These are synthetic qualification results,
-not a competitive throughput or production-capacity claim.
+under the declared time budget. A separate [current-main fixed 10M initial checkpoint qualification](benchmarks/p3-checkpoint-10m-initial-qualified.md)
+completed the checkpoint and exact full RDF export/verify under the same
+64 MiB / 120 s bounds; neither a repeatable cross-host speedup nor the
+sustained 10M mix or 10M backup/restore has been established. These are
+synthetic qualification results, not a competitive throughput or
+production-capacity claim. The [exact Linux package upgrade/rollback qualification](benchmarks/p3-linux-package-upgrade-qualification.md) records installed artifact correctness, not query or deployment performance.
 
 ## Reproduce
 

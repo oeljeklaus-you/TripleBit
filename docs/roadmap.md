@@ -224,8 +224,17 @@ execution deadline follow the v0.14.0 release tag.
 See the [current operations checklist](operations.md#qualify-a-single-node-deployment).
 The [synthetic mixed workload](benchmarks/p3-business-mixed-constant-range.md)
 has exact read/write results but does not establish a reproducible mixed-load
-speedup. The next gate remains target-host installed acceptance and a representative
-sanitized application pilot with agreed resource and recovery targets.
+speedup. The [fixed 10M initial checkpoint and exact RDF gate](benchmarks/p3-checkpoint-10m-initial-qualified.md)
+passed once on post-release main `5639a88` in 74.158865 s under the original
+64 MiB / 120 s bounds, with 10,000,002 exact statements and full two-graph
+verification. Preserve the earlier timeout and the narrow sampled disk
+margin; this is not 10M sustained or backup/restore capacity. Remaining
+separate gates include fixed-arrival HTTP tail under checkpoint overlap,
+sustained mixed workload, other target-host installed upgrade/rollback, and a
+representative sanitized application pilot with agreed resource and recovery targets.
+The [exact Linux package qualification](benchmarks/p3-linux-package-upgrade-qualification.md)
+passed one Debian 13 x86-64 target with the official v0.14.0 release and an
+unreleased `5639a88` CI candidate.
 
 ### Product gaps to deliver in order
 
