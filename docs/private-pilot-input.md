@@ -68,7 +68,7 @@ Manifest ≤1 MiB, materialized query/write files ≤64 KiB, RDF file ≤64 MiB 
 
 ## Remaining step
 
-A future, separately reviewed manifest runner can reuse the existing bounded disposable-catalog helpers in the fixed synthetic managed HTTP pilot, independent typed result comparison and versioned receipt/backup verification. No configurable application runner or real application acceptance is supplied by this input validator. The [separate fixed synthetic smoke](benchmarks/p3-private-pilot-smoke.md) verifies only the shared tiny fixture, exact receipt chain and selected-backup restore process.
+The input validator remains offline-only. The separately reviewed restricted synthetic runner below reuses the existing bounded disposable-catalog helpers, independent typed result comparison and versioned receipt/backup verification; it accepts fictional data only, not arbitrary application inputs, and supplies no real application acceptance. The [separate fixed synthetic smoke](benchmarks/p3-private-pilot-smoke.md) verifies only the shared tiny fixture, exact receipt chain and selected-backup restore process.
 
 中文：本工具仅离线校验私有试点输入（哈希、文件类型、明确目标、脱敏及独立预期结果声明、图清单和写入前后预期状态），不会启动数据库或连接网络，也不会执行查询、写入或恢复。模板空值故意无法通过，须由应用所有者明确填写。通过预检不代表实际数据正确、性能达标、RPO/RTO 达标或生产认证。实际业务数据未提供，不使用虚构业务结果冒充真实试点。
 
@@ -146,9 +146,15 @@ guarded execution requires a locally available psutil and fails closed before
 any native dispatch if it is unavailable. The original built-in fixture smoke is unchanged in
 scope/defaults. See the [exact restricted synthetic runner
 qualification](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md) for the
-three-epoch fictional run and its retained offline setup failure.
+three-epoch fictional run and its retained offline setup failure. The
+independent [held-out fictional commercial workflow qualification](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md) exercises a different 96-order/four-graph model with
+cross-graph decoys, exact typed bag/ordered/ASK results, two fenced writes and
+selected-cut recovery on public `4950d16`. It is a second fictional correctness
+example, not representative application acceptance or a performance result.
 
 中文：新增受限、显式启动的**纯虚构合成** v1 试点执行工具；分类由调用方声明，并非系统识别隐私
 数据。仅允许审核后的固定哈希输入、精确制品及源码，在全新私有目录运行，不接入已有库、真实数据、
 外部网络或生产系统。逐阶段验证精确查询结果、图清单、全量 RDF、写入回执及原备份切点恢复；失败或
 不确定结果立即停止，不自动重试。仅证明该合成任务的正确性，不代表真实应用、吞吐、P95/P99 或生产 SLA。
+[独立虚构商业工作流验收](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md)在公开源码 `4950d16` 上独立核验96个虚构订单、四张图、跨图误导关系、
+精确读取及写入回执与恢复；仍仅为虚构正确性，不能用于真实业务验收。

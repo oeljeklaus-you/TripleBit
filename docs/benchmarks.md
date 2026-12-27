@@ -18,6 +18,21 @@ completed four same-runtime schedules, but negative overlap sample floors
 were not met and matched directions differed. Its offered-denominator
 whole-window percentiles are descriptive, not a maintenance speedup. A [separate replicated overlap diagnostic](benchmarks/p3-replicated-overlap-refusal-hold.md) stopped during the second arm at a 503 cache-header contract violation; a separate deterministic refusal correctness regression verified the narrow header remedy, with the original stopped study preserved. A [separate post-fix replicated diagnostic](benchmarks/p3-replicated-overlap-postfix-hold.md) on `bafd411` subsequently completed all 12 arms and all 24 event/stratum floors; finite pooled P95 is descriptive only, with mixed directions, eight typed pin busy controls and insufficient pooled P99 still holding tail qualification. A [supplementary post-checkpoint analysis](benchmarks/p3-post-checkpoint-read-diagnostic.md) uses matched post-command slots from that same ledger, not an additional test or causal speedup. A [separate private native read-phase attribution](benchmarks/p3-private-native-read-phase-attribution.md) reconciled all 520 synthetic responses and found full data fingerprinting consumed 95.12% of aggregate steady active-WAL worker-frame CPU in that instrumented run. This is attribution, not a public optimization or HTTP tail qualification. Two [separate private native subphase diagnostics](benchmarks/p3-private-native-subphase-diagnostics.md) each reconciled 20 exact responses; neither the ascending cold-replay hint nor a 32 KiB fingerprint read buffer met its predeclared evidence criterion. Both remain held; no product change.
 
+Separate correctness evidence, not performance benchmarks: the [active-WAL checked-base descriptor qualification](benchmarks/p3-active-wal-descriptor-qualification.md)
+records the deterministic replacement refusal and existing WAL/backup regressions,
+while preserving the local full-engine compile HOLD. The [restricted synthetic v1 runner qualification](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md)
+records the bounded three-epoch exact synthetic and recovery checks; the [held-out fictional commercial workflow qualification](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md)
+independently checks 96 fictional orders, four graphs, 17 reads plus six warmups,
+two recorded writes and exact backup-cut recovery on public `4950d16`.
+Neither fictional fixture is representative customer or performance acceptance.
+The separate [4df89fb Linux package qualification](benchmarks/p3-linux-package-4df89fb-qualification.md)
+records ten installed stages; the [4950d16 Linux package qualification](benchmarks/p3-linux-package-4950d16-qualification.md)
+records four actual installed stages and byte-identical runtime contents, not a new release or performance claim.
+
+中文：独立正确性证据（非性能测试）：[活跃 WAL 基础描述符绑定验收](benchmarks/p3-active-wal-descriptor-qualification.md)保留本机完整引擎编译 HOLD；
+[受限合成 v1 试点工具验收](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md)及[独立虚构商业工作流验收](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md)分别验证受限三阶段恢复和独立96个虚构订单、四张图、
+17次读取及6次预热、两笔记录写入与精确备份切点恢复。不代表真实客户业务或性能验收。
+
 ## Reproduce
 
 Run from the project root with a C++20 compiler, GNU Make and Python 3.

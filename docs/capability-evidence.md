@@ -103,6 +103,18 @@ for the exact platform qualification. Later main changes are not in that tag.
   numeric-loopback HTTP or explicitly verified HTTPS (Python/Node/Java),
   with no partial scores on limit results.
 
+- P0: [active-WAL checked-base descriptor qualification](benchmarks/p3-active-wal-descriptor-qualification.md) on the active-WAL fix verifies that the checked base
+  descriptor remains bound during replay and refusal, without changing the
+  managed-lock or resource contract. The local full-engine compile HOLD is
+  preserved; hosted validation is separate, not a new security boundary.
+- P3: [restricted synthetic v1 runner qualification](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md) verifies a source-checkout-only, caller-asserted fictional
+  profile with exact writes, RDF, receipts and recovery. The separate [held-out fictional commercial workflow qualification](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md)
+  checks 96 fictional orders, four graphs, cross-graph decoys and exact typed
+  reads and restore; it does not qualify a real application, throughput or SLA.
+
+中文：[活跃 WAL 基础描述符绑定验收](benchmarks/p3-active-wal-descriptor-qualification.md)为有限正确性证据，不扩大文件安全边界；
+[受限合成 v1 试点工具验收](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md)及[独立虚构商业工作流验收](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md)仅证明两个独立虚构输入的全流程正确性，真实业务和性能验收仍独立。
+
 For deployment and release readiness, use the
 [current operations checklist](operations.md#qualify-a-single-node-deployment).
 Target-host install/upgrade and a representative application pilot remain
