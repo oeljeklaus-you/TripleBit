@@ -234,7 +234,7 @@ latest runtime and other target-host installed upgrade/rollback, security/proven
 representative sanitized application pilot with agreed resource and recovery targets.
 The [exact Linux package qualification](benchmarks/p3-linux-package-upgrade-qualification.md)
 passed one Debian 13 x86-64 target with the official v0.14.0 release and an
-unreleased `5639a88` CI candidate. A [fresh exact package gate](benchmarks/p3-linux-package-current-qualification.md) passed all six guarded stages on the hosted `bafd411` Linux native/Python candidate, including original-backup rollback, installed recovery and bulk TSV. The [supplementary post-checkpoint diagnosis](benchmarks/p3-post-checkpoint-read-diagnostic.md) is post-hoc descriptive and does not replace the tail HOLD.
+unreleased `5639a88` CI candidate. A [fresh exact package gate](benchmarks/p3-linux-package-current-qualification.md) passed all six guarded stages on the hosted `bafd411` Linux native/Python candidate, including original-backup rollback, installed recovery and bulk TSV. The [exact `7476d01` candidate](benchmarks/p3-linux-package-7476d01-qualification.md) subsequently passed eight stages including installed header and membership-lease regressions; [optional RDF profiles](benchmarks/p3-optional-rdf-offline-source-qualification.md) passed separately. The [supplementary post-checkpoint diagnosis](benchmarks/p3-post-checkpoint-read-diagnostic.md) is post-hoc descriptive and does not replace the tail HOLD.
 
 ### Product gaps to deliver in order
 
