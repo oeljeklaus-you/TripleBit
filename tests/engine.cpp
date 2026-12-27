@@ -10367,6 +10367,138 @@ void live_verification_cancels_during_index_check() {
     std::cout << "Live verification cancels at an index batch boundary and reopens unchanged\n";
 }
 
+// Managed writers do not replace an immutable component in place. This
+// controlled external replacement of an owned fixture checks that integrity
+// verification never binds a completed proof to another same-count file.
+void live_verification_preserves_checked_base_descriptor() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    namespace fs = std::filesystem;
+    const TempDirectory temp;
+    const auto root = temp.path / "verify-original";
+    const auto other = temp.path / "verify-alternate";
+    const std::string old_row = "<urn:verify-pin:s> <urn:verify-pin:p> <urn:verify-pin:old> .\n";
+    const std::string other_row = "<urn:verify-pin:s> <urn:verify-pin:p> <urn:verify-pin:other> .\n";
+    DatasetStore::create(root, triplebit::Dataset(build(old_row)));
+    DatasetStore::create(other, triplebit::Dataset(build(other_row)));
+    const auto original_version = DatasetStore::committed_version(root);
+    const auto alternate_version = DatasetStore::committed_version(other);
+    require(DatasetStore::verify_graph_with_count(root, "", original_version).triples == 1 &&
+            DatasetStore::verify_graph_with_count(other, "", alternate_version).triples == 1,
+            "independent same-count base fixtures");
+    {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream request("DELETE DATA { " + old_row + " }");
+        tx.apply_sparql(request);
+        require(tx.commit().deleted == 1, "actual committed WAL deletion");
+    }
+    const auto version = DatasetStore::committed_version(root);
+    require(version != original_version &&
+            DatasetStore::verify_graph_with_count(root, "", version).triples == 0,
+            "intact pinned live proof returns zero");
+    const auto base_path = [](const auto& directory) {
+        fs::path result;
+        for (const auto& item : fs::directory_iterator(directory)) {
+            if (item.path().extension() != ".tb") continue;
+            require(result.empty(), "exactly one fixture base");
+            result = item.path();
+        }
+        require(!result.empty(), "fixture base is present");
+        return result;
+    };
+    const auto base = base_path(root);
+    const auto other_base = base_path(other);
+    const auto old_bytes = read(base);
+    const auto other_bytes = read(other_base);
+    require(old_bytes.size() > 34 && other_bytes.size() > 34 &&
+            old_bytes.substr(0, 9) == "TRIPLEBIT" && other_bytes.substr(0, 9) == "TRIPLEBIT" &&
+            old_bytes.substr(10, 24) != other_bytes.substr(10, 24),
+            "alternate same-count snapshot has different identity");
+    const auto files = [](const auto& directory) {
+        std::map<std::string, std::string> result;
+        for (const auto& item : fs::directory_iterator(directory)) {
+            require(item.is_regular_file(), "fixture inventory is regular files only");
+            result.emplace(item.path().filename().string(), read(item.path()));
+        }
+        return result;
+    };
+    const auto before = files(root), other_before = files(other);
+    struct Replacement {
+        fs::path base, staged, original, retained;
+        Stage target;
+        bool fired = false, held = false, installed = false;
+        void swap() {
+            fired = true;
+            fs::rename(base, original);
+            held = true;
+            try {
+                fs::rename(staged, base);
+                installed = true;
+            } catch (...) {
+                fs::rename(original, base);
+                held = false;
+                throw;
+            }
+        }
+        void restore() {
+            if (installed) {
+                fs::rename(base, retained);
+                installed = false;
+            }
+            if (held) {
+                fs::rename(original, base);
+                held = false;
+            }
+        }
+        ~Replacement() {
+            try { restore(); } catch (...) { /* TempDirectory is owned. */ }
+        }
+    };
+    static thread_local Replacement* replacement;
+    unsigned ordinal = 0;
+    // Replace during the static proof (before replay) and during the actual
+    // WAL refill (after precheck). Exercise both native receipt entry points.
+    for (const auto stage : {Stage::SnapshotIndexVerifyBatch, Stage::WalReplayPayloadRefill}) {
+        for (const bool whole : {false, true}) {
+            const auto suffix = std::to_string(++ordinal);
+            Replacement change{base, temp.path / ("staged-" + suffix),
+                temp.path / ("original-" + suffix), temp.path / ("retained-" + suffix), stage};
+            fs::copy_file(other_base, change.staged);
+            bool rejected = false;
+            std::stop_source stop;
+            {
+                struct Reset {
+                    decltype(triplebit::detail::recovery_test_hook) previous;
+                    ~Reset() { triplebit::detail::recovery_test_hook = previous; replacement = nullptr; }
+                } reset{triplebit::detail::recovery_test_hook};
+                replacement = &change;
+                triplebit::detail::recovery_test_hook = [](Stage point) {
+                    if (point == replacement->target && !replacement->fired) replacement->swap();
+                };
+                try {
+                    if (whole) (void)DatasetStore::verify_versioned(root, version, stop.get_token());
+                    else (void)DatasetStore::verify_graph_with_count(root, "", version, stop.get_token());
+                } catch (const std::runtime_error& error) {
+                    rejected = std::string_view(error.what()) ==
+                        "invalid TripleBit snapshot: verified live WAL base component changed";
+                }
+            }
+            const bool installed = change.installed;
+            change.restore();
+            require(change.fired && installed && rejected && read(change.retained) == other_bytes,
+                    "changed active WAL base refuses exact pinned verification, not partial success");
+            require(files(root) == before && files(other) == other_before &&
+                    DatasetStore::verify_graph_with_count(root, "", version).triples == 0 &&
+                    DatasetStore::verify_versioned(root, version).graphs == 1 &&
+                    DatasetStore::verify_graph_with_count(other, "", alternate_version).triples == 1 &&
+                    !DatasetStore::open(root).ask(parse("ASK { <urn:verify-pin:s> <urn:verify-pin:p> <urn:verify-pin:old> }")) &&
+                    DatasetStore::open(other).ask(parse("ASK { <urn:verify-pin:s> <urn:verify-pin:p> <urn:verify-pin:other> }")),
+                    "restored exact fixtures verify and pin is released");
+        }
+    }
+    std::cout << "Live verification refuses external replacement before and during WAL replay\n";
+}
+
 void graph_analysis_yields_to_concurrent_publication(bool disk = false) {
     using triplebit::DatasetStore;
     using triplebit::detail::RecoveryStage;
@@ -11993,6 +12125,7 @@ int main(int argc, char** argv) {
         dataset_shacl_read_cancellation();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
+        live_verification_preserves_checked_base_descriptor();
         static_verification_prefix_and_oversized_term();
         graph_analysis_yields_to_concurrent_publication();
         graph_analysis_yields_to_concurrent_publication(true);

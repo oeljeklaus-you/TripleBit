@@ -724,9 +724,8 @@ std::string snapshot_generation(const std::filesystem::path& path) {
 // Prefix fingerprints are read under the same shared lock as the committed
 // head. Include ctime, not only mtime, so a rewritten segment whose mtime was
 // restored is not mistaken for the previously verified file.
-std::optional<std::array<std::uint64_t, 7>> wal_fingerprint(const std::filesystem::path& path) {
-    struct stat info {};
-    if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) return std::nullopt;
+std::optional<std::array<std::uint64_t, 7>> regular_component_fingerprint(const struct stat& info) {
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) return std::nullopt;
 #ifdef __APPLE__
     const auto modified = info.st_mtimespec, changed = info.st_ctimespec;
 #else
@@ -736,6 +735,12 @@ std::optional<std::array<std::uint64_t, 7>> wal_fingerprint(const std::filesyste
         static_cast<std::uint64_t>(info.st_ino), static_cast<std::uint64_t>(info.st_size),
         static_cast<std::uint64_t>(modified.tv_sec), static_cast<std::uint64_t>(modified.tv_nsec),
         static_cast<std::uint64_t>(changed.tv_sec), static_cast<std::uint64_t>(changed.tv_nsec)};
+}
+
+std::optional<std::array<std::uint64_t, 7>> wal_fingerprint(const std::filesystem::path& path) {
+    struct stat info {};
+    if (::lstat(path.c_str(), &info) != 0) return std::nullopt;
+    return regular_component_fingerprint(info);
 }
 
 std::uint64_t journal_head(const Journal& journal) {
@@ -1069,9 +1074,14 @@ struct Snapshot {
                                    std::stop_token stop = {}, PinnedWal* pins = nullptr, ReplayInput replay_input = ReplayInput::Stream,
                                    bool paired_writer_cache = false, bool verify_set_effects = false,
                                    const DatasetBlanks* verify_blanks = nullptr);
-    static std::uint64_t verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
-        const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop,
-        const DatasetBlanks* blanks);
+    using VerifiedDisk = std::shared_ptr<Graph::Disk>;
+    static void require_verified_live_base(const std::filesystem::path& path,
+        const VerifiedDisk& disk, Identity identity, std::uint64_t checked_base_count,
+        const std::array<std::uint64_t, 7>& stamp, std::stop_token stop);
+    static std::uint64_t verify_live_wal_count(const std::filesystem::path& path,
+        const std::shared_ptr<Graph::Disk>& disk, std::size_t budget, const Journal& journal,
+        std::uint64_t checked_base_count, const std::array<std::uint64_t, 7>& stamp,
+        std::stop_token stop, const DatasetBlanks* blanks);
     static void replay_managed_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
                                            std::stop_token stop, PinnedWal& pins) {
         // Managed disk dictionaries retain physical labels. Disable the
@@ -3491,21 +3501,43 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
     return graph;
 }
 
-std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path, std::size_t budget,
-    const Journal& journal, std::uint64_t checked_base_count, std::stop_token stop,
-    const DatasetBlanks* blanks) {
+void Snapshot::require_verified_live_base(const std::filesystem::path& path,
+    const std::shared_ptr<Graph::Disk>& disk, Identity identity, std::uint64_t checked_base_count,
+    const std::array<std::uint64_t, 7>& stamp, std::stop_token stop) {
     check_read_stop(stop);
-    auto disk = open_disk_layout(path);
-    if (disk->triples != checked_base_count) invalid("verified base count changed during WAL replay");
+    if (!disk) invalid("missing verified live WAL base");
+    struct stat info {};
+    if (::fstat(disk->fd_, &info) != 0) io_error("stat verified live WAL base");
+    if (regular_component_fingerprint(info) != stamp || wal_fingerprint(path) != stamp)
+        invalid("verified live WAL base component changed");
+    constexpr auto prefix_bytes = magic.size() + 1;
+    std::array<unsigned char, prefix_bytes + identity_bytes> header{};
+    disk->read(0, header.data(), header.size());
+    if (std::string_view(reinterpret_cast<const char*>(header.data()), magic.size()) != magic ||
+        header[magic.size()] != snapshot_version ||
+        decode_identity(header.data() + prefix_bytes) != identity || disk->triples != checked_base_count)
+        invalid("verified live WAL base identity or count changed");
+    check_read_stop(stop);
+}
+
+std::uint64_t Snapshot::verify_live_wal_count(const std::filesystem::path& path,
+    const std::shared_ptr<Graph::Disk>& disk, std::size_t budget, const Journal& journal,
+    std::uint64_t checked_base_count, const std::array<std::uint64_t, 7>& stamp,
+    std::stop_token stop, const DatasetBlanks* blanks) {
+    check_read_stop(stop);
+    if (!journal.identity) invalid("missing verified live WAL base identity");
+    require_verified_live_base(path, disk, *journal.identity, checked_base_count, stamp, stop);
     Graph graph;
     graph.triple_count_ = checked_base_count;
-    graph.disk_ = std::move(disk);
+    // Replay from the exact descriptor whose full static proof passed.
+    // The managed reader pin excludes normal component retirement.
+    graph.disk_ = disk;
     graph.memory_budget_ = budget;
     // This proof applies the same set union/difference semantics as the
     // eager verifier, including duplicate insertions and absent deletions.
     // Ordinary disk readers and writers keep their original fast path.
     replay_disk_suffix(graph, journal, 0, stop, nullptr, ReplayInput::Stream, false, true, blanks);
-    check_read_stop(stop);
+    require_verified_live_base(path, disk, *journal.identity, checked_base_count, stamp, stop);
     return graph.size();
 }
 
@@ -4658,15 +4690,34 @@ std::uint64_t verified_dataset_graph_count(const std::filesystem::path& root, co
                                           std::stop_token stop = {}) {
     const auto base = dataset_base(root, entry);
     const auto* blanks = entry.blanks.escape.empty() ? nullptr : &entry.blanks;
-    if (const auto result = Snapshot::verify_static_index(base, stop, blanks)) {
-        if (entry.segments.empty()) return *result;
+    if (entry.segments.empty()) {
+        // Keep static-only and compatibility verification unchanged.
+        if (const auto result = Snapshot::verify_static_index(base, stop, blanks)) return *result;
+        return verified_dataset_graph(root, entry, stop).size();
+    }
+    // A successful static proof must be bound to the component used for
+    // active WAL replay. The pathname stamp is captured before the proof;
+    // retain the exact checked descriptor and fail closed on replacement,
+    // rather than reopening and validating only the row count.
+    const auto stamp = wal_fingerprint(base);
+    if (!stamp) invalid("verified live WAL base component changed");
+    Snapshot::VerifiedDisk checked;
+    if (const auto result = Snapshot::verify_static_index(base, stop, blanks, &checked)) {
+        Snapshot::require_verified_live_base(base, checked, entry.identity, *result, *stamp, stop);
         try {
             auto journal = dataset_journal(root, entry, verified_replay_workspace, stop);
-            return Snapshot::verify_live_wal_count(base, verified_replay_workspace, journal, *result, stop, blanks);
+            return Snapshot::verify_live_wal_count(base, checked, verified_replay_workspace, journal,
+                                                  *result, *stamp, stop, blanks);
         } catch (const OverlayBudgetExceeded&) {
             // Capacity is not corruption. Fall back only on this explicit
             // resource condition, retaining the process address-space cap.
+            // A changed component is not a valid budget fallback: keep
+            // the proven descriptor/stamp until the exact eager proof ends.
             check_read_stop(stop);
+            Snapshot::require_verified_live_base(base, checked, entry.identity, *result, *stamp, stop);
+            const auto count = verified_dataset_graph(root, entry, stop).size();
+            Snapshot::require_verified_live_base(base, checked, entry.identity, *result, *stamp, stop);
+            return count;
         }
     }
     return verified_dataset_graph(root, entry, stop).size();
