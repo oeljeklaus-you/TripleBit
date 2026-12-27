@@ -81,9 +81,7 @@ The separate [fixed-arrival overlap diagnostic](p3-http-fixed-arrival-diagnostic
 remains held for inadequate negative-query overlap samples and mixed
 matched directions. No backup/restore or unread-response recovery was
 performed during this 2.2M sustained run. Separate earlier scoped recovery
-evidence does not turn this into a recovery test. 10M sustained operation,
-10M backup/restore, current candidate installed-platform acceptance and
-representative real application qualification remain separate gates.
+evidence does not turn this into a recovery test. The later [10M staged named-append recovery qualification](p3-checkpoint-10m-staged-recovery-qualified.md) separately passed the compact-grid backup-cut/restore flow; it is not evidence for this sustained run. A distinct later [10M paced sustained finite-membership variant](p3-sustained-grid-10m-finite-qualified.md) passed the defined synthetic workload on the same predecessor. Broader recovery profiles, current candidate installed-platform acceptance and representative real application qualification remain separate gates.
 
 ## 中文摘要
 
@@ -105,5 +103,4 @@ representative real application qualification remain separate gates.
 464,359,424 字节（准备）和 72,916,992 字节（混合）；采样不是硬上限保证。
 这是固定节奏、响应驱动的合成正确性验收，不代表最大吞吐、检查点导致的
 P95/P99 变化、生产承诺、该测试中的备份恢复或后续源码与制品的完整验收。
-千万级初始检查点已经独立通过，但千万级持续负载与备份恢复、真实应用验收
-仍待完成。
+千万级初始检查点与[独立分阶段恢复](p3-checkpoint-10m-staged-recovery-qualified.md)已分别通过固定合成条件；[独立千万级有限网格持续正确性验收](p3-sustained-grid-10m-finite-qualified.md)也在同一先前源码上通过固定合成条件；其他恢复条件及真实应用验收仍待完成。

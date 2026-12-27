@@ -248,7 +248,7 @@ and fills the remaining positions by increasing SHA-256 of the source ID.
 This deliberate oversampling of judged documents defines the evaluation
 population. Document order in the output follows the source archive.
 [BEIR dataset catalog](https://github.com/beir-cellar/beir#beir-datasets)
-and [original shared task](https://webis.de/events/touche-20/shared-task-1.html).
+and [original shared task](https://webis.de/events/touche-20/shared-task-1.html). See the [S4 third-party data attribution and transformation notice](benchmarks/s4/NOTICE.md) for the publisher's license metadata, archive scope, and remaining provenance question.
 
 ```sh
 curl -fLsS --retry 3 https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/webis-touche2020.zip -o webis-touche2020.zip
@@ -289,7 +289,7 @@ to the corpus and query bytes, row ordering, model revision and SHA-256.
 ### Managed 100K results
 
 The [reproducer, raw timings, and rankings](benchmarks/s4/managed-100k-evidence.zip)
-use the 49 judged topics above, a single committed 100,000-row dataset,
+use the 49 judged topics above (see the [third-party data notice](benchmarks/s4/NOTICE.md)), a single committed 100,000-row dataset,
 768 float32 dimensions, an exact cosine oracle independent of TripleBit,
 and the same verified sidecars on both binaries. Warm full-set p95
 uses 147 observations per mode (49 topics × 3) from the selective
