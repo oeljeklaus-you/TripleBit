@@ -28,7 +28,7 @@
 - **知识图谱**：整合多个来源的 RDF 数据，跨命名图查询，并使用限定范围的规则检查数据质量。
 - **本地 AI 与研究应用**：检索经过版本校验的文档证据及原始 RDF 边，为下游应用探索关联事实，无需内置大模型服务。
 
-已发布的 v0.13.0 预编译 CLI 示例可以追踪 **两张客户订单中的 140 件已装载货物**。
+正式 v0.14.0 Linux 预编译 CLI 与同一源码版本的只读示例，无需编译即可追踪 **两张客户订单中的 140 件已装载货物**。
 当前源码扩展版还演示带约束的写入和恢复。全部演示数据均为虚构，不涉及真实客户资料。
 
 ## 快速上手
@@ -70,7 +70,7 @@ printf '%s\n' 'SELECT ?person WHERE {
 预期结果：`<urn:carol>`。
 
 接下来可体验[托管库、HTTP 和 SDK](docs/wiki.md#quickstart)，或运行
-[免编译供应链溯源示例](examples/supply-chain/README.md#no-compiler-published-v0130-query-only-walkthrough)。
+[免编译供应链溯源示例](examples/supply-chain/README.md#no-compiler-published-v0140-query-only-walkthrough)。
 
 ## 产品能力
 

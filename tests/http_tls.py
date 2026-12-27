@@ -1,7 +1,8 @@
 """Native-backed opt-in local TLS: transport, authorization and fail-closed startup."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 import hashlib
-from http.client import HTTPSConnection
+from io import StringIO
+from http.client import HTTPConnection, HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import tempfile
 import time
 from threading import Thread
 import warnings
+from unittest.mock import patch
 
 
 def generate_certificate(root, name):
@@ -270,7 +272,169 @@ def check_staged_tls(binary, root, cert, key, verified):
     print("TLS staged native atomic commit, owner isolation, exact original-fence restart replay: PASS")
 
 
+def check_origin_contract(binary, directory):
+    """Actual raw local HTTP/TLS headers, fail before a native dispatch."""
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http.server import Endpoint, Problem
+    from triplebit_http.transport_tls import local_tls_context
+    from triplebit_http import bulk_export
+
+    root = directory / "origin-contract"
+    root.mkdir(mode=0o700)
+    cert, key = generate_certificate(root, "origin")
+    verified = ssl.create_default_context(cafile=str(cert))
+    assert verified.check_hostname and verified.verify_mode == ssl.CERT_REQUIRED
+    tls = local_tls_context(cert, key, authenticated=True)
+    db = root / "catalog"
+    def cli(*args, payload=None):
+        result = subprocess.run([binary, *map(str, args)], input=payload, capture_output=True,
+                                check=True, timeout=10)
+        return json.loads(result.stdout) if result.stdout else None
+    subprocess.run([binary, "dataset-create", db], check=True, timeout=10, stdout=subprocess.DEVNULL)
+    subprocess.run([binary, "dataset-update", db, "-"], input=b"INSERT DATA { <urn:origin:s> <urn:p> <urn:o> }",
+                   check=True, timeout=10, stdout=subprocess.DEVNULL)
+    initial_version = cli("dataset-write-receipts", db)["version"]
+    cli("dataset-write-receipt-policy", db, "--require-fenced", "--expect-version", initial_version)
+    usage = cli("dataset-write-receipts", db)
+    version = usage["version"]
+    head = (db / "HEAD").read_bytes()
+    reader, writer = (secrets.token_urlsafe(32) for _ in range(2))
+    conf = root / "auth.json"
+    credentials(conf, [entry("read", reader, "reader"), entry("write", writer, "writer")])
+    policy = AuthPolicy.load(conf)
+    sentinel = "https://origin-synthetic-should-never-be-in-audit.invalid"
+    ids = []
+    failures = []
+    logs = StringIO()
+
+    def check_equal(actual, wanted, label):
+        if actual != wanted:
+            # Do not print wire data, credentials, IDs or untrusted header text.
+            failures.append(label)
+
+    with redirect_stderr(logs):
+        for scheme, context in (("http", None), ("https", tls)):
+            audit_path = root / (scheme + ".jsonl")
+            with AuthorizationAudit(audit_path, version=2) as audit, Endpoint(
+                    binary, db, dataset=True, dataset_disk_reads=True, memory_mib=1,
+                    updates=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                    dataset_bulk_export_mib=1, auth_policy=policy, auth_audit=audit,
+                    workers=2, queue_size=4, timeout_ms=5000,
+                    request_header_timeout_ms=2000, tls_context=context) as service:
+                thread = Thread(target=service.serve_forever, kwargs={"poll_interval": 0.02})
+                thread.start()
+                try:
+                    port = service.server_port
+                    host = f"127.0.0.1:{port}"
+                    local = f"localhost:{port}"
+                    origin = scheme + "://" + host
+                    def wire(headers, *, token=reader, route="/v1/sparql", body=b"ASK { <urn:origin:s> <urn:p> <urn:o> }",
+                             media="application/sparql-query", extra=()):
+                        conn = (HTTPSConnection("127.0.0.1", port, timeout=4, context=verified)
+                                if context is not None else HTTPConnection("127.0.0.1", port, timeout=4))
+                        try:
+                            # putheader preserves individual wire fields and their order.
+                            conn.putrequest("POST", route, skip_host=True, skip_accept_encoding=True)
+                            for field, value in headers:
+                                conn.putheader(field, value)
+                            if token is not None:
+                                conn.putheader("Authorization", "Bearer " + token)
+                            if not any(field.lower() == "accept" for field, _ in extra):
+                                conn.putheader("Accept", "application/sparql-results+json")
+                            for field, value in (*extra, ("Content-Type", media), ("Content-Length", str(len(body))),
+                                                 ("Connection", "close")):
+                                conn.putheader(field, value)
+                            conn.endheaders(body)
+                            response = conn.getresponse()
+                            data = response.read(8193)
+                            assert len(data) <= 8192
+                            assert all(t.encode() not in data for t in (reader, writer))
+                            assert response.headers.get_all("Cache-Control") == ["no-store"]
+                            assert response.headers.get_all("X-TripleBit-API-Version") == ["1"]
+                            return response.status, data, response.headers
+                        finally:
+                            conn.close()
+
+                    for native_host in (host, local):
+                        for fields in ([("Host", native_host)],
+                                       [("Host", native_host), ("Origin", scheme + "://" + native_host)]):
+                            code, data, _ = wire(fields)
+                            assert code == 200 and json.loads(data).get("boolean") is True
+                    bad = [
+                        ("missing-host", [], "host"),
+                        ("foreign-host", [("Host", "origin-synthetic-should-never-be-in-audit.invalid")], "host"),
+                        ("duplicate-host-identical", [("Host", host), ("Host", host)], "host"),
+                        ("duplicate-host-local-first", [("Host", host), ("Host", "elsewhere.invalid")], "host"),
+                        ("duplicate-host-foreign-first", [("Host", "elsewhere.invalid"), ("Host", host)], "host"),
+                        ("duplicate-host-distinct-local", [("Host", host), ("Host", local)], "host"),
+                        ("foreign-origin", [("Host", host), ("Origin", sentinel)], "origin"),
+                        ("duplicate-origin-identical", [("Host", host), ("Origin", origin), ("Origin", origin)], "origin"),
+                        ("duplicate-origin-local-first", [("Host", host), ("Origin", origin), ("Origin", sentinel)], "origin"),
+                        ("duplicate-origin-foreign-first", [("Host", host), ("Origin", sentinel), ("Origin", origin)], "origin"),
+                        ("empty-origin", [("Host", host), ("Origin", "")], "origin"),
+                    ]
+                    # Actual receipt-enabled mutation route, but prevent any native
+                    # work even on an unfixed service. A test-only dispatch fence
+                    # returns 418 and records the call instead of mutating RDF.
+                    for label, fields, reason in bad:
+                        request_id = f"{len(ids)+1:032x}"
+                        ids.append(request_id)
+                        with patch.object(service, "execute", side_effect=Problem(418, "test_dispatch", "unexpected dispatch")) as native:
+                            code, data, _ = wire(fields, token=writer, route="/v1/recorded-sparql",
+                                                 body=b"INSERT DATA { <urn:refused-origin> <urn:p> <urn:o> }",
+                                                 media="application/sparql-update", extra=(
+                                                     ("X-TripleBit-Write-ID", request_id),
+                                                     ("X-TripleBit-Write-Expect-Version", version)))
+                            got = (code, json.loads(data).get("code"))
+                            check_equal(got, (403, reason), scheme + "/" + label + "/typed")
+                            check_equal(native.call_count, 0, scheme + "/" + label + "/dispatch")
+                            print(f"{scheme} {label}: status={code}, code={got[1]}, dispatch={native.call_count}", flush=True)
+                        events = [json.loads(line) for line in audit_path.read_text().splitlines()]
+                        last = events[-1]
+                        check_equal((last["action"], last["decision"], last["reason"], last["role"]),
+                                    ("authenticate", "deny", "invalid_" + reason, None),
+                                    scheme + "/" + label + "/audit")
+
+                    # Valid singleton metadata never authenticates anonymous callers.
+                    with patch.object(service, "execute", side_effect=Problem(418, "test_dispatch", "unexpected dispatch")) as native:
+                        code, data, _ = wire([("Host", host), ("Origin", origin)], token=None)
+                        assert code == 401 and json.loads(data)["code"] == "unauthenticated"
+                        native.assert_not_called()
+
+                    # The stricter existing bulk-export route continues to refuse
+                    # duplicate Host and Origin. Valid singleton bulk remains exact.
+                    extra = (("Accept", bulk_export.MEDIA), ("X-TripleBit-Expect-Version", version))
+                    bulk_body = b"SELECT ?s WHERE { ?s <urn:p> <urn:o> }"
+                    code, data, headers = wire([("Host", host)], route=bulk_export.ROUTE + "?default", body=bulk_body, extra=extra)
+                    print(f"{scheme} valid bulk: status={code}, code={json.loads(data).get('code') if code != 200 else 'exact-check'}", flush=True)
+                    assert code == 200 and data == b"?s\n<urn:origin:s>\n"
+                    assert headers.get_all("X-TripleBit-Result-SHA256") == [hashlib.sha256(data).hexdigest()]
+                    assert headers.get_all("X-TripleBit-Dataset-Version") == [version]
+                    for label, fields, _ in bad:
+                        if not label.startswith("duplicate-"):
+                            continue
+                        with patch.object(service._engines, "submit", side_effect=Problem(418, "test_dispatch", "unexpected dispatch")) as native:
+                            code, data, _ = wire(fields, route=bulk_export.ROUTE + "?default", body=bulk_body, extra=extra)
+                            print(f"{scheme} bulk {label}: status={code}, code={json.loads(data).get('code')}", flush=True)
+                            assert code == 403 and json.loads(data)["code"] in ("host", "origin")
+                            native.assert_not_called()
+                finally:
+                    service.shutdown()
+                    thread.join(5)
+                    assert not thread.is_alive()
+            audit_text = audit_path.read_text()
+            assert all(x not in audit_text for x in (reader, writer, sentinel, "urn:refused-origin", *ids))
+            assert all(hashlib.sha256(x.encode()).hexdigest() not in audit_text for x in (reader, writer))
+    assert all(x not in logs.getvalue() for x in (reader, writer, sentinel, "urn:refused-origin", *ids))
+    assert (db / "HEAD").read_bytes() == head and cli("dataset-write-receipts", db) == usage
+    assert all(cli("dataset-write-receipt", db, i)["status"] == "not_observed" for i in ids)
+    print(f"local HTTP and verified TLS: unchanged HEAD/receipt inventory; {len(ids)} mutation IDs absent", flush=True)
+    assert not failures, ("local origin boundary violations", failures)
+
+
 def check(binary, directory):
+    check_origin_contract(binary, directory)
     root = directory / "local-tls"
     root.mkdir(mode=0o700)
     cert, key = generate_certificate(root, "local")
@@ -394,4 +558,8 @@ def check(binary, directory):
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
     with tempfile.TemporaryDirectory() as directory:
-        check(Path(sys.argv[1]).resolve(), Path(directory))
+        if sys.argv[2:] == ["--origin-contract-only"]:
+            check_origin_contract(Path(sys.argv[1]).resolve(), Path(directory))
+        else:
+            assert not sys.argv[2:], "unexpected arguments"
+            check(Path(sys.argv[1]).resolve(), Path(directory))

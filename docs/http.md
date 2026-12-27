@@ -759,6 +759,12 @@ The service prints `https://127.0.0.1:7878` and binds only numeric
 loopback, exactly as in its ordinary HTTP mode. There is no simultaneous
 plaintext listener, fallback, public bind flag or anonymous API mode.
 Bare liveness remains available without a token but only after TLS.
+When the local authority check applies, send exactly one Host containing
+the accepted local address and port. Origin may be absent; if supplied
+it must be one exact matching scheme/Host value. Duplicate Host or
+Origin fields and present empty Origin are rejected with typed 403.
+This is a local request-boundary requirement, not a replacement for
+credentials. See the [local correctness qualification](benchmarks/p3-local-header-membership-lease-qualification.md).
 Existing broad and scoped authorization profiles retain their permissions;
 writes still require `--allow-update`. TLS authenticates the server to a
 verifying client, not the client to the server; retain bearer credentials.

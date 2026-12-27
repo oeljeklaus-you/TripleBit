@@ -2185,11 +2185,11 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def check_origin(self):
-        host = self.headers.get("Host", "")
-        if host not in (f"localhost:{self.server.server_port}", f"127.0.0.1:{self.server.server_port}"):
+        hosts = self.headers.get_all("Host") or []
+        if hosts not in ([f"localhost:{self.server.server_port}"], [f"127.0.0.1:{self.server.server_port}"]):
             raise Problem(403, "host", "use the local service address")
-        origin = self.headers.get("Origin")
-        if origin and origin != self.server.scheme + "://" + host:
+        origins = self.headers.get_all("Origin") or []
+        if origins not in ([], [self.server.scheme + "://" + hosts[0]]):
             raise Problem(403, "origin", "cross-origin requests are disabled")
 
     def graph_store_path(self, path):
@@ -2812,6 +2812,14 @@ class Handler(BaseHTTPRequestHandler):
             EQUIVALENT_CLASS_MEMBERSHIP_ROUTE: ("dataset-equivalent-class-membership", parse_equivalent_class_membership),
         }[parsed.path]
         started, status, admitted, inspecting = time.monotonic(), 500, False, False
+        def release_execution():
+            nonlocal admitted, inspecting
+            if admitted:
+                self.server.admission.release()
+                admitted = False
+            if inspecting:
+                self.server._verification_lock.release()
+                inspecting = False
         try:
             self.check_origin()
             if not self.server.dataset or self.server.auth_policy is None:
@@ -2843,15 +2851,19 @@ class Handler(BaseHTTPRequestHandler):
                 decode(output,data,schema,version)
             except (ValueError,TypeError,KeyError,RecursionError):
                 raise Problem(500,"engine_error","invalid subclass membership receipt") from None
+            # Native work and bounded result validation are complete.
+            # Release execution leases before the terminal response, just as
+            # graph_info_get does; connection admission still bounds sends.
+            release_execution()
             status=200
             self.reply(status,"application/json",len(output),no_store=True)
             self.wfile.write(output)
         except Problem as err:
             status=err.status
+            release_execution()
             self.problem(err,no_store=True)
         finally:
-            if admitted: self.server.admission.release()
-            if inspecting: self.server._verification_lock.release()
+            release_execution()
             self.server.metrics.record(time.monotonic()-started,status)
 
 

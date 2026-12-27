@@ -35,9 +35,10 @@ inspect with standard RDF queries, and recover from verified backups.
   RDF edges from an inspected document revision, or explore connected facts
   for downstream applications. No built-in LLM service is required.
 
-The published v0.13.0 demo can trace **140 loaded pieces across two customer
-orders** using the prebuilt CLI. The expanded source example also tests
-guarded updates and recovery. Both use fictional data, not customer records.
+The published v0.14.0 Linux prebuilt CLI and its same-source query-only
+script trace **140 loaded pieces across two customer orders** without a
+compiler. The expanded source example also tests guarded updates and
+recovery. Both use fictional data, not customer records.
 
 ## Quickstart
 
@@ -78,7 +79,7 @@ printf '%s\n' 'SELECT ?person WHERE {
 Expected result: `<urn:carol>`.
 
 Run a [managed dataset example with HTTP and SDKs](docs/wiki.md#quickstart),
-or start with the [no-compiler supply-chain walkthrough](examples/supply-chain/README.md#no-compiler-published-v0130-query-only-walkthrough).
+or start with the [no-compiler supply-chain walkthrough](examples/supply-chain/README.md#no-compiler-published-v0140-query-only-walkthrough).
 
 ## Capabilities
 

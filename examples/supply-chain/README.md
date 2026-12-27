@@ -1,9 +1,11 @@
 # Supply-chain traceability / 供应链溯源
 
 A five-minute local example using **synthetic** orders, shipment batches,
-container states and invoice references. It needs Python 3.9+ and a **current
-main-branch CLI** (the explicit SHACL messages, update previews and guarded recorded writes are newer than v0.13.0).
-No server, credentials, network, external packages or business data is used.
+container states and invoice references. The query-only walkthrough needs
+Python 3.9+ and the pinned published Linux CLI below; the full guarded,
+recorded-write and restore demonstration uses a current main-branch source
+build. Execution needs no server, credentials, network, external packages
+or business data (the no-compiler setup downloads two public files).
 
 ## Run
 
@@ -18,22 +20,75 @@ For a CMake build, pass its `triplebit` binary instead. The script constructs
 a fresh disposable dataset and automatically removes only its own temporary
 directory.
 
+## No compiler: published v0.14.0 query-only walkthrough
+
+Use Linux x86-64 and Python 3.9+ with the
+[release runtime requirements](../../docs/operations.md#linux-release-operations)
+of the Ubuntu 24.04 build: glibc 2.39 or later alone is not enough; the
+matching C++ runtime, OpenSSL libcrypto and PCRE2-8 are also required.
+The commands use curl, sha256sum and tar. The demo script is a separate
+download from the **same exact source commit** as the official archive,
+not a file bundled in the release archive. No source checkout or compiler
+is required.
+
+```sh
+work=$(mktemp -d) &&
+archive=TripleBit-0.14.0-linux-x86_64.tar.gz &&
+curl -fL --proto '=https' --proto-redir '=https' "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.14.0/$archive" -o "$work/$archive" &&
+curl -fL --proto '=https' --proto-redir '=https' "https://raw.githubusercontent.com/oeljeklaus-you/TripleBit/4b7f88dbe75af122e3491b1eb15a2daa6ca31e60/examples/supply-chain/demo.py" -o "$work/demo.py" &&
+(cd "$work" && printf '%s  %s\n' 'e7b902677b38a0cb06711cdc09e6327645deb92da2499f536e2dde9e019e6721' "$archive" 'b8d6c2e2fa3410cc6296fb07f135ec7a711e97c9277fd93e0731e54db7e37b55' demo.py | sha256sum -c -) &&
+tar -xzf "$work/$archive" -C "$work" &&
+python3 "$work/demo.py" "$work/bin/triplebit" --query-only
+```
+
+Run the whole block: both downloads and both checksums must succeed before
+extraction or execution. Expected output, observed on one Debian 13
+x86-64 host with glibc 2.41:
+
+```text
+Delayed-container impact: 140 loaded pieces, 2 customer orders
+  PO-1001 | Factory-A | batch1 | 60 | CI-001
+  PO-1002 | Factory-B | batch2 | 80 | CI-002
+Read-only trace verified: catalog version unchanged after seed
+```
+
+The archive checksum matches the official v0.14.0
+[SHA256SUMS](https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.14.0/SHA256SUMS).
+The verified archive manifest identifies source
+`4b7f88dbe75af122e3491b1eb15a2daa6ca31e60`; the
+[exact script](https://github.com/oeljeklaus-you/TripleBit/blob/4b7f88dbe75af122e3491b1eb15a2daa6ca31e60/examples/supply-chain/demo.py)
+has Git blob `fcfeb936d7a2c69ca7c110ccd51f9626a64789af` and the SHA-256
+in the command. The retained official archive and this exact script
+were actually run together, without rebuilding the CLI. The script
+writes only its disposable synthetic seed, checks both query results,
+verifies the catalog and confirms its version is unchanged after seed.
+It cleans its own temporary dataset; you can remove the downloaded
+temporary directory when finished. The full guarded updates and backup
+demonstration below still use a current main source build. This is
+single-host functional evidence, not a performance, production or
+cross-platform claim.
+
 ## No compiler: published v0.13.0 query-only walkthrough
+
+**Historical verification, retained for reference.** Prefer the same-source v0.14.0 path above.
 
 If you have Linux x86-64 with a runtime compatible with the Ubuntu 24.04
 build and Python 3.9+, try the pinned published CLI without building. See
 [release runtime requirements](../../docs/operations.md#linux-release-operations):
 glibc 2.39 or later alone is not enough; the matching C++ runtime,
 OpenSSL libcrypto and PCRE2-8 are also required. The commands use curl,
-sha256sum and tar. From the repository root:
+sha256sum and tar. For this historical two-revision procedure, use the
+example from source `b93011949aaa1bf29f1367c4898da4739f38fd8b` (the original
+walkthrough verification revision), not a moving main checkout:
 
 ```sh
 work=$(mktemp -d) &&
 archive=TripleBit-0.13.0-linux-x86_64.tar.gz &&
 curl -fL "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$archive" -o "$work/$archive" &&
-(cd "$work" && printf '%s  %s\n' 'cbc7023e883431e90c926d22ff35f2a31b850005882d5991cf5b975547aa20b1' "$archive" | sha256sum -c -) &&
+curl -fL "https://raw.githubusercontent.com/oeljeklaus-you/TripleBit/b93011949aaa1bf29f1367c4898da4739f38fd8b/examples/supply-chain/demo.py" -o "$work/demo.py" &&
+(cd "$work" && printf '%s  %s\n' 'cbc7023e883431e90c926d22ff35f2a31b850005882d5991cf5b975547aa20b1' "$archive" '389caf3ced269de1b3aed687b9d7a434f890ee845b0991e6a7d261232df00800' demo.py | sha256sum -c -) &&
 tar -xzf "$work/$archive" -C "$work" &&
-python3 examples/supply-chain/demo.py "$work/bin/triplebit" --query-only
+python3 "$work/demo.py" "$work/bin/triplebit" --query-only
 ```
 
 Run the block together: a failed download or checksum stops extraction
@@ -108,9 +163,9 @@ from external systems or inferred.
 
 ## 中文
 
-这是一个五分钟可运行的**完全合成**供应链图数据库示例，需要 Python 3.9+
-与当前 main 源码构建的 CLI（包含 v0.13.0 发布后的 SHACL 双语提示与更新预览能力）。
-不需要启动服务，也不会读取、上传或修改真实业务数据。
+这是一个五分钟可运行的**完全合成**供应链图数据库示例。完整的受保护写入、
+记录回执与备份恢复步骤使用当前 main 源码构建的 CLI 和 Python 3.9+；下方的
+免编译只读查询入口另有固定发行版。无需启动服务，也不会读取、上传或修改真实业务数据。
 
 - 从订单图、出运图跨图查询受延误影响的批次、订单、工厂和发货凭证。
   合计 140 件、2 张客户订单；同一订单在其他柜中的 40 件不重复计入。
@@ -122,9 +177,15 @@ from external systems or inferred.
   不重复更新。
 - 正常修正柜状态后重新查询；独立备份、校验和恢复保留所有 RDF 与回执。
 
-符合 Ubuntu 24.04 构建版[运行时依赖](../../docs/operations.md#linux-release-operations)的
-Linux x86-64 环境也可按上面的 v0.13.0 固定版本步骤下载并核验，无需编译。
-请整段执行，下载或校验失败时不会解压或运行。
-`--query-only` 模式仅写入合成初始图后执行只读关联查询，已用真实发布二进制验证 140 件、2 单及版本不变。
-命令如上，程序会创建并清理自己的临时目录。这里展示的是业务关联查询和
-数据完整性，不是性能测试、真实客户部署或对现有 ERP 的改动。
+### 免编译：正式 v0.14.0 只读查询
+
+符合 Ubuntu 24.04 构建版[运行时依赖](../../docs/operations.md#linux-release-operations)
+的 Linux x86-64（同时需要 Python 3.9+、glibc 2.39 或更新版及匹配的 C++ 运行库、
+OpenSSL libcrypto、PCRE2-8），可按[上面的 v0.14.0 固定版本步骤](#no-compiler-published-v0140-query-only-walkthrough)
+直接下载正式发行包和同一源码提交的独立示例脚本，无需克隆项目或编译。两份文件均
+按 SHA-256 核验，任一下载或校验失败时不会解压或执行。该脚本不在发行包内。
+实际在一台 Debian 13 x86-64（glibc 2.41）主机上运行通过：合成数据中 140 件、
+2 单，初始化后目录版本不变，数据校验通过。程序仅写入并清理自己的合成临时数据；
+这不是性能测试、真实客户部署或对现有 ERP 的改动。完整受保护更新及备份恢复示例
+仍使用当前 main 源码构建；[v0.13.0 原历史双版本核验步骤](#no-compiler-published-v0130-query-only-walkthrough)
+保留供参考。

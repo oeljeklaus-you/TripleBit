@@ -10517,6 +10517,8 @@ if __name__ == "__main__":
         audit_capacity_metrics(args.binary.resolve(), Path(temp))
         storage_capacity_metrics(args.binary.resolve(), Path(temp))
         recorded_receipt_capacity_metrics(args.binary.resolve(), Path(temp))
+        from http_membership_lease import check as membership_terminal_lease
+        membership_terminal_lease(args.binary.resolve(), Path(temp))
         subclass_membership_http(args.binary.resolve(), Path(temp))
         domain_range_membership_http(args.binary.resolve(), Path(temp))
         offline_audit_verification(Path(temp))
