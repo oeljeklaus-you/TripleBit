@@ -1014,6 +1014,10 @@ def run(binary):
         check_java_rank(binary, package_classpath)
         from java_bound_query import check as check_java_bound_query
         check_java_bound_query(binary, package_classpath)
+        from java_bulk_export import check as check_java_bulk_export
+        check_java_bulk_export(binary, package_classpath)
+        from java_bulk_export_large import check as check_java_bulk_export_large
+        check_java_bulk_export_large(binary, package_classpath)
         from java_group_key_exists import check as check_java_group_key_exists
         check_java_group_key_exists(binary, package_classpath)
         export_bound_graph(binary, work, package_classpath, sdk)

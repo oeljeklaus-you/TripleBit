@@ -260,6 +260,58 @@ existing other-role boundaries.
 单元格，拒绝非预期格式、超限响应和越权操作。可显式启用经过证书验证的
 本地 HTTPS，不会自动重试、转发凭证、降级为 HTTP 或扩大访问权限。
 
+## Verified bulk SELECT TSV
+
+For an authenticated local managed disk service explicitly configured with
+`--dataset-bulk-export-mib` (1–64 MiB), use a broad read or operator
+credential and an exact catalog version. The ordinary interactive query,
+scoped credential, mutation APIs and server limits are unchanged.
+
+```java
+var client = TripleBitClient.withToken(URI.create("http://127.0.0.1:7878"), readToken);
+try (var result = client.exportNamedQueryTsv(
+        "urn:report", "SELECT ?s ?p ?o WHERE { ?s ?p ?o }", version, "report_1");
+     var input = result.openStream()) {
+    // Consume the verified RDF TSV bytes without converting to JSON.
+    input.transferTo(destination);
+}
+```
+
+Use `exportDefaultQueryTsv(query, version, queryId)` for the physical
+default graph, not an inferred default union. A named graph must be one raw
+absolute IRI; the SDK encodes it once. Query ID may be null. SELECT only,
+one graph as default, at the exact version; the service rejects updates,
+ASK and dataset/GRAPH clauses. No fallback or retry.
+
+The SDK uses the existing one-shot numeric-loopback HTTP or verified TLS
+transport (the same explicit CA/trust settings as other local APIs). It
+requires exact API version, content type, no-store, positive content length
+within 64 MiB, exact dataset version and lowercase SHA-256. Transfer/content
+encoding, redirects, ambiguous headers, early EOF, mismatched digest,
+invalid UTF-8, malformed TSV record framing and buffered trailing response bytes are rejected. It stages
+the exact bytes in a private POSIX 0700 temporary directory and 0600 file;
+unsupported permission enforcement fails closed. The returned result
+exposes only verified bytes, byte count, version and digest, never the
+temporary path. Use try-with-resources: close removes the spool and closes
+its one optional stream. The overall I/O deadline spans the connection,
+transfer and local verification (filesystem operations are checked at
+bounded chunk boundaries). Cancellation/interruption throws without a
+partial result. Abrupt process termination may leave a private orphan;
+there is no global cleanup scan. Digest verifies byte consistency with the
+response, not independent server authenticity; use trusted local TLS when
+required. The SDK preserves TSV lexical bytes rather than parsing RDF rows.
+The managed fixture also checks all 48,000 rows of a 37,008,007-byte
+result against an independent byte oracle and confirms that the ordinary
+query still rejects the same result at its interactive cap. See the
+[local Java 17 qualification](../../docs/benchmarks/p1-java-bulk-export-qualification.md)
+for the exact tested scope and limitations.
+
+**中文说明：** 大批量 SELECT TSV 导出仅用于明确启用该接口的本地托管服务，
+必须提供精确数据版本与授权 token，显式选择默认图或单个命名图。SDK 逐块写入
+仅当前用户可访问的临时文件，完整校验长度、SHA-256、版本及 UTF-8 后才返回结果。
+使用 try-with-resources 自动关闭并删除临时文件，不自动重试、不扩大服务权限。
+不支持 POSIX 私有文件权限的环境会安全拒绝。
+
 ## Query with an explicit graph scope
 
 Use these overloads with a managed service that supports

@@ -85,7 +85,7 @@ final class GraphCreationTransport {
     private enum Mode {
         CREATE("/v1/data"), APPEND("/v1/append-graph"), GUARDED("/v1/guarded-recorded-sparql"),
         RECORDED_APPEND("/v1/recorded-append-graph"), RECORDED_UPDATE("/v1/sparql"),
-        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries"), RANK("/v1/personalized-rank"), BOUND_QUERY("/v1/query-graph");
+        FENCED_UPDATE("/v1/recorded-sparql"), STAGED("/v1/transactions"), CANCEL("/v1/queries"), RANK("/v1/personalized-rank"), BOUND_QUERY("/v1/query-graph"), BULK_EXPORT("/v1/export-query");
         final String path;
         Mode(String path) { this.path = path; }
         boolean recordedUpdate() { return this == RECORDED_UPDATE || this == FENCED_UPDATE; }
@@ -100,6 +100,7 @@ final class GraphCreationTransport {
                 case STAGED -> new ServiceException(status, cause, "Unverified staged transport");
                 case CANCEL -> new ServiceException(status, cause, "Unverified query cancellation transport");
                 case RANK -> new ServiceException(status, cause, "Invalid or unavailable personalized rank response");
+                case BULK_EXPORT -> new ServiceException(status, cause, "Invalid or unavailable bulk TSV response");
                 case BOUND_QUERY -> new ServiceException(status, cause, "Invalid or unavailable bound graph query response");
                 case RECORDED_UPDATE, FENCED_UPDATE -> new WriteOutcomeUnknownException(guard.id(),
                         new ServiceException(status, cause, "Recorded write outcome unknown"));
@@ -414,6 +415,76 @@ final class GraphCreationTransport {
         }
     }
 
+    private static byte[] strictUtf8(String value, int limit) {
+        if (value == null || value.isEmpty() || value.length() > limit)
+            throw new IllegalArgumentException("Invalid bulk export input");
+        try {
+            var bytes = StandardCharsets.UTF_8.newEncoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).encode(CharBuffer.wrap(value));
+            if (bytes.remaining() > limit) throw new IllegalArgumentException("Bulk export input exceeds byte limit");
+            byte[] copy = new byte[bytes.remaining()]; bytes.get(copy);
+            return copy;
+        } catch (CharacterCodingException invalid) { throw new IllegalArgumentException("Invalid bulk export UTF-8 input"); }
+    }
+
+    static VerifiedBulkExport bulkExport(int port, Duration timeout, String bearer, String graph,
+            String sparql, String version, String id, SSLContext tls) throws IOException, InterruptedException {
+        byte[] body = strictUtf8(sparql, MAX_APPEND);
+        String path = Mode.BULK_EXPORT.path + "?default";
+        if (graph != null) {
+            strictUtf8(graph, 2048);
+            if (!graph.matches("[A-Za-z][A-Za-z0-9+.-]*:.+")
+                    || Pattern.compile("%(?![0-9A-Fa-f]{2})").matcher(graph).find()
+                    || graph.codePoints().anyMatch(c -> c <= 32 || c >= 127 && c <= 159
+                        || Character.isWhitespace(c) || Character.isSpaceChar(c) || "<>\"{}|^`\\".indexOf(c) >= 0))
+                throw new IllegalArgumentException("Invalid named graph IRI");
+            String selector = "graph=" + URLEncoder.encode(graph, StandardCharsets.UTF_8);
+            if (selector.length() > 6144) throw new IllegalArgumentException("Named graph selector exceeds wire limit");
+            path = Mode.BULK_EXPORT.path + "?" + selector;
+        }
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException("Bulk export timeout out of range"); }
+        if (nanos <= 0) throw new IllegalArgumentException("Expected a positive bulk export timeout");
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Bulk export interrupted");
+        Exchange exchange = null;
+        VerifiedBulkExport result = null;
+        try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
+            channel.configureBlocking(false);
+            exchange = new Exchange(channel, selector, nanos, Mode.BULK_EXPORT, null);
+            var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
+            if (!channel.connect(address)) while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
+            if (tls != null) exchange.enableTls(tls, port);
+            String headers = "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nAccept: " + BOUND_SELECT_MEDIA + "\r\nContent-Type: application/sparql-query\r\nContent-Length: " + body.length
+                    + "\r\nX-TripleBit-Expect-Version: " + version
+                    + (id == null ? "" : "\r\nX-TripleBit-Query-ID: " + id)
+                    + "\r\nCache-Control: no-cache\r\nConnection: close\r\nAuthorization: Bearer " + bearer + "\r\n\r\n";
+            exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
+            exchange.send(ByteBuffer.wrap(body));
+            result = exchange.bulkResponse(version);
+        } catch (IOException | RuntimeException | InterruptedException failure) {
+            if (result != null) try { result.close(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                var interrupted = new InterruptedException("Bulk export interrupted");
+                if (failure.getSuppressed().length > 0) interrupted.addSuppressed(new IOException("Bulk result cleanup failed"));
+                throw interrupted;
+            }
+            var sanitized = failure instanceof ServiceException service
+                    ? new ServiceException(service.status(), service.code(), service.getMessage())
+                    : new ServiceException(exchange == null ? 0 : exchange.status,
+                          exchange != null && exchange.expired() ? "timeout" : "transport_error", "Bulk export failed");
+            if (failure.getSuppressed().length > 0) sanitized.addSuppressed(new IOException("Bulk result cleanup failed"));
+            throw sanitized;
+        }
+        try { exchange.remaining(); }
+        catch (IOException | InterruptedException lateStop) {
+            try { result.close(); } catch (IOException cleanup) { lateStop.addSuppressed(cleanup); }
+            throw lateStop;
+        }
+        return result;
+    }
+
     private static final Set<String> CANCEL_REFUSALS = Set.of(
             "401:unauthenticated", "403:forbidden", "403:host", "403:origin",
             "404:not_found", "404:unknown_query", "503:busy", "503:audit_unavailable");
@@ -578,6 +649,142 @@ final class GraphCreationTransport {
         private String only(Map<String, List<String>> headers, String name) {
             var entries = headers.get(name);
             return entries != null && entries.size() == 1 ? entries.get(0) : null;
+        }
+
+        private int bulkChunk(byte[] bytes, int maximum) throws IOException, InterruptedException {
+            remaining();
+            while (!input.hasRemaining()) {
+                input.clear();
+                int n = tls == null ? channel.read(input) : tls.receive(input);
+                input.flip();
+                if (n < 0) throw unknown("response_format");
+                if (n == 0) await(SelectionKey.OP_READ);
+            }
+            int count = Math.min(input.remaining(), maximum);
+            input.get(bytes, 0, count);
+            return count;
+        }
+
+        private VerifiedBulkExport bulkResponse(String version) throws IOException, InterruptedException {
+            var statusLine = STATUS.matcher(line());
+            if (!statusLine.matches()) throw unknown("response_format");
+            status = Integer.parseInt(statusLine.group(1));
+            Map<String, List<String>> headers = new HashMap<>();
+            while (true) {
+                String line = line();
+                if (line.isEmpty()) break;
+                int colon = line.indexOf(':');
+                if (colon <= 0 || !FIELD.matcher(line.substring(0, colon)).matches()) throw unknown("response_format");
+                headers.computeIfAbsent(line.substring(0, colon).toLowerCase(Locale.ROOT), ignored -> new ArrayList<>())
+                    .add(line.substring(colon + 1).replaceAll("^[ \t]+|[ \t]+$", ""));
+            }
+            if (!"1".equals(only(headers, "x-triplebit-api-version"))) throw unknown("version_mismatch");
+            if (status >= 300 && status < 400) throw unknown("redirect_refused");
+            if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding")
+                    || headers.containsKey("location") || headers.containsKey("content-range")) throw unknown("response_format");
+            String length = only(headers, "content-length");
+            if (length == null || !length.matches("[1-9][0-9]{0,9}")) throw unknown("response_format");
+            long declared = Long.parseLong(length);
+            if (status != 200) {
+                if (status < 400 || declared > MAX_ERROR || !"application/json".equals(only(headers, "content-type"))
+                        || headers.containsKey("x-triplebit-dataset-version") || headers.containsKey("x-triplebit-result-sha256"))
+                    throw unknown("http_status");
+                byte[] error = new byte[(int)declared];
+                for (int i = 0; i < error.length; i++) error[i] = (byte)nextByte();
+                if (hasBufferedPlaintext()) throw unknown("response_format");
+                com.fasterxml.jackson.databind.JsonNode json;
+                try { json = JSON.readTree(utf8(error)); }
+                catch (IOException | RuntimeException invalid) { throw unknown("response_format"); }
+                if (json == null || !json.isObject() || json.size() != 2
+                        || !json.path("code").isTextual() || !json.path("message").isTextual()) throw unknown("response_format");
+                String code = json.path("code").textValue();
+                boolean busy = status == 503 && "busy".equals(code) && "1".equals(only(headers, "retry-after"));
+                if (!"no-store".equals(only(headers, "cache-control")) && !(busy && !headers.containsKey("cache-control")))
+                    throw unknown("response_format");
+                if (Set.of("400:invalid_sparql","400:encoding","400:truncated","400:graph_target","400:export_parameters",
+                        "400:dataset_version","400:query_id","401:unauthenticated","403:forbidden","403:host","403:origin",
+                        "404:not_found","404:graph_not_found","406:accept","409:stale_dataset","409:duplicate_query","409:query_cancelled",
+                        "411:length_required","413:request_too_large","413:result_too_large","415:content_type",
+                        "422:memory_budget","500:engine_error","503:busy","503:audit_unavailable","504:timeout","507:export_storage")
+                        .contains(status + ":" + code) && (!"busy".equals(code) || busy))
+                    throw new ServiceException(status, code, "Bulk export refused: " + code);
+                throw unknown("http_status");
+            }
+            String digest = only(headers, "x-triplebit-result-sha256");
+            if (!version.equals(only(headers, "x-triplebit-dataset-version"))) throw unknown("version_mismatch");
+            if (!"no-store".equals(only(headers, "cache-control"))
+                    || !(BOUND_SELECT_MEDIA + "; charset=utf-8").equals(only(headers, "content-type"))
+                    || digest == null || !digest.matches("[0-9a-f]{64}")) throw unknown("response_format");
+            if (declared > 64L * 1024 * 1024) throw unknown("response_too_large");
+            java.security.MessageDigest sha;
+            try { sha = java.security.MessageDigest.getInstance("SHA-256"); }
+            catch (java.security.NoSuchAlgorithmException impossible) { throw unknown("digest_unavailable"); }
+            remaining();
+            VerifiedBulkExport spool;
+            try { spool = VerifiedBulkExport.allocate(version, declared, digest); }
+            catch (IOException | UnsupportedOperationException | SecurityException unavailable) { throw unknown("export_storage"); }
+            try {
+                try (var output = spool.createOutput()) {
+                    byte[] bytes = new byte[4096];
+                    long left = declared;
+                    while (left > 0) {
+                        int n = bulkChunk(bytes, (int)Math.min(left, bytes.length));
+                        output.write(bytes, 0, n);
+                        sha.update(bytes, 0, n);
+                        left -= n;
+                        remaining();
+                    }
+                }
+                if (hasBufferedPlaintext()) throw unknown("response_format");
+                if (!digest.equals(java.util.HexFormat.of().formatHex(sha.digest()))) throw unknown("digest_mismatch");
+                verifyBulkTsv(spool);
+                remaining();
+                return spool;
+            } catch (IOException | RuntimeException | InterruptedException failure) {
+                try { spool.close(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                throw failure;
+            }
+        }
+
+        /** Check wire record framing and strict UTF-8, never interpret RDF cells. */
+        private void verifyBulkTsv(VerifiedBulkExport spool) throws IOException, InterruptedException {
+            var header = new StringBuilder();
+            int columns = -1, tabs = 0;
+            boolean nonempty = false, newline = false;
+            try (var reader = new java.io.InputStreamReader(spool.verificationStream(),
+                    StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT))) {
+                char[] chars = new char[4096];
+                for (int size; (size = reader.read(chars)) != -1;) {
+                    for (int i = 0; i < size; i++) {
+                        char c = chars[i];
+                        if (c == '\r' || c == '\0') throw unknown("response_format");
+                        newline = c == '\n';
+                        if (columns < 0) {
+                            if (!newline) {
+                                if (header.length() >= MAX_APPEND) throw unknown("response_format");
+                                header.append(c);
+                            } else {
+                                String[] vars = header.length() == 0 ? new String[0] : header.toString().split("\t", -1);
+                                var names = new java.util.HashSet<String>();
+                                for (String var : vars)
+                                    if (!var.startsWith("?") || var.length() == 1 || !names.add(var)
+                                            || var.codePoints().anyMatch(x -> Character.isWhitespace(x) || Character.isISOControl(x)))
+                                        throw unknown("response_format");
+                                columns = vars.length;
+                            }
+                        } else if (newline) {
+                            if (columns == 0 ? nonempty : tabs != columns - 1) throw unknown("response_format");
+                            tabs = 0; nonempty = false;
+                        } else {
+                            nonempty = true;
+                            if (c == '\t' && ++tabs >= columns) throw unknown("response_format");
+                        }
+                    }
+                    remaining();
+                }
+                if (columns < 0 || !newline) throw unknown("response_format");
+            } catch (CharacterCodingException invalid) { throw unknown("response_format"); }
         }
 
         private String boundQueryResponse(String media, boolean ask) throws IOException, InterruptedException {

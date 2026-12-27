@@ -374,6 +374,32 @@ public final class TripleBitClient {
         return boundGraphQuery(sparql, false);
     }
 
+    /**
+     * Export SELECT over the physical default graph at an exact catalog version.
+     * The optional query ID uses the server's cancellable-read identifier syntax.
+     * The returned result must be closed; no caller-selected file path is used.
+     */
+    public VerifiedBulkExport exportDefaultQueryTsv(String sparql, String expectedVersion, String queryId)
+            throws IOException, InterruptedException {
+        return exportQueryTsv(null, sparql, expectedVersion, queryId);
+    }
+
+    /** Export SELECT over one exact named graph IRI, treated as the default graph. */
+    public VerifiedBulkExport exportNamedQueryTsv(String rawGraphIri, String sparql, String expectedVersion,
+                                                  String queryId) throws IOException, InterruptedException {
+        if (rawGraphIri == null) throw new IllegalArgumentException("Expected a named graph IRI");
+        return exportQueryTsv(rawGraphIri, sparql, expectedVersion, queryId);
+    }
+
+    private VerifiedBulkExport exportQueryTsv(String graph, String sparql, String version, String queryId)
+            throws IOException, InterruptedException {
+        if (token == null || !validLocalOrigin())
+            throw new IllegalArgumentException("Bulk export requires the authenticated local HTTP or HTTPS API");
+        if (!GraphCatalogCursor.validVersion(version) || queryId != null && !QUERY_ID.matcher(queryId).matches())
+            throw new IllegalArgumentException("Expected a valid catalog version and optional query ID");
+        return GraphCreationTransport.bulkExport(base.getPort(), timeout, token, graph, sparql, version, queryId, tlsContext);
+    }
+
     private String boundGraphQuery(String sparql, boolean ask) throws IOException, InterruptedException {
         if (token == null || !validLocalOrigin())
             throw new IllegalArgumentException("Bound graph query requires the original authenticated local HTTP or HTTPS API");
