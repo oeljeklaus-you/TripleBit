@@ -227,6 +227,9 @@ def main():
     from conditional_distinct_aggregate_exists_semantics import qualify as qualify_conditional_distinct
     qualify_conditional_distinct(cli, jena)
 
+    from conditional_arithmetic_exists_semantics import qualify as qualify_conditional_arithmetic
+    qualify_conditional_arithmetic(cli, jena)
+
     from group_key_exists_semantics import qualify as qualify_group_key_exists
     qualify_group_key_exists(cli, jena)
 

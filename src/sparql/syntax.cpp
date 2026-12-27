@@ -1395,7 +1395,7 @@ private:
             exists_depth_ = outer;
             if (detail::aggregate_expression_has_pattern(aggregate.expression) &&
                 !detail::conditional_exists_aggregate(aggregate))
-                lexer_.fail("EXISTS aggregate argument requires COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
+                lexer_.fail("EXISTS aggregate argument requires COUNT/SUM IF(EXISTS or NOT EXISTS, bounded arithmetic or term branches) with plain triple/GRAPH witness");
         }
         if (kind == Kind::GroupConcat && take(";")) {
             expect("SEPARATOR");

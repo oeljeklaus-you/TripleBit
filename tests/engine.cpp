@@ -1288,7 +1288,7 @@ void select_exists_expressions() {
     for(const auto text:{"SELECT (EXISTS { ?local <urn:p> <urn:o> } AS ?f) (COUNT(*) AS ?n) {}",
                          "SELECT (EXISTS { ?s <urn:p> ?local } AS ?f) WHERE { ?s <urn:p> ?o } GROUP BY ?s",
                          "SELECT (COUNT(EXISTS {}) AS ?n) {}",
-                         "SELECT (SUM(IF(EXISTS {},1+1,0)) AS ?n) {}",
+                         "SELECT (SUM(IF(EXISTS {},ABS(1),0)) AS ?n) {}",
                          "SELECT (EXISTS {} AS ?f) {} HAVING(true)",
                          "SELECT ?s { ?s <urn:p> ?o } HAVING(EXISTS {})",
                          "SELECT (EXISTS {} AS ?s) { ?s <urn:p> ?o }"})
@@ -1479,12 +1479,12 @@ void conditional_aggregate_exists_expressions() {
         "SELECT (MAX(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
         "SELECT (SAMPLE(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
         "SELECT (GROUP_CONCAT(DISTINCT IF(EXISTS {},1,0)) AS ?n) {}",
-        "SELECT (SUM(DISTINCT IF(EXISTS {},1+2,0)) AS ?n) {}",
+        "SELECT (SUM(DISTINCT IF(EXISTS {},ABS(1),0)) AS ?n) {}",
         "SELECT (COUNT(DISTINCT IF(EXISTS { FILTER(true) },1,0)) AS ?n) {}",
         "SELECT (COUNT(DISTINCT IF(EXISTS { ?x <urn:q>+ ?y },1,0)) AS ?n) {}",
         "SELECT (SUM(DISTINCT IF(true,IF(EXISTS {},1,0),0)) AS ?n) {}",
         "SELECT (AVG(IF(EXISTS {},1,0)) AS ?n) {}",
-        "SELECT (SUM(IF(EXISTS {},1+2,0)) AS ?n) {}",
+        "SELECT (SUM(IF(EXISTS {},RAND(),0)) AS ?n) {}",
         "SELECT (SUM(IF(true,IF(EXISTS {},1,0),0)) AS ?n) {}",
         "SELECT (SUM(IF(EXISTS {} && true,1,0)) AS ?n) {}",
         "SELECT (COUNT(IF(EXISTS { FILTER(true) },1,0)) AS ?n) {}",
@@ -1546,6 +1546,135 @@ void conditional_aggregate_exists_expressions() {
         error_profile.algebra.group_spill_runs>0 && error_profile.algebra.aggregate_distinct_spill_runs>0,
         "spilled conditional SUM error field poisons only its group without changing DISTINCT solution domain");
     std::cout<<"Conditional aggregate EXISTS exact pre-group values, spill/DISTINCT, graph scopes, budget, cancel and CRC\n";
+}
+
+void conditional_arithmetic_aggregate_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    using Expr=triplebit::Query::Expression;
+    using Op=Expr::Op;
+    const TempDirectory temp;
+    const auto path=temp.path/"arithmetic-default.tb", named=temp.path/"arithmetic-shipping.tb";
+    const auto base=build("<urn:c> <urn:sent> <urn:cross-graph-decoy> .\n");
+    const auto shipping=build("<urn:a> <urn:sent> <urn:w1> .\n<urn:a> <urn:sent> <urn:w2> .\n"
+                              "<urn:b> <urn:sent> <urn:w3> .\n<urn:d> <urn:sent> <urn:w4> .\n"
+                              "<urn:f> <urn:sent> <urn:w5> .\n");
+    base.save(path);shipping.save(named);
+    Dataset eager(base),disk(Store::open_disk(path,1024*1024));
+    eager.add_graph("<urn:shipping>",shipping);disk.add_graph("<urn:shipping>",Store::open_disk(named,1024*1024));
+    const auto integer=[](std::uint64_t n){return "\""+std::to_string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const auto decimal=[](std::string_view n){return "\""+std::string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#decimal>";};
+    const std::string witness="EXISTS { GRAPH <urn:shipping> { ?line <urn:sent> ?local } }";
+    const std::string input="VALUES (?g ?line ?qty ?price) { "
+        "(<urn:g1> <urn:a> 2 3) (<urn:g1> <urn:a> 2 3) (<urn:g1> <urn:b> 3 2) "
+        "(<urn:g1> <urn:c> 5 7) (<urn:g1> <urn:d> 4 2) "
+        "(<urn:g2> <urn:e> 2 10) (<urn:g2> <urn:f> 2 5) }";
+    const std::string expr="IF("+witness+",?qty * ?price,0)";
+    const auto exact=[&](const std::string& text,const Rows& expected){
+        const auto q=parse(text);Rows a,b;
+        eager.select(q,[&](const auto& row){a.emplace_back(row.begin(),row.end());});
+        disk.select(q,[&](const auto& row){b.emplace_back(row.begin(),row.end());});
+        require(a==expected && b==expected,text.c_str());
+    };
+    const std::string grouped=" GROUP BY ?g ORDER BY ?g";
+    exact("SELECT ?g (SUM("+expr+") AS ?sum) (SUM(DISTINCT "+expr+") AS ?ds) (COUNT("+expr+") AS ?n) "
+          "(COUNT(DISTINCT "+expr+") AS ?dn) (COUNT(DISTINCT *) AS ?domain) {"+input+"}"+grouped,
+          {{"<urn:g1>",integer(26),integer(14),integer(5),integer(3),integer(4)},
+           {"<urn:g2>",integer(10),integer(10),integer(2),integer(2),integer(2)}});
+    exact("SELECT ?g (SUM(?v) AS ?sum) (SUM(DISTINCT ?v) AS ?ds) (COUNT(?v) AS ?n) "
+          "(COUNT(DISTINCT ?v) AS ?dn) {"+input+" BIND("+expr+" AS ?v)}"+grouped,
+          {{"<urn:g1>",integer(26),integer(14),integer(5),integer(3)},{"<urn:g2>",integer(10),integer(10),integer(2),integer(2)}});
+    exact("SELECT ?g (COUNT(DISTINCT *) AS ?domain) {"+input+"}"+grouped,
+          {{"<urn:g1>",integer(4)},{"<urn:g2>",integer(2)}});
+    exact("SELECT ?g (SUM(IF(NOT "+witness+",?qty * ?price,0)) AS ?sum) {"+input+"}"+grouped,
+          {{"<urn:g1>",integer(35)},{"<urn:g2>",integer(20)}});
+    exact("SELECT ?g (SUM(IF(EXISTS { ?line <urn:sent> ?local },?qty * ?price,0)) AS ?sum) {"+input+"}"+grouped,
+          {{"<urn:g1>",integer(35)},{"<urn:g2>",integer(0)}});
+    exact("SELECT ?g (COUNT(*) AS ?n) {"+input+"} GROUP BY ?g HAVING (SUM("+expr+") > 20) ORDER BY ?g",
+          {{"<urn:g1>",integer(5)}});
+    exact("SELECT ?g (COUNT(*) AS ?n) {"+input+"} GROUP BY ?g ORDER BY SUM(DISTINCT "+expr+") ?g",
+          {{"<urn:g2>",integer(2)},{"<urn:g1>",integer(5)}});
+    exact("SELECT (SUM(IF(EXISTS {},(3+2)*4-1,0)) AS ?v) {}",{{integer(19)}});
+    exact("SELECT (SUM(IF(EXISTS {},1.5*3,0)) AS ?v) {}",{{decimal("4.5")}});
+    exact("SELECT (SUM(IF(EXISTS {},3/2,0)) AS ?v) {}",{{decimal("1.5")}});
+    exact("SELECT (COUNT(IF(EXISTS {},?x * 2,0)) AS ?n) (SUM(IF(EXISTS {},?x * 2,0)) AS ?v) "
+          "{ VALUES ?x { 2 UNDEF 3 } }",{{integer(2),""}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS {},?x * 2,0)) AS ?n) (SUM(DISTINCT IF(EXISTS {},?x * 2,0)) AS ?v) "
+          "{ VALUES ?x { 2 \"bad\" 2 } }",{{integer(1),""}});
+    exact("SELECT (COUNT(IF(EXISTS {},1/?x,0)) AS ?n) (SUM(IF(EXISTS {},1/?x,0)) AS ?v) "
+          "{ VALUES ?x { 0 2 } }",{{integer(1),""}});
+    exact("SELECT (SUM(IF(EXISTS {},6*2,1/0)) AS ?v) (SUM(IF(NOT EXISTS {},?missing*2,8-1)) AS ?w) {}",
+          {{integer(12),integer(7)}});
+    exact("SELECT (COUNT(DISTINCT IF(EXISTS {},?v*1,0)) AS ?n) (SUM(DISTINCT IF(EXISTS {},?v*1,0)) AS ?s) "
+          R"({ VALUES ?v { "02"^^<http://www.w3.org/2001/XMLSchema#integer> "2"^^<http://www.w3.org/2001/XMLSchema#integer> } })",
+          {{integer(1),integer(2)}});
+    exact("SELECT (SUM(DISTINCT IF(EXISTS {},?x * 2,0)) AS ?v) { ?x <urn:absent> ?y }",{{integer(0)}});
+    exact("SELECT ?x (SUM(IF(EXISTS {},?x * 2,0)) AS ?v) { ?x <urn:absent> ?y } GROUP BY ?x",{});
+    exact("SELECT ?k (SUM(IF(EXISTS {},?k*2,0)) AS ?s) { VALUES ?v { 1 2 } } GROUP BY (?v+1 AS ?k) ORDER BY ?k",
+          {{integer(2),integer(4)},{integer(3),integer(6)}});
+    exact("SELECT ?k (SUM(IF(EXISTS {},?k*2,0)) AS ?s) { VALUES ?v { 1 2 } BIND(?v+1 AS ?k) } GROUP BY ?k ORDER BY ?k",
+          {{integer(2),integer(4)},{integer(3),integer(6)}});
+
+    // Explicit branches cap: exactly 8 nested binary levels accepted; one
+    // more and an independently wide binary tree are rejected before execution.
+    std::string deep="1";
+    for(int i=0;i<8;++i) deep="("+deep+"+1)";
+    exact("SELECT (SUM(IF(EXISTS {},"+deep+",0)) AS ?v) {}",{{integer(9)}});
+    require_error([&]{parse("SELECT (SUM(IF(EXISTS {},("+deep+"+1),0)) AS ?v) {}");},"arithmetic branch depth cap");
+    std::string wide="1";for(int i=0;i<5;++i)wide="("+wide+"+"+wide+")";
+    require_error([&]{parse("SELECT (SUM(IF(EXISTS {},"+wide+",0)) AS ?v) {}");},"arithmetic branch operator cap");
+    const auto valid=parse("SELECT (SUM(IF(EXISTS {},1+2,0)) AS ?v) {}");
+    const auto check_invalid=[&](const auto& change){
+        auto manual=valid;change(manual.aggregates.front().expression);
+        require_error<std::invalid_argument>([&]{run(Store::open_disk(path,1024*1024),manual);},"malformed arithmetic aggregate AST");
+    };
+    check_invalid([](Expr& expr){expr.args[1].args.pop_back();});
+    check_invalid([](Expr& expr){expr.args[1].args.push_back(expr.args[1].args.front());});
+    check_invalid([](Expr& expr){expr.args[1].term={true,"hidden"};});
+    check_invalid([](Expr& expr){expr.args[1].args[0].term.text.clear();});
+    check_invalid([](Expr& expr){expr.args[1].op=Op::Rand;});
+    check_invalid([](Expr& expr){expr.args[1].pattern=expr.args[0].pattern;});
+    check_invalid([](Expr& expr){expr.args[0].term.text="unexpected";});
+    check_invalid([](Expr& expr){expr.term.text="unexpected";});
+    check_invalid([](Expr& expr){for(int i=0;i<9;++i){auto old=std::move(expr.args[1]);expr.args[1]={Op::Add,{}, {std::move(old),{Op::Term,{false,"1"},{}}}};}});
+
+    // Force external group, RDF-term DISTINCT and original-ordinal replay
+    // with real bounded disk work, not merely many input rows.
+    std::ostringstream data;
+    for(int i=0;i<10000;++i)
+        data<<"<urn:line:"<<i<<"> <urn:number> \""<<(i%5000)<<"\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n";
+    const auto large=build(data.str());const auto spill=temp.path/"arithmetic-spill.tb";large.save(spill);
+    const auto bounded=Store::open_disk(spill,256*1024);
+    const auto q=parse("SELECT ?g (SUM(DISTINCT IF(EXISTS { ?s <urn:number> 0 },1/0,?v * 2)) AS ?sum) "
+        "(COUNT(DISTINCT IF(EXISTS { ?s <urn:number> 0 },1/0,?v * 2)) AS ?n) (COUNT(*) AS ?all) "
+        "{ ?s <urn:number> ?v BIND(IF(?v<500,<urn:bad>,<urn:good>) AS ?g) } GROUP BY ?g ORDER BY ?g");
+    Rows actual;
+    const auto profile=bounded.profile(q,[&](const auto& row){actual.emplace_back(row.begin(),row.end());});
+    require(actual==run(large,q) && actual==Rows{{"<urn:bad>","",integer(499),integer(1000)},
+               {"<urn:good>",integer(24745500),integer(4500),integer(9000)}} &&
+            profile.algebra.exists_checks==20000 && profile.algebra.exists_matches==4 &&
+            profile.algebra.group_spill_runs>0 && profile.algebra.aggregate_distinct_spill_runs>0 &&
+            profile.algebra.aggregate_replay_spill_runs>0 && profile.algebra.peak_workspace_bytes<=256*1024,
+            "conditional arithmetic group + DISTINCT + replay spill and selected error");
+    std::cout<<"Conditional arithmetic spill: groups="<<profile.algebra.group_spill_runs
+             <<" distinct="<<profile.algebra.aggregate_distinct_spill_runs
+             <<" replay="<<profile.algebra.aggregate_replay_spill_runs
+             <<" checks="<<profile.algebra.exists_checks<<" peak_workspace_bytes="<<profile.algebra.peak_workspace_bytes<<"\n";
+    std::stop_source stop;stop.request_stop();std::size_t emitted=0;bool cancelled=false;
+    try{bounded.select_parallel(q,[&](const auto&){++emitted;},1,stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled&&emitted==0,"conditional arithmetic pre-cancel emits no result");
+    const auto damaged=temp.path/"arithmetic-damaged.tb";
+    const std::string marker="unique-conditional-arithmetic-crc-marker";
+    build("<urn:a> <urn:q> \""+marker+"\" .\n").save(damaged);
+    auto bytes=read(damaged);const auto at=bytes.find(marker);
+    require(at!=std::string::npos&&bytes.find(marker,at+1)==std::string::npos,"unique arithmetic CRC marker");
+    bytes[at]^=1;write(damaged,bytes);const auto corrupt=Store::open_disk(damaged,1024*1024);
+    bool crc=false;emitted=0;
+    try{corrupt.select(parse("SELECT (SUM(IF(EXISTS { <urn:a> <urn:q> ?v },2*3,0)) AS ?s) {}"),[&](const auto&){++emitted;});}
+    catch(const std::runtime_error& e){crc=std::string_view(e.what())=="invalid TripleBit snapshot: disk term checksum mismatch";}
+    require(crc&&emitted==0,"conditional arithmetic checked witness CRC emits no partial result");
+    require(run(corrupt,parse("SELECT (SUM(IF(EXISTS {},2*3,1/0)) AS ?s) {}"))==Rows{{integer(6)}},"untouched CRC remains unprobed");
 }
 
 void conditional_distinct_aggregate_exists_expressions() {
@@ -11548,6 +11677,7 @@ int main(int argc, char** argv) {
         grouped_order_exists_expressions();
         conditional_aggregate_exists_expressions();
         conditional_distinct_aggregate_exists_expressions();
+        conditional_arithmetic_aggregate_exists_expressions();
         group_key_exists_expressions();
         construct_queries();
         describe_queries();

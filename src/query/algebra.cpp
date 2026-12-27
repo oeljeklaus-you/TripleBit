@@ -2417,7 +2417,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         std::any_of(query.aggregates.begin(), query.aggregates.end(), [](const auto& aggregate) {
             return expression_has_pattern(aggregate.expression) && !conditional_exists_aggregate(aggregate);
         })))
-        throw std::invalid_argument("EXISTS aggregate argument requires COUNT/SUM IF(EXISTS or NOT EXISTS, term, term) with plain triple/GRAPH witness");
+        throw std::invalid_argument("EXISTS aggregate argument requires COUNT/SUM IF(EXISTS or NOT EXISTS, bounded arithmetic or term branches) with plain triple/GRAPH witness");
     const bool order_exists = std::any_of(query.order.begin(), query.order.end(),
         [](const auto& item) { return expression_has_pattern(item.expression); });
     // Parsed solution expressions always retain their group, so the

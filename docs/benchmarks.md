@@ -14,7 +14,10 @@ completed the checkpoint and exact full RDF export/verify under the same
 64 MiB / 120 s bounds; neither a repeatable cross-host speedup nor the
 sustained 10M mix or 10M backup/restore has been established. These are
 synthetic qualification results, not a competitive throughput or
-production-capacity claim. The [exact Linux package upgrade/rollback qualification](benchmarks/p3-linux-package-upgrade-qualification.md) records installed artifact correctness, not query or deployment performance.
+production-capacity claim. The [exact Linux package upgrade/rollback qualification](benchmarks/p3-linux-package-upgrade-qualification.md) records installed artifact correctness, not query or deployment performance. The [fixed-arrival HTTP tail diagnostic](benchmarks/p3-http-fixed-arrival-diagnostic.md)
+completed four same-runtime schedules, but negative overlap sample floors
+were not met and matched directions differed. Its offered-denominator
+whole-window percentiles are descriptive, not a maintenance speedup.
 
 ## Reproduce
 

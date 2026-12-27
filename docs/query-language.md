@@ -363,30 +363,38 @@ VALUES may only constrain/fill existing group keys. The ordinary keys and
 tie semantics are unchanged. General grouped projection and sort witnesses
 with inner-only/member variables, paths, filters, OPTIONAL or other graph
 algebra remain outside the profile. A post-release conditional aggregate profile permits
-COUNT or SUM (optionally DISTINCT) of `IF(EXISTS { ... }, term, term)` or
-`IF(NOT EXISTS { ... }, term, term)` in SELECT-level aggregate expressions.
+COUNT or SUM (optionally DISTINCT) of a direct `IF(EXISTS { ... }, branch, branch)` or
+`IF(NOT EXISTS { ... }, branch, branch)` in SELECT-level aggregate expressions.
 For example:
 
 ```sparql
 SELECT ?supplier
-       (SUM(IF(EXISTS { ?order <urn:status> <urn:shipped> },?qty,0)) AS ?sent)
+       (SUM(IF(EXISTS { ?order <urn:status> <urn:shipped> },?qty * ?unitPrice,0)) AS ?sentValue)
        (COUNT(IF(EXISTS { ?order <urn:status> <urn:shipped> },?order,?missing)) AS ?shippedCount)
-WHERE { ?order <urn:supplier> ?supplier ; <urn:quantity> ?qty }
+WHERE { ?order <urn:supplier> ?supplier ; <urn:quantity> ?qty ; <urn:unitPrice> ?unitPrice }
 GROUP BY ?supplier
 ```
 
 The plain triple/GRAPH witness sees the complete original input solution
 and active graph before group materialization. Unlike grouped projection
-or ordering, its local witness variables are permitted. Branches are
-RDF terms or input/group-alias variables (no other scalar operators
-or nested graph expressions). COUNT skips unbound or erroneous expression
+or ordering, its local witness variables are permitted. Branches support
+RDF terms and input/group-alias variables, and bounded deterministic binary
+arithmetic trees built from addition, subtraction, multiplication and division.
+Each branch permits at most eight nested binary-operator levels and sixteen
+binary operators. Arbitrary scalar functions, unary operators and additional
+graph-bearing expressions remain excluded. The existing scalar RDF arithmetic
+rules apply, and the IF condition selects just one branch.
+COUNT skips unbound or erroneous expression
 inputs. SUM instead leaves its aggregate result unbound if any selected
 input is unbound, an expression error or a nonnumeric term; a genuinely
 empty implicit group still produces zero count/sum. Only the selected
 branch contributes to this error policy. DISTINCT deduplicates the selected
 bound RDF terms (including lexical form and datatype), not numeric values;
 `"02"^^xsd:integer` and `"2"^^xsd:integer` are distinct terms and each
-contributes to SUM(DISTINCT ...). A selected error still poisons SUM.
+contributes to SUM(DISTINCT ...). Computed terms are deduplicated after
+arithmetic evaluation, not by their input operands; two products yielding the
+same typed RDF term contribute once. A selected error still poisons SUM.
+See the [bounded arithmetic qualification](benchmarks/p1-conditional-arithmetic-qualification.md) for exact typed, spill and reference results.
 Ordinary companion aggregates, including COUNT(DISTINCT *), retain their
 original solution domain. General aggregate-argument witnesses, including
 AVG/MIN/MAX/GROUP_CONCAT/SAMPLE witnesses, remain unsupported. A post-release narrow GROUP BY witness profile accepts one
