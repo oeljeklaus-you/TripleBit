@@ -58,6 +58,67 @@ def with_busy_retry(call, pause=time.sleep):
             pause(1)
 
 
+def request_body_framing_case(extra_headers, length_headers, body):
+    # BaseHTTPRequestHandler uses this exact stdlib header parser. Preserve
+    # field order/duplicates rather than normalizing them through a dict.
+    from http.client import parse_headers
+    from types import SimpleNamespace
+    from triplebit_http.server import Handler, Problem
+
+    wire = BytesIO(extra_headers + length_headers + b"\r\n" + body)
+    parsed = parse_headers(wire)
+    read_calls, timeouts, dispatched = [], [], []
+
+    class RecordedBody:
+        def read1(self, size):
+            read_calls.append(size)
+            return wire.read1(size)
+
+    connection = SimpleNamespace(gettimeout=lambda: 5, settimeout=timeouts.append)
+    handler = SimpleNamespace(headers=parsed, rfile=RecordedBody(), connection=connection,
+                              server=SimpleNamespace(timeout_ms=1000))
+    header_end = wire.tell()
+    try:
+        result = Handler.read_body(handler)
+    except Problem as error:
+        return (error.status, error.code, str(error), error.write_outcome,
+                read_calls, timeouts, dispatched, wire.tell() - header_end,
+                parsed.get_all("Transfer-Encoding"))
+    # Stand-in for the caller's dispatch point. A rejected frame cannot
+    # reach it. This fixture deliberately starts no server/native engine.
+    dispatched.append(result)
+    return (200, result, read_calls, timeouts, dispatched,
+            wire.tell() - header_end, parsed.get_all("Transfer-Encoding"))
+
+
+def check_request_body_framing():
+    body = b"INSERT DATA { <urn:fixture> <urn:p> <urn:o> }"
+    declared = f"Content-Length: {len(body)}\r\n".encode("ascii")
+    for header in (
+        b"Transfer-Encoding:\r\n",
+        b"Transfer-Encoding: \t\r\n",
+        b"Transfer-Encoding: chunked\r\n",
+        b"Transfer-Encoding: identity\r\n",
+        b"Transfer-Encoding:\r\nTransfer-Encoding: chunked\r\n",
+        b"Transfer-Encoding: chunked\r\nTransfer-Encoding:\r\n",
+        b"tRaNsFeR-EnCoDiNg:\r\n",
+        b"Transfer-Encoding:\r\nTransfer-Encoding:\r\n",
+    ):
+        result = request_body_framing_case(header, declared, body)
+        assert result[:8] == (411, "length_required", "a single Content-Length is required",
+                              None, [], [], [], 0), (header, result)
+        assert result[8] is not None
+    for lengths in (b"", declared * 2):
+        result = request_body_framing_case(b"", lengths, body)
+        assert result == (411, "length_required", "a single Content-Length is required",
+                          None, [], [], [], 0, None), result
+    for valid in (body, b""):
+        result = request_body_framing_case(b"", f"Content-Length: {len(valid)}\r\n".encode("ascii"), valid)
+        assert result[:2] == (200, valid)
+        assert result[2] == ([len(valid)] if valid else [])
+        assert result[3][-1] == 5 and result[4:] == ([valid], len(valid), None), result
+
+
 def check_numeric_loopback(binary, root):
     from triplebit_http.server import Endpoint
 
@@ -10499,6 +10560,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     check_busy_retry_policy()
+    check_request_body_framing()
     receipt_usage_python_sdk()
     sdk_loopback_credentials()
     with tempfile.TemporaryDirectory() as temp:

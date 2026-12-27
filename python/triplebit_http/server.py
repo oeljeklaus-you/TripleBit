@@ -2246,7 +2246,7 @@ class Handler(BaseHTTPRequestHandler):
         return "<" + iri + ">"
 
     def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None, *, operation="request body"):
-        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
+        if self.headers.get_all("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
             raise Problem(411, "length_required", "a single Content-Length is required")
         value = self.headers["Content-Length"]
         if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > limit:
