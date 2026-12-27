@@ -5,6 +5,8 @@ contains real US patent references. Each unique directed citation becomes one
 N-Triples statement. Take the first 1,000,000 and 10,000,000 distinct edges in
 archive order. These nested prefixes exercise a single-predicate graph and
 preserve the source ordering bias. They describe this workload only.
+See the [third-party provenance review](third-party-provenance.md#qualification-data-and-tools--验收数据与工具)
+for the source archive pin, retained derived evidence and outstanding rights review.
 
 ## Reproduce the correctness comparison
 

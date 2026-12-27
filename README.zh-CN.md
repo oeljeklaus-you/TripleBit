@@ -133,7 +133,7 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 实际制品，不只看 wheel 的文件名。源码独有或实验能力均在对应文档中标明。
 
 当前源码版本的项目自有材料采用 [Apache License 2.0](LICENSE)，
-第三方材料仍按各自许可，详见 [NOTICE](NOTICE)。本次变更不修改已发布的 v0.14.0 标签或制品。欢迎参考
+第三方材料仍按各自许可，详见 [NOTICE](NOTICE) 和[第三方来源审查](docs/third-party-provenance.md)。本次变更不修改已发布的 v0.14.0 标签或制品。欢迎参考
 [贡献指南](CONTRIBUTING.md)提交可复现问题，安全漏洞请按[安全说明](SECURITY.md)私下报告。
 
 实现参考 Yuan 等人的论文

@@ -27,8 +27,12 @@ python tools/linux_distribution_sbom.py candidate.zip --repo . \
 python tests/linux_distribution_sbom.py
 ```
 
-The standard archive has 3 ZIP members, 9 native tar members, and 46 wheel
-members. The verifier requires the exact approved member set and ordinary
+The historical example above has 3 ZIP members, 9 native tar members, and 46
+wheel members. A later [exact `4950d16` candidate](benchmarks/p3-linux-package-4950d16-qualification.md)
+has 47 wheel members. The verifier derives the allowed wheel source paths
+from the pinned source commit, plus seven generated metadata/notice entries;
+a changed source member count is not by itself a declaration of compatibility.
+The verifier requires the exact approved member set and ordinary
 file types, bounded sizes, independently pinned ZIP bytes, inner SHA256SUMS,
 matching embedded wheel, matching source documentation and notices, exact
 wheel source files and RECORD, metadata for the existing bare/RDF profiles,

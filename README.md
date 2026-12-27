@@ -178,8 +178,8 @@ validate its artifacts, not just the wheel filename. Current experimental
 or source-only features are explicitly marked in the linked guides.
 
 This source revision is licensed under [Apache License 2.0](LICENSE) for
-the project’s own materials; see [NOTICE](NOTICE) and the separate third-party
-terms. This change does not alter previously published v0.14.0 assets or tag.
+the project’s own materials; see [NOTICE](NOTICE), the separate third-party
+terms and [provenance review](docs/third-party-provenance.md). This change does not alter previously published v0.14.0 assets or tag.
 Please use the
 [contribution guide](CONTRIBUTING.md) for reproducible reports and
 [security policy](SECURITY.md) for private vulnerability reports.
