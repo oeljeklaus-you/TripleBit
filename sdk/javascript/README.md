@@ -29,6 +29,71 @@ caps, respectively; use `timeoutMs` to set the total deadline. A server
 response rejected by the reader raises `TripleBitReadError` with a code and,
 when available, the HTTP status.
 
+## Verified bulk SELECT TSV
+
+An authenticated managed-disk service may explicitly enable the separate
+`--dataset-bulk-export-mib` profile (1–64 MiB). A broad read or operator
+credential, an exact catalog version and one physical graph are required.
+This does not widen ordinary query or Graph Store responses, the anonymous
+reader or fixed-graph credential permissions.
+
+```js
+import {TripleBitAuthenticatedReader} from './sdk/javascript/client.mjs';
+const reader = new TripleBitAuthenticatedReader({port: 7878, token: readToken});
+const version = (await reader.listGraphs({limit: 1})).version;
+const result = await reader.exportNamedQueryTsv(
+  'urn:report', 'SELECT ?s ?p ?o WHERE { ?s ?p ?o }',
+  {version, queryId: 'report-1'}
+);
+try {
+  for await (const bytes of result.openStream()) {
+    await consume(bytes); // application-provided consumer, exact UTF-8 RDF TSV
+  }
+} finally {
+  await result.close();
+}
+```
+
+Use `exportDefaultQueryTsv(query, {version, queryId})` to query the
+physical default graph. Named selectors are exact raw absolute IRIs,
+encoded once. The optional `signal` is an AbortSignal for local
+cancellation before a result is exposed; query ID supports the server's
+existing operator cancellation. SELECT only, with one graph as default;
+server rejects dataset/GRAPH clauses, ASK, writes and remote SERVICE.
+No retries, redirects or version refreshes.
+
+Both plain local HTTP and explicitly verified local TLS (numeric
+127.0.0.1 certificate identity, normal trust or explicit CA PEM) use a
+dedicated one-shot framing path. The service closes each request; require
+complete 1.0/1.1 HTTP framing and EOF within the original absolute client
+deadline. Reject more bytes than the declared frame, transfer/content
+encoding, ambiguous headers, unexpected API/dataset version, media,
+invalid UTF-8/TSV record framing, missing or mismatched SHA-256, and
+oversize responses. The SDK does not interpret RDF cells or normalize
+lexical values. Digest verifies consistency of the received bytes, not
+independent server authenticity.
+
+The result is only exposed after complete verification. The SDK writes
+bounded chunks to a generated POSIX owner-only directory (0700) and file
+(0600), verifies ownership and permissions before writing, and does not
+accept or expose a temporary path. Unsupported private permissions fail
+closed. Read through one async iterable; use `close()` to release its
+file handle and remove the spool (also after partial consumption).
+Close is idempotent; retry it explicitly if cleanup fails. Cancellation,
+timeout and failed verification remove private incomplete bytes before
+rejecting, subject to filesystem operations returning; abrupt process
+termination may leave a private orphan, and no global cleanup scan runs.
+The deadline includes transfer and local verification, checked across
+bounded chunks. After result exposure, consumption is the caller's own
+operation, not an active server query.
+See the [exact local qualification](../../docs/benchmarks/p1-node-bulk-export-qualification.md)
+for the managed 37,008,007-byte export and the full Node/TypeScript gates.
+
+**中文说明：** Node.js SDK 的批量 TSV 导出需明确选择默认图或单个命名图，
+提供精确目录版本和授权 token。数据逐块保存到当前用户独占的临时文件，
+完整校验版本、长度、SHA-256 和编码后才返回，不改变普通查询限制、不自动重试。
+应用通过一次性异步迭代读取原始 RDF TSV 字节，并在 finally 中调用 close 清理。
+
 ## Materialize or describe a graph with a read query
 
 ```js

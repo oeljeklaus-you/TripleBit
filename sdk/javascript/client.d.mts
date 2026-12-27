@@ -317,12 +317,33 @@ export type PersonalizedRankResult = Readonly<{
   iterations:number;totalMass:number;ranks:readonly PersonalizedRankNode[];
 }>;
 
+export interface BulkTsvExportOptions {
+  /** Exact catalog version; never refreshed or inferred by the SDK. */
+  version: string;
+  queryId?: string;
+  /** Optional local cancellation; no cancellation reason is sent or exposed. */
+  signal?: AbortSignal;
+}
+
+/** Fully verified UTF-8 RDF TSV bytes, owned private spool; always close. */
+export interface VerifiedBulkTsvResult {
+  readonly datasetVersion: string;
+  readonly byteCount: number;
+  readonly sha256: string;
+  /** One-shot, bounded chunks of the exact bytes; no temporary path is exposed. */
+  openStream(): AsyncIterable<Uint8Array>;
+  /** Stop reading and delete the private spool. Idempotent; retry if cleanup fails. */
+  close(): Promise<void>;
+}
+
 export class TripleBitAuthenticatedReader {
   #private;
   constructor(options: AuthenticatedReaderOptions);
   select(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<SelectResult>;
   ask(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<boolean>;
   graph(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<string>;
+  exportDefaultQueryTsv(sparql: string, options: BulkTsvExportOptions): Promise<VerifiedBulkTsvResult>;
+  exportNamedQueryTsv(rawGraphIri: string, sparql: string, options: BulkTsvExportOptions): Promise<VerifiedBulkTsvResult>;
   explain(sparql: string): Promise<string>;
   /** Graph Store download as N-Triples, optionally pinned to a catalog version. */
   getGraph(iri?: string | null, options?: {version?: string}): Promise<string>;

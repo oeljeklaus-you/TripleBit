@@ -136,6 +136,32 @@ await exporter.graph('DESCRIBE <urn:part>');
 import {TripleBitAuthenticatedReader} from '../sdk/javascript/client.mjs';
 const authenticated = new TripleBitAuthenticatedReader({token:'compile-only',port:7878});
 const secureAuthenticated = new TripleBitAuthenticatedReader({token:'compile-only',port:7878,tls:true,ca:'CA PEM'});
+import type {BulkTsvExportOptions, VerifiedBulkTsvResult} from '../sdk/javascript/client.mjs';
+const bulkOptions: BulkTsvExportOptions = {version: '1-2', queryId: 'report_1', signal: new AbortController().signal};
+const bulk: VerifiedBulkTsvResult = await authenticated.exportDefaultQueryTsv('SELECT * WHERE {}', bulkOptions);
+const pinnedTsv: VerifiedBulkTsvResult = await secureAuthenticated.exportNamedQueryTsv('urn:report', 'SELECT * WHERE {}', {version: '1-2'});
+const bulkVersion: string = bulk.datasetVersion;
+const bulkBytes: number = bulk.byteCount;
+const bulkDigest: string = bulk.sha256;
+for await (const chunk of bulk.openStream()) { const bytes: Uint8Array = chunk; void bytes; }
+await bulk.close(); await pinnedTsv.close();
+void bulkVersion; void bulkBytes; void bulkDigest;
+// @ts-expect-error A version pin is mandatory.
+await authenticated.exportDefaultQueryTsv('SELECT * WHERE {}', {});
+// @ts-expect-error No caller-selected output path.
+await authenticated.exportDefaultQueryTsv('SELECT * WHERE {}', {version:'1-2',path:'/tmp/output'});
+// @ts-expect-error Query ID is a string.
+await authenticated.exportDefaultQueryTsv('SELECT * WHERE {}', {version:'1-2',queryId:42});
+// @ts-expect-error Named graph is explicit and not null.
+await authenticated.exportNamedQueryTsv(null,'SELECT * WHERE {}',{version:'1-2'});
+// @ts-expect-error The anonymous reader cannot bulk export.
+await db.exportDefaultQueryTsv('SELECT * WHERE {}',{version:'1-2'});
+// @ts-expect-error The fixed-graph credential cannot select arbitrary bulk scope.
+await exporter.exportNamedQueryTsv('urn:report','SELECT * WHERE {}',{version:'1-2'});
+// @ts-expect-error Private temporary paths are not part of the result.
+bulk.path;
+// @ts-expect-error Verified metadata is readonly.
+bulk.byteCount = 10;
 const secureAsk: boolean = await secureAuthenticated.ask('ASK {}');
 void secureAsk;
 const secureBoundReader = new TripleBitGraphReader({token:'compile-only',port:7878,tls:true,ca:'CA PEM'});

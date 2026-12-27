@@ -670,6 +670,8 @@ if __name__ == "__main__":
     check_graph_query(binary)
     from javascript_authenticated_reader import check_authenticated_reader
     check_authenticated_reader(binary)
+    from javascript_bulk_export import check as javascript_bulk_export
+    javascript_bulk_export(binary)
     from javascript_personalized_rank import check as javascript_personalized_rank
     javascript_personalized_rank(binary)
     if sys.platform.startswith("linux"):

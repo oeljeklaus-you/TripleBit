@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {Agent, request} from 'node:http';
 import {Agent as HttpsAgent, request as httpsRequest} from 'node:https';
 import {checkServerIdentity} from 'node:tls';
+import {requestVerifiedBulkTsv} from './bulk-export.mjs';
 
 const RESULTS = 'application/sparql-results+json';
 const TSV = 'text/tab-separated-values';
@@ -1417,6 +1418,21 @@ export class TripleBitAuthenticatedReader {
   async graph(sparql, dataset, queryOptions) {
     if (arguments.length > 3) throw new TypeError('Expected a query and optional dataset and query ID options');
     return this.#query(NTRIPLES, sparql, dataset, queryOptions);
+  }
+
+  /** Version-pinned SELECT over the physical default graph. */
+  async exportDefaultQueryTsv(sparql, options) {
+    if (arguments.length !== 2) throw new TypeError('Expected a query and bulk export options');
+    return requestVerifiedBulkTsv(this.#address,this.#token,sparql,null,options,
+      TripleBitReadError,decodeCreationProblem);
+  }
+
+  /** Version-pinned SELECT over one exact named graph treated as default. */
+  async exportNamedQueryTsv(rawGraphIri, sparql, options) {
+    if (arguments.length !== 3 || typeof rawGraphIri !== 'string')
+      throw new TypeError('Expected a named graph IRI, query and bulk export options');
+    return requestVerifiedBulkTsv(this.#address,this.#token,sparql,rawGraphIri,options,
+      TripleBitReadError,decodeCreationProblem);
   }
 
   async explain(sparql) {

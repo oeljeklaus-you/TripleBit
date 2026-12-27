@@ -22,7 +22,7 @@ READ_CHUNK = 8 * 1024
 _BODY = b'{"code":"busy","message":"service queue is full"}'
 BUSY_RESPONSE = (b"HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\n"
                  b"Content-Type: application/json\r\nX-TripleBit-API-Version: 1\r\n"
-                 b"Retry-After: 1\r\nContent-Length: " + str(len(_BODY)).encode() + b"\r\n\r\n" + _BODY)
+                 b"Cache-Control: no-store\r\nRetry-After: 1\r\nContent-Length: " + str(len(_BODY)).encode() + b"\r\n\r\n" + _BODY)
 
 
 @dataclass

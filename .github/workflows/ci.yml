@@ -181,6 +181,9 @@ jobs:
       - name: Check version-pinned local bulk TSV export
         if: runner.os == 'Linux'
         run: python3 tests/bulk_tsv_export.py build/triplebit
+      - name: Verify the Python SDK version-pinned bulk TSV export
+        if: runner.os == 'Linux'
+        run: python3 tests/python_bulk_export.py --binary build/triplebit
       - name: Check managed RDF export formats and workspace
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

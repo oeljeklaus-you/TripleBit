@@ -16,7 +16,7 @@ synthetic qualification results, not a competitive throughput or
 production-capacity claim. The [exact Linux package upgrade/rollback qualification](benchmarks/p3-linux-package-upgrade-qualification.md) records installed artifact correctness, not query or deployment performance. The [fixed-arrival HTTP tail diagnostic](benchmarks/p3-http-fixed-arrival-diagnostic.md)
 completed four same-runtime schedules, but negative overlap sample floors
 were not met and matched directions differed. Its offered-denominator
-whole-window percentiles are descriptive, not a maintenance speedup.
+whole-window percentiles are descriptive, not a maintenance speedup. A [separate replicated overlap diagnostic](benchmarks/p3-replicated-overlap-refusal-hold.md) stopped during the second arm at a 503 cache-header contract violation; a separate deterministic refusal correctness regression verified the narrow header remedy, with no performance rerun. The replicated tail remains held.
 
 ## Reproduce
 

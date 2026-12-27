@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 
 from .auth import valid_api_token, valid_export_graph_iri
+from .verified_bulk_export import VerifiedBulkExport, export_query as _bulk_export_query, _Failure as _BulkExportFailure
 from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 from .shortest_path import ShortestPathResult, decode_shortest_path
@@ -1785,6 +1786,36 @@ class Client:
             raise ServiceError(status, "transport", "query plan connection failed") from None
         finally:
             connection.close()
+
+    def export_default_query_tsv(self, sparql: str, *, version: str,
+                                 query_id: str | None = None) -> VerifiedBulkExport:
+        """Return a verified, bounded TSV stream for the physical default graph.
+
+        Requires the opt-in managed export profile and broad local read or
+        operator credential. Use the returned result as a context manager.
+        No automatic retries or query scope changes.
+        """
+        return self._export_query_tsv(None, sparql, version, query_id)
+
+    def export_named_query_tsv(self, iri: str, sparql: str, *, version: str,
+                               query_id: str | None = None) -> VerifiedBulkExport:
+        """Like the default export, but for exactly one registered named graph."""
+        if not valid_export_graph_iri(iri):
+            raise ValueError("expected one raw registered named graph IRI")
+        return self._export_query_tsv(iri, sparql, version, query_id)
+
+    def _export_query_tsv(self, graph, sparql, version, query_id):
+        origin = self._auth_origin
+        if origin is None or not valid_api_token(self._token) or self.endpoint != origin + "/v1/sparql":
+            raise ValueError("bulk export requires the original broad local read or operator credential")
+        match = self._local_origin_match(origin)
+        if not match or match[1] != origin or int(match[2]) > 65535:
+            raise ValueError("bulk export requires the selected numeric loopback origin")
+        try:
+            return _bulk_export_query(int(match[2]), self._token, self._tls_context,
+                                      self.timeout, graph, sparql, version, query_id)
+        except _BulkExportFailure as exc:
+            raise ServiceError(exc.status, exc.code, "Bulk export failed: " + exc.code) from None
 
     def query(self, sparql: str, *, query_id: str | None = None,
               default_graph_uris: Sequence[str] = (),

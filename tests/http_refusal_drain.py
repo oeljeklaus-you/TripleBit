@@ -1,7 +1,9 @@
 """Bounded refusal drain: exact response, late write, input cap, lifetime,
 capacity, shutdown and real Endpoint connection-admission isolation."""
 import argparse
+import hashlib
 import json
+import secrets
 from pathlib import Path
 import socket
 import subprocess
@@ -9,6 +11,9 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import monotonic, sleep
 from urllib.request import Request, urlopen
+from unittest.mock import patch
+
+from triplebit_http.auth import AuthPolicy
 
 from triplebit_http.refusal_drain import (
     BUSY_RESPONSE, CAPACITY, DEADLINE_SECONDS, MAX_DRAIN_BYTES, RefusalDrain)
@@ -218,10 +223,137 @@ def actual_endpoint(binary,root):
         assert monotonic()-began<2 and not drain._thread.is_alive()
 
 
+def authenticated_refusal_contract(binary, root):
+    """Independently assert wire contract in both real process_request branches.
+
+    Hold the existing connection-admission permits and, for fallback, the
+    drain's actual bounded slots with a test-only scheduling pause. Valid
+    authenticated recorded-write bytes are already queued on each connected
+    socket; the refusal precedes all protocol parsing/dispatch, so no receipt
+    or native worker may be created. Socketpairs make complete fallback
+    response observation deterministic (TCP clients may see a reset on the
+    documented best-effort immediate-close fallback).
+    """
+    db=root/"db"
+    def cli(*args):
+        return json.loads(subprocess.check_output([binary,*map(str,args)],timeout=5))
+    subprocess.run([binary,"dataset-create",db],check=True,timeout=5)
+    initial=cli("dataset-write-receipts",db)["version"]
+    cli("dataset-write-receipt-policy",db,"--require-fenced","--expect-version",initial)
+    initial_usage=cli("dataset-write-receipts",db)
+    version=initial_usage["version"]
+    before=(db/"HEAD").read_bytes()
+    ids=("a"*31+"1","a"*31+"2")
+    assert all(cli("dataset-write-receipt",db,i)["status"]=="not_observed" for i in ids)
+    token=secrets.token_urlsafe(32)
+    auth=root/"auth.json"
+    auth.write_text(json.dumps({"version":1,"tokens":[{"role":"write","sha256":hashlib.sha256(token.encode()).hexdigest()}]}))
+    auth.chmod(0o600)
+    service=Endpoint(binary,db,workers=1,queue_size=0,request_header_timeout_ms=2000,
+                     updates=True,dataset=True,auth_policy=AuthPolicy.load(auth),
+                     dataset_coordinate_writes=True,dataset_write_receipts=True)
+    drain=service._refusal_drain
+    assert drain is not None
+    sockets=[]
+    held=0
+    resume=Event()
+    checks=[]
+    def pair():
+        a,b=socketpair();sockets.extend((a,b));return a,b
+    def request_bytes(i):
+        payload=b"INSERT DATA { <urn:refused> <urn:p> <urn:o> }"
+        return (f"POST /v1/recorded-sparql HTTP/1.1\r\nHost: 127.0.0.1:{service.server_port}\r\n"
+                f"Authorization: Bearer {token}\r\nContent-Type: application/sparql-update\r\n"
+                f"X-TripleBit-Write-ID: {i}\r\nX-TripleBit-Write-Expect-Version: {version}\r\n"
+                f"Connection: close\r\nContent-Length: {len(payload)}\r\n\r\n").encode()+payload
+    def read_refusal_frame(sock):
+        # The immediate-close fallback may reset a connection whose request
+        # bytes were never consumed. Require the complete framed response,
+        # not graceful EOF after the complete response.
+        sock.settimeout(2)
+        buf=bytearray()
+        while b"\r\n\r\n" not in buf:
+            chunk=sock.recv(4096);assert chunk and len(buf)+len(chunk)<=8192
+            buf.extend(chunk)
+        head,body=bytes(buf).split(b"\r\n\r\n",1)
+        sizes=[line.split(b": ",1)[1] for line in head.split(b"\r\n")[1:]
+               if line.lower().startswith(b"content-length: ")]
+        assert len(sizes)==1 and sizes[0].isdigit()
+        length=int(sizes[0]);assert length<=1024 and len(body)<=length
+        while len(body)<length:
+            chunk=sock.recv(length-len(body));assert chunk
+            body+=chunk
+        return head+b"\r\n\r\n"+body
+    def inspect_response(label,response):
+        head,body=response.split(b"\r\n\r\n",1)
+        lines=head.split(b"\r\n")
+        assert lines[0]==b"HTTP/1.0 503 Service Unavailable",label
+        headers={}
+        for line in lines[1:]:
+            k,v=line.split(b": ",1)
+            k=k.lower()
+            assert k not in headers,(label,"duplicate header")
+            headers[k]=v
+        expected_body=b'{"code":"busy","message":"service queue is full"}'
+        expected={b"connection":b"close",b"content-type":b"application/json",
+                  b"x-triplebit-api-version":b"1",b"retry-after":b"1",
+                  b"content-length":str(len(expected_body)).encode(),
+                  b"cache-control":b"no-store"}
+        assert body==expected_body and len(body)==int(headers[b"content-length"]),label
+        # Check both branches before failing specifically for missing Cache-Control.
+        assert {k:v for k,v in headers.items() if k!=b"cache-control"}=={k:v for k,v in expected.items() if k!=b"cache-control"},label
+        actual=headers.get(b"cache-control")
+        checks.append((label,actual==expected[b"cache-control"]))
+        print(f"authenticated {label}: status503 exact busy body/API version/retry/length/close; no-store={'yes' if checks[-1][1] else 'missing-or-wrong'}",flush=True)
+    try:
+        # Exhaust the real existing permits, not a changed server limit.
+        while service._slots.acquire(blocking=False):
+            held+=1
+        assert held==3
+        with patch.object(service._pool,"submit",side_effect=AssertionError("refused socket dispatched")) as dispatch:
+            # Observe transfer to the actual drain.
+            a,b=pair();b.sendall(request_bytes(ids[0]));b.shutdown(socket.SHUT_WR)
+            with patch.object(drain,"offer",wraps=drain.offer) as offer:
+                service.process_request(a,("127.0.0.1",0));offer.assert_called_once_with(a)
+            inspect_response("drain",read_refusal_frame(b))
+            until(lambda:a.fileno()==-1)
+            until(lambda:drain._slots._value==CAPACITY)
+            # Deterministically fill all real drain slots while selector is
+            # paused, forcing actual process_request immediate fallback.
+            entered=Event();register=drain._register_pending
+            def pause_register(active):
+                entered.set();assert resume.wait(2);register(active)
+            drain._register_pending=pause_register
+            drain._wake();assert entered.wait(1)
+            for _ in range(CAPACITY):
+                sa,sb=pair();assert drain.offer(sa)
+            assert drain._slots._value==0
+            a,b=pair();b.sendall(request_bytes(ids[1]));b.shutdown(socket.SHUT_WR)
+            with patch.object(drain,"offer",wraps=drain.offer) as offer:
+                service.process_request(a,("127.0.0.1",0));offer.assert_called_once_with(a)
+            assert a.fileno()==-1,"fallback did not release rejected connection"
+            inspect_response("immediate fallback",read_refusal_frame(b))
+            dispatch.assert_not_called()
+        assert not service._children
+        assert (db/"HEAD").read_bytes()==before
+        assert cli("dataset-write-receipts",db)==initial_usage
+        assert all(cli("dataset-write-receipt",db,i)["status"]=="not_observed" for i in ids)
+        print("both authenticated refusals: zero handler/native dispatch, byte-identical HEAD and unchanged receipt usage; both IDs absent",flush=True)
+        assert checks==[("drain",True),("immediate fallback",True)],"pre-handler busy responses must both include exactly one Cache-Control: no-store"
+    finally:
+        resume.set()
+        for _ in range(held):service._slots.release()
+        service.server_close()
+        for sock in sockets:sock.close()
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("binary",type=Path)
     a=p.parse_args()
     unit()
     with TemporaryDirectory(prefix="tb-refusal-drain-test-") as tmp:
-        actual_endpoint(a.binary.resolve(),Path(tmp))
+        root=Path(tmp)
+        actual_endpoint(a.binary.resolve(),root)
+        auth_root=root/"authenticated-refusal";auth_root.mkdir()
+        authenticated_refusal_contract(a.binary.resolve(),auth_root)

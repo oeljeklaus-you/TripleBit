@@ -362,6 +362,39 @@ The digest detects truncation/corruption, not authenticity on untrusted
 transport. The result is not a persisted server file and the endpoint
 never accepts a destination path.
 
+The Python SDK also offers a verified, one-shot, read-only binary stream:
+
+```python
+import os
+from triplebit_http import Client
+
+client = Client("http://127.0.0.1:7878", token=os.environ["TRIPLEBIT_API_TOKEN"])
+with client.export_default_query_tsv(
+    "SELECT ?s ?p ?o { ?s ?p ?o }",
+    version=os.environ["TRIPLEBIT_CATALOG_VERSION"],
+    query_id="local-report",
+) as result:
+    print(result.dataset_version, result.byte_count, result.sha256)
+    with result.open_stream() as stream:
+        for row in stream:
+            pass  # consume exact UTF-8 TSV bytes, not parsed RDF cells
+```
+
+Use `export_named_query_tsv(raw_iri, sparql, version=version)` to select one
+registered named graph. These methods require the original numeric-loopback
+authenticated origin, optionally with the client's verified TLS configuration.
+No redirects, proxies or automatic retry; one absolute monotonic deadline covers
+the exchange and local verification (a finite positive client timeout of at most
+one day). Success requires an exact version, length, hash, UTF-8 and TSV record
+framing; ordinary query behavior and the server's existing caps are unchanged.
+The owner-only POSIX temporary directory/file is unlinked immediately after
+opening private write and read-only descriptors. Only the verified read-only
+stream is exposed, once; close the result or use its context manager. A process
+crash during the brief initial named allocation can leave a private orphan.
+Unsupported permission semantics fail closed. This does not authenticate an
+untrusted plaintext peer or interpret RDF cells. See the [Python SDK local qualification](benchmarks/p1-python-bulk-export-qualification.md)
+for exact independently checked large-result and installed-wheel evidence.
+
 For example, a raw local client can stream the verified result into a
 temporary destination of its own choosing. No redirects or automatic
 retries:
@@ -408,7 +441,7 @@ finally:
 
 For HTTPS use an `HTTPSConnection` with standard certificate trust
 (or an explicitly trusted CA) and numeric loopback identity verification.
-No SDK API expansion or release-platform qualification is implied.
+The raw example alone implies no SDK or release-platform qualification.
 See the [local functional qualification and retained adverse observations](benchmarks/bulk-tsv-functional-qualification.md).
 
 Run this example with `PYTHONPATH=python python3 example.py`. The same
