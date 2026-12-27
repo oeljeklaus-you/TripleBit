@@ -44,6 +44,205 @@ def read_bounded_reply(reply):
     return body
 
 
+def tagged_receipt_reply(reply):
+    # A chunked HTTPResponse can ignore Content-Length when reading. The
+    # explicit busy contract has one Content-Length and no transfer coding;
+    # refuse ambiguous framing before consuming or retrying the response.
+    if reply.status == 503 and (reply.chunked or
+                                reply.headers.get_all("Transfer-Encoding") is not None):
+        raise AssertionError("unexpected receipt refusal transfer framing")
+    raw = read_bounded_reply(reply)
+    headers = tuple(tuple(reply.headers.get_all(name) or ()) for name in (
+        "Retry-After", "X-TripleBit-API-Version", "Cache-Control",
+        "Content-Type", "Connection", "Content-Length"))
+    return reply.status, raw, headers
+
+
+def retry_receipt_get(send, path, pause=time.sleep, note=None, clock=time.monotonic):
+    """Bound only typed pre-dispatch refusal of the same read-only receipt GET.
+
+    A completed reply is observable before the server releases its admission
+    or connection slot. Post-crash sequential receipt verification can still
+    encounter that explicit busy contract. Never retry a mutation, transport
+    failure, ambiguous response, or another status; retain caller assertions.
+    """
+    key = path[len(ROUTE) + 1:] if path.startswith(ROUTE + "/") else ""
+    if path != ROUTE and not (len(key) == 32 and all(c in "0123456789abcdef" for c in key)):
+        raise ValueError("expected a receipt usage or exact receipt key GET")
+    # Keep the original 15-second request allowance for the complete read
+    # sequence, rather than granting a new full budget to every retry.
+    deadline = clock() + 15
+    last = None
+    for attempt in range(4):
+        remaining = deadline - clock()
+        if remaining <= 0:
+            if last is not None:
+                return last  # A wait consumed the remaining time; no retry sent.
+            raise TimeoutError("receipt GET exhausted its request allowance")
+        status, raw, headers = send("GET", path, remaining)
+        if status != 503:
+            if clock() >= deadline:
+                raise TimeoutError("receipt GET exceeded its request allowance")
+            return status, raw
+        if headers != (("1",), ("1",), ("no-store",), ("application/json",),
+                       ("close",), (str(len(raw)),)):
+            return status, raw
+        # Keep the top-level JSON pairs so duplicate or extra members cannot
+        # be interpreted as an exact pre-dispatch refusal. Accept both server
+        # JSON spellings (handler and connection-level refusal).
+        body = json.loads(raw, object_pairs_hook=lambda pairs: pairs)
+        exact = [("code", "busy"), ("message", "service queue is full")]
+        if body not in (exact, exact[::-1]):
+            return status, raw
+        last = (status, raw)
+        action = ("exhausted" if attempt == 3 else
+                  "deadline" if clock() + 1 >= deadline else "retry")
+        if note is not None:
+            note(attempt + 1, action)
+        if action != "retry":
+            return last
+        pause(1)
+
+
+def verify_receipt_get_retry_policy():
+    keyed = ROUTE + "/" + "7" * 32
+    compact = b'{"code":"busy","message":"service queue is full"}'
+    spaced = b'{"code": "busy", "message": "service queue is full"}'
+
+    def parse_frame(wire):
+        # Exercise the actual HTTP parser and bounded body/framing reader,
+        # not only synthetic response tags. No service/native process needed.
+        receiver, sender = socket.socketpair()
+        with receiver, sender:
+            sender.sendall(wire)
+            sender.shutdown(socket.SHUT_WR)
+            with HTTPResponse(receiver) as reply:
+                reply.begin()
+                return tagged_receipt_reply(reply)
+
+    def frame(status, raw):
+        return parse_frame(f"HTTP/1.0 {status} Fixture\r\n".encode("ascii") +
+                           b"Connection: close\r\nContent-Type: application/json\r\n"
+                           b"X-TripleBit-API-Version: 1\r\nCache-Control: no-store\r\n" +
+                           (b"Retry-After: 1\r\n" if status == 503 else b"") +
+                           f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw)
+
+    busy, handler_busy = frame(503, compact), frame(503, spaced)
+    usage = frame(200, b'{"used":20}')
+    receipt = frame(200, b'{"status":"committed","inserted":9,"deleted":8}')
+
+    def exercise(path, responses):
+        offered, waits, notes, budgets = [], [], [], []
+        replies = iter(responses)
+        elapsed = 0
+        def send(method, actual_path, timeout):
+            offered.append((method, actual_path))
+            budgets.append(timeout)
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        def pause(delay):
+            nonlocal elapsed
+            waits.append(delay)
+            elapsed += delay
+        try:
+            result = retry_receipt_get(send, path, pause, lambda count, action: notes.append((count, action)),
+                                       lambda: elapsed)
+        finally:
+            assert offered == [("GET", path)] * len(offered), offered
+            assert len(offered) == len(waits) + 1 and budgets == list(range(15, 15 - len(offered), -1))
+            retry_notes = [(i, "retry") for i in range(1, len(waits) + 1)]
+            assert notes == retry_notes or (len(waits) == 3 and notes == retry_notes + [(4, "exhausted")]), notes
+        return result, waits
+
+    assert exercise(ROUTE, (busy, handler_busy, usage)) == (usage[:2], [1, 1])
+    assert exercise(keyed, (handler_busy, receipt)) == (receipt[:2], [1])
+    assert exercise(ROUTE, (busy,) * 4) == (busy[:2], [1, 1, 1])
+    for status, raw in ((404, b'{"code":"receipt_not_observed"}'),
+                        (503, b'{"code":"engine_unavailable"}'),
+                        (503, b'{"code":"busy","message":"write queue is full"}'),
+                        (503, b'{"code":"busy","message":"service queue is full","write_outcome":"unknown"}'),
+                        (503, b'{"code":"busy","code":"busy","message":"service queue is full"}'),
+                        (504, b'{"code":"timeout"}'), (500, b'{"code":"engine_error"}')):
+        response = frame(status, raw)
+        assert exercise(keyed, (response,)) == (response[:2], [])
+    # Actual HTTPResponse parsing, not fabricated tags: a valid decoded
+    # busy body with numeric matching Content-Length is still ambiguous
+    # when Transfer-Encoding is present. No retry may follow these frames.
+    header = (b"HTTP/1.1 503 Fixture\r\nConnection: close\r\n"
+              b"Content-Type: application/json\r\nX-TripleBit-API-Version: 1\r\n"
+              b"Cache-Control: no-store\r\nRetry-After: 1\r\n")
+    declared = f"Content-Length: {len(compact)}\r\n".encode("ascii")
+    chunked = f"{len(compact):x}\r\n".encode("ascii") + compact + b"\r\n0\r\n\r\n"
+    for framing, wire_body in (
+        (b"Transfer-Encoding: chunked\r\n" + declared, chunked),
+        (b"Transfer-Encoding: chunked\r\n", chunked),
+        (b"Transfer-Encoding: identity\r\n" + declared, compact),
+        (b"Transfer-Encoding:\r\n" + declared, compact),
+    ):
+        offered = []
+        def ambiguous_send(method, path, timeout):
+            offered.append((method, path))
+            return parse_frame(header + framing + b"\r\n" + wire_body)
+        try:
+            retry_receipt_get(ambiguous_send, ROUTE,
+                              lambda _: (_ for _ in ()).throw(AssertionError("unexpected retry wait")))
+        except AssertionError as error:
+            assert str(error) == "unexpected receipt refusal transfer framing", error
+        else:
+            raise AssertionError("ambiguous receipt refusal framing accepted")
+        assert offered == [("GET", ROUTE)], offered
+    # Missing, duplicated or changed contract headers each fail closed.
+    for i in range(len(busy[2])):
+        for replacement in ((), busy[2][i] * 2, ("invalid",)):
+            tags = busy[2][:i] + (replacement,) + busy[2][i+1:]
+            response = busy[:2] + (tags,)
+            assert exercise(ROUTE, (response,)) == (response[:2], [])
+    try:
+        exercise(ROUTE, (frame(503, b"not-json"),))
+        raise AssertionError("malformed busy JSON accepted")
+    except json.JSONDecodeError:
+        pass
+    for failure in (ConnectionError("transport lost"), IncompleteRead(b"", 24)):
+        try:
+            exercise(keyed, (busy, failure))
+            raise AssertionError("transport failure swallowed")
+        except (ConnectionError, IncompleteRead):
+            pass
+    # Nearly exhausted per-read deadline: record the exact busy refusal but
+    # do not wait or dispatch another GET. Same original total allowance.
+    elapsed, offered, notes = 0, [], []
+    def slow_send(method, path, timeout):
+        nonlocal elapsed
+        offered.append((method, path, timeout))
+        elapsed = 14.5
+        return busy
+    def forbidden_pause(_):
+        raise AssertionError("wait beyond receipt GET allowance")
+    assert retry_receipt_get(slow_send, ROUTE, forbidden_pause,
+                             lambda n, action: notes.append((n, action)), lambda: elapsed) == busy[:2]
+    assert offered == [("GET", ROUTE, 15)] and notes == [(1, "deadline")]
+    elapsed, offered, notes = 0, [], []
+    def overslept(_):
+        nonlocal elapsed
+        elapsed = 16
+    def immediate_send(method, path, timeout):
+        offered.append((method, path, timeout))
+        return busy
+    assert retry_receipt_get(immediate_send, keyed, overslept,
+                             lambda n, action: notes.append((n, action)), lambda: elapsed) == busy[:2]
+    assert offered == [("GET", keyed, 15)] and notes == [(1, "retry")]
+    def unexpected_send(*_):
+        raise AssertionError("non-receipt GET sent")
+    for path in ("/v1/sparql", ROUTE + "?limit=1", ROUTE + "/BAD"):
+        try:
+            retry_receipt_get(unexpected_send, path)
+            raise AssertionError("unexpected retry route accepted")
+        except ValueError:
+            pass
+
+
 def check_bounded_reply():
     # Deterministic real stream EOF after a complete response header. This
     # matches a peer killed between headers and body, even when Python's
@@ -124,7 +323,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate, multi_graph=False)
         flags += ("--dataset-auto-wal-max-graphs-per-pass","1","--dataset-auto-wal-rotate-graphs",
                   "--dataset-auto-wal-publication-retry-ms","1000","--dataset-auto-wal-allow-budget-skip")
 
-    def connection(port, method, path, data=None, kind=None, key=None, *, credential=token):
+    def connection(port, method, path, data=None, kind=None, key=None, *, credential=token, timeout=15):
         headers = {"Authorization": f"Bearer {credential}", "Connection": "close"}
         if kind:
             headers["Content-Type"] = "application/sparql-" + kind
@@ -132,7 +331,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate, multi_graph=False)
             headers["Accept"] = "application/sparql-results+json"
         if key:
             headers["X-TripleBit-Write-ID"] = key
-        conn = HTTPConnection("127.0.0.1", port, timeout=15)
+        conn = HTTPConnection("127.0.0.1", port, timeout=timeout)
         try:
             conn.request(method, path, data, headers)
             return conn
@@ -140,16 +339,25 @@ def run(binary, launcher, root, items, seconds, rounds, rate, multi_graph=False)
             conn.close()
             raise
 
-    def call(port, method, path, data=None, kind=None, key=None, *, credential=token):
-        conn = connection(port, method, path, data, kind, key, credential=credential)
+    def call(port, method, path, data=None, kind=None, key=None, *, credential=token, tagged=False, timeout=15):
+        conn = connection(port, method, path, data, kind, key, credential=credential, timeout=timeout)
         try:
             reply = conn.getresponse()
+            if tagged:
+                return tagged_receipt_reply(reply)
             return reply.status, read_bounded_reply(reply)
         finally:
             conn.close()
 
+    def receipt_get(port, path):
+        return retry_receipt_get(
+            lambda method, target, timeout: call(port, method, target, tagged=True, timeout=timeout), path,
+            note=lambda count, action: print(
+                f"Receipt GET {path} returned typed busy before dispatch; observation {count} ({action})",
+                file=sys.stderr, flush=True))
+
     def receipt(port, n):
-        status, raw = call(port, "GET", f"{ROUTE}/{n:032x}")
+        status, raw = receipt_get(port, f"{ROUTE}/{n:032x}")
         body = json.loads(raw)
         if status == 200:
             expected = ("committed",17,16) if multi_graph else ("committed",9,8)
@@ -289,7 +497,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate, multi_graph=False)
             assert update(port, uncertain) == (204, b"")
             assert receipt(port, uncertain)[0] == 200
             assert query(port, items - 1) == uncertain
-            status2, raw = call(port, "GET", ROUTE)
+            status2, raw = receipt_get(port, ROUTE)
             assert status2 == 200 and json.loads(raw)["used"] == uncertain, raw
             # Replay even the previous confirmed key, with its original body.
             assert update(port, n) == (204, b"")
@@ -317,7 +525,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate, multi_graph=False)
         assert query(port, items - 1) == n
         for k in range(1, n + 1):
             assert receipt(port, k)[0] == 200
-        status, raw = call(port, "GET", ROUTE)
+        status, raw = receipt_get(port, ROUTE)
         assert status == 200 and json.loads(raw)["used"] == n, raw
     if seconds >= 30:
         assert sum(r["maintenance"].get('triplebit_managed_wal_maintenance_runs_total{result="compacted"}', 0)
@@ -349,5 +557,6 @@ if __name__ == "__main__":
     if a.multi_graph and a.seconds*a.rounds*a.rate+a.rounds >= 1024:
         parser.error("multi-graph soak must fit the default recorded receipt capacity")
     check_bounded_reply()
+    verify_receipt_get_retry_policy()
     with TemporaryDirectory(prefix="triplebit-mixed-crash-soak-") as tmp:
         run(a.binary.resolve(), a.launcher.absolute(), Path(tmp), a.items, a.seconds, a.rounds, a.rate, a.multi_graph)
