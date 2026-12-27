@@ -30,7 +30,7 @@ The [macOS receipt GET busy fixture qualification](benchmarks/p3-macos-receipt-g
 
 The separate [4df89fb Linux package qualification](benchmarks/p3-linux-package-4df89fb-qualification.md)
 records ten installed stages; the [4950d16 Linux package qualification](benchmarks/p3-linux-package-4950d16-qualification.md)
-records four actual installed stages and byte-identical runtime contents, not a new release or performance claim.
+records four actual installed stages and byte-identical runtime contents, not a new release or performance claim. The [exact eedd69c Linux CI package qualification](benchmarks/p3-linux-package-eedd69c-qualification.md) verifies the actual installed wheel and native executable, fixed-length HTTP controls, exact backup recovery and original v0.14.0 receipt-free backup upgrade/independent rollback; it is not a new formal release, broad compatibility or production certification.
 
 中文：独立正确性证据（非性能测试）：[活跃 WAL 基础描述符绑定验收](benchmarks/p3-active-wal-descriptor-qualification.md)保留本机完整引擎编译 HOLD；
 [受限合成 v1 试点工具验收](benchmarks/p3-synthetic-v1-pilot-runner-qualification.md)及[独立虚构商业工作流验收](benchmarks/p3-synthetic-commercial-workflow-heldout-qualification.md)分别验证受限三阶段恢复和独立96个虚构订单、四张图、
