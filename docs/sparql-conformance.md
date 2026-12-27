@@ -19,7 +19,22 @@ C++ engine test binary and reopen the published dataset before comparing it.
 | Graph management | `drop`, `copy`, `move`, `add` | CLEAR preserves graph membership. CREATE and CREATE SILENT have catalog, crash and vacuum regressions. All four W3C DROP cases compare the complete reopened dataset. Regressions also cover crash boundaries, drop/recreate isolation, vacuum and portable backups. All 20 W3C ADD, COPY and MOVE entries compare reopened graphs and graph names. Regression tests cover repeated transfers, cross-graph deletion and preservation of shared blanks through checkpoint and restore. |
 
 All ten bind and seven project-expression entries compare their bindings in
-both readers. Additional BIND(EXISTS/NOT EXISTS) group-expression fixtures
+both readers.
+ The focused `iri_percent_lexical` regression checks string
+construction by `IRI()` and `URI()` against the percent-encoding grammar
+in [RFC 3987 §2.2](https://www.rfc-editor.org/rfc/rfc3987#section-2.2) and
+[SPARQL 1.1 §17.4.2.8](https://www.w3.org/TR/sparql11-query/#func-iri).
+On the preceding runtime, six malformed absolute/relative inputs produced
+bound IRIs on eager, disk and managed HTTP paths, whereas Jena TDB2 5.4.0
+left them unbound; the six valid controls matched all four paths. The
+regression includes that fixed 12-row query, `BOUND` and `COALESCE`, and
+additional adjacent-escape/lexical-unescape controls. The
+[bounded reference and candidate qualification](benchmarks/p1-iri-percent-lexical-qualification.md)
+records the actual results and remaining limits. The change is scoped
+to invalid percent triplets in string-to-IRI expressions, not a general
+IRI validator, RDF parser change, percent decoding/normalization, or
+claim of full RFC/SPARQL conformance.
+ Additional BIND(EXISTS/NOT EXISTS) group-expression fixtures
 compare explicit typed boolean bags with Jena and both native readers;
 managed HTTP covers graph selection and graph-bound credential isolation.
 Additional non-aggregate SELECT projection EXISTS/NOT EXISTS fixtures

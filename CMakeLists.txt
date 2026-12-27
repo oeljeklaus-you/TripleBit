@@ -245,6 +245,11 @@ if(BUILD_TESTING)
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/avg_error_http.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(avg_error_http PROPERTIES TIMEOUT 120)
+        add_test(NAME iri_percent_lexical
+                 COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/iri_percent_lexical.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(iri_percent_lexical PROPERTIES TIMEOUT 120)
         add_test(NAME sequence_zero_length_domain
                  COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
                          "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/sequence_zero_length_domain.py"

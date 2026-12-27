@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- SPARQL `IRI()` and its `URI()` synonym reject incomplete or non-hex
+  percent escapes when constructing an IRI from a string. They preserve
+  valid escape spelling, existing IRI arguments and BASE resolution.
+  This is an expression-error fix, not a change to RDF parsing or IRI
+  normalization.
+
 - **AVG compatibility change:** ordinary and DISTINCT AVG now preserve
   expression errors (including missing OPTIONAL/UNDEF values) as an
   unbound aggregate result, matching the SPARQL 1.1 aggregate-error

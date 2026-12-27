@@ -281,6 +281,18 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
             if (std::any_of(value.begin(), value.end(), [](unsigned char c) {
                     return c <= 0x20 || std::string_view("<>\"{}|^\\\x60").find(c) != std::string_view::npos;
                 })) return {};
+            // RFC 3987 pct-encoded is '%' followed by exactly two ASCII hex
+            // digits. Validate the unescaped string, without decoding or
+            // normalizing escapes, before constructing/resolving the IRI.
+            const auto hex = [](unsigned char c) {
+                return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
+                       (c >= 'a' && c <= 'f');
+            };
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                if (value[i] != '%') continue;
+                if (value.size() - i < 3 || !hex(value[i + 1]) || !hex(value[i + 2])) return {};
+                i += 2;
+            }
             Text iri("<", memory);
             if (!iri_scheme(value).empty()) iri += value;
             else if (!expr.term.text.empty()) iri += resolve_relative_iri(expr.term.text, value);
