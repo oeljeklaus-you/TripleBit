@@ -36,6 +36,8 @@ struct CheckpointDiagnostic {
     std::array<std::uint64_t, checkpoint_phase_names.size()> elapsed_ns{};
     std::uint64_t attempts = 0, staged_graphs = 0, replay_operations = 0,
                   examined_changes = 0, effective_changes = 0, spill_graphs = 0;
+    // Internal proof counters (not part of the timeout JSON protocol).
+    std::uint64_t spill_sorts_performed = 0, spill_sorts_skipped = 0, spill_reverse_reused = 0;
     std::uint64_t total_ns = 0;
     Clock::time_point started = Clock::now(), last = started;
     bool ended = false;

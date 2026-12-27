@@ -134,7 +134,10 @@ then independently verify and export the exact RDF and run the sustained
 mix. The [same-fixture 10M retest](benchmarks/p3-checkpoint-10m-initial-retest.md)
 returned typed prepublication refusal at 120.215 s with byte-identical
 catalog; neither completed checkpoint/export nor sustained 10M workload
-was reached. The [independent 1M synthetic pilot](benchmarks/p3-sustained-grid-pilot.md)
+was reached. Separate [2.2M initial checkpoint comparisons](benchmarks/p3-checkpoint-spill-order-qualification.md)
+showed both single-predicate pairs faster, but mixed-predicate timing was
+inconclusive; this does not close the 10M or sustained-workload gates. The
+[independent 1M synthetic pilot](benchmarks/p3-sustained-grid-pilot.md)
 completed 120 fenced writes and 4,423 measured read HTTP requests (including
 metadata and expected stale 409 refusals), with maintenance overlap (write P95/P99 163.908/319.114 ms in that paced loopback
 fixture). These are not production targets or maximum throughput.
@@ -221,6 +224,6 @@ Git tree `70183a3ac3cc77ad84be8215c8c4263cfbd8015e`。归档
 3. **代表性真实业务试点。** 需要脱敏图结构/规模、按图和谓词的基数及度数偏斜、常用参数化查询/写入及返回行数分布、峰值并发、目标机器内存/磁盘/OS、可接受的 P95、错误率和资源上限。在独立可丢弃数据库中核对精确结果，验证维护并行、资源耗尽、磁盘保护拒绝、未知回执恢复和备份恢复。约定并实测 RPO/RTO（可接受的数据损失和恢复时间），保留输入、配置与失败证据；不对生产数据做故障注入。
 4. **许可证及代码来源。** 当前源码版本的项目自有材料采用 [Apache License 2.0](../LICENSE)，第三方条款参见 [NOTICE](../NOTICE)。此前发布的标签和制品不变；持续维护代码、测试数据来源及分发清单，不代表第三方权利已全面清理或获得合规认证。
 
-**当前源码仍需完成的验收条件：** 在受支持 Linux 和原生 arm64 macOS 目标机器上独立安装精确候选制品，验证 v0.14.0→候选版升级、备份回滚及实际部署的 SDK。对于跟踪的 1,000 万三元组规模，应先在固定 64 MiB 工作区和 120 秒期限内完成初始检查点，再独立核对完整 RDF 导出、校验及持续混合负载。[同输入 10M 复测](benchmarks/p3-checkpoint-10m-initial-retest.md)在 120.215 秒返回发布前类型化超时拒绝，目录字节不变，未完成检查点、完整导出或持续负载；[独立 1M 合成试点](benchmarks/p3-sustained-grid-pilot.md)实际完成 120 笔有版本约束的写入、4,423 次计时读取 HTTP 请求（含元数据及预期过期 409 拒绝）并与维护重叠（该限速本机用例写入 P95/P99 为 163.908/319.114 ms），均不代表生产目标或最大吞吐。
+**当前源码仍需完成的验收条件：** 在受支持 Linux 和原生 arm64 macOS 目标机器上独立安装精确候选制品，验证 v0.14.0→候选版升级、备份回滚及实际部署的 SDK。对于跟踪的 1,000 万三元组规模，应先在固定 64 MiB 工作区和 120 秒期限内完成初始检查点，再独立核对完整 RDF 导出、校验及持续混合负载。[同输入 10M 复测](benchmarks/p3-checkpoint-10m-initial-retest.md)在 120.215 秒返回发布前类型化超时拒绝，目录字节不变，未完成检查点、完整导出或持续负载；[独立 220 万初次检查点对照](benchmarks/p3-checkpoint-spill-order-qualification.md)两组单谓词配对均更快，但混合谓词计时结论不确定，不关闭千万级或持续负载验收条件；[独立 1M 合成试点](benchmarks/p3-sustained-grid-pilot.md)实际完成 120 笔有版本约束的写入、4,423 次计时读取 HTTP 请求（含元数据及预期过期 409 拒绝）并与维护重叠（该限速本机用例写入 P95/P99 为 163.908/319.114 ms），均不代表生产目标或最大吞吐。
 
 对经所有者授权的代表性脱敏可丢弃负载，先约定延迟 P95/P99、错误率、资源及恢复目标；固定保护条件、主机/缓存/输入，记录精确结果、P50/P95/P99、吞吐、RSS、磁盘、维护重叠及不利结果。实测受信任本机 TLS、角色拒绝及审计矩阵、精确回执重放和未知响应恢复，测量备份切点及验证就绪的 RPO/RTO；持续审核 Apache-2.0、NOTICE 下源码/数据/分发来源，旧发行资产不变。不宣称生产级公网租户安全、分布式事务、复制、自动故障切换、断电认证、硬期限或 SLA。

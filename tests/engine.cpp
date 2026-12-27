@@ -5,6 +5,8 @@
 #include "storage/recovery_test.hpp"
 #include "storage/ordered_probe_test.hpp"
 #include "storage/checksum.hpp"
+#include "storage/checkpoint_order.hpp"
+#include "storage/checkpoint_diagnostic.hpp"
 #include "storage/replay_term_cache.hpp"
 #include "storage/wal_dictionary.hpp"
 #include "storage/wal_changes.hpp"
@@ -11222,6 +11224,164 @@ void indexed_single_graph_paths_match_lexical_traversal() {
     std::cout << "Indexed single-graph paths preserve exact BFS witnesses, bounds, CRC and pinned WAL\n";
 }
 
+void checkpoint_spill_order_proofs() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using NumericTriple = triplebit::detail::Triple;
+    using triplebit::detail::CheckpointOrderProof;
+    using triplebit::detail::CheckpointDiagnostic;
+    using triplebit::detail::CheckpointDiagnosticScope;
+    // Independent exact lexicographic comparison for all four tracked lanes.
+    constexpr std::array<NumericTriple, 4> orders{{{1,0,2}, {1,2,0}, {0,1,2}, {2,1,0}}};
+    const auto compare = [](const auto& a, const auto& b, const auto& order) {
+        for (const auto index : order) {
+            if (a[index] != b[index]) return a[index] < b[index];
+        }
+        return false;
+    };
+    std::mt19937 random(9132);
+    for (const auto& order : orders) {
+        for (unsigned test = 0; test < 200; ++test) {
+            std::vector<NumericTriple> rows;
+            for (unsigned n = 0; n < 17; ++n) {
+                rows.push_back({static_cast<triplebit::Id>(random() % 13),
+                    static_cast<triplebit::Id>(random() % 13), static_cast<triplebit::Id>(random() % 13)});
+            }
+            std::sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return compare(a, b, order); });
+            rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+            if (test % 3 == 1) rows.insert(rows.begin() + 1, rows.front());  // Equality.
+            if (test % 3 == 2) std::swap(rows[0], rows[1]);                 // Inversion.
+            CheckpointOrderProof proof;
+            require(!proof.proves(order), "empty stream does not prove order");
+            for (const auto& row : rows) proof.observe(row);
+            for (const auto& wanted : orders) {
+                const auto strictly_ordered = std::adjacent_find(rows.begin(), rows.end(),
+                    [&](const auto& a, const auto& b) { return !compare(a, b, wanted); }) == rows.end();
+                require(proof.proves(wanted) == strictly_ordered, "strict spool order matches independent comparator");
+            }
+            require(!proof.proves({0,2,1}) && !proof.proves({2,0,1}), "untracked permutations cannot be proved");
+        }
+    }
+
+    constexpr std::size_t budget = 1024 * 1024;
+    constexpr unsigned side = 200;
+    const auto all = parse("SELECT ?s ?p ?o WHERE { ?s ?p ?o }");
+    for (const bool mixed : {false, true}) {
+        const TempDirectory temp;
+        const auto root = temp.path / "dataset";
+        const std::string keep = "<urn:keep> <urn:p0> <urn:kepto> .\n";
+        const std::string removed = "<urn:removed> <urn:p1> <urn:removedo> .\n";
+        DatasetStore::create(root, Dataset(build(mixed ? keep + removed : "")));
+        const auto base_pin = DatasetStore::open_graph(root, "", budget);
+        Rows expected;
+        if (mixed) expected.push_back({"<urn:keep>", "<urn:p0>", "<urn:kepto>"});
+        std::ostringstream insertion;
+        for (unsigned i = 0; i < side; ++i) {
+            for (unsigned j = 0; j < side; ++j) {
+                const auto s = mixed ? side - 1 - i : i;
+                const auto o = mixed ? side - 1 - j : j;
+                const auto subject = "<urn:s" + std::to_string(s) + ">";
+                const auto predicate = mixed && (s + o) % 2 ? "<urn:p1>" : "<urn:p0>";
+                const auto object = "<urn:o" + std::to_string(o) + ">";
+                expected.push_back({subject, predicate, object});
+                insertion << subject << ' ' << predicate << ' ' << object << " .\n";
+                if (mixed && i == 0 && j == 0)
+                    insertion << subject << ' ' << predicate << ' ' << object << " .\n";
+            }
+        }
+        if (mixed) insertion << keep;
+        std::sort(expected.begin(), expected.end());
+        const std::string request_id(32, 'a'), digest(64, 'b');
+        auto tx = DatasetStore::begin(root);
+        if (mixed) {
+            std::istringstream deletion(keep + removed);
+            tx.apply("", deletion, Store::Edit::Delete);
+        }
+        std::istringstream input(insertion.str());
+        tx.apply("", input, Store::Edit::Insert);
+        const auto receipt = tx.commit_recorded(request_id, digest);
+        require(receipt.changes.inserted == 40000 + std::size_t(mixed) && receipt.changes.deleted == (mixed ? 2 : 0),
+                "fixture recorded exact operation counts including delete/reinsert");
+        const auto pin = DatasetStore::open_graph(root, "", budget);
+        require(run(pin, all) == expected, "pre-checkpoint pinned exact RDF");
+        const auto source_version = DatasetStore::committed_version(root);
+        const auto files = [&] {
+            std::map<std::string, std::string> result;
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+                if (entry.is_regular_file()) result.emplace(entry.path().lexically_relative(root).string(), read(entry.path()));
+            }
+            return result;
+        };
+        if (!mixed) {
+            // Cancellation must occur after real spilled sorts, at the first
+            // output chunk. No staged/replacement catalog files may survive.
+            const auto before = files();
+            static std::stop_source* stopping;
+            std::stop_source stop;
+            stopping = &stop;
+            CheckpointDiagnostic cancelled_trace;
+            {
+                struct Reset { ~Reset() { triplebit::detail::recovery_test_hook = nullptr; } } reset;
+                triplebit::detail::recovery_test_hook = [](auto stage) {
+                    if (stage == triplebit::detail::RecoveryStage::DatasetCopyWalCheckpoint) stopping->request_stop();
+                };
+                CheckpointDiagnosticScope scoped(&cancelled_trace);
+                require_error([&] {
+                    (void)DatasetStore::checkpoint_interruptible(root, budget, DatasetStore::CheckpointPolicy::EnsureProgress,
+                                                                 source_version, {}, {}, {}, stop.get_token());
+                }, "cancelled actual spilled checkpoint throws");
+            }
+            stopping = nullptr;
+            require(stop.stop_requested() && cancelled_trace.spill_graphs == 1 &&
+                    cancelled_trace.spill_sorts_performed == 1 && cancelled_trace.spill_sorts_skipped == 1 &&
+                    files() == before && run(pin, all) == expected,
+                    "cancelled sort-proof checkpoint retains exact files and old pin");
+        }
+        CheckpointDiagnostic trace;
+        {
+            CheckpointDiagnosticScope scoped(&trace);
+            require(DatasetStore::checkpoint(root, budget) == 1, "force one actual spilled checkpoint");
+        }
+        std::cout << "Checkpoint spill proof mixed=" << mixed << " graph=" << trace.spill_graphs
+                  << " examined=" << trace.examined_changes << " effective=" << trace.effective_changes
+                  << " performed=" << trace.spill_sorts_performed << " skipped=" << trace.spill_sorts_skipped
+                  << " reverse=" << trace.spill_reverse_reused << '\n';
+        require(trace.spill_graphs == 1 && trace.effective_changes == 40000 + std::size_t(mixed),
+                "actual file-backed change spools used");
+        require(trace.spill_sorts_performed == (mixed ? 4 : 1) &&
+                trace.spill_sorts_skipped == (mixed ? 0 : 3) && trace.spill_reverse_reused == (mixed ? 0 : 1),
+                "strict single predicate skips, mixed falls back to four real sorts");
+        const auto disk = DatasetStore::open_graph(root, "", budget);
+        const auto eager = DatasetStore::open_graph(root, "");
+        require(run(disk, all) == expected && run(eager, all) == expected && run(pin, all) == expected &&
+                base_pin.size() == (mixed ? 2 : 0) && DatasetStore::verify(root) == 1 &&
+                DatasetStore::verify_graph_with_count(root, "", DatasetStore::committed_version(root)).triples == expected.size(),
+                "exact full RDF, both indexes and pinned old generation survive checkpoint");
+        for (const auto& statement : {"SELECT ?o { <urn:s17> <urn:p0> ?o }", "SELECT ?s { ?s <urn:p0> <urn:o17> }",
+                                       "SELECT ?p { <urn:s17> ?p <urn:o17> }"}) {
+            const auto query = parse(statement);
+            require(run(pin, query) == run(disk, query) && run(disk, query) == run(eager, query),
+                    "endpoint posting lookups agree before and after checkpoint");
+        }
+        const auto check_receipt = [&](const auto& directory) {
+            const auto got = DatasetStore::recorded_write(directory, request_id);
+            require(got && got->digest == receipt.digest && got->previous_version == receipt.previous_version &&
+                    got->committed_version == receipt.committed_version && got->changes.inserted == receipt.changes.inserted &&
+                    got->changes.deleted == receipt.changes.deleted, "exact recorded receipt retained");
+        };
+        check_receipt(root);
+        const auto archive = temp.path / "archive", restored = temp.path / "restored";
+        DatasetStore::backup(root, archive);
+        DatasetStore::restore(archive, restored);
+        require(DatasetStore::verify(restored) == 1 &&
+                DatasetStore::verify_graph_with_count(restored, "", DatasetStore::committed_version(restored)).triples == expected.size() &&
+                run(DatasetStore::open_graph(restored, "", budget), all) == expected,
+                "separate-target restore verifies full exact RDF and indexes");
+        check_receipt(restored);
+    }
+}
+
 void bounded_checkpoints() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -11352,6 +11512,10 @@ int main(int argc, char** argv) {
             w3c_update(argc, argv);
             return 0;
         }
+        if (argc == 2 && std::string_view(argv[1]) == "--checkpoint-spill-order") {
+            checkpoint_spill_order_proofs();
+            return 0;
+        }
         if (argc != 1) throw std::invalid_argument("expected --w3c-update <request> <before> <after> [graph before after] ...");
         storage_crc_compatibility();
         semantics();
@@ -11472,6 +11636,7 @@ int main(int argc, char** argv) {
         spilled_wal_term_index();
         spilled_wal_changes_exact_tags();
         spilled_triple_overlay();
+        checkpoint_spill_order_proofs();
         bounded_checkpoints();
         neighbor_reads_pin_the_committed_dataset();
         indexed_single_graph_paths_match_lexical_traversal();

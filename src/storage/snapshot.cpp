@@ -6,6 +6,7 @@
 #include "query/algebra.hpp"
 #include "recovery_test.hpp"
 #include "checkpoint_diagnostic.hpp"
+#include "checkpoint_order.hpp"
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "receipt_page.hpp"
@@ -550,8 +551,10 @@ public:
     }
 
     void append(const CheckpointChange& change) {
-        if (file_) file_->append(change);
-        else rows_.push_back(change);
+        if (file_) {
+            file_->append(change);
+            proof_.observe(change.triple);  // Only successful appends extend the proof.
+        } else rows_.push_back(change);
         ++size_;
     }
 
@@ -571,14 +574,22 @@ public:
         return cache_[i - first_];
     }
 
+    bool proves_order(const Triple& columns) const noexcept {
+        return file_.has_value() && size_ > 1 && proof_.proves(columns);
+    }
+
     void sort(Triple columns, std::size_t workspace, std::stop_token stop = {}) {
         check_read_stop(stop);
-        const auto key = [&](const Triple& t) { return Triple{t[columns[0]], t[columns[1]], t[columns[2]]}; };
+        const auto key = [&](const Triple& t) { return checkpoint_order_key(t, columns); };
         if (!file_) {
             std::sort(rows_.begin(), rows_.end(), [&](const auto& a, const auto& b) {
                 return key(a.triple) < key(b.triple);
             });
             check_read_stop(stop);
+            return;
+        }
+        if (proves_order(columns)) {
+            if (auto* trace = active_checkpoint_diagnostic) ++trace->spill_sorts_skipped;
             return;
         }
         Budget memory(workspace, nullptr);
@@ -593,12 +604,24 @@ public:
             sorter.add(row);
         }
         ScratchFile sorted;
+        CheckpointOrderProof replacement;
+        std::size_t emitted = 0;
         sorter.finish([&](const SortRow& row) {
-            sorted.append(CheckpointChange{bulk_key(row), row.ordinal ? 1 : -1});
+            const CheckpointChange change{bulk_key(row), row.ordinal ? 1 : -1};
+            if (emitted == size_) invalid("checkpoint scratch sort count overflow");
+            sorted.append(change);
+            replacement.observe(change.triple);
+            ++emitted;
             return false;
         });
+        if (emitted != size_) invalid("checkpoint scratch sort count mismatch");
+        check_read_stop(stop);
+        // The old proof and cache are retained until the complete sorted
+        // scratch stream has been written and its cardinality verified.
         file_ = std::move(sorted);
+        proof_ = replacement;
         cached_ = 0;
+        if (auto* trace = active_checkpoint_diagnostic) ++trace->spill_sorts_performed;
     }
 
 private:
@@ -606,7 +629,12 @@ private:
     std::optional<ScratchFile> file_;
     std::array<CheckpointChange, 64> cache_;
     std::size_t size_ = 0, first_ = 0, cached_ = 0;
+    CheckpointOrderProof proof_;
 };
+
+// Two spool proofs, one temporary replacement proof, one emitted count and
+// one selected spool reference fit within the existing 64 KiB disk reserve.
+static_assert(3 * sizeof(CheckpointOrderProof) + sizeof(std::size_t) + sizeof(CheckpointChanges*) <= 64);
 
 constexpr std::string_view legacy_wal_magic = "TBWAL001";
 constexpr std::string_view wal_magic = "TBWAL002";
@@ -2959,7 +2987,19 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         const auto key = [&](const CheckpointChange& change) { return Pair{change.triple[endpoint], change.triple[1]}; };
         checkpoint_phase(endpoint == 0 ? CheckpointDiagnosticPhase::OutgoingSort :
                                          CheckpointDiagnosticPhase::IncomingSort);
-        changes.sort(endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0}, remaining, stop);
+        check_read_stop(stop);
+        const auto columns = endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0};
+        // Reverse was produced from the same exact stream of effective
+        // changes. Its matrix order (POS) may also strictly prove OPS.
+        // Never reuse a vector, unproven order or different cardinality.
+        const bool reuse = endpoint == 2 && reverse.size() == changes.size() && reverse.proves_order(columns);
+        auto& posting_changes = reuse ? reverse : changes;
+        if (reuse) {
+            if (diagnostic) {
+                ++diagnostic->spill_sorts_skipped;
+                ++diagnostic->spill_reverse_reused;
+            }
+        } else posting_changes.sort(columns, remaining, stop);
         checkpoint_phase(endpoint == 0 ? CheckpointDiagnosticPhase::OutgoingMerge :
                                          CheckpointDiagnosticPhase::IncomingMerge);
         const Pair sentinel{0, 0};
@@ -2967,19 +3007,19 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         auto previous = sentinel;
         std::uint64_t records = 0, degrees = 0, i = 0;
         auto existing = read(i);
-        for (std::size_t fresh = 0; i < disk.count(index) || fresh < changes.size();) {
+        for (std::size_t fresh = 0; i < disk.count(index) || fresh < posting_changes.size();) {
             if (i < disk.count(index) && (existing[0] == 0 || existing[0] > base_terms || existing[1] == 0 ||
                 existing[1] > base_terms || existing[2] == 0 || existing[2] > base_terms)) invalid("checkpoint input posting");
             const Pair old{static_cast<Id>(existing[0]), static_cast<Id>(existing[1])};
-            const Pair current = old == sentinel ? key(changes.at(fresh)) :
-                fresh == changes.size() ? old : std::min(old, key(changes.at(fresh)));
+            const Pair current = old == sentinel ? key(posting_changes.at(fresh)) :
+                fresh == posting_changes.size() ? old : std::min(old, key(posting_changes.at(fresh)));
             if (current <= previous) invalid("checkpoint postings are out of order");
             previous = current;
             const auto before = current == old ? existing[2] : 0;
             std::int64_t delta = 0;
-            while (fresh < changes.size()) {
+            while (fresh < posting_changes.size()) {
                 check_read_stop(stop);
-                const auto change = changes.at(fresh);
+                const auto change = posting_changes.at(fresh);
                 if (key(change) != current) break;
                 delta += change.delta;
                 ++fresh;
