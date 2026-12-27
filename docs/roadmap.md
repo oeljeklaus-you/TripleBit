@@ -213,7 +213,7 @@ visible SELECT aliases. General grouped projection and ordering witnesses,
 other aggregate-argument witnesses and general graph-bearing GROUP BY
 expressions remain unsupported. [Post-release aliased GROUP BY witness qualification](benchmarks/p1-group-key-exists-qualification.md)
 adds one direct EXISTS/NOT EXISTS key before grouping, with nonempty plain
-triples/fixed IRI GRAPH and optional simple variable keys. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
+triples/fixed IRI GRAPH and optional simple variable keys. The [independent multi-axis successor](benchmarks/p1-multiple-group-key-qualification.md) extends the direct profile to 1–4 fresh independent aliases evaluated against the original WHERE row; 14 exact native/Jena typed cases, 28 HTTP requests and actual 256 KiB grouping/DISTINCT/replay spill passed. [Post-release conditional aggregate qualification](benchmarks/p1-conditional-aggregate-exists-qualification.md)
 adds the original non-DISTINCT COUNT/SUM IF witnesses with term-only branches
 on original input rows; [conditional DISTINCT successor qualification](benchmarks/p1-conditional-distinct-aggregate-qualification.md)
 extends the same narrow shape to optional DISTINCT, with exact RDF-term keys.
@@ -228,7 +228,7 @@ speedup. The [fixed 10M initial checkpoint and exact RDF gate](benchmarks/p3-che
 passed once on post-release main `5639a88` in 74.158865 s under the original
 64 MiB / 120 s bounds, with 10,000,002 exact statements and full two-graph
 verification. Preserve the earlier timeout and the narrow sampled disk
-margin; this is not 10M sustained or backup/restore capacity. Remaining
+margin; this is not 10M sustained or backup/restore capacity. The [2.2M paced sustained correctness gate](benchmarks/p3-sustained-grid-2m2-qualified.md) passed on predecessor `b0a9374`, with 120 exact receipts and four checkpoints with reader overlap; that run neither certifies open-loop tail latency nor recovery at that scale. Independent [200K/2.2M explicit managed retention qualification](benchmarks/p3-managed-retention-qualification.md) on `3124323` verified quiescent version-pinned vacuum and original backup-cut restoration; no automatic deletion or concurrent recovery/performance claim. Remaining
 separate gates include fixed-arrival HTTP tail under checkpoint overlap,
 sustained mixed workload, other target-host installed upgrade/rollback, and a
 representative sanitized application pilot with agreed resource and recovery targets.

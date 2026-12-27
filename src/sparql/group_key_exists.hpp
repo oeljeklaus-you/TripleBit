@@ -8,7 +8,7 @@
 
 namespace triplebit::detail {
 
-// The first GROUP BY graph-bearing profile is a direct aliased EXISTS
+// A GROUP BY graph-bearing profile is a direct aliased EXISTS
 // or NOT EXISTS, evaluated against each pre-group solution. Unlike
 // grouped SELECT/ORDER, witness-local variables are deliberately allowed.
 inline bool group_key_has_witness(const Query::Expression& expr) {
@@ -104,19 +104,29 @@ inline bool group_key_alias_in_scope(const Query::Group& body, std::string_view 
 }
 
 inline bool group_key_exists_scope(const Query& query, const Query::Group& root) {
-    // The initial profile permits exactly one graph-bearing group key,
-    // optionally with ordinary variable keys, not a mixture of arbitrary
-    // scalar group expressions. Graphless GROUP BY remains unchanged.
+    // At most four independent direct graph-bearing keys, optionally
+    // ordinary variable keys. A sibling alias is not an input variable:
+    // all witnesses evaluate on the original solution independently.
+    // Graphless GROUP BY and its scalar expressions remain unchanged.
+    constexpr std::size_t max_witness_keys = 4;
+    const auto& items = query.group_expressions;
     if (query.form != Query::Form::Select || !query.group ||
-        query.group_expressions.size() != 1) return false;
-    const auto& item = query.group_expressions.front();
-    if (!direct_group_key_witness(item) || group_key_alias_in_scope(root, item.alias) ||
-        group_key_alias_in_scope(*item.expression.pattern, item.alias)) return false;
-    if (std::find(query.group_by.begin(), query.group_by.end(), item.alias) != query.group_by.end() ||
-        std::any_of(query.aggregates.begin(), query.aggregates.end(),
-            [&](const auto& other) { return other.alias == item.alias; }) ||
-        std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
-            [&](const auto& other) { return other.alias == item.alias; })) return false;
+        items.empty() || items.size() > max_witness_keys) return false;
+    // Validate every shape before accessing a sibling's pattern (manual AST
+    // callers can omit it). The bounded cross-check does not allocate.
+    if (!std::all_of(items.begin(), items.end(), direct_group_key_witness)) return false;
+    for (const auto& item : items) {
+        if (std::count_if(items.begin(), items.end(), [&](const auto& other) {
+                return other.alias == item.alias;
+            }) != 1 || group_key_alias_in_scope(root, item.alias)) return false;
+        if (std::find(query.group_by.begin(), query.group_by.end(), item.alias) != query.group_by.end() ||
+            std::any_of(query.aggregates.begin(), query.aggregates.end(),
+                [&](const auto& other) { return other.alias == item.alias; }) ||
+            std::any_of(query.select_expressions.begin(), query.select_expressions.end(),
+                [&](const auto& other) { return other.alias == item.alias; })) return false;
+        for (const auto& witness : items)
+            if (group_key_alias_in_scope(*witness.expression.pattern, item.alias)) return false;
+    }
     return true;
 }
 

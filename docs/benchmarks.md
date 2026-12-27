@@ -9,7 +9,7 @@ BTC datasets and results are separate workloads.
 Recent [sustained single-node reliability evidence](benchmarks/p3-sustained-grid-pilot.md)
 records the distinct exact 1M compact-grid, 120-write/4,423-read HTTP run
 with periodic checkpoints, and preserves the failed initial 10M checkpoint
-under the declared time budget. A separate [current-main fixed 10M initial checkpoint qualification](benchmarks/p3-checkpoint-10m-initial-qualified.md)
+under the declared time budget. The separate [2.2M paced sustained qualification](benchmarks/p3-sustained-grid-2m2-qualified.md) passed on predecessor `b0a9374` with 120 exact receipts, 4,640 measured read HTTP requests (including metadata and expected stale 409s), four checkpoints with reader overlap, and exact full RDF verification. It does not establish maximum throughput, an overlap P95/P99 effect, or recovery at that scale. The independent [explicit managed retention qualification](benchmarks/p3-managed-retention-qualification.md) on `3124323` verified quiescent vacuum and backup-cut restoration with 200K and 2.2M base triples, not uninterrupted sustained workload recovery or physical disk savings. A separate [current-main fixed 10M initial checkpoint qualification](benchmarks/p3-checkpoint-10m-initial-qualified.md)
 completed the checkpoint and exact full RDF export/verify under the same
 64 MiB / 120 s bounds; neither a repeatable cross-host speedup nor the
 sustained 10M mix or 10M backup/restore has been established. These are

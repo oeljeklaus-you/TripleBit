@@ -397,33 +397,39 @@ same typed RDF term contribute once. A selected error still poisons SUM.
 See the [bounded arithmetic qualification](benchmarks/p1-conditional-arithmetic-qualification.md) for exact typed, spill and reference results.
 Ordinary companion aggregates, including COUNT(DISTINCT *), retain their
 original solution domain. General aggregate-argument witnesses, including
-AVG/MIN/MAX/GROUP_CONCAT/SAMPLE witnesses, remain unsupported. A post-release narrow GROUP BY witness profile accepts one
-direct aliased EXISTS or NOT EXISTS expression, optionally with simple
-variable group keys:
+AVG/MIN/MAX/GROUP_CONCAT/SAMPLE witnesses, remain unsupported. A post-release narrow GROUP BY witness profile accepts one to four
+independent direct aliased EXISTS or NOT EXISTS expressions, optionally with
+simple variable group keys:
 
 ```sparql
-SELECT ?sent (COUNT(*) AS ?orders)
+SELECT ?supplier ?sent ?billed (COUNT(*) AS ?orders)
 WHERE { ?order <urn:supplier> ?supplier }
-GROUP BY (EXISTS { GRAPH <urn:shipping> { ?order <urn:shipment> ?local } } AS ?sent)
-ORDER BY ?sent
+GROUP BY ?supplier
+         (EXISTS { GRAPH <urn:shipping> { ?order <urn:shipment> ?local } } AS ?sent)
+         (EXISTS { GRAPH <urn:billing> { ?order <urn:invoice> ?local } } AS ?billed)
+ORDER BY ?supplier ?sent ?billed
 ```
 
-The witness is evaluated once per complete WHERE solution, on the active
-graph (or fixed IRI named GRAPH), before group key calculation and aggregate
-evaluation. Witness-local variables do not extend the outer solution;
-the fresh alias binds a typed boolean. Duplicates stay duplicates, and an
+Each witness is evaluated once against the same complete original WHERE
+solution, on the active graph (or fixed IRI named GRAPH), before group key
+calculation and aggregate evaluation. Witnesses are independent, even when
+their inner variable names coincide. Witness-local variables do not extend
+the outer solution; each fresh alias binds a typed boolean. Duplicates stay duplicates, and an
 UNDEF correlation variable may match any witness. An empty input gives
 no explicit groups. As in the
 [SPARQL GROUP BY translation](https://www.w3.org/TR/sparql11-query/#groupby),
-this is equivalent to a preceding BIND of the expression followed by grouping
-on its alias. The profile requires nonempty plain triple patterns and
-recursively nonempty fixed IRI GRAPH blocks, a single fresh alias (not an
-existing WHERE, GROUP, SELECT or aggregate alias), and excludes the alias
-from its own witness. Other graph-bearing GROUP BY expressions, variable
+this is equivalent to preceding BINDs of the independent expressions
+followed by grouping on the aliases. The profile requires nonempty plain
+triple patterns and recursively nonempty fixed IRI GRAPH blocks, distinct
+fresh aliases (not existing WHERE, GROUP, SELECT or aggregate aliases),
+and excludes every group witness alias from every witness body, including
+forward or backward sibling dependencies. Arbitrary mixtures with scalar
+group expressions remain outside the profile. Other graph-bearing GROUP BY expressions, variable
 GRAPH, anonymous/empty witnesses, paths, filters, OPTIONAL, MINUS, UNION,
 subqueries and direct unaliased or nested scalar witnesses remain outside
 this profile. Cursor budgets and spill/cancellation remain enforced
-([qualification](benchmarks/p1-group-key-exists-qualification.md)).
+([single-key qualification](benchmarks/p1-group-key-exists-qualification.md),
+[multiple-key qualification](benchmarks/p1-multiple-group-key-qualification.md)).
 Non-grouped/non-aggregate HAVING with EXISTS and EXISTS in HAVING or
 direct ordering in non-SELECT forms remain outside the supported scope.
 The managed disk graph-selection optimizer conservatively falls back

@@ -1867,7 +1867,7 @@ _:same <urn:flag> <urn:yes> .
         "SELECT ?g { { SELECT ?g { VALUES ?g { UNDEF } } } } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
         "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) ?g",
         "SELECT ?g { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (EXISTS { ?a <urn:q> ?b } AS ?g)",
-        "SELECT ?g ?h { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (NOT EXISTS { ?a <urn:q> ?b } AS ?h)",
+        "SELECT ?g ?h { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (NOT EXISTS { ?g <urn:q> ?b } AS ?h)",
         "SELECT ?g ?x { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g) (1 AS ?x)",
         "SELECT (COUNT(*) AS ?g) { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
         "SELECT (1 AS ?g) { } GROUP BY (EXISTS { ?a <urn:p> ?b } AS ?g)",
@@ -1899,7 +1899,7 @@ _:same <urn:flag> <urn:yes> .
     manual=valid;manual.group_expressions.front().expression.pattern.reset();
     require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic missing witness rejected");
     manual=valid;manual.group_expressions.push_back(manual.group_expressions.front());
-    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic multiple witness keys rejected");
+    require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic duplicate witness aliases rejected");
     manual=valid;manual.group_by.push_back("g");
     require_error<std::invalid_argument>([&]{run(disk,manual);},"programmatic duplicate GROUP alias rejected");
     manual=valid;manual.aggregates.front().alias="g";
@@ -1979,6 +1979,171 @@ _:same <urn:flag> <urn:yes> .
     catch(const std::runtime_error& error){cancelled=std::string_view(error.what())=="query cancelled";}
     require(cancelled && emitted==1,"GROUP witness external grouping output cancellation");
     std::cout<<"Aliased GROUP BY EXISTS exact pre-group typed keys, BIND equivalence, spill, scope and cancellation\n";
+}
+
+void multiple_group_key_exists_expressions() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path=temp.path/"multi-group-default.tb",ship_path=temp.path/"multi-group-ship.tb",bill_path=temp.path/"multi-group-bill.tb";
+    const auto base=build("<urn:o4> <urn:shipment> <urn:default-decoy> .\n"
+                          "<urn:o2> <urn:invoice> <urn:default-decoy> .\n"
+                          "<urn:rule> <urn:sent> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n<urn:rule> <urn:billed> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n"
+                          "_:same <urn:blank> <urn:x> .\n_:same <urn:shipment> <urn:proof> .\n");
+    const auto ship=build("<urn:o1> <urn:shipment> <urn:s1> .\n<urn:o1> <urn:shipment> <urn:s2> .\n"
+                          "<urn:o2> <urn:shipment> <urn:s3> .\n<urn:o3> <urn:invoice> <urn:decoy> .\n"
+                          "_:same <urn:shipment> <urn:proof> .\n");
+    const auto bill=build("<urn:o1> <urn:invoice> <urn:b1> .\n<urn:o3> <urn:invoice> <urn:b2> .\n"
+                          "<urn:o2> <urn:shipment> <urn:decoy> .\n");
+    base.save(path);ship.save(ship_path);bill.save(bill_path);
+    Dataset eager(base),disk(Store::open_disk(path,1024*1024));
+    eager.add_graph("<urn:ship>",ship);disk.add_graph("<urn:ship>",Store::open_disk(ship_path,1024*1024));
+    eager.add_graph("<urn:bill>",bill);disk.add_graph("<urn:bill>",Store::open_disk(bill_path,1024*1024));
+    const std::string no="\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>",yes="\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+    const auto integer=[](std::uint64_t n){return "\""+std::to_string(n)+"\"^^<http://www.w3.org/2001/XMLSchema#integer>";};
+    const std::string s="EXISTS { GRAPH <urn:ship> { ?order <urn:shipment> ?proof } }";
+    const std::string b="EXISTS { GRAPH <urn:bill> { ?order <urn:invoice> ?proof } }";
+    const std::string input="VALUES (?order ?qty) { (<urn:o1> 2) (<urn:o1> 2) (<urn:o2> 3) "
+        "(<urn:o3> 4) (<urn:o4> 5) (UNDEF 6) }";
+    const std::string selection="SELECT ?sent ?billed (COUNT(*) AS ?n) (COUNT(?order) AS ?bound) "
+        "(COUNT(DISTINCT *) AS ?domain) (SUM(?qty) AS ?sum)";
+    const std::string keys=" GROUP BY ("+s+" AS ?sent) ("+b+" AS ?billed)";
+    const std::string order=" ORDER BY ?sent ?billed";
+    const Rows truth{{no,no,integer(1),integer(1),integer(1),integer(5)},
+                     {no,yes,integer(1),integer(1),integer(1),integer(4)},
+                     {yes,no,integer(1),integer(1),integer(1),integer(3)},
+                     {yes,yes,integer(3),integer(2),integer(2),integer(10)}};
+    const auto exact=[&](const std::string& text,const Rows& expected) {
+        auto q=parse(text);Rows a,d;
+        eager.select(q,[&](const auto& r){a.emplace_back(r.begin(),r.end());});
+        disk.select(q,[&](const auto& r){d.emplace_back(r.begin(),r.end());});
+        require(a==expected && d==expected,text.c_str());
+    };
+    exact(selection+" { "+input+" }"+keys+order,truth);
+    exact(selection+" { "+input+" BIND("+s+" AS ?sent) BIND("+b+" AS ?billed) } GROUP BY ?sent ?billed"+order,truth);
+    // Both witnesses deliberately use ?proof; they are independent and
+    // cannot leak a chosen value into each other or COUNT(DISTINCT *).
+    exact(selection+" { "+input+" } GROUP BY ("+b+" AS ?billed) ("+s+" AS ?sent)"+order,truth);
+    exact("SELECT ?g ?sent ?billed (COUNT(*) AS ?n) { "+input+" VALUES ?g { <urn:g1> } } "
+          "GROUP BY ?g ("+s+" AS ?sent) ("+b+" AS ?billed) ORDER BY ?g ?sent ?billed",
+          {{"<urn:g1>",no,no,integer(1)},{"<urn:g1>",no,yes,integer(1)},
+           {"<urn:g1>",yes,no,integer(1)},{"<urn:g1>",yes,yes,integer(3)}});
+    exact("SELECT ?sent ?unbilled (COUNT(*) AS ?n) { "+input+" } GROUP BY ("+s+
+          " AS ?sent) (NOT "+b+" AS ?unbilled) ORDER BY ?sent ?unbilled",
+          {{no,no,integer(1)},{no,yes,integer(1)},{yes,no,integer(3)},{yes,yes,integer(1)}});
+    exact("SELECT ?sent ?billed (COUNT(*) AS ?n) { "+input+" FILTER(false) }"+keys+order,{});
+    exact("SELECT ?sent ?billed (COUNT(*) AS ?n) { "+input+" }"+keys+" HAVING (?sent && ?billed)"+order,
+          {{yes,yes,integer(3)}});
+    exact("SELECT ?sent ?billed (EXISTS { <urn:rule> <urn:sent> ?sent . <urn:rule> <urn:billed> ?billed } AS ?both) "
+          "(COUNT(*) AS ?n) { "+input+" }"+keys+order,
+          {{no,no,no,integer(1)},{no,yes,no,integer(1)},{yes,no,no,integer(1)},{yes,yes,yes,integer(3)}});
+    exact("SELECT ?sent ?billed (COUNT(*) AS ?n) { "+input+" }"+keys+
+          " ORDER BY DESC(EXISTS { <urn:rule> <urn:sent> ?sent . <urn:rule> <urn:billed> ?billed }) ?sent ?billed",
+          {{yes,yes,integer(3)},{no,no,integer(1)},{no,yes,integer(1)},{yes,no,integer(1)}});
+    // All four independent axes, and scalar arithmetic conditional witness
+    // aggregates evaluated on the original per-input values.
+    exact("SELECT ?sent ?billed ?defaultSent ?defaultBill (COUNT(*) AS ?n) { VALUES ?order { <urn:o1> } }"+keys+
+          " (EXISTS { ?order <urn:shipment> ?proof } AS ?defaultSent) (NOT EXISTS { ?order <urn:invoice> ?proof } AS ?defaultBill)",
+          {{yes,yes,no,yes,integer(1)}});
+    exact("SELECT ?sent ?billed (SUM(IF("+s+",?qty*2,0)) AS ?value) { "+input+" }"+keys+order,
+          {{no,no,integer(0)},{no,yes,integer(0)},{yes,no,integer(6)},{yes,yes,integer(20)}});
+    exact("SELECT ?local ?cross (COUNT(*) AS ?n) { ?order <urn:blank> <urn:x> } "
+          "GROUP BY (EXISTS { ?order <urn:shipment> ?proof } AS ?local) ("+s+" AS ?cross)",
+          {{yes,no,integer(1)}});
+    const auto valid=parse("SELECT ?sent ?billed (COUNT(*) AS ?n) { "+input+" }"+keys+order);
+    for(const auto& text:{
+        "SELECT ?a ?b { } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { ?a <urn:p> ?y } AS ?b)",
+        "SELECT ?a ?b { } GROUP BY (EXISTS { ?b <urn:p> ?y } AS ?a) (EXISTS { ?x <urn:p> ?y } AS ?b)",
+        "SELECT ?a ?b { VALUES ?b { UNDEF } } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { ?x <urn:p> ?y } AS ?b)",
+        "SELECT ?a ?b { } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { ?x <urn:p> ?b } AS ?b)",
+        "SELECT ?a ?b { } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (1 AS ?b)",
+        "SELECT ?a { } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { ?x <urn:q> ?y })",
+        "SELECT ?a ?b { } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { GRAPH ?x { ?y <urn:q> ?z } } AS ?b)",
+        "SELECT ?a ?b { } GROUP BY (EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { ?x <urn:q>+ ?y } AS ?b)"})
+        require_error([&]{parse(text);},"multiple GROUP witness rejected scope");
+    std::string too_many="SELECT ?a { VALUES ?s { <urn:x> } } GROUP BY ";
+    for(char c='a';c<='e';++c)too_many+="(EXISTS { ?s <urn:p> ?v } AS ?"+std::string(1,c)+") ";
+    require_error([&]{parse(too_many);},"GROUP witness key cap");
+    const auto invalid=[&](const auto& change){
+        auto manual=valid;change(manual);
+        require_error<std::invalid_argument>([&]{run(Store::open_disk(path,1024*1024),manual);},"programmatic independent GROUP validator");
+    };
+    invalid([](auto& q){q.group_expressions[1].alias=q.group_expressions[0].alias;});
+    invalid([](auto& q){q.group_expressions[1].expression.pattern.reset();});
+    invalid([](auto& q){q.group_expressions[1].expression.op=triplebit::Query::Expression::Op::Term;});
+    invalid([](auto& q){q.group_by.push_back("billed");});
+    invalid([](auto& q){q.aggregates[0].alias="sent";});
+    invalid([](auto& q){q.group_expressions[1].alias="qty";});
+    invalid([](auto& q){q.group_expressions.push_back(q.group_expressions[0]);q.group_expressions.push_back(q.group_expressions[0]);q.group_expressions.push_back(q.group_expressions[0]);});
+    invalid([](auto& q){
+        auto body=std::make_shared<triplebit::Query::Group>();
+        triplebit::Query::Step edge;edge.pattern={{true,"sent"},{false,"<urn:q>"},{true,"v"}};
+        body->steps.push_back(edge);q.group_expressions[1].expression.pattern=body;
+    });
+    // A corrupt record touched only by the second witness must not be
+    // swallowed as false or yield any partially grouped result.
+    const auto corrupt_path=temp.path/"multi-group-crc.tb";const std::string marker="unique-multi-group-second-witness-crc";
+    build("<urn:x> <urn:q> \""+marker+"\" .\n").save(corrupt_path);
+    auto bytes=read(corrupt_path);const auto at=bytes.find(marker);
+    require(at!=std::string::npos && bytes.find(marker,at+1)==std::string::npos,"unique second witness CRC marker");
+    bytes[at]^=1;write(corrupt_path,bytes);const auto damaged=Store::open_disk(corrupt_path,1024*1024);
+    const auto crc_query=parse("SELECT ?a ?b (COUNT(*) AS ?n) {} GROUP BY (EXISTS { <urn:absent> <urn:p> ?v } AS ?a) "
+        "(EXISTS { <urn:x> <urn:q> ?v } AS ?b)");
+    bool crc=false;std::size_t emitted=0;
+    try{damaged.select(crc_query,[&](const auto&){++emitted;});}
+    catch(const std::runtime_error& e){crc=std::string_view(e.what())=="invalid TripleBit snapshot: disk term checksum mismatch";}
+    require(crc&&emitted==0,"second GROUP witness validates CRC before output");
+    const auto small=Store::open_disk(path,64*1024);
+    const std::string wide="?v0 <urn:p> ?v1 . ?v1 <urn:p> ?v2 . ?v2 <urn:p> ?v3 . ?v3 <urn:p> ?v4 . ?v4 <urn:p> ?v5";
+    const auto too_wide=parse("SELECT ?a ?b (COUNT(*) AS ?n) {} GROUP BY "
+        "(EXISTS { ?x <urn:p> ?y } AS ?a) (EXISTS { "+wide+" } AS ?b)");
+    bool budget_failed=false;
+    try{run(small,too_wide);}
+    catch(const std::runtime_error& e){budget_failed=std::string_view(e.what())=="query algebra memory budget exceeded by cursors";}
+    require(budget_failed,"second GROUP witness reserves cursors");
+
+    // Actual bounded external group, DISTINCT and SUM replay with two
+    // boolean axes, high cardinality hot group and many other groups.
+    const auto spill=temp.path/"multi-group-spill.tb";
+    constexpr int hot=5000,items=1600;
+    std::ostringstream data;
+    Rows expected{{"<urn:key:00000>",yes,yes,integer(hot*3),integer(hot*2),integer(12497500)}};
+    for(int i=0;i<hot;++i){
+        const auto id="<urn:hot:"+std::to_string(10000+i)+">";
+        data<<id<<" <urn:key> <urn:key:00000> .\n"<<id<<" <urn:qty> \""<<i<<"\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+            <<id<<" <urn:sent> <urn:yes> .\n"<<id<<" <urn:billed> <urn:yes> .\n";
+    }
+    for(int i=0;i<items;++i){
+        const auto index=std::to_string(10000+i),id="<urn:item:"+index+">",key="<urn:key:"+index+">";
+        data<<id<<" <urn:key> "<<key<<" .\n"<<id<<" <urn:qty> \""<<i<<"\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n";
+        if(i%3==0)data<<id<<" <urn:sent> <urn:yes> .\n";
+        if(i%2==0)data<<id<<" <urn:billed> <urn:yes> .\n";
+        expected.push_back({key,i%3==0?yes:no,i%2==0?yes:no,integer(3),integer(2),integer(i)});
+    }
+    const auto large=build(data.str());large.save(spill);
+    const auto bounded=Store::open_disk(spill,256*1024);
+    const std::string sel="SELECT ?key ?sent ?billed (COUNT(*) AS ?n) (COUNT(DISTINCT *) AS ?domain) (SUM(DISTINCT ?qty) AS ?sum)";
+    const std::string where=" { ?line <urn:key> ?key ; <urn:qty> ?qty VALUES ?copy { 1 1 2 } ";
+    const std::string sw="EXISTS { ?line <urn:sent> <urn:yes> }",bw="EXISTS { ?line <urn:billed> <urn:yes> }";
+    const auto q=parse(sel+where+"} GROUP BY ?key ("+sw+" AS ?sent) ("+bw+" AS ?billed) ORDER BY ?key");
+    const auto rewrite=parse(sel+where+"BIND("+sw+" AS ?sent) BIND("+bw+" AS ?billed)} GROUP BY ?key ?sent ?billed ORDER BY ?key");
+    require(run(large,q)==expected && run(large,rewrite)==expected && run(bounded,rewrite)==expected,"two GROUP axes exact BIND control");
+    Rows actual;const auto profile=bounded.profile(q,[&](const auto& row){actual.emplace_back(row.begin(),row.end());});
+    require(actual==expected && profile.algebra.exists_checks==39600 && profile.algebra.exists_matches==34002 &&
+            profile.algebra.group_spill_runs>0 && profile.algebra.aggregate_distinct_spill_runs>0 &&
+            profile.algebra.aggregate_replay_spill_runs>0 && profile.algebra.peak_workspace_bytes<=256*1024,
+            "two GROUP axes bounded spill and once-per-row witness evaluation");
+    std::cout<<"Multiple GROUP witness spill: group="<<profile.algebra.group_spill_runs<<" distinct="<<profile.algebra.aggregate_distinct_spill_runs
+             <<" replay="<<profile.algebra.aggregate_replay_spill_runs<<" checks="<<profile.algebra.exists_checks
+             <<" matches="<<profile.algebra.exists_matches<<" peak_workspace_bytes="<<profile.algebra.peak_workspace_bytes<<"\n";
+    std::stop_source pre;pre.request_stop();bool cancelled=false;emitted=0;
+    try{bounded.select_parallel(q,[&](const auto&){++emitted;},1,pre.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled&&emitted==0,"two GROUP axes pre-cancellation");
+    std::stop_source during;cancelled=false;emitted=0;
+    try{bounded.select_parallel(q,[&](const auto&){++emitted;during.request_stop();},1,during.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled&&emitted==1,"two GROUP axes output cancellation");
 }
 
 void grouped_order_exists_expressions() {
@@ -11674,6 +11839,7 @@ int main(int argc, char** argv) {
         order_exists_expressions();
         having_exists_expressions();
         grouped_select_exists_expressions();
+        multiple_group_key_exists_expressions();
         grouped_order_exists_expressions();
         conditional_aggregate_exists_expressions();
         conditional_distinct_aggregate_exists_expressions();

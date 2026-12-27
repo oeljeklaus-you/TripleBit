@@ -536,7 +536,7 @@ public:
             query.group = std::move(root);
         }
         if (group_key_exists && (!query.group || !detail::group_key_exists_scope(query, *query.group)))
-            lexer_.fail("GROUP BY EXISTS requires one fresh aliased direct witness of nonempty plain triples/fixed IRI GRAPH");
+            lexer_.fail("GROUP BY EXISTS requires 1-4 independent fresh aliased direct witnesses of nonempty plain triples/fixed IRI GRAPH");
         return query;
     }
 

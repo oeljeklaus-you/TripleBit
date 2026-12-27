@@ -2401,7 +2401,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     const bool group_key_exists = std::any_of(query.group_expressions.begin(), query.group_expressions.end(),
         [](const auto& item) { return group_key_has_witness(item.expression); });
     if (group_key_exists && !group_key_exists_scope(query, root))
-        throw std::invalid_argument("GROUP BY EXISTS requires one fresh aliased direct witness of nonempty plain triples/fixed IRI GRAPH");
+        throw std::invalid_argument("GROUP BY EXISTS requires 1-4 independent fresh aliased direct witnesses of nonempty plain triples/fixed IRI GRAPH");
     const bool having_exists = std::any_of(query.having.begin(), query.having.end(), expression_has_pattern);
     if (having_exists && (query.form != Query::Form::Select || !grouped || !query.group))
         throw std::invalid_argument("EXISTS in HAVING requires grouped or aggregate SELECT with a group");
@@ -2942,12 +2942,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 for (const auto& item : query.group_expressions) {
                     if (item.alias.empty()) continue;
                     evaluator.check();
-                    // A qualifying direct witness sees the original full WHERE
-                    // solution and active graph, before grouping or spill drops
-                    // witness-local inputs. The resulting boolean alias is the
-                    // only field consumed by make_key and is never re-evaluated.
+                    // Each independent witness sees the same original full
+                    // WHERE solution and active graph, never a sibling alias.
+                    // Spill retains only its boolean alias for make_key,
+                    // and no witness is re-evaluated while grouping.
                     auto value = group_key_exists
-                        ? evaluator.project_expression(source, item.expression, extended)
+                        ? evaluator.project_expression(source, item.expression, row)
                         : expression(item.expression, extended, &memory);
                     if (value) extended.try_emplace(item.alias, std::move(*value));
                 }

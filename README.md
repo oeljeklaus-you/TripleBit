@@ -109,7 +109,7 @@ and [restricted grouped ORDER BY profile](docs/benchmarks/p1-grouped-order-exist
 (plain triple/GRAPH witnesses using constants, grouping keys or visible SELECT aliases),
 [conditional COUNT/SUM aggregate arguments](docs/query-language.md#minus-and-assignments)
 (optional DISTINCT IF(EXISTS/NOT EXISTS, term, term) with plain triple/GRAPH witnesses),
-[one aliased direct GROUP BY EXISTS/NOT EXISTS key](docs/benchmarks/p1-group-key-exists-qualification.md)
+[one to four independent aliased direct GROUP BY EXISTS/NOT EXISTS keys](docs/benchmarks/p1-multiple-group-key-qualification.md)
 (nonempty plain triples and fixed IRI GRAPH, optional simple variable keys),
 [SHACL float/double datatype validation](docs/shacl.md#floating-point-datatype-checks),
 [bounded timezone-required timestamps](docs/shacl.md#timezone-required-timestamp-datatype),
