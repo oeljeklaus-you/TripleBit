@@ -25,6 +25,8 @@ records the bounded three-epoch exact synthetic and recovery checks; the [held-o
 independently checks 96 fictional orders, four graphs, 17 reads plus six warmups,
 two recorded writes and exact backup-cut recovery on public `4950d16`.
 Neither fictional fixture is representative customer or performance acceptance.
+The [fixed-record checkpoint spill candidate](benchmarks/p3-checkpoint-fixed-record-hold.md) passed the 200K mixed-predicate paired sorting gate but remains HOLD after one single-predicate checkpoint total regressed beyond the predeclared bound. No runtime change was admitted.
+
 The separate [4df89fb Linux package qualification](benchmarks/p3-linux-package-4df89fb-qualification.md)
 records ten installed stages; the [4950d16 Linux package qualification](benchmarks/p3-linux-package-4950d16-qualification.md)
 records four actual installed stages and byte-identical runtime contents, not a new release or performance claim.
