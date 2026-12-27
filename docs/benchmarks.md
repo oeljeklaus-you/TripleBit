@@ -26,6 +26,7 @@ independently checks 96 fictional orders, four graphs, 17 reads plus six warmups
 two recorded writes and exact backup-cut recovery on public `4950d16`.
 Neither fictional fixture is representative customer or performance acceptance.
 The [fixed-record checkpoint spill candidate](benchmarks/p3-checkpoint-fixed-record-hold.md) passed the 200K mixed-predicate paired sorting gate but remains HOLD after one single-predicate checkpoint total regressed beyond the predeclared bound. No runtime change was admitted.
+The [macOS receipt GET busy fixture qualification](benchmarks/p3-macos-receipt-get-busy-fixture-qualification.md) records the test-only recovery acceptance correction and exact branch/main outcomes. The [fixed-length HTTP request qualification](benchmarks/p3-http-fixed-length-request-qualification.md) records defensive framing validation, 24 refused and 13 ordinary local HTTP cases, exact data/receipt recovery and branch/main CI. Neither establishes production security, capacity or performance.
 
 The separate [4df89fb Linux package qualification](benchmarks/p3-linux-package-4df89fb-qualification.md)
 records ten installed stages; the [4950d16 Linux package qualification](benchmarks/p3-linux-package-4950d16-qualification.md)
