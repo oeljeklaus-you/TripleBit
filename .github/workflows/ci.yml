@@ -645,7 +645,7 @@ jobs:
           git archive "$GITHUB_SHA" | tar -xf - -C "$scope/source"
           cd "$scope/source"
           echo "e1f79455da8e05953c0cb3d421b8bb9982b9c6b1f609518dc26fb3c4e5d034f2  tests/private_posting_delta/friend-only.patch" | sha256sum -c -
-          echo "ff4a0d713d9dadeef193d62f71d46cdf36472f88b873d0f3ce3e35bb841690f2  tests/private_posting_delta/posting_delta.cpp" | sha256sum -c -
+          echo "8ed90682de9f1e58d64766e1f914f4f8437f5435077bd0120cb2f25cde95237a  tests/private_posting_delta/posting_delta.cpp" | sha256sum -c -
           git apply --check tests/private_posting_delta/friend-only.patch
           git apply tests/private_posting_delta/friend-only.patch
           cat >> CMakeLists.txt <<'CMAKE'

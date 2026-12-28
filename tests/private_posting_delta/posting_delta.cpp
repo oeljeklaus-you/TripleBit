@@ -2,6 +2,7 @@
 // with friend-only.patch; no product interface or benchmark.
 #include "storage/graph.hpp"
 #include "storage/memory_session.hpp"
+#include "sparql/syntax.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -157,6 +158,71 @@ void control(const Store& old,const Facts& before,const std::string& body,const 
     for(auto& f:expected){const auto ask=query("ASK { "+f[0]+" "+f[1]+" "+f[2]+" }");need(a.store.ask(ask)&&b.store.ask(ask),"exact ASK present");if(expected.size()>64)break;}
     need(!a.store.ask(query("ASK { <urn:absent> <urn:p> <urn:o> }"))&&!b.store.ask(query("ASK { <urn:absent> <urn:p> <urn:o> }")),"exact missing ASK");
 }
+// Exact parser-workspace fixture. Absolute one-letter scheme avoids
+// BASE/prefix expansion; one group and template per operation, no paths,
+// collections, blanks, nesting, WHERE or variables. Every integer is unique.
+constexpr std::string_view compact_subject="<u:s>",compact_predicate="<u:p>";
+constexpr std::string_view integer_suffix="\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+constexpr std::size_t parser_cap=4*1024*1024;
+static_assert(sizeof(triplebit::Query::Step)<=416);
+static_assert(sizeof(triplebit::Query::Group)<=64);
+static_assert(sizeof(triplebit::detail::UpdateOperation)<=1024);
+static_assert(sizeof(triplebit::detail::UpdateTemplate)<=64);
+std::string compact_insert(unsigned begin,unsigned count){
+    std::string body="INSERT DATA { <u:s> <u:p> ";
+    for(unsigned i=begin;i<begin+count;++i){
+        if(i!=begin)body+=',';
+        body+=std::to_string(i);
+    }
+    return body+" . }";
+}
+Facts compact_facts(unsigned count){
+    Facts facts;
+    for(unsigned i=0;i<count;++i)
+        facts.insert({std::string(compact_subject),std::string(compact_predicate),
+                      "\""+std::to_string(i)+std::string(integer_suffix)});
+    need(facts.size()==count,"unique numeric RDF terms");
+    return facts;
+}
+void compact_workspace(const std::string& body,unsigned pairs,unsigned ops){
+    // Exact charge sites: syntax.cpp Lexer::pull (64/byte), updates(),
+    // group(), property_list() (one step + subject/predicate text per
+    // comma item), collect_update_template() (empty default graph).
+    const auto bytes=64*body.size()+pairs*(4*sizeof(triplebit::Query::Step)+
+        8*(compact_subject.size()+compact_predicate.size()))+
+        ops*(4*sizeof(triplebit::detail::UpdateOperation)+
+             4*(sizeof(triplebit::Query::Group)+sizeof(triplebit::Query::Step))+
+             2*sizeof(triplebit::detail::UpdateTemplate));
+    need(bytes<=parser_cap,"compact fixture exceeds exact parser workspace");
+    // Independently parse under the unchanged product cap and assert every
+    // operation and typed term shape before any Store mutation.
+    std::istringstream in(body);
+    const auto parsed=triplebit::detail::parse_updates(in,triplebit::detail::UpdateTargets::SingleGraph,parser_cap);
+    need(parsed.size()==ops,"compact parser operation count");
+    Facts actual;
+    for(const auto& op:parsed){
+        need(op.data_clause&&!op.where&&op.writes.size()==1&&op.writes.begin()->first.empty(),
+             "compact parser scope");
+        const auto& block=op.writes.begin()->second;
+        need(block.remove.empty()&&block.insert.size()==pairs/ops,"compact parser per-op count");
+        for(const auto& t:block.insert){
+            need(!t.subject.variable&&!t.predicate.variable&&!t.object.variable,"ground compact terms");
+            need(actual.insert({t.subject.text,t.predicate.text,t.object.text}).second,"duplicate compact term");
+        }
+    }
+    need(actual==compact_facts(pairs),"exact compact parser typed RDF");
+}
+void parser_refusal(const std::string& body){
+    for(bool delta:{false,true}){
+        const Store old;
+        bool refused=false;
+        try{(void)stage(old,body,delta);}catch(const std::runtime_error& e){
+            const std::string_view message=e.what();
+            refused=message.starts_with("line ")&&message.ends_with(": SPARQL Update request exceeds its parser workspace");
+        }
+        need(refused&&all(old).empty(),"verbose parser cap or pinned graph changed");
+    }
+}
 void stage_controls(){
     const Facts before{{"<urn:s>","<urn:p>","<urn:o>"},{"<urn:o>","<urn:q>","<urn:z>"}};const auto old=build(before);
     control(old,before,"INSERT DATA { <urn:s> <urn:p> <urn:o> . <urn:s> <urn:p> <urn:o> . }",before,0,0,Path::Unchanged);
@@ -164,8 +230,21 @@ void stage_controls(){
     Facts after=before;after.erase({"<urn:s>","<urn:p>","<urn:o>"});after.insert({"<urn:s>","<urn:p>","<urn:s>"});after.insert({"<urn:s>","<urn:p>","<urn:x>"});
     control(old,before,"DELETE DATA { <urn:s> <urn:p> <urn:o> . }; INSERT DATA { <urn:s> <urn:p> <urn:s> . <urn:s> <urn:p> <urn:x> . }",after,2,1,Path::Incremental);
     control(old,before,"DELETE DATA { <urn:s> <urn:p> <urn:o> . }; INSERT DATA { <urn:s> <urn:p> <urn:o> . }",before,1,1,Path::Incremental);
-    for(unsigned n:{2048U,2049U}){const Facts empty;const auto insert=pairs(0,n);control(Store{},empty,update(Store::Edit::Insert,insert),insert,n,0,n==2048?Path::Incremental:Path::RequestedCap);}
-    {const Facts empty;auto a=pairs(0,1025),b=pairs(1025,1025);auto body=update(Store::Edit::Insert,a)+"; "+update(Store::Edit::Insert,b);a.insert(b.begin(),b.end());control(Store{},empty,body,a,2050,0,Path::RequestedCap);}
+    // Preserve the original rejected verbose requests as parser controls.
+    for(unsigned n:{2048U,2049U})parser_refusal(update(Store::Edit::Insert,pairs(0,n)));
+    parser_refusal(update(Store::Edit::Insert,pairs(0,1025))+"; "+update(Store::Edit::Insert,pairs(1025,1025)));
+    // Same requested-cap edges and cumulative two-operation boundary with
+    // compact, independently validated typed terms. No cap is changed.
+    for(unsigned n:{2048U,2049U}){
+        const auto body=compact_insert(0,n);
+        compact_workspace(body,n,1);
+        control(Store{},Facts{},body,compact_facts(n),n,0,n==2048?Path::Incremental:Path::RequestedCap);
+    }
+    {
+        const auto body=compact_insert(0,1025)+"; "+compact_insert(1025,1025);
+        compact_workspace(body,2050,2);
+        control(Store{},Facts{},body,compact_facts(2050),2050,0,Path::RequestedCap);
+    }
     for(unsigned n:{4096U,4097U}){const auto before=predicates(n);auto after=before;const Facts del{{"<urn:s>",iri("p",0),"<urn:o>"}};after.erase(*del.begin());control(build(before),before,update(Store::Edit::Delete,del),after,0,1,n==4096?Path::Incremental:Path::EndpointCap);}
     // Numeric shorthand and explicit xsd:integer are the same RDF term;
     // lexical "01" is deliberately distinct, not conflated by value.
@@ -196,5 +275,6 @@ int main(){try{
     triplebit::detail::PostingDeltaTestAccess::artificial();
     triplebit::detail::PostingDeltaTestAccess::dense_and_edges();
     triplebit::detail::PostingDeltaTestAccess::caps_and_invalid();stage_controls();
-    std::cout<<"PASS exact posting delta caps, reseal, SO/OS, stage/fallback, pinned, blank, numeric and errors\n";return 0;
+    std::cout<<"PASS exact posting delta caps, reseal, SO/OS, stage/fallback, pinned, blank, numeric and errors\n"<<std::flush;
+    need(static_cast<bool>(std::cout),"PASS write failed");return 0;
 }catch(const std::exception& e){std::cerr<<"posting delta HOLD: "<<e.what()<<'\n';return 1;}}
