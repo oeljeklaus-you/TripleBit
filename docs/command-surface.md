@@ -17,6 +17,7 @@ fixture that exercises all the commands below.
 
 | Command | Example | Supported scope |
 | --- | --- | --- |
+| `memory-session` | `triplebit memory-session --address-space-mib 256 --timeout-ms 5000` | Experimental Linux-only volatile default graph, framed stdin/stdout; SELECT/ASK and INSERT DATA/DELETE DATA only. No durability. See [preview protocol](#volatile-memory-session-preview). |
 | `build` | `triplebit build graph.nt graph.tb --memory-mib 8` | Build a standalone snapshot from N-Triples. |
 | `pack` | `triplebit pack graph.tb packed.tb` | Rewrite a standalone snapshot to the current format; use another file. |
 | `insert` | `triplebit insert graph.tb additions.nt` | Commit N-Triples additions to a standalone snapshot. |
@@ -95,6 +96,30 @@ invocation printed as usage; 1 for an operation or option error prefixed
 with `triplebit:`. Human error messages are not general machine codes.
 Query results and exports go to stdout; ordinary write summaries and
 PROFILE diagnostics may use stderr.
+
+### Volatile memory session preview
+
+This unreleased, Linux-only sequential local CLI starts with an empty graph and
+prints `READY volatile-v1 <epoch> <effective-address-space-bytes>`. Send
+`Q <byte-count>\n` followed by exactly that many UTF-8 SPARQL query bytes, or
+`U <byte-count>\n` followed by a complete SPARQL Update request; no delimiter
+is required after the body. Read the `OK <version> <media-type> <byte-count>`
+or `ERR <version> <error-type> <byte-count>` line and then exactly the stated
+number of response bytes. SELECT returns TSV and ASK returns JSON; successful
+updates return inserted/deleted counts as JSON. A successful update with any
+actual insertion or deletion advances the session version once; a no-op does not.
+A rejected request does not publish a partial update.
+
+Only default-graph SELECT/ASK and default-graph INSERT DATA/DELETE DATA are
+supported; named graphs, dataset clauses, subqueries, other update forms and
+graph queries are excluded. The address-space option is at least 64 MiB and
+does not raise an inherited limit. Each input is limited to 1 MiB, generated
+update staging to 4 MiB, and a result to 16 MiB. The 1–30000 ms timeout is
+cooperative for request processing, not a hard wall-clock or pipe-I/O deadline.
+Malformed framing terminates the session. The graph and session version are lost
+when the process exits. A new process has a new epoch; a lost response may follow
+publication, so do not automatically replay it. This is not a durable database,
+HTTP endpoint, backup or receipt workflow, or a production performance claim.
 
 ## Surface differences and gaps
 

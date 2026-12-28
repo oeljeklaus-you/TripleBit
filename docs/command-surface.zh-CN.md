@@ -13,6 +13,7 @@
 
 | 命令 | 示例 | 支持范围 |
 | --- | --- | --- |
+| `memory-session` | `triplebit memory-session --address-space-mib 256 --timeout-ms 5000` | 实验性 Linux 专属易失默认图，以帧协议读写标准输入输出；仅 SELECT/ASK 与 INSERT DATA/DELETE DATA，不持久化。见[预览协议](#易失内存会话预览)。 |
 | `build` | `triplebit build graph.nt graph.tb --memory-mib 8` | 用 N-Triples 建单快照，可限制构建工作内存。 |
 | `pack` | `triplebit pack graph.tb packed.tb` | 把单快照重写到另一文件，使用当前格式。 |
 | `insert` | `triplebit insert graph.tb additions.nt` | 单快照原子插入 N-Triples。 |
@@ -89,6 +90,27 @@
 退出码：成功为 0；缺少/未知命令或参数数量不匹配导致显示用法时为 2；操作或选项
 报错为 1，stderr 以 `triplebit:` 开头。通用 CLI 错误文本不作为机器接口。
 查询和导出结果写 stdout；写入摘要和 PROFILE 诊断可能写 stderr。
+
+### 易失内存会话预览
+
+此未发布的 Linux 专属本地串行 CLI 从空图启动，输出
+`READY volatile-v1 <epoch> <实际地址空间字节上限>`。发送
+`Q <字节数>\n` 后紧跟指定长度的 UTF-8 SPARQL 查询，或
+`U <字节数>\n` 后紧跟一份完整的 SPARQL Update 请求，不需要额外分隔符。
+读取 `OK <版本> <媒体类型> <字节数>` 或
+`ERR <版本> <错误类型> <字节数>` 行，再按长度读取响应字节。
+SELECT 返回 TSV，ASK 返回 JSON，成功更新返回增删数量 JSON。
+有实际插入或删除的成功更新使会话版本增加一次；无变化的请求不增加版本，
+被拒绝的请求不会发布部分更新。
+
+仅支持默认图 SELECT/ASK 与默认图 INSERT DATA/DELETE DATA；
+不支持命名图、数据集子句、子查询、其他更新形式或图查询。
+地址空间设置至少为 64 MiB，不会提高继承的限制。每个输入最多 1 MiB，
+生成的更新暂存最多 4 MiB，响应结果最多 16 MiB。1–30000 毫秒的超时是
+请求处理的协作式限制，不是严格的实际耗时或管道 I/O 截止时间。
+错误帧格式会终止会话；进程退出后图和会话版本丢失，新进程使用新 epoch。
+响应丢失可能发生在更新发布之后，不能自动重放请求。这不是持久化数据库、
+HTTP 接口、备份或回执流程，也不代表生产性能保证。
 
 ## 各入口差异及缺口
 

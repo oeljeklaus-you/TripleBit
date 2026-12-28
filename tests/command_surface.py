@@ -39,6 +39,30 @@ def checked(binary, root):
         assert len(rows) == len(set(rows)), (name, "duplicate command")
         assert public == set(rows), (name, public - set(rows), set(rows) - public)
 
+    # The volatile command is advertised on every platform, but its explicit
+    # address-space limiter requires Linux. Exercise the real invocation in
+    # either case, without weakening the bilingual help/inventory check.
+    unavailable = set()
+    memory_args = ("memory-session", "--address-space-mib", "128", "--timeout-ms", "5000")
+    if sys.platform == "linux":
+        import resource
+        query = "ASK { <urn:session-probe-absent> <urn:p> <urn:o> }"
+        frame = f"Q {len(query.encode('utf-8'))}\n{query}"
+        ready, response, body = run(*memory_args, data=frame).split("\n", 2)
+        match = re.fullmatch(r"READY volatile-v1 [0-9a-f]{32} ([0-9]+)", ready)
+        inherited = resource.getrlimit(resource.RLIMIT_AS)[0]
+        requested = 128 * 1024 * 1024
+        effective = requested if inherited == resource.RLIM_INFINITY else min(requested, inherited)
+        assert match and int(match.group(1)) == effective, ready
+        assert response == f"OK 0 application/sparql-results+json {len(body.encode('utf-8'))}", response
+        assert json.loads(body) == {"head": {}, "boolean": False}, body
+    else:
+        refused = subprocess.run([binary, *memory_args], input="", text=True,
+                                 capture_output=True, cwd=root, timeout=30)
+        assert refused.returncode == 1 and refused.stdout == "", refused
+        assert refused.stderr == "triplebit: --address-space-mib is supported only on Linux\n", refused.stderr
+        unavailable.add("memory-session")
+
     a = '<urn:a> <urn:label> "alpha" .\n'
     edge = '<urn:a> <urn:next> <urn:b> .\n'
     vector = '<urn:a> <urn:vec> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .\n'
@@ -2380,7 +2404,9 @@ def checked(binary, root):
     run("dataset-update", "data", "-", code=1, error="unmapped LOAD source",
         data="INSERT DATA { <urn:lost> <urn:p> <urn:z> }; LOAD <urn:unmapped>")
     assert run("dataset-query", "data", "-", data="ASK { <urn:lost> ?p ?o }") == "false\n"
-    assert public == seen - {"--help", "-h"}, (public - seen, seen - public)
+    covered = (seen - {"--help", "-h"}) | unavailable
+    assert not (seen & unavailable), (seen & unavailable)
+    assert public == covered, (public - covered, covered - public)
     print(f"{len(public)} public CLI commands, bilingual inventory and failure cases passed")
 
 
