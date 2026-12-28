@@ -4,6 +4,7 @@
 #include "../rdf/rdf_value.hpp"
 #include "../sparql/iri_reference.hpp"
 #include "../storage/dataset_backup.hpp"
+#include "../storage/memory_session.hpp"
 #include "checkpoint_diagnostic_json.hpp"
 #include "export_file.hpp"
 #include "worker_deadline.hpp"
@@ -22,10 +23,12 @@
 #include <limits>
 #include <mutex>
 #include <new>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <fcntl.h>
 #include <limits.h>
 #include <sys/resource.h>
@@ -39,6 +42,7 @@ namespace {
 
 void usage(std::ostream& out) {
     out << "Usage:\n"
+        << "  triplebit memory-session --address-space-mib N --timeout-ms N  (Linux, volatile preview, framed stdin/stdout)\n"
         << "  triplebit build <triples.nt|-> <database.tb> [--memory-mib <N>]\n"
         << "  triplebit pack <input.tb> <output.tb>\n"
         << "  triplebit insert <database.tb> <triples.nt|-> [--memory-mib <N>]\n"
@@ -1881,6 +1885,147 @@ ProtocolResult protocol_query(const View& store, const triplebit::Query& query,
                 "text/tab-separated-values", a.peak_workspace_bytes, spill};
 }
 
+// Volatile preview deliberately excludes named graphs, even under EXISTS,
+// BIND and subqueries. A dataset clause must never resolve a source.
+bool memory_query_group(const triplebit::Query::Group& group);
+bool memory_query_expression(const triplebit::Query::Expression& expression) {
+    if (expression.pattern && !memory_query_group(*expression.pattern)) return false;
+    return std::all_of(expression.args.begin(), expression.args.end(), memory_query_expression);
+}
+bool memory_query_group(const triplebit::Query::Group& group) {
+    if (!std::all_of(group.filters.begin(), group.filters.end(), memory_query_expression)) return false;
+    for (const auto& step : group.steps) {
+        if (step.kind == triplebit::Query::Step::Kind::Graph ||
+            step.kind == triplebit::Query::Step::Kind::Subquery || step.subquery) return false;
+        if (step.group && !memory_query_group(*step.group)) return false;
+        for (const auto& branch : step.branches)
+            if (branch && !memory_query_group(*branch)) return false;
+        if (!memory_query_expression(step.assignment)) return false;
+    }
+    return true;
+}
+bool memory_query_allowed(const triplebit::Query& query) {
+    using Form = triplebit::Query::Form;
+    if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
+        (query.group && !memory_query_group(*query.group))) return false;
+    if (!std::all_of(query.having.begin(), query.having.end(), memory_query_expression)) return false;
+    const auto allowed = [](const auto& item) { return memory_query_expression(item.expression); };
+    return std::all_of(query.aggregates.begin(), query.aggregates.end(), allowed) &&
+           std::all_of(query.select_expressions.begin(), query.select_expressions.end(), allowed) &&
+           std::all_of(query.group_expressions.begin(), query.group_expressions.end(), allowed) &&
+           std::all_of(query.order.begin(), query.order.end(), allowed);
+}
+
+void memory_session(int argc, char** argv) {
+    if (argc != 6 || std::string_view(argv[2]) != "--address-space-mib" ||
+        std::string_view(argv[4]) != "--timeout-ms")
+        throw std::invalid_argument("memory-session requires --address-space-mib N --timeout-ms N");
+    constexpr std::size_t mib = 1024 * 1024;
+    const auto cap = number_option(argv[3], std::numeric_limits<std::size_t>::max() / mib,
+                                   "invalid memory-session address-space limit");
+    if (cap < 64) throw std::invalid_argument("memory-session address-space limit must be at least 64 MiB");
+    const auto timeout = std::chrono::milliseconds(number_option(argv[5], 30000,
+                                    "memory-session timeout must be 1..30000 ms"));
+    limit_verification_address_space(cap);  // Linux only; never raises an inherited limit.
+#if defined(__linux__) && defined(RLIMIT_AS)
+    struct rlimit limits{};
+    if (::getrlimit(RLIMIT_AS, &limits) != 0)
+        throw std::runtime_error("cannot read memory-session address-space limit");
+    triplebit::Store current;
+    triplebit::detail::WorkerDeadline deadline;
+    std::random_device random;
+    std::ostringstream epoch;
+    epoch << std::hex << std::setfill('0');
+    for (int i = 0; i < 4; ++i) epoch << std::setw(8) << static_cast<std::uint32_t>(random());
+    if (!epoch) throw std::runtime_error("memory-session epoch allocation failed");
+    std::cout << "READY volatile-v1 " << epoch.str() << " " << limits.rlim_cur << '\n' << std::flush;
+    if (!std::cout) throw std::runtime_error("memory-session startup response failed");
+    std::uint64_t version = 0;
+    for (;;) {
+        // Do not allocate an unbounded std::getline header.
+        std::array<char, 64> header{};
+        std::size_t length = 0;
+        for (;;) {
+            const auto ch = std::cin.get();
+            if (ch == std::char_traits<char>::eof()) {
+                if (length == 0 && std::cin.eof() && !std::cin.bad()) return;
+                throw std::runtime_error("truncated memory-session header");
+            }
+            if (ch == '\n') break;
+            if (length == header.size()) throw std::runtime_error("memory-session header too long");
+            header[length++] = static_cast<char>(ch);
+        }
+        if (length < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'))
+            throw std::runtime_error("invalid memory-session frame");
+        const auto size = number_option(std::string_view(header.data() + 2, length - 2), mib,
+                                        "invalid memory-session request size");
+        // A body allocation failure is fatal: framing cannot safely continue.
+        std::string body(size, '\0');
+        if (!std::cin.read(body.data(), static_cast<std::streamsize>(body.size())))
+            throw std::runtime_error("truncated memory-session body");
+        std::string output;
+        const char* media = "application/json";
+        try {
+            std::istringstream request(std::move(body));
+            std::stop_token prepared_stop;
+            const auto until = std::chrono::steady_clock::now() + timeout;
+            if (header[0] == 'Q') {
+                deadline.run(timeout, [&](std::stop_token stop) {
+                    prepared_stop = stop;
+                    const auto query = triplebit::parse_query(request);
+                    if (!memory_query_allowed(query))
+                        throw std::invalid_argument("memory-session supports default-graph SELECT and ASK");
+                    const auto result = protocol_query(current, query, 1, stop, [&](std::string_view part) {
+                        if (part.size() > 16 * mib - output.size())
+                            throw std::length_error("memory-session result exceeds 16 MiB");
+                        output.append(part);
+                    });
+                    if (result.spill) throw std::logic_error("unexpected volatile query spill");
+                    media = result.media;
+                });
+                if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
+                    throw std::runtime_error("query timed out");
+            } else {
+                // Prepare the complete response before publishing. Wait for
+                // timer disarm and any in-flight cancellation before committing.
+                std::optional<triplebit::experimental::MemorySession::Staged> staged;
+                bool changed = false;
+                deadline.run(timeout, [&](std::stop_token stop) {
+                    prepared_stop = stop;
+                    staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop));
+                    const auto counts = staged->changes;
+                    changed = counts.inserted || counts.deleted;
+                    if (changed && version == std::numeric_limits<std::uint64_t>::max())
+                        throw std::length_error("memory-session version exhausted");
+                    output = "{\"deleted\":" + std::to_string(counts.deleted) +
+                             ",\"inserted\":" + std::to_string(counts.inserted) + "}\n";
+                }, "memory update timed out");
+                if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
+                    throw std::runtime_error("memory update timed out");
+                // No further allocation or timeout check before publication.
+                // A lost response is never safe to replay.
+                if (changed) {
+                    static_assert(std::is_nothrow_move_assignable_v<triplebit::Store>);
+                    current = std::move(staged->store);
+                    ++version;
+                }
+            }
+        } catch (const std::bad_alloc&) {
+            std::cout << "ERR " << version << " MEMORY_LIMIT 0\n" << std::flush;
+            if (!std::cout) throw std::runtime_error("memory-session response failed");
+            continue;
+        } catch (const std::exception& error) {
+            const auto message = std::string_view(error.what()).substr(0, 8192);
+            std::cout << "ERR " << version << " REQUEST " << message.size() << '\n' << message << std::flush;
+            if (!std::cout) throw std::runtime_error("memory-session response failed");
+            continue;
+        }
+        std::cout << "OK " << version << ' ' << media << ' ' << output.size() << '\n' << output << std::flush;
+        if (!std::cout) throw std::runtime_error("memory-session response failed");
+    }
+#endif
+}
+
 // Explicit, read-only RDFS membership profiles. The fixed query
 // cannot consult other graphs or fetch external ontologies.
 int subclass_membership(int argc, char** argv, bool domain_range = false, bool subproperty = false,
@@ -3344,6 +3489,8 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
+        } else if (command == "memory-session") {
+            memory_session(argc, argv);
         } else if (command == "dataset-append-graph" && argc >= 4) {
             constexpr std::size_t mib = 1024 * 1024;
             std::size_t workspace = 0;

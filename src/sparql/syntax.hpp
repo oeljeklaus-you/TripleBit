@@ -69,6 +69,7 @@ std::vector<UpdateOperation> parse_updates(std::istream& input, UpdateTargets ta
 using UpdateSelect = std::function<void(const std::string&, const Query&, const std::function<void(const Store::Row&)>&)>;
 using UpdateApply = std::function<std::uint64_t(const std::string&, std::istream&, Store::Edit)>;
 Store::UpdateResult apply_updates(std::span<const UpdateOperation> operations, bool disk,
-                                  const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets);
+                                  const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets,
+                                  std::size_t memory_stage_limit = 0);
 
 }  // namespace triplebit::detail

@@ -9,6 +9,7 @@
 #include "checkpoint_order.hpp"
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
+#include "memory_session.hpp"
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8446,6 +8447,42 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 }
 
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
+
+experimental::MemorySession::Staged experimental::MemorySession::stage(
+        const Store& current, std::istream& request, std::stop_token stop) {
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    if (current.graph_->on_disk() || current.graph_->has_dataset_blanks())
+        throw std::invalid_argument("memory session requires a standalone eager graph");
+
+    constexpr std::size_t workspace = 4 * 1024 * 1024;
+    const auto operations = detail::parse_updates(request, detail::UpdateTargets::SingleGraph, workspace);
+    if (operations.empty()) throw std::invalid_argument("memory session requires an update");
+    for (const auto& op : operations) {
+        check();
+        if (op.action != detail::UpdateOperation::Action::Modify || !op.data_clause || op.where ||
+            !op.read_graph.empty() || op.reads_named || op.writes.size() != 1 ||
+            !op.writes.begin()->first.empty())
+            throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
+    }
+    auto next = std::make_shared<detail::Graph>(*current.graph_);
+    const auto result = detail::apply_updates(operations, false,
+        [&](const std::string&, const Query&, const auto&) {
+            throw std::logic_error("unexpected memory update WHERE");
+        },
+        [&](const std::string&, std::istream& triples, Store::Edit action) {
+            check();
+            return next->apply_changes(triples, action);
+        }, detail::UpdateTargets::SingleGraph, workspace);
+    check();
+    if (!result.inserted && !result.deleted) return {current, result};
+    next->statistics_.clear();
+    next->rebuild_postings();
+    check();
+    return {Store(std::move(next)), result};
+}
 
 struct Store::Transaction::State {
     std::filesystem::path target;

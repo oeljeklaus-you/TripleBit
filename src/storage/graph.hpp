@@ -100,6 +100,7 @@ public:
 private:
     friend struct Snapshot;
     friend class triplebit::Store::Transaction;
+    friend class triplebit::experimental::MemorySession;
     struct Disk;
 
     using BlankEncoder = std::function<std::string(std::string_view)>;

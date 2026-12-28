@@ -68,6 +68,21 @@ if(BUILD_TESTING)
     target_link_libraries(triplebit_worker_deadline_test PRIVATE Threads::Threads)
     add_test(NAME worker_deadline COMMAND triplebit_worker_deadline_test)
     set_tests_properties(worker_deadline PROPERTIES TIMEOUT 30)
+    # The volatile CLI uses Linux RLIMIT_AS. Keep its preview tests private to
+    # this platform; the existing portable durable tests remain unchanged.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(triplebit_memory_session_test tests/memory_session.cpp)
+        target_include_directories(triplebit_memory_session_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_link_libraries(triplebit_memory_session_test PRIVATE triplebit_core)
+        add_test(NAME memory_session_generations COMMAND triplebit_memory_session_test)
+        set_tests_properties(memory_session_generations PROPERTIES TIMEOUT 30)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME memory_session_protocol
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_session_protocol.py"
+                             "$<TARGET_FILE:triplebit>")
+            set_tests_properties(memory_session_protocol PROPERTIES TIMEOUT 180)
+        endif()
+    endif()
     add_executable(triplebit_receipt_policy_test tests/receipt_policy.cpp)
     target_include_directories(triplebit_receipt_policy_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_receipt_policy_test PRIVATE triplebit_core)
