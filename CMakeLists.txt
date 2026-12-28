@@ -43,6 +43,17 @@ target_include_directories(triplebit_core
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
+# Diagnostic-only comparison target. Never built or installed by default.
+option(TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER "Build the volatile write phase diagnostic" OFF)
+if(TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "The volatile write phase diagnostic requires Linux")
+    endif()
+    add_executable(triplebit_phase_observer EXCLUDE_FROM_ALL src/cli/main.cpp)
+    target_link_libraries(triplebit_phase_observer PRIVATE triplebit_core)
+    target_compile_definitions(triplebit_phase_observer PRIVATE TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER)
+endif()
+
 include(GNUInstallDirs)
 include(CTest)
 option(TRIPLEBIT_INSTALL_MEMORY_EXPLORER "Install the experimental resident shortest-path helper" OFF)

@@ -19,6 +19,92 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
+      - name: Build matched volatile write phase diagnostic pair
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/m0-write-phase-20261228'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code
+          sha256sum build/triplebit build/libtriplebit_core.a > "$RUNNER_TEMP/write-phase-before.sha256"
+          cmake -S . -B build -DTRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER=ON
+          cmake --build build --parallel --target triplebit_phase_observer
+          sha256sum -c "$RUNNER_TEMP/write-phase-before.sha256"
+          out="$RUNNER_TEMP/triplebit-write-phase"
+          mkdir "$out"
+          cp build/triplebit "$out/triplebit-macro-off"
+          cp build/triplebit_phase_observer "$out/triplebit-macro-on"
+          python3 - "$out" <<'PYCODE'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import shlex
+          import subprocess
+          import sys
+
+          build = pathlib.Path("build")
+          out = pathlib.Path(sys.argv[1])
+          normal = build / "CMakeFiles/triplebit.dir"
+          observer = build / "CMakeFiles/triplebit_phase_observer.dir"
+          def flag_map(path):
+              return {k.strip(): v.strip() for line in path.read_text().splitlines()
+                      if line.startswith(("CXX_DEFINES =", "CXX_INCLUDES =", "CXX_FLAGS ="))
+                      for k, v in [line.split("=", 1)]}
+          off = flag_map(normal / "flags.make")
+          on = flag_map(observer / "flags.make")
+          assert set(off) == set(on) == {"CXX_DEFINES", "CXX_INCLUDES", "CXX_FLAGS"}
+          assert off["CXX_INCLUDES"] == on["CXX_INCLUDES"]
+          assert off["CXX_FLAGS"] == on["CXX_FLAGS"]
+          assert sorted(shlex.split(on["CXX_DEFINES"])) == sorted(
+              shlex.split(off["CXX_DEFINES"]) + ["-DTRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER"])
+          left = shlex.split((normal / "link.txt").read_text())
+          right = shlex.split((observer / "link.txt").read_text())
+          assert right.count("CMakeFiles/triplebit_phase_observer.dir/src/cli/main.cpp.o") == 1
+          right[right.index("CMakeFiles/triplebit_phase_observer.dir/src/cli/main.cpp.o")] = (
+              "CMakeFiles/triplebit.dir/src/cli/main.cpp.o")
+          assert right[right.index("-o") + 1] == "triplebit_phase_observer"
+          right[right.index("-o") + 1] = "triplebit"
+          assert left == right and left.count("libtriplebit_core.a") == 1
+          def sha(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+          cache = dict(line.split("=", 1) for line in (build / "CMakeCache.txt").read_text().splitlines()
+                       if line.startswith(("CMAKE_CXX_COMPILER:FILEPATH=", "CMAKE_BUILD_TYPE:STRING=")))
+          assert cache["CMAKE_BUILD_TYPE:STRING"] == "Release"
+          compiler = pathlib.Path(cache["CMAKE_CXX_COMPILER:FILEPATH"])
+          files = {p.name: {"sha256": sha(p), "size": p.stat().st_size}
+                   for p in (out / "triplebit-macro-off", out / "triplebit-macro-on")}
+          assert files["triplebit-macro-off"]["sha256"] != files["triplebit-macro-on"]["sha256"]
+          manifest = {
+              "kind": "volatile-write-phase-diagnostic-v1",
+              "source": os.environ["GITHUB_SHA"],
+              "tree": subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              "compiler": subprocess.check_output([str(compiler), "--version"], text=True).splitlines()[0],
+              "compiler_sha256": sha(compiler),
+              "build_type": "Release",
+              "core_sha256": sha(build / "libtriplebit_core.a"),
+              "core_size": (build / "libtriplebit_core.a").stat().st_size,
+              "common_cxx_flags": off["CXX_FLAGS"],
+              "observer_extra_define": "TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER",
+              "normal_cli_object_sha256": sha(normal / "src/cli/main.cpp.o"),
+              "observer_cli_object_sha256": sha(observer / "src/cli/main.cpp.o"),
+              "compile_flags_and_link_inputs_match_except_define_and_cli_object": True,
+              "files": files,
+          }
+          (out / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+          PYCODE
+          (cd "$out"; sha256sum triplebit-macro-off triplebit-macro-on manifest.json > SHA256SUMS)
+          cmake -S . -B build -DTRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER=OFF
+          sha256sum -c "$RUNNER_TEMP/write-phase-before.sha256"
+          git diff --exit-code
+      - name: Upload diagnostic pair without release
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/m0-write-phase-20261228'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-write-phase-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-write-phase/
+          if-no-files-found: error
+          retention-days: 1
       - run: ctest --test-dir build --output-on-failure
       - name: Check private pilot input preflight in normal and optimized Python
         run: |

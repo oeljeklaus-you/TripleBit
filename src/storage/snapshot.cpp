@@ -8449,7 +8449,9 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
 experimental::MemorySession::Staged experimental::MemorySession::stage(
-        const Store& current, std::istream& request, std::stop_token stop) {
+        const Store& current, std::istream& request, std::stop_token stop, MemoryWritePhases* probe) {
+    using Phases = MemoryWritePhases;
+    auto phase = Phases::start(probe);
     const auto check = [&] {
         if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     };
@@ -8467,19 +8469,30 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             !op.writes.begin()->first.empty())
             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
     }
+    Phases::add(probe, &Phases::parse_validate_ns, phase);
+    phase = Phases::start(probe);
     auto next = std::make_shared<detail::Graph>(*current.graph_);
+    Phases::add(probe, &Phases::clone_ns, phase);
+    phase = Phases::start(probe);
     const auto result = detail::apply_updates(operations, false,
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");
         },
         [&](const std::string&, std::istream& triples, Store::Edit action) {
             check();
-            return next->apply_changes(triples, action);
+            const auto changed_at = Phases::start(probe);
+            const auto changed = next->apply_changes(triples, action);
+            Phases::add(probe, &Phases::changes_ns, changed_at);
+            if (probe) ++probe->change_calls;
+            return changed;
         }, detail::UpdateTargets::SingleGraph, workspace);
+    Phases::add(probe, &Phases::apply_ns, phase);
     check();
     if (!result.inserted && !result.deleted) return {current, result};
+    phase = Phases::start(probe);
     next->statistics_.clear();
     next->rebuild_postings();
+    Phases::add(probe, &Phases::rebuild_ns, phase);
     check();
     return {Store(std::move(next)), result};
 }

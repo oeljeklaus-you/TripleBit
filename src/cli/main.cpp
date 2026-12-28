@@ -16,6 +16,7 @@
 #include <charconv>
 #include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <condition_variable>
 #include <csignal>
 #include <fstream>
@@ -1965,6 +1966,14 @@ void memory_session(int argc, char** argv) {
             throw std::runtime_error("truncated memory-session body");
         std::string output;
         const char* media = "application/json";
+        using Phases = triplebit::experimental::MemoryWritePhases;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER
+        Phases phases;
+        Phases* probe = header[0] == 'U' ? &phases : nullptr;
+        const auto before_rows = current.size();
+#else
+        Phases* probe = nullptr;
+#endif
         try {
             std::istringstream request(std::move(body));
             std::stop_token prepared_stop;
@@ -1990,25 +1999,33 @@ void memory_session(int argc, char** argv) {
                 // timer disarm and any in-flight cancellation before committing.
                 std::optional<triplebit::experimental::MemorySession::Staged> staged;
                 bool changed = false;
+                const auto deadline_at = Phases::start(probe);
                 deadline.run(timeout, [&](std::stop_token stop) {
                     prepared_stop = stop;
-                    staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop));
+                    const auto stage_at = Phases::start(probe);
+                    staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop, probe));
+                    Phases::add(probe, &Phases::stage_ns, stage_at);
+                    const auto receipt_at = Phases::start(probe);
                     const auto counts = staged->changes;
                     changed = counts.inserted || counts.deleted;
                     if (changed && version == std::numeric_limits<std::uint64_t>::max())
                         throw std::length_error("memory-session version exhausted");
                     output = "{\"deleted\":" + std::to_string(counts.deleted) +
                              ",\"inserted\":" + std::to_string(counts.inserted) + "}\n";
+                    Phases::add(probe, &Phases::receipt_ns, receipt_at);
                 }, "memory update timed out");
+                Phases::add(probe, &Phases::deadline_ns, deadline_at);
                 if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
                     throw std::runtime_error("memory update timed out");
                 // No further allocation or timeout check before publication.
                 // A lost response is never safe to replay.
+                const auto publish_at = Phases::start(probe);
                 if (changed) {
                     static_assert(std::is_nothrow_move_assignable_v<triplebit::Store>);
                     current = std::move(staged->store);
                     ++version;
                 }
+                Phases::add(probe, &Phases::publish_ns, publish_at);
             }
         } catch (const std::bad_alloc&) {
             std::cout << "ERR " << version << " MEMORY_LIMIT 0\n" << std::flush;
@@ -2020,8 +2037,22 @@ void memory_session(int argc, char** argv) {
             if (!std::cout) throw std::runtime_error("memory-session response failed");
             continue;
         }
+        const auto flush_at = Phases::start(probe);
         std::cout << "OK " << version << ' ' << media << ' ' << output.size() << '\n' << output << std::flush;
         if (!std::cout) throw std::runtime_error("memory-session response failed");
+        Phases::add(probe, &Phases::flush_ns, flush_at);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER
+        if (probe) {
+            // Private observer reads stderr independently. A failed report
+            // must not turn an already published update into a refusal.
+            const auto u = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
+            std::fprintf(stderr, "MEMORY_PHASE_V1 %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
+                         u(version), u(size), u(before_rows), u(current.size()), u(phases.change_calls),
+                         u(phases.parse_validate_ns), u(phases.clone_ns), u(phases.apply_ns),
+                         u(phases.changes_ns), u(phases.rebuild_ns), u(phases.stage_ns),
+                         u(phases.receipt_ns), u(phases.deadline_ns), u(phases.publish_ns), u(phases.flush_ns));
+        }
+#endif
     }
 #endif
 }
