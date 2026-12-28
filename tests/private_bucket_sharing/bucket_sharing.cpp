@@ -254,13 +254,33 @@ void run() {
     {const auto abandoned=stage(live,"INSERT DATA { <urn:c> <urn:p:touch> <urn:new:object> . }",true);
      need(abandoned.changes.inserted==1,"discarded stage");}
     all(live,after);need(Access::shared(live),"failure mutated old mode");
-    // Numeric aliases exercise canonical term IDs and no-op dedup without
-    // imposing identity assertions on lexical aliases that canonicalize.
-    const Rows numeric{{A,Q,"\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"}};
+    // SPARQL numeric shorthand 1 is the same RDF term as typed lexical "1".
+    // Typed lexical "01" has equal value but is a distinct RDF term; never
+    // conflate term identity with numeric value equality.
+    const std::string one="\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const std::string zero_one="\"01\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const Rows numeric{{A,Q,one}};
     const auto number=make(numeric);
-    const auto alias=stage(number,"INSERT DATA { <urn:a> <urn:p:keep> \"01\"^^<http://www.w3.org/2001/XMLSchema#integer> . }",true);
-    need(alias.changes.inserted==0&&alias.changes.deleted==0&&Access::same_graph(number,alias.store),"numeric alias dedup");
-    need(select(alias.store,"SELECT ?o WHERE { <urn:a> <urn:p:keep> ?o }")==Result{{std::get<2>(*numeric.begin())}},"numeric lexical canonicalization");
+    const Result original{{A,Q,one}};
+    const Result expanded{{A,Q,one},{A,Q,zero_one}};
+    const auto full="SELECT ?s ?p ?o WHERE { ?s ?p ?o }";
+    for(bool sharing:{false,true}) {
+        const auto alias=stage(number,"INSERT DATA { <urn:a> <urn:p:keep> 1 . }",sharing);
+        need(alias.changes.inserted==0&&alias.changes.deleted==0&&
+             Access::same_graph(number,alias.store),"numeric shorthand term dedup");
+        need(alias.store.size()==1&&select(alias.store,full)==original&&
+             select(alias.store,"SELECT ?o WHERE { <urn:a> <urn:p:keep> ?o }")==Result{{one}},
+             "numeric shorthand exact RDF");
+        const auto distinct=stage(number,"INSERT DATA { <urn:a> <urn:p:keep> \"01\"^^<http://www.w3.org/2001/XMLSchema#integer> . }",sharing);
+        need(distinct.changes.inserted==1&&distinct.changes.deleted==0&&
+             !Access::same_graph(number,distinct.store)&&Access::shared(distinct.store)==sharing,
+             "distinct numeric lexical term insert");
+        need(distinct.store.size()==2&&select(distinct.store,full)==expanded&&
+             select(distinct.store,"SELECT ?o WHERE { <urn:a> <urn:p:keep> ?o }")==Result{{one},{zero_one}},
+             "distinct numeric lexical terms exact RDF");
+        need(number.size()==1&&select(number,full)==original&&!Access::shared(number),
+             "numeric old snapshot pinned and mode unchanged");
+    }
     const auto materialized=Access::private_clone(live,false);
     need(!Access::shared(materialized)&&Access::shared(live),"private inline materialization");
     unchanged(live,materialized,false);Access::same_bucket(live,materialized,P,false);all(materialized,after);

@@ -6,7 +6,7 @@ mkdir "$scope/source"
 git archive "$GITHUB_SHA" | tar -xf - -C "$scope/source"
 cd "$scope/source"
 echo "58031539af2f5356bbb42566ab3eb60e2473c5a0adb19fbc9349d20c49affa7d  tests/private_bucket_sharing/friend-only.patch" | sha256sum -c -
-echo "67a67a923b62da0f0c0b5fdfb69e4e461b7407ec33edba3ed99e5e494e950a13  tests/private_bucket_sharing/bucket_sharing.cpp" | sha256sum -c -
+echo "2934a32219e3edda7c6517951d017240b86ef7c051b49a7f394909092957cd3f  tests/private_bucket_sharing/bucket_sharing.cpp" | sha256sum -c -
 echo "ea7c939502aff1110bb2559d2377f832a5594c927646f63fb3501fb9bb0d545e  tests/private_bucket_sharing/guard.py" | sha256sum -c -
 git apply --check tests/private_bucket_sharing/friend-only.patch
 git apply tests/private_bucket_sharing/friend-only.patch

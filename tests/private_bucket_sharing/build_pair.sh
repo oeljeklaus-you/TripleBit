@@ -1,7 +1,48 @@
 set -euo pipefail
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 git diff --exit-code
-test "$(git cat-file -p HEAD | sed -n 's/^parent //p')" = e01419f130b3c2c2e3b13159e5ff56a137393b26
+# Exact validation lineage: approved product commit and its reviewed test-only
+# corrections. Do not accept an arbitrary parent, merge or rewritten base.
+validate_lineage() {
+  test "$#" = 6 &&
+  test "$1" = 7bee7e88b62c9fddb3a21cf190c515ca481ad0c1 &&
+  test "$2" = 0c43f4133c6ce06e934a2464871827f71e824ea8 &&
+  test "$3" = e01419f130b3c2c2e3b13159e5ff56a137393b26 &&
+  test "$4" = 801bcc500dcf2db99b44b593e2ab07b5508f26b7 &&
+  test "$5" = 6b8bfcb63486d2f20cbce5890bf52a904cde10d9 &&
+  test "$6" = eb818e8a856652a76c95ca561230be81ff55b46d
+}
+expected_lineage=(
+  7bee7e88b62c9fddb3a21cf190c515ca481ad0c1
+  0c43f4133c6ce06e934a2464871827f71e824ea8
+  e01419f130b3c2c2e3b13159e5ff56a137393b26
+  801bcc500dcf2db99b44b593e2ab07b5508f26b7
+  6b8bfcb63486d2f20cbce5890bf52a904cde10d9
+  eb818e8a856652a76c95ca561230be81ff55b46d
+)
+validate_lineage "${expected_lineage[@]}"
+# Synthetic adverse lineages: every missing/wrong slot and a second
+# parent in the raw git parent list must fail exactly, not be normalized.
+for i in 0 1 2 3 4 5; do
+  bad=("${expected_lineage[@]}")
+  bad[$i]=0000000000000000000000000000000000000000
+  if validate_lineage "${bad[@]}"; then echo "wrong lineage accepted" >&2; exit 1; fi
+done
+bad=("${expected_lineage[@]}")
+bad[0]=$'7bee7e88b62c9fddb3a21cf190c515ca481ad0c1\n0000000000000000000000000000000000000000'
+if validate_lineage "${bad[@]}"; then echo "merge lineage accepted" >&2; exit 1; fi
+if validate_lineage "${expected_lineage[@]:0:5}"; then echo "missing lineage accepted" >&2; exit 1; fi
+raw_parent() { git cat-file -p "$1" | sed -n 's/^parent //p'; }
+raw_tree() { git cat-file -p "$1" | sed -n 's/^tree //p'; }
+validate_lineage "$(raw_parent HEAD)" \
+  "$(raw_parent 7bee7e88b62c9fddb3a21cf190c515ca481ad0c1)" \
+  "$(raw_parent 0c43f4133c6ce06e934a2464871827f71e824ea8)" \
+  "$(raw_tree 7bee7e88b62c9fddb3a21cf190c515ca481ad0c1)" \
+  "$(raw_tree 0c43f4133c6ce06e934a2464871827f71e824ea8)" \
+  "$(raw_tree e01419f130b3c2c2e3b13159e5ff56a137393b26)"
+expected_diff=$'M\t.github/workflows/ci.yml\nM\ttests/private_bucket_sharing/bucket_sharing.cpp\nM\ttests/private_bucket_sharing/build_pair.sh\nM\ttests/private_bucket_sharing/sanitizer.sh\nM\ttests/private_bucket_sharing/source-inputs.json'
+test "$(git diff-tree --no-commit-id --name-status -r 7bee7e88b62c9fddb3a21cf190c515ca481ad0c1 HEAD | LC_ALL=C sort)" = "$expected_diff"
+echo "exact S1 ancestry, ancestor trees and test-only leaf diff: verified"
 sha256sum build/triplebit build/libtriplebit_core.a > "$RUNNER_TEMP/bucket-sharing-before.sha256"
 find build/CMakeFiles/triplebit_core.dir -type f -name '*.o' -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/bucket-sharing-core.sha256"
 test "$(wc -l < "$RUNNER_TEMP/bucket-sharing-core.sha256")" = 21
