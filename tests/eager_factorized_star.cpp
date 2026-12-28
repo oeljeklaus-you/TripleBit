@@ -4,16 +4,19 @@
 #include <triplebit.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
-#include <stdlib.h>
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -32,10 +35,24 @@ void require(bool condition, const std::string& message) {
 struct Temp {
     std::filesystem::path dir;
     Temp() {
-        auto path = (std::filesystem::temp_directory_path() / "triplebit-star-count-XXXXXX").string();
-        if (!::mkdtemp(path.data())) throw std::runtime_error("mkdtemp");
-        dir = path;
+        const auto parent = std::filesystem::temp_directory_path();
+        std::random_device random;
+        for (unsigned attempt = 0; attempt < 16; ++attempt) {
+            std::string name = "triplebit-star-count";
+            for (unsigned i = 0; i < 4; ++i) name += "-" + std::to_string(random());
+            auto candidate = parent / name;
+            if (::mkdir(candidate.c_str(), 0700) == 0) {
+                dir.swap(candidate);
+                return;
+            }
+            const int error = errno;
+            if (error != EEXIST)
+                throw std::system_error(error, std::generic_category(), "mkdir scratch");
+        }
+        throw std::runtime_error("cannot create unique scratch directory");
     }
+    Temp(const Temp&) = delete;
+    Temp& operator=(const Temp&) = delete;
     ~Temp() { std::error_code error; std::filesystem::remove_all(dir, error); }
 };
 Query parse(const std::string& text) {
