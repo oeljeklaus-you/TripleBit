@@ -646,6 +646,7 @@ jobs:
           cd "$scope/source"
           echo "e1f79455da8e05953c0cb3d421b8bb9982b9c6b1f609518dc26fb3c4e5d034f2  tests/private_posting_delta/friend-only.patch" | sha256sum -c -
           echo "8ed90682de9f1e58d64766e1f914f4f8437f5435077bd0120cb2f25cde95237a  tests/private_posting_delta/posting_delta.cpp" | sha256sum -c -
+          echo "b1de7bce65c39c56f4412a2e4cb87fcc70276de4644e03ab962820f9fe2a8703  tests/private_posting_delta/guard.py" | sha256sum -c -
           git apply --check tests/private_posting_delta/friend-only.patch
           git apply tests/private_posting_delta/friend-only.patch
           cat >> CMakeLists.txt <<'CMAKE'

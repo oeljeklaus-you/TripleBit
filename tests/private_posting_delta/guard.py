@@ -77,6 +77,29 @@ def validate_helper(parent, helper, observed, descendants, output, pidfd_bound):
             "aggregate RSS cap")
     require(parent["cpu"]+helper["cpu"] <= WALL, "aggregate CPU cap")
 
+def terminal_transition_eligible(output, bound, observed, helper_pid, direct_fd, helper_fd, missing_direct):
+    require(output == READY+PASS, "terminal transition before exact PASS")
+    require(bound and helper_pid is not None and observed == {helper_pid},
+            "terminal transition without sole positive helper identity")
+    require(direct_fd and helper_fd and missing_direct,
+            "terminal transition without bound pidfds and missing direct proc entry")
+
+def terminal_transition_complete(helper_terminal, helper_reaped, direct_terminal,
+                                 direct_reaped, rc, inside_wall):
+    require(helper_terminal and helper_reaped and direct_terminal and direct_reaped and
+            rc == 0 and inside_wall, "incomplete terminal proof")
+
+def wait_terminal(fd, absolute_deadline):
+    # A short fail-closed readiness observation, not a new wall allowance.
+    limit = min(absolute_deadline, time.monotonic()+0.05)
+    poll = select.poll()
+    poll.register(fd, select.POLLIN)
+    while not terminal(fd):
+        remaining = limit-time.monotonic()
+        require(remaining > 0, "direct terminal pidfd readiness timeout")
+        poll.poll(int(remaining*1000))
+    require(time.monotonic()<=absolute_deadline, "terminal transition wall cap")
+
 def self_test():
     parent = dict(pid=11,ppid=1,tgid=11,pgid=11,session=11,start=10,
                   uid=(1,1,1,1),tracer=12,exe=(2,3),rss=100,hwm=100,cpu=1)
@@ -104,6 +127,36 @@ def self_test():
             continue
         raise AssertionError("adverse helper identity accepted")
     print("guard identity controls: 1 positive, 12 rejected")
+    eligibility = (READY+PASS, True, {12}, 12, True, True, True)
+    terminal_transition_eligible(*eligibility)
+    terminal_transition_complete(True,True,True,True,0,True)
+    adverse_eligible = [
+        (READY,True,{12},12,True,True,True),
+        (READY+PASS,False,{12},12,True,True,True),
+        (READY+PASS,True,{12,13},12,True,True,True),
+        (READY+PASS,True,set(),None,True,True,True),
+        (READY+PASS,True,{12},12,False,True,True),
+        (READY+PASS,True,{12},12,True,False,True),
+        (READY+PASS,True,{12},12,True,True,False),
+    ]
+    adverse_terminal = [
+        (False,True,True,True,0,True),
+        (True,False,True,True,0,True),
+        (True,True,False,True,0,True),
+        (True,True,True,False,0,True),
+        (True,True,True,True,1,True),
+        (True,True,True,True,0,False),
+    ]
+    for fn, cases in ((terminal_transition_eligible,adverse_eligible),
+                      (terminal_transition_complete,adverse_terminal)):
+        for args in cases:
+            try:
+                fn(*args)
+            except RuntimeError:
+                continue
+            raise AssertionError("adverse terminal transition accepted")
+    print("guard terminal controls: 2 positive, 13 rejected")
+
 
 def limits():
     resource.setrlimit(resource.RLIMIT_CPU, (WALL, WALL))
@@ -171,8 +224,26 @@ def main():
                 try:
                     parent=details(p.pid)
                     active=children(p.pid)
-                except (FileNotFoundError,KeyError,ProcessLookupError):
-                    require(p.poll() is not None,"direct identity lost")
+                except (FileNotFoundError,KeyError,ProcessLookupError) as exc:
+                    if p.poll() is not None:
+                        break
+                    # Observed hosted exit race: /proc/<owned PID>/exe can
+                    # vanish during teardown before the direct wait is ready.
+                    # ONLY that exact disappearing proc entry after positive
+                    # helper proof and flushed PASS can enter terminal wait.
+                    missing_direct = (isinstance(exc, FileNotFoundError) and
+                        exc.filename in (f"/proc/{p.pid}/exe",f"/proc/{p.pid}/status"))
+                    terminal_transition_eligible(bytes(streams[p.stdout]),bound,observed,
+                        helper_pid,fd is not None,hfd is not None,missing_direct)
+                    require(terminal(hfd) and reaped(hfd),"helper not terminal and owner-reaped")
+                    wait_terminal(fd,start+WALL)
+                    remaining=start+WALL-time.monotonic()
+                    require(remaining>0,"terminal transition wall cap")
+                    rc=p.wait(timeout=min(remaining,0.05))
+                    terminal_transition_complete(terminal(hfd),reaped(hfd),
+                        terminal(fd),reaped(fd),rc,time.monotonic()<=start+WALL)
+                    diagnostic["direct_exit_race"]="bound pidfds terminal/reaped, rc=0"
+                    # The common final checks below are still mandatory.
                     break
                 require(parent["start"]==direct["start"] and parent["exe"]==direct["exe"] and
                         parent["pgid"]==direct["pgid"] and parent["uid"]==direct["uid"],
@@ -247,6 +318,7 @@ def main():
         require(bytes(streams[p.stdout])==READY+PASS,"exact protocol output")
         require(bytes(streams[p.stderr])==b"","sanitizer or test stderr")
         require(hashlib.sha256(binary.read_bytes()).hexdigest()==before,"binary changed")
+        require(time.monotonic()-start<=WALL,"final wall cap")
         print((READY+PASS).decode(),end="")
         print(f"guard: sha256={before} aggregate_peak_rss={peak+helper_peak} "
               f"cpu_seconds={usage.ru_utime+usage.ru_stime:.3f} wall_seconds={time.monotonic()-start:.3f} "
