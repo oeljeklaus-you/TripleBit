@@ -78,9 +78,15 @@ $(MEMORY_GENERATION_TEST): CPPFLAGS += -Isrc
 $(MEMORY_GENERATION_TARGET): $(OBJECTS) $(MEMORY_GENERATION_TEST)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 -include $(MEMORY_GENERATION_TEST:.o=.d)
+RETENTION_WAIT_TEST = $(BUILD)/tests/retention_wait.o
+RETENTION_WAIT_TARGET = $(BUILD)/triplebit_retention_wait_test
+$(RETENTION_WAIT_TEST): CPPFLAGS += -Isrc
+$(RETENTION_WAIT_TARGET): $(OBJECTS) $(RETENTION_WAIT_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+-include $(RETENTION_WAIT_TEST:.o=.d)
 endif
 
-test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(MEMORY_GENERATION_TARGET)
+test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(MEMORY_GENERATION_TARGET) $(RETENTION_WAIT_TARGET)
 	$(BUILD)/triplebit_receipt_page_test
 	$(BUILD)/triplebit_vacuum_prepare
 	$(BUILD)/triplebit_tests
@@ -94,6 +100,7 @@ test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(B
 	$(BUILD)/triplebit_eager_factorized_star_test
 ifeq ($(shell uname -s),Linux)
 	$(MEMORY_GENERATION_TARGET)
+	timeout --signal=KILL 30s $(RETENTION_WAIT_TARGET)
 endif
 
 clean:
