@@ -186,9 +186,9 @@ def normal(bin,root):
         check(r.returncode!=0 and b'READY' not in r.stdout,'invalid startup option accepted')
 def factorized_star(bin,root):
     hub='<urn:star:hub>'
-    p={(hub,'<urn:star:p>',f'<urn:star:p:{i}>') for i in range(128)}
-    q={(hub,'<urn:star:q>',f'<urn:star:q:{i}>') for i in range(128)}
-    removed=(hub,'<urn:star:p>','<urn:star:p:0>')
+    p={(hub,'<urn:star:p>',f'<urn:star:p:{i:03d}>') for i in range(128)}
+    q={(hub,'<urn:star:q>',f'<urn:star:q:{i:03d}>') for i in range(128)}
+    removed=(hub,'<urn:star:p>','<urn:star:p:000>')
     query='SELECT (COUNT(*) AS ?n) { ?h <urn:star:p> ?a . ?h <urn:star:q> ?b }'
     with Session(bin,root/'factorized-star') as s:
         def exact_count(value,version):
