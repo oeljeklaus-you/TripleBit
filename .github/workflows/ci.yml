@@ -19,6 +19,31 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
+      - name: Build and attest the isolated M1 concurrency benchmark
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/m1-concurrency-benchmark-20261228'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/triplebit-m1-concurrency"
+          checkpoint="$RUNNER_TEMP/triplebit-m1-before.json"
+          proof=(python3 -B tests/m1_concurrency_benchmark_artifact.py
+                 --input-manifest tests/m1_concurrency_benchmark_inputs.json
+                 --manifest-sha256 8829212b72ac180b496dbfd922dce9154683abdfe938cfb7345b15bb876cace1
+                 --checkpoint "$checkpoint" --output "$out")
+          "${proof[@]}" --phase before
+          cmake -S . -B build -DTRIPLEBIT_M1_CONCURRENCY_BENCHMARK=ON
+          cmake --build build --parallel --target triplebit_m1_concurrency_benchmark
+          "${proof[@]}" --phase pack
+          cmake -S . -B build -DTRIPLEBIT_M1_CONCURRENCY_BENCHMARK=OFF
+          "${proof[@]}" --phase after
+          (cd "$out"; sha256sum -c SHA256SUMS)
+      - name: Upload the isolated M1 concurrency benchmark artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/m1-concurrency-benchmark-20261228'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-m1-concurrency-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-m1-concurrency/
+          retention-days: 1
+          if-no-files-found: error
       - run: ctest --test-dir build --output-on-failure
       - name: Check private pilot input preflight in normal and optimized Python
         run: |

@@ -43,6 +43,17 @@ target_include_directories(triplebit_core
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
+# Isolated validation target; never built or installed by default.
+option(TRIPLEBIT_M1_CONCURRENCY_BENCHMARK "Build the M1 concurrency benchmark" OFF)
+if(TRIPLEBIT_M1_CONCURRENCY_BENCHMARK)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "The M1 concurrency benchmark requires Linux")
+    endif()
+    add_executable(triplebit_m1_concurrency_benchmark EXCLUDE_FROM_ALL tests/m1_concurrency_benchmark.cpp)
+    target_include_directories(triplebit_m1_concurrency_benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_m1_concurrency_benchmark PRIVATE triplebit_core)
+endif()
+
 include(GNUInstallDirs)
 include(CTest)
 option(TRIPLEBIT_INSTALL_MEMORY_EXPLORER "Install the experimental resident shortest-path helper" OFF)
