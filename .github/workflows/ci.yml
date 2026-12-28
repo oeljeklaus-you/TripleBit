@@ -57,17 +57,85 @@ jobs:
           assert off["CXX_FLAGS"] == on["CXX_FLAGS"]
           assert sorted(shlex.split(on["CXX_DEFINES"])) == sorted(
               shlex.split(off["CXX_DEFINES"]) + ["-DTRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER"])
-          left = shlex.split((normal / "link.txt").read_text())
-          right = shlex.split((observer / "link.txt").read_text())
-          assert right.count("CMakeFiles/triplebit_phase_observer.dir/src/cli/main.cpp.o") == 1
-          right[right.index("CMakeFiles/triplebit_phase_observer.dir/src/cli/main.cpp.o")] = (
-              "CMakeFiles/triplebit.dir/src/cli/main.cpp.o")
-          assert right[right.index("-o") + 1] == "triplebit_phase_observer"
-          right[right.index("-o") + 1] = "triplebit"
-          assert left == right and left.count("libtriplebit_core.a") == 1
           def sha(path):
               with path.open("rb") as stream:
                   return hashlib.file_digest(stream, "sha256").hexdigest()
+          def prove_links(build, left, right):
+              root = build.resolve(strict=True)
+              core = (root / "libtriplebit_core.a").resolve(strict=True)
+              assert core.is_relative_to(root) and core.is_file()
+              object_marker = "<expected-cli-object>"
+              output_marker = "<expected-cli-output>"
+              dependency_marker = "-Wl,--dependency-file=<expected-target-link.d>"
+              markers = {object_marker, output_marker, dependency_marker}
+              def existing_file(token):
+                  if token.startswith("-"):
+                      return None
+                  try:
+                      p = (root / token).resolve(strict=True)
+                  except (OSError, RuntimeError):
+                      return None
+                  return p if p.is_relative_to(root) and p.is_file() else None
+              def same_file(token, expected):
+                  path = existing_file(token)
+                  return (path is not None and path.samefile(expected) and
+                          sha(path) == sha(expected))
+              def normalize(tokens, target):
+                  assert not markers.intersection(tokens), "unexpected proof marker"
+                  args = list(tokens)
+                  obj = (root / f"CMakeFiles/{target}.dir/src/cli/main.cpp.o").resolve(strict=True)
+                  binary = (root / target).resolve(strict=True)
+                  assert obj.is_relative_to(root) and binary.is_relative_to(root)
+                  # Match only the actual expected object and output files.
+                  objects = [i for i, x in enumerate(args) if existing_file(x) == obj]
+                  assert len(objects) == 1 and args.count("-o") == 1, "CLI object/output count"
+                  output = args.index("-o") + 1
+                  assert output < len(args) and same_file(args[output], binary), "wrong CLI output"
+                  assert objects[0] != output, "CLI object/output overlap"
+                  args[objects[0]] = object_marker
+                  args[output] = output_marker
+                  # CMake may emit a target-specific dependency OUTPUT file.
+                  # Accept only the exact expected option/path once on each side.
+                  dependency = f"-Wl,--dependency-file=CMakeFiles/{target}.dir/link.d"
+                  dep_args = [x for x in args if x.startswith("-Wl,--dependency-file=")]
+                  assert dep_args in ([], [dependency]), "unexpected dependency output"
+                  if dep_args:
+                      args[args.index(dependency)] = dependency_marker
+                  core_count = sum(existing_file(x) == core for x in args)
+                  assert core_count >= 1, "common core archive absent"
+                  return args, core_count
+              a, ac = normalize(left, "triplebit")
+              b, bc = normalize(right, "triplebit_phase_observer")
+              assert ac == bc and len(a) == len(b), "link operand multiplicity differs"
+              for i, (x, y) in enumerate(zip(a, b)):
+                  if x == y:
+                      continue
+                  # Every other flag/order/count is exact. Only spelling of an
+                  # existing file inside build may differ, with inode and SHA proof.
+                  p, q = existing_file(x), existing_file(y)
+                  assert (p is not None and q is not None and p.samefile(q) and
+                          sha(p) == sha(q)), f"unmatched linker operand {i}"
+              return ac
+          def safe_tokens(tokens):
+              # These are compiler-generated arguments, not credentials.
+              # Bound diagnostic size and replace any runner-specific prefixes.
+              prefixes = [(os.environ.get("GITHUB_WORKSPACE", ""), "<workspace>"),
+                          (os.environ.get("RUNNER_TEMP", ""), "<runner-temp>")]
+              result = []
+              for token in tokens[:128]:
+                  for prefix, label in prefixes:
+                      if prefix:
+                          token = token.replace(prefix, label)
+                  result.append(token[:512])
+              return {"count": len(tokens), "tokens": result}
+          left = shlex.split((normal / "link.txt").read_text())
+          right = shlex.split((observer / "link.txt").read_text())
+          try:
+              shared_core_link_count = prove_links(build, left, right)
+          except Exception:
+              print(json.dumps({"normal_link": safe_tokens(left),
+                                "observer_link": safe_tokens(right)}, sort_keys=True), flush=True)
+              raise
           cache = dict(line.split("=", 1) for line in (build / "CMakeCache.txt").read_text().splitlines()
                        if line.startswith(("CMAKE_CXX_COMPILER:FILEPATH=", "CMAKE_BUILD_TYPE:STRING=")))
           assert cache["CMAKE_BUILD_TYPE:STRING"] == "Release"
@@ -84,6 +152,7 @@ jobs:
               "build_type": "Release",
               "core_sha256": sha(build / "libtriplebit_core.a"),
               "core_size": (build / "libtriplebit_core.a").stat().st_size,
+              "common_core_link_count": shared_core_link_count,
               "common_cxx_flags": off["CXX_FLAGS"],
               "observer_extra_define": "TRIPLEBIT_PRIVATE_MEMORY_PHASE_OBSERVER",
               "normal_cli_object_sha256": sha(normal / "src/cli/main.cpp.o"),
