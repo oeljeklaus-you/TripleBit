@@ -1,0 +1,445 @@
+[
+  {
+    "kind": "setup",
+    "source_revision": "4590580368d0ab4e4a802faa58f2a0f4d47ed4e7",
+    "product_source": "eedd69ccec58272a181658563aa405e7375c19b7",
+    "native_tree": "2b0102e4c272b389d6f0a07d169a65a97c98698e",
+    "python_tree": "ff06b72c2c778912aeece113895987b3ae054713",
+    "harness_sha256": "ce492dad5be177a01c47b0da5c270ac5199739e26371f9809ff8ef39df69ee1a",
+    "native_sha256": "c760ff1fa7463d8b2e9c6c8f037e9ab1a7b97ed2b4af917ddbc178eb417c0214",
+    "rows": 10000000,
+    "writes": 120,
+    "smoke": false,
+    "client_affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "native_affinity": "4-8",
+    "limits": {
+      "setup_as": 4294967296,
+      "live_service_as": 536870912,
+      "cli_as": 1073741824,
+      "setup_rss": 4294967296,
+      "live_rss": 1073741824,
+      "disk": 3221225472,
+      "free_min": 5368709120,
+      "overall_s": 900,
+      "tmp_free_min": 2147483648,
+      "file_max": 805306368,
+      "reservation": 134217728,
+      "fixed_write_interval_s": 1.0,
+      "checkpoint_every": 30
+    },
+    "malloc_arena_max": 2
+  },
+  {
+    "kind": "generated",
+    "rows": 10000000,
+    "sha256": "ca33cebfc4ee5e7b01cdb6e7d0a5ec9af964365f77e2b7e95f8d40cbb534098e",
+    "bytes": 630000000
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-create",
+    "exit": 0,
+    "elapsed_s": 0.022325
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-update",
+    "exit": 0,
+    "elapsed_s": 39.379087
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-update",
+    "exit": 0,
+    "elapsed_s": 17.570915
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-checkpoint",
+    "exit": 0,
+    "elapsed_s": 49.697179
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-list",
+    "exit": 0,
+    "elapsed_s": 0.017335
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-write-receipt-policy",
+    "exit": 0,
+    "elapsed_s": 0.018596
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-list",
+    "exit": 0,
+    "elapsed_s": 0.018638
+  },
+  {
+    "kind": "export_admission",
+    "phase": "initial",
+    "private": 1345631056,
+    "reserve": 764217881,
+    "free": 17813946368
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-export",
+    "exit": 0,
+    "elapsed_s": 23.041431
+  },
+  {
+    "kind": "exact_export",
+    "phase": "initial",
+    "rows": 10000002,
+    "actual_sha256": "e3c452657bb9f6b6b61479971380d47b0563f5fc9a5867f595e2f889c946b2c4",
+    "expected_canonical_sha256": "e3c452657bb9f6b6b61479971380d47b0563f5fc9a5867f595e2f889c946b2c4",
+    "raw_bytes": 630000153,
+    "version": "3920554826387875440-13367456261093298636",
+    "exact_membership": true
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-verify",
+    "exit": 0,
+    "elapsed_s": 0.485228
+  },
+  {
+    "kind": "initial_verify",
+    "version": "3920554826387875440-13367456261093298636"
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-checkpoint",
+    "exit": 0,
+    "elapsed_s": 2.370199
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-list",
+    "exit": 0,
+    "elapsed_s": 0.008663
+  },
+  {
+    "kind": "sample",
+    "shape": "checkpoint",
+    "duration_ns": 2370356332,
+    "start_ns": 842383623152,
+    "end_ns": 844753979484,
+    "index": 30,
+    "from_version": "16882825668674957582-9830132394217584690",
+    "to_version": "11803153295607139405-4997724736248597415",
+    "report": {
+      "compacted_graphs": 2,
+      "total_ns": 2360663143,
+      "attempts": [
+        {
+          "locked_rebuild": false,
+          "staged_graphs": 2,
+          "writer_wait_ns": 172293,
+          "writer_hold_ns": 10742936,
+          "catalog_pin_ns": 108183,
+          "graph_open_replay_ns": 1691600,
+          "encode_ns": 2303418607,
+          "snapshot_sync_ns": 43988709,
+          "revalidate_ns": 1027728,
+          "install_ns": 5977105,
+          "catalog_publish_ns": 3672410
+        }
+      ]
+    }
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-checkpoint",
+    "exit": 0,
+    "elapsed_s": 2.450034
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-list",
+    "exit": 0,
+    "elapsed_s": 0.009781
+  },
+  {
+    "kind": "sample",
+    "shape": "checkpoint",
+    "duration_ns": 2450125106,
+    "start_ns": 872383415439,
+    "end_ns": 874833540545,
+    "index": 60,
+    "from_version": "13653075085726076947-14226574342495224681",
+    "to_version": "8863127595379829208-13676647509211208454",
+    "report": {
+      "compacted_graphs": 2,
+      "total_ns": 2436126997,
+      "attempts": [
+        {
+          "locked_rebuild": false,
+          "staged_graphs": 2,
+          "writer_wait_ns": 30838,
+          "writer_hold_ns": 11055807,
+          "catalog_pin_ns": 128351,
+          "graph_open_replay_ns": 1388833,
+          "encode_ns": 2384166147,
+          "snapshot_sync_ns": 39156678,
+          "revalidate_ns": 67387,
+          "install_ns": 4778985,
+          "catalog_publish_ns": 6165133
+        }
+      ]
+    }
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-checkpoint",
+    "exit": 0,
+    "elapsed_s": 2.188898
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-list",
+    "exit": 0,
+    "elapsed_s": 0.010017
+  },
+  {
+    "kind": "sample",
+    "shape": "checkpoint",
+    "duration_ns": 2189034311,
+    "start_ns": 902379367908,
+    "end_ns": 904568402219,
+    "index": 90,
+    "from_version": "14392622609871240502-18276819125620054704",
+    "to_version": "11134501105492925753-11249829140530622201",
+    "report": {
+      "compacted_graphs": 2,
+      "total_ns": 2171988947,
+      "attempts": [
+        {
+          "locked_rebuild": false,
+          "staged_graphs": 2,
+          "writer_wait_ns": 39374,
+          "writer_hold_ns": 10094594,
+          "catalog_pin_ns": 113272,
+          "graph_open_replay_ns": 751358,
+          "encode_ns": 2135354459,
+          "snapshot_sync_ns": 25029824,
+          "revalidate_ns": 88445,
+          "install_ns": 4333309,
+          "catalog_publish_ns": 5502370
+        }
+      ]
+    }
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-checkpoint",
+    "exit": 0,
+    "elapsed_s": 1.802506
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-list",
+    "exit": 0,
+    "elapsed_s": 0.007732
+  },
+  {
+    "kind": "sample",
+    "shape": "checkpoint",
+    "duration_ns": 1802650904,
+    "start_ns": 932375716493,
+    "end_ns": 934178367397,
+    "index": 120,
+    "from_version": "1829806216017835954-942769321911748317",
+    "to_version": "14494351623594840424-1138432614301544817",
+    "report": {
+      "compacted_graphs": 2,
+      "total_ns": 1794380567,
+      "attempts": [
+        {
+          "locked_rebuild": false,
+          "staged_graphs": 2,
+          "writer_wait_ns": 20699,
+          "writer_hold_ns": 9792811,
+          "catalog_pin_ns": 117050,
+          "graph_open_replay_ns": 1155164,
+          "encode_ns": 1765079482,
+          "snapshot_sync_ns": 18060161,
+          "revalidate_ns": 65753,
+          "install_ns": 3691148,
+          "catalog_publish_ns": 5992969
+        }
+      ]
+    }
+  },
+  {
+    "kind": "mixed_done",
+    "elapsed_s": 120.84806268599993,
+    "writes": 120,
+    "reader_cycles": [
+      1076,
+      1079,
+      1078,
+      1079
+    ],
+    "read_requests": 5388,
+    "pinned_successes": 1067,
+    "checkpoint_overlap_reads": {
+      "catalog": 78,
+      "adjacency_1000": 78,
+      "pinned_ok": 81,
+      "atomic_witness": 77,
+      "point_ask": 79
+    },
+    "checkpoint_read_counts": [
+      108,
+      107,
+      97,
+      81
+    ],
+    "distinct_observed_epochs": 118,
+    "final_version": "14494351623594840424-1138432614301544817"
+  },
+  {
+    "kind": "replay",
+    "first_id": "a0000000000000000000000000000001",
+    "head_unchanged": true
+  },
+  {
+    "kind": "stale_fence",
+    "absent_receipt": true,
+    "head_unchanged": true
+  },
+  {
+    "kind": "server_exit",
+    "exit": 0
+  },
+  {
+    "kind": "export_admission",
+    "phase": "final",
+    "private": 1058629705,
+    "reserve": 764217881,
+    "free": 18097963008
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-export",
+    "exit": 0,
+    "elapsed_s": 22.728256
+  },
+  {
+    "kind": "exact_export",
+    "phase": "final",
+    "rows": 10000002,
+    "actual_sha256": "fffdd031198181cbf530fdc3b6b716554a00b19dcb4778a6121b52f091dc0f50",
+    "expected_canonical_sha256": "fffdd031198181cbf530fdc3b6b716554a00b19dcb4778a6121b52f091dc0f50",
+    "raw_bytes": 630000153,
+    "version": "14494351623594840424-1138432614301544817",
+    "exact_membership": true
+  },
+  {
+    "kind": "cli",
+    "operation": "dataset-verify",
+    "exit": 0,
+    "elapsed_s": 0.484432
+  },
+  {
+    "kind": "final_verify",
+    "version": "14494351623594840424-1138432614301544817",
+    "rows": 10000002,
+    "sha256": "fffdd031198181cbf530fdc3b6b716554a00b19dcb4778a6121b52f091dc0f50"
+  },
+  {
+    "kind": "summary",
+    "outcome": "passed",
+    "mixed_seconds": 120.84806268599993,
+    "timings": {
+      "point_ask": {
+        "n": 1079,
+        "p50_ms": 4.160355,
+        "p95_ms": 13.637477,
+        "p99_ms": 40.446895,
+        "max_ms": 273.902182
+      },
+      "write": {
+        "n": 120,
+        "p50_ms": 36.838409,
+        "p95_ms": 74.236172,
+        "p99_ms": 106.731057,
+        "max_ms": 139.215509
+      },
+      "receipt": {
+        "n": 120,
+        "p50_ms": 2.355531,
+        "p95_ms": 6.511108,
+        "p99_ms": 17.471404,
+        "max_ms": 26.044668
+      },
+      "adjacency_1000": {
+        "n": 1079,
+        "p50_ms": 5.478173,
+        "p95_ms": 15.112697,
+        "p99_ms": 24.754677,
+        "max_ms": 75.019494
+      },
+      "atomic_witness": {
+        "n": 1078,
+        "p50_ms": 4.287907,
+        "p95_ms": 13.277048,
+        "p99_ms": 25.558552,
+        "max_ms": 66.89644
+      },
+      "catalog": {
+        "n": 1076,
+        "p50_ms": 10.343311,
+        "p95_ms": 25.029174,
+        "p99_ms": 51.132049,
+        "max_ms": 226.84753
+      },
+      "pinned_ok": {
+        "n": 1067,
+        "p50_ms": 10.46273,
+        "p95_ms": 24.777015,
+        "p99_ms": 44.127406,
+        "max_ms": 282.345682
+      },
+      "pinned_stale": {
+        "n": 9,
+        "p50_ms": 11.49866,
+        "p95_ms": 29.507348,
+        "p99_ms": null,
+        "max_ms": 29.507348
+      },
+      "checkpoint": {
+        "n": 4,
+        "p50_ms": 2189.034311,
+        "p95_ms": 2450.125106,
+        "p99_ms": null,
+        "max_ms": 2450.125106
+      }
+    },
+    "throughput": {
+      "writes_per_second": 0.9929824056161871,
+      "read_http_requests_per_second": 44.5849100121668
+    },
+    "peak_child_tree_rss": 1815674880,
+    "phase_peaks": {
+      "setup": 1815674880,
+      "mixed": 106516480,
+      "verify": 22417408
+    },
+    "private_disk_peak": 1975631209,
+    "min_free": 17183936512,
+    "tmp_free_min": 3806691328,
+    "samples": 1476,
+    "max_sample_gap": 5.897401831000025,
+    "missed_slots": 142
+  }
+]

@@ -1,0 +1,170 @@
+--- a/tests/sustained_grid_pilot.py
++++ b/tests/sustained_grid_pilot.py
+@@ -36,12 +36,15 @@
+ STATE = f"<{NS}state>"
+ MIRROR = f"{NS}mirror"
+ VERSION = re.compile(r"[0-9]+-[0-9]+\Z")
+-NATIVE_SHA = "4194049aebe4ca42c89b22ceb2d9e2c9c2a69a746f79090cdd9b94464dd9467e"
+-SOURCE = "3b5c04cddbfe53f359c5b630b8a6fa23d9b0913e"
+-NATIVE_TREE = "3fd35f74f04040a5f8ef43e15da26ee57ddea2ce"
+-PYTHON_TREE = "febe70f1449fafb80f395d7207584228c233e7c0"
++NATIVE_SHA = "c760ff1fa7463d8b2e9c6c8f037e9ab1a7b97ed2b4af917ddbc178eb417c0214"
++SOURCE = "eedd69ccec58272a181658563aa405e7375c19b7"
++NATIVE_TREE = "2b0102e4c272b389d6f0a07d169a65a97c98698e"
++PYTHON_TREE = "ff06b72c2c778912aeece113895987b3ae054713"
+ DISK_CAP = 3 * GIB
+-FREE_MIN = 2 * GIB
++FREE_MIN = 5 * GIB
++TMP_FREE_MIN = 2 * GIB
++FILE_MAX = 768 * MIB
++RESERVE = 128 * MIB
+ SETUP_RSS = 4 * GIB
+ LIVE_RSS = 1 * GIB
+ SETUP_AS = 4 * GIB
+@@ -133,6 +136,10 @@
+         self.phase = "setup"
+         self.phase_peak = {}
+         self.samples = 0
++        self.tmp_free_min = shutil.disk_usage("/tmp").free
++        self.last_sample = None
++        self.max_sample_gap = 0.0
++        self.missed_slots = 0
+         self.guard_reason = None
+         self.versions = {}
+         self.pins = []
+@@ -164,7 +171,7 @@
+ 
+     def launch(self, argv, *, cap, **kwargs):
+         self.remaining()
+-        command = ["prlimit", f"--as={cap}:{cap}", "--", "taskset", "-c", self.cpu, *map(str, argv)]
++        command = ["prlimit", f"--as={cap}:{cap}", f"--fsize={FILE_MAX}:{FILE_MAX}", "--", "taskset", "-c", self.cpu, *map(str, argv)]
+         child = subprocess.Popen(command, cwd=self.work, start_new_session=True, **kwargs)
+         with self.process_lock:
+             self.processes.add(child)
+@@ -212,6 +219,16 @@
+                 self.disk_peak = max(self.disk_peak, disk)
+                 self.free_min = min(self.free_min, free)
+                 self.samples += 1
++                now = monotonic()
++                if self.last_sample is not None:
++                    gap = now - self.last_sample
++                    self.max_sample_gap=max(self.max_sample_gap, gap)
++                    self.missed_slots+=max(0, int(gap / 0.2)-1)
++                self.last_sample=now
++                tmp_free=shutil.disk_usage("/tmp").free
++                self.tmp_free_min=min(self.tmp_free_min,tmp_free)
++                if tmp_free < TMP_FREE_MIN:
++                    raise RuntimeError("temporary backing free-space guard")
+                 if rss > self.rss_cap:
+                     raise RuntimeError("sampled child process-tree RSS guard")
+                 if disk > DISK_CAP or free < FREE_MIN:
+@@ -219,7 +236,7 @@
+                 if monotonic() >= self.deadline:
+                     raise TimeoutError("overall wall-clock guard")
+                 if self.samples % 5 == 0:
+-                    self.record("resource", phase=self.phase, rss=rss, disk=disk, free=free, processes=len(procset))
++                    self.record("resource", phase=self.phase, rss=rss, disk=disk, free=free, tmp_free=tmp_free, processes=len(procset))
+             except Exception as exc:
+                 self.guard_reason = str(exc)
+                 self.abort.set()
+@@ -268,17 +285,42 @@
+ 
+     def export(self, current, version, label):
+         raw = self.work / "export.nq"
+-        ordered = self.work / "export.sorted.nq"
++        raw_bytes=self.rows*63+153
++        private=sum(p.stat().st_size for p in self.work.rglob("*") if p.is_file())
++        reserve=raw_bytes+RESERVE
++        free=shutil.disk_usage(self.work).free
++        assert private+reserve <= DISK_CAP and free-reserve>=FREE_MIN
++        assert shutil.disk_usage("/tmp").free>=TMP_FREE_MIN
++        self.record("export_admission", phase=label, private=private, reserve=reserve, free=free)
+         self.cli("dataset-export", self.db, "nquads", "--expect-version", version,
+                  "--graph-memory-mib", "64", "--sequential-graphs", "--output", raw, timeout=120)
+-        self.run(["sort", "-S", "64M", "--parallel=1", "-T", self.work, "-o", ordered, raw], timeout=120)
+-        raw.unlink()
+-        actual = exact_file(ordered)
+-        wanted = expected(self.base, self.rows, current)
++        # Exact independent membership, without relying on output ordering.
++        grid=re.compile(rb"<urn:tb:grid:s:([0-9]{5})> <urn:tb:grid:rel> <urn:tb:grid:o:([0-9]{4})> \.\n")
++        seen=bytearray((self.rows+7)//8); count=0; markers=set()
++        wanted_markers={row.encode() for row in model_rows(current)}
++        digest_raw=sha256(); size=0
++        with raw.open("rb") as f:
++            for line in f:
++                digest_raw.update(line);size+=len(line)
++                if line in wanted_markers:
++                    assert line not in markers, "duplicate witness"
++                    markers.add(line);continue
++                match=grid.fullmatch(line)
++                assert match, "unexpected RDF row"
++                sub,obj=map(int,match.groups())
++                assert sub < self.subjects and obj < 1000, "invalid endpoint"
++                idx=sub*1000+obj; k=idx//8; bit=1<<(idx%8)
++                assert not seen[k]&bit, "duplicate RDF row"
++                seen[k]|=bit;count+=1
++                if count%100000==0:self.remaining()
++        assert count==self.rows and markers==wanted_markers and size==raw_bytes, "incomplete RDF multiset"
++        canonical=self.base_digest.copy()
++        for row in model_rows(current):canonical.update(row.encode())
++        actual=(count+len(markers),digest_raw.hexdigest())
+         self.record("exact_export", phase=label, rows=actual[0], actual_sha256=actual[1],
+-                    expected_rows=wanted[0], expected_sha256=wanted[1], version=version)
+-        assert actual == wanted, "independent full RDF model mismatch"
+-        ordered.unlink()
++                    expected_canonical_sha256=canonical.hexdigest(), raw_bytes=size, version=version,
++                    exact_membership=True)
++        raw.unlink()
+         return actual
+ 
+     def initialize(self):
+@@ -288,6 +330,11 @@
+                     self.remaining()
+                 f.writelines(f"{subject(i)} {REL} {obj(j)} .\n" for j in range(1000))
+         assert exact_file(self.base)[0] == self.rows
++        self.base_digest=sha256()
++        with self.base.open("rb") as src:
++            for block in iter(lambda:src.read(MIB),b""):
++                self.base_digest.update(block)
++        assert self.base.stat().st_size==self.rows*63
+         self.record("generated", rows=self.rows, sha256=digest(self.base), bytes=self.base.stat().st_size)
+         self.cli("dataset-create", self.db)
+         # Only local synthetic explicit LOAD source; no network inputs.
+@@ -302,6 +349,10 @@
+         self.cli("dataset-write-receipt-policy", self.db, "--require-fenced", "--expect-version", initial)
+         initial = self.catalog()
+         self.export(0, initial, "initial")
++        proof=json.loads(self.cli("dataset-verify", self.db, "--expect-version", initial, timeout=160))
++        assert proof["version"]==initial
++        self.record("initial_verify",version=initial)
++        self.base.unlink()
+         self.versions[initial] = 0
+         return initial
+ 
+@@ -581,7 +632,7 @@
+                                  for k,v in self.mixed_timings.items()},
+                         throughput={"writes_per_second":self.writes/elapsed,"read_http_requests_per_second":self.read_throughput},
+                         peak_child_tree_rss=self.rss_peak,phase_peaks=self.phase_peak,
+-                        private_disk_peak=self.disk_peak,min_free=self.free_min,samples=self.samples)
++                        private_disk_peak=self.disk_peak,min_free=self.free_min,tmp_free_min=self.tmp_free_min,samples=self.samples,max_sample_gap=self.max_sample_gap,missed_slots=self.missed_slots)
+         finally:
+             self.stop.set()
+             sampler.join(timeout=3)
+@@ -613,6 +664,8 @@
+     assert (native_tree,python_tree)==(NATIVE_TREE,PYTHON_TREE), "qualify exact product source trees"
+     assert not subprocess.check_output(["git","status","--porcelain","--","src","python"],cwd=ROOT,text=True)
+     assert shutil.disk_usage(a.scratch).free>=DISK_CAP+FREE_MIN
++    assert shutil.disk_usage("/tmp").free>=TMP_FREE_MIN
++    assert revision=="4590580368d0ab4e4a802faa58f2a0f4d47ed4e7"
+     assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")
+     a.logs.mkdir(exist_ok=False)
+     with a.output.open("x") as out, tempfile.TemporaryDirectory(prefix="tb-grid-pilot-",dir=a.scratch) as path:
+@@ -625,7 +678,7 @@
+                      smoke=a.smoke,client_affinity=sorted(os.sched_getaffinity(0)),native_affinity=a.server_cpus,
+                      limits={"setup_as":SETUP_AS,"live_service_as":SERVICE_AS,"cli_as":CLI_AS,
+                              "setup_rss":SETUP_RSS,"live_rss":LIVE_RSS,"disk":DISK_CAP,"free_min":FREE_MIN,
+-                             "overall_s":OVERALL_S,"fixed_write_interval_s":INTERVAL,"checkpoint_every":CHECKPOINT_EVERY},
++                             "overall_s":OVERALL_S,"tmp_free_min":TMP_FREE_MIN,"file_max":FILE_MAX,"reservation":RESERVE,"fixed_write_interval_s":INTERVAL,"checkpoint_every":CHECKPOINT_EVERY},
+                      malloc_arena_max=2)
+         try:trial.execute()
+         except BaseException as error:
