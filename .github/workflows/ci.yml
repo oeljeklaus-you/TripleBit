@@ -20,6 +20,31 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Build and attest isolated M1 retention policy benchmark
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/m1-retention-wait-benchmark-20261228'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/triplebit-m1-retention-wait"
+          checkpoint="$RUNNER_TEMP/triplebit-m1-retention-before.json"
+          proof=(python3 -B tests/m1_concurrency_benchmark_artifact.py
+                 --input-manifest tests/m1_concurrency_benchmark_inputs.json
+                 --manifest-sha256 835dfb5cbc634a4e0b35c73d40f0f8a6acaa1b5b8a30f6e5db4745e38f746509
+                 --checkpoint "$checkpoint" --output "$out")
+          "${proof[@]}" --phase before
+          cmake -S . -B build -DTRIPLEBIT_M1_CONCURRENCY_BENCHMARK=ON
+          cmake --build build --parallel --target triplebit_m1_concurrency_benchmark
+          "${proof[@]}" --phase pack
+          cmake -S . -B build -DTRIPLEBIT_M1_CONCURRENCY_BENCHMARK=OFF
+          "${proof[@]}" --phase after
+          (cd "$out"; sha256sum -c SHA256SUMS)
+      - name: Upload isolated M1 retention policy benchmark artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/m1-retention-wait-benchmark-20261228'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-m1-retention-wait-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-m1-retention-wait/
+          retention-days: 1
+          if-no-files-found: error
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py
