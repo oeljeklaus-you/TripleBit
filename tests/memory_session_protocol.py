@@ -184,6 +184,29 @@ def normal(bin,root):
     for cap,t in [('63','5000'),('128','0'),('128','30001')]:
         r=subprocess.run([str(bin),'memory-session','--address-space-mib',cap,'--timeout-ms',t],capture_output=True,timeout=8,cwd=root/'restart')
         check(r.returncode!=0 and b'READY' not in r.stdout,'invalid startup option accepted')
+def factorized_star(bin,root):
+    hub='<urn:star:hub>'
+    p={(hub,'<urn:star:p>',f'<urn:star:p:{i}>') for i in range(128)}
+    q={(hub,'<urn:star:q>',f'<urn:star:q:{i}>') for i in range(128)}
+    removed=(hub,'<urn:star:p>','<urn:star:p:0>')
+    query='SELECT (COUNT(*) AS ?n) { ?h <urn:star:p> ?a . ?h <urn:star:q> ?b }'
+    with Session(bin,root/'factorized-star') as s:
+        def exact_count(value,version):
+            row=s.send('Q',query,version,media='text/tab-separated-values')
+            expected=f'?n\n"{value}"^^<http://www.w3.org/2001/XMLSchema#integer>\n'.encode()
+            check(row==expected,'star count mismatch')
+        exact_count(0,0)
+        s.update('INSERT DATA { '+triples(p|q)+' }',1,256,0)
+        exact_count(16384,1)
+        s.update('DELETE DATA { '+triples({removed})+' }',2,0,1)
+        exact_count(16256,2)
+        s.update('INSERT DATA { '+triples({removed})+' }',3,1,0)
+        exact_count(16384,3)
+        s.update('INSERT DATA { '+triples({removed})+' }',3,0,0)
+        s.send('U','INSERT DATA { <urn:star:hub> <urn:star:p> <urn:star:new> . }; DELETE WHERE { ?s ?p ?o }',3,ok=False)
+        exact_count(16384,3)
+        s.exact(p|q,3)
+
 def bounded_outputs(bin,root):
     with Session(bin,root/'bounds',cap=256,timeout=30000) as s:
         # Exact request maximum accepted with harmless whitespace, and no trailing delimiter needed.
@@ -208,6 +231,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="triplebit-memory-session-") as tmp:
         root=pathlib.Path(tmp)
         normal(binary,root)
+        factorized_star(binary,root)
         bounded_outputs(binary,root)
     record(event="complete",pass_=True)
 
