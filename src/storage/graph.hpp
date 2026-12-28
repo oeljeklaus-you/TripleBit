@@ -11,6 +11,8 @@
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
+#include <variant>
+#include <type_traits>
 
 namespace triplebit::detail {
 
@@ -154,7 +156,38 @@ private:
         Direction so, os;
         std::uint64_t size;
     };
-    using Buckets = std::map<Id, Bucket>;
+    // Inline by default. Only an opted-in, private eager generation may
+    // promote a complete bucket. Neither form exposes mutable block data.
+    class BucketSlot {
+        using Shared = std::shared_ptr<const Bucket>;
+        std::variant<Bucket, Shared> value_;
+        static_assert(std::is_nothrow_move_constructible_v<Bucket>);
+        static_assert(std::is_nothrow_move_assignable_v<Bucket>);
+    public:
+        explicit BucketSlot(Bucket bucket, bool shared)
+            : value_(std::in_place_type<Bucket>, std::move(bucket)) {
+            if (shared) promote();
+        }
+        const Bucket& view() const {
+            if (const auto* bucket = std::get_if<Bucket>(&value_)) return *bucket;
+            return *std::get<Shared>(value_);
+        }
+        void promote() {
+            if (auto* bucket = std::get_if<Bucket>(&value_))
+                value_ = std::make_shared<const Bucket>(std::move(*bucket));
+        }
+        void materialize() {
+            if (const auto* shared = std::get_if<Shared>(&value_))
+                value_ = Bucket(**shared);
+        }
+    };
+    using Buckets = std::map<Id, BucketSlot>;
+    bool share_buckets_ = false;
+    // Caller owns this unpublished graph exclusively.
+    void configure_shared_buckets(bool requested, std::stop_token stop);
+    BucketSlot bucket_slot(Bucket bucket) const {
+        return BucketSlot(std::move(bucket), share_buckets_);
+    }
     struct Posting {
         struct Iterator {
             Id next(const Posting& posting);

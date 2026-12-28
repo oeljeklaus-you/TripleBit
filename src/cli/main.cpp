@@ -1992,7 +1992,11 @@ void memory_session(int argc, char** argv) {
                 bool changed = false;
                 deadline.run(timeout, [&](std::stop_token stop) {
                     prepared_stop = stop;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARE_BUCKETS
+                    staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop, true));
+#else
                     staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop));
+#endif
                     const auto counts = staged->changes;
                     changed = counts.inserted || counts.deleted;
                     if (changed && version == std::numeric_limits<std::uint64_t>::max())

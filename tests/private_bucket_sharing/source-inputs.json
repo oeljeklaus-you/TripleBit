@@ -1,0 +1,21 @@
+{
+  "base": "e01419f130b3c2c2e3b13159e5ff56a137393b26",
+  "base_tree": "eb818e8a856652a76c95ca561230be81ff55b46d",
+  "product_patch_sha256": "db4adaf9967bd8e7e707aabba65b707f49e0a6e7cc4cb73fc4d85865fbcc8be2",
+  "files": {
+    "CMakeLists.txt": "3f2b40c462cdcc27b3160670cf2929e07f925644420ca6267d97584ecf156c9a",
+    "src/cli/main.cpp": "7f3a195fbbfee1da60f567097ff0716a7c9093b2e164f6b914961bf585b7b502",
+    "src/storage/graph.hpp": "1f8705a8263ee53f69a35d820239cd05d9141e28910fa98f7133ee3dac0b88f9",
+    "src/storage/memory_session.hpp": "76f560bd2e98deb572bcff91b9de18d6ed1d9d530a74d92f3e2710af61119424",
+    "src/storage/scan.cpp": "f57b29aab13e5be5c7d7311c1f6434cc03a2b9d6c86715ed74a4e3758f54236d",
+    "src/storage/snapshot.cpp": "e92c71065a2515d1cb1ba250c3e7438650af82deecf7445146630f9f724026c3",
+    "src/storage/storage.cpp": "87cd4fea209da8281f4a0a6f0fd988b2039706ffc896509dd1b450baaef1cd7c",
+    "tests/memory_session_protocol.py": "7f1224dc1879b79a80bbacff3639218043e5c16f997bf05016f8402fad708406",
+    "tests/private_bucket_sharing/bucket_sharing.cpp": "67a67a923b62da0f0c0b5fdfb69e4e461b7407ec33edba3ed99e5e494e950a13",
+    "tests/private_bucket_sharing/build_pair.sh": "ece2d7f78bf0e3e3d38267567109abd1bdb60495ff50195e543c0afcd7c1ddf7",
+    "tests/private_bucket_sharing/durable_pair.py": "ca32c1351c51f84bf8074c497bc72a28667ce381e46e3b72aafd6bee8f36e17f",
+    "tests/private_bucket_sharing/friend-only.patch": "58031539af2f5356bbb42566ab3eb60e2473c5a0adb19fbc9349d20c49affa7d",
+    "tests/private_bucket_sharing/guard.py": "ea7c939502aff1110bb2559d2377f832a5594c927646f63fb3501fb9bb0d545e",
+    "tests/private_bucket_sharing/sanitizer.sh": "34855d1d95533e518d3c27d5654f3e75c3206c0ba35c28f6e1fcce972c8bf431"
+  }
+}

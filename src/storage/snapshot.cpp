@@ -1629,14 +1629,14 @@ Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, Pinne
             check_read_stop(stop);
             const auto current = graph.buckets_.find(predicate);
             std::vector<Pair> merged;
-            const auto original_size = current == graph.buckets_.end() ? 0 : current->second.size;
+            const auto original_size = current == graph.buckets_.end() ? 0 : current->second.view().size;
             if (original_size > merged.max_size() - tags.size()) throw std::length_error("WAL bucket too large");
             merged.reserve(static_cast<std::size_t>(original_size) + tags.size());
             auto patch = tags.begin();
             bool changed = false;
             if (current != graph.buckets_.end()) {
                 std::size_t checked = 0;
-                for (const auto& block : current->second.so.blocks) {
+                for (const auto& block : current->second.view().so.blocks) {
                     std::size_t offset = 0;
                     for (std::size_t row = 0; row < block.size; ++row) {
                         if ((checked++ & 4095u) == 0) check_read_stop(stop);
@@ -1668,7 +1668,7 @@ Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, Pinne
                 throw std::length_error("triple count overflow");
             graph.triple_count_ = remaining + merged.size();
             if (merged.empty()) graph.buckets_.erase(current);
-            else graph.buckets_.insert_or_assign(predicate, Graph::make_bucket(merged, {}));
+            else graph.buckets_.insert_or_assign(predicate, graph.bucket_slot(Graph::make_bucket(merged, {})));
         }
         pending.clear();
         pending_count = 0;
@@ -1772,7 +1772,8 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     }
     std::uint64_t bucket_index = 0, chunk_index = 0;
     Graph::Block actual;
-    for (const auto& [predicate, bucket] : graph.buckets_) {
+    for (const auto& [predicate, slot] : graph.buckets_) {
+        const auto& bucket = slot.view();
         check_batch(bucket_index);
         const auto entry = scan_record(Disk::Buckets, bucket_index++);
         if (entry[0] != predicate || entry[1] != bucket.size || entry[2] != chunk_index ||
@@ -2382,7 +2383,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         out.bytes(suffix.data(), suffix.size());
     }
     std::vector<Record> buckets, chunks, outgoing, incoming;
-    for (const auto& [predicate, bucket] : graph.buckets_) {
+    for (const auto& [predicate, slot] : graph.buckets_) {
+        const auto& bucket = slot.view();
         out.number(predicate);
         out.number(bucket.size);
         buckets.push_back({predicate, bucket.size, chunks.size(), chunks.size() + bucket.so.blocks.size()});
@@ -8449,7 +8451,7 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
 experimental::MemorySession::Staged experimental::MemorySession::stage(
-        const Store& current, std::istream& request, std::stop_token stop) {
+        const Store& current, std::istream& request, std::stop_token stop, bool share_buckets) {
     const auto check = [&] {
         if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     };
@@ -8468,6 +8470,10 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
     }
     auto next = std::make_shared<detail::Graph>(*current.graph_);
+    if (share_buckets || next->share_buckets_) {
+        next->configure_shared_buckets(share_buckets, stop);
+        check();
+    }
     const auto result = detail::apply_updates(operations, false,
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");

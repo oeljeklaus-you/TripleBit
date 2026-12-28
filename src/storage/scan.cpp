@@ -25,10 +25,10 @@ std::size_t partition_point(std::size_t first, std::size_t last, Predicate befor
 std::size_t Graph::scan_chunk_count(Id predicate) const {
     if (predicate != 0) {
         const auto bucket = buckets_.find(predicate);
-        return bucket == buckets_.end() ? 0 : bucket->second.so.blocks.size();
+        return bucket == buckets_.end() ? 0 : bucket->second.view().so.blocks.size();
     }
     std::size_t count = 0;
-    for (const auto& entry : buckets_) count += entry.second.so.blocks.size();
+    for (const auto& entry : buckets_) count += entry.second.view().so.blocks.size();
     return count;
 }
 
@@ -37,7 +37,7 @@ std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
     auto bucket = predicate == 0 ? buckets_.begin() : buckets_.find(predicate);
     const auto end = predicate != 0 && bucket != buckets_.end() ? std::next(bucket) : buckets_.end();
     for (; bucket != end; ++bucket) {
-        for (const auto& block : bucket->second.so.blocks) {
+        for (const auto& block : bucket->second.view().so.blocks) {
             chunks.push_back(ScanChunk{bucket->first, block});
         }
     }
@@ -314,13 +314,13 @@ bool Graph::Cursor::next_bucket() {
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
             if (other == nullptr || other->degree(predicate) != 0) {
-                selected = &graph_->buckets_.find(predicate)->second;
+                selected = &graph_->buckets_.find(predicate)->second.view();
                 break;
             }
         }
     } else if (bucket != bucket_end) {
         predicate = bucket->first;
-        selected = &bucket->second;
+        selected = &bucket->second.view();
         ++bucket;
     }
     if (selected == nullptr) return false;

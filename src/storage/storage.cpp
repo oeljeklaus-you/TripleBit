@@ -233,7 +233,8 @@ void Graph::normalize_terms() {
     ids_ = std::move(normalized.ids_);
     if (!aliases) return;
     TripleGroups groups;
-    for (const auto& [predicate, bucket] : buckets_) {
+    for (const auto& [predicate, slot] : buckets_) {
+        const auto& bucket = slot.view();
         auto& rows = groups[remap[predicate]];
         for (const auto& block : bucket.so.blocks) {
             std::size_t offset = 0;
@@ -338,8 +339,9 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
 
         std::vector<Pair> existing;
         if (current != buckets_.end()) {
-            existing.reserve(static_cast<std::size_t>(current->second.size));
-            for (const auto& block : current->second.so.blocks) {
+            const auto& bucket = current->second.view();
+            existing.reserve(static_cast<std::size_t>(bucket.size));
+            for (const auto& block : bucket.so.blocks) {
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
                     existing.push_back(block.decode(offset));
@@ -368,7 +370,7 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
             }
         }
         if (merged.empty()) buckets_.erase(current);
-        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+        else buckets_.insert_or_assign(predicate, bucket_slot(make_bucket(merged, {})));
     }
     if (changed == 0) return 0;
     if (edit == Store::Edit::Insert) {
@@ -386,7 +388,8 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
 void Graph::rebuild_postings() {
     outgoing_.clear();
     incoming_.clear();
-    for (const auto& [predicate, bucket] : buckets_) {
+    for (const auto& [predicate, slot] : buckets_) {
+        const auto& bucket = slot.view();
         const auto build = [&](const Direction& direction, Postings& postings) {
             Id previous = 0;
             for (const auto& block : direction.blocks) {
@@ -412,7 +415,18 @@ void Graph::register_bucket(Id predicate, Bucket bucket) {
         throw std::length_error("triple count overflow");
     }
     triple_count_ += bucket.size;
-    buckets_.emplace(predicate, std::move(bucket));
+    buckets_.emplace(predicate, bucket_slot(std::move(bucket)));
+}
+
+void Graph::configure_shared_buckets(bool requested, std::stop_token stop) {
+    const bool enabled = requested && canonical_terms_ && !on_disk() && !has_dataset_blanks();
+    if (enabled == share_buckets_) return;
+    for (auto& [predicate, slot] : buckets_) {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+        if (enabled) slot.promote();
+        else slot.materialize();
+    }
+    share_buckets_ = enabled;
 }
 
 const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
@@ -561,8 +575,9 @@ std::vector<Graph::PredicateStats> Graph::collect_statistics(std::stop_token sto
     };
     std::vector<PredicateStats> result;
     result.reserve(buckets_.size());
-    for (const auto& [predicate, bucket] : buckets_) {
+    for (const auto& [predicate, slot] : buckets_) {
         check();
+        const auto& bucket = slot.view();
         result.push_back({predicate, bucket.size, summarize(bucket.so), summarize(bucket.os)});
     }
     check();
@@ -609,7 +624,7 @@ std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
     }
     if (!predicate) return triple_count_;
     const auto entry = buckets_.find(predicate);
-    return entry == buckets_.end() ? 0 : entry->second.size;
+    return entry == buckets_.end() ? 0 : entry->second.view().size;
 }
 
 std::size_t Graph::eager_predicate_count_bound(Id subject, Id object) const {
@@ -630,8 +645,9 @@ std::vector<std::pair<Id, std::uint64_t>> Graph::eager_predicate_counts(
     std::vector<std::pair<Id, std::uint64_t>> result;
     result.reserve(groups);
     if (!subject && !object) {
-        for (const auto& [predicate, bucket] : buckets_) {
+        for (const auto& [predicate, slot] : buckets_) {
             check();
+            const auto& bucket = slot.view();
             if (bucket.size) result.emplace_back(predicate, bucket.size);
         }
     } else if (const auto* entries = subject ? posting(outgoing_, subject) : posting(incoming_, object)) {
@@ -711,7 +727,7 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
     if (predicate != 0) {
         const auto entry = buckets_.find(predicate);
         if (entry == buckets_.end()) return 0;
-        count = entry->second.size;
+        count = entry->second.view().size;
     }
     const auto bound = [&](const Postings& index, Id id) -> std::uint64_t {
         const auto* entries = posting(index, id);

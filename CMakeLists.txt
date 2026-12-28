@@ -43,6 +43,17 @@ target_include_directories(triplebit_core
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
+# Isolated validation only: the normal CLI and core remain macro-off.
+option(TRIPLEBIT_PRIVATE_MEMORY_SHARE_BUCKETS "Build isolated shared-bucket validation CLI" OFF)
+if(TRIPLEBIT_PRIVATE_MEMORY_SHARE_BUCKETS)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "shared-bucket validation CLI requires Linux")
+    endif()
+    add_executable(triplebit_bucket_sharing EXCLUDE_FROM_ALL src/cli/main.cpp)
+    target_compile_definitions(triplebit_bucket_sharing PRIVATE TRIPLEBIT_PRIVATE_MEMORY_SHARE_BUCKETS)
+    target_link_libraries(triplebit_bucket_sharing PRIVATE triplebit_core)
+endif()
+
 include(GNUInstallDirs)
 include(CTest)
 option(TRIPLEBIT_INSTALL_MEMORY_EXPLORER "Install the experimental resident shortest-path helper" OFF)

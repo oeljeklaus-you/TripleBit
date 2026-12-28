@@ -1,0 +1,37 @@
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct BucketSharingTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -342,6 +342,7 @@
+     std::uint64_t size() const;
+ 
+ private:
++    friend struct detail::BucketSharingTestAccess;
+     friend class DiskReader;
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -100,6 +100,7 @@
+     std::vector<ScanChunk> scan_chunks(Id predicate) const;
+ 
+ private:
++    friend struct BucketSharingTestAccess;
+     friend struct Snapshot;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+@@ -159,6 +160,7 @@
+     // Inline by default. Only an opted-in, private eager generation may
+     // promote a complete bucket. Neither form exposes mutable block data.
+     class BucketSlot {
++        friend struct BucketSharingTestAccess;
+         using Shared = std::shared_ptr<const Bucket>;
+         std::variant<Bucket, Shared> value_;
+         static_assert(std::is_nothrow_move_constructible_v<Bucket>);

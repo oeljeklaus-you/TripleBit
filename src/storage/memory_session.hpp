@@ -12,7 +12,8 @@ public:
         Store store;
         Store::UpdateResult changes;
     };
-    static Staged stage(const Store& current, std::istream& request, std::stop_token stop);
+    static Staged stage(const Store& current, std::istream& request, std::stop_token stop,
+                        bool share_buckets = false);
 };
 
 }  // namespace triplebit::experimental
