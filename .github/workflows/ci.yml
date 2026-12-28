@@ -28,8 +28,10 @@ jobs:
           unset PYTHONOPTIMIZE
           timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
           test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
+          timeout 45s git fetch --no-tags --depth=1 origin cc8c8f7ff9638164b9b384774102101e266dff41
+          test "$(git rev-parse FETCH_HEAD)" = cc8c8f7ff9638164b9b384774102101e266dff41
           python3 -B tests/private_dictionary_sharing/qualify.py \
-            --input-sha 41befb048d0831d9679540fafe8b42aa357ee7e42ba6e8861bcef6d0eebeba52 \
+            --input-sha 954a0e39327c3c61246b0cd6defbed246028b002c4aaf9f150528f07440d7b03 \
             --output "$RUNNER_TEMP/triplebit-s2-dictionary-sharing"
       - name: Upload verified S2 private comparison artifact
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s2-dictionary-sharing-20261228'

@@ -19,6 +19,8 @@ import time
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
 PARENT="c659ad79740804313959d580304361ee31010796"
+PREVIOUS="cc8c8f7ff9638164b9b384774102101e266dff41"
+PREVIOUS_TREE="87334d0eeff43f2bf29cde9e1b45e883ba1a22fd"
 BASE_TREE="e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a"
 PRODUCT_TREE="49f595d86fb1c3d2f5930e5ed9aea836ffa2e42a"
 BRANCH="refs/heads/validation/s2-dictionary-sharing-20261228"
@@ -98,15 +100,63 @@ def source_proof(expected_sha):
     head=checked(["git","rev-parse","HEAD"]).decode().strip()
     need(head==os.environ.get("GITHUB_SHA"),"checkout not head")
     headers=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in headers if x.startswith(b"parent ")]==[PARENT],"wrong parent")
+    need([x.decode().split()[1] for x in headers if x.startswith(b"parent ")]==[PREVIOUS],"wrong correction parent")
+    previous=checked(["git","cat-file","-p",PREVIOUS]).split(b"\n\n",1)[0].splitlines()
+    need([x.decode().split()[1] for x in previous if x.startswith(b"parent ")]==[PARENT],"wrong original sole parent")
+    need(checked(["git","rev-parse",PREVIOUS+"^{tree}"]).decode().strip()==PREVIOUS_TREE,"previous failed candidate tree")
+    need(set(checked(["git","diff","--name-only",PREVIOUS,head]).decode().splitlines())=={"tests/private_dictionary_sharing/qualify.py","tests/private_dictionary_sharing/inputs.json",".github/workflows/ci.yml"},"unexpected proof correction scope")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked sources")
     manifest=HERE/"inputs.json";need(file_sha(manifest)==expected_sha,"input manifest digest")
-    pins=json.loads(manifest.read_text());need(pins["parent"]==PARENT and pins["base_tree"]==BASE_TREE and pins["product_tree"]==PRODUCT_TREE,"input manifest identity")
+    pins=json.loads(manifest.read_text());need(pins["parent"]==PARENT and pins["base_tree"]==BASE_TREE and pins["product_tree"]==PRODUCT_TREE and pins["correction_parent"]==PREVIOUS and pins["previous_failed_tree"]==PREVIOUS_TREE,"input manifest identity")
     for name,e in pins["files"].items():
         p=ROOT/name;need(p.is_file() and not p.is_symlink() and p.stat().st_size==e["size"] and file_sha(p)==e["sha256"] and git_hash("blob",p.read_bytes())==e["blob"],"input drift: "+name)
     need(set(checked(["git","diff","--name-only",PARENT,head]).decode().splitlines())==set(pins["changes"]),"unexpected changed source path")
     need(checked(["git","rev-parse",PARENT+"^{tree}"]).decode().strip()==BASE_TREE,"parent tree")
     return head,checked(["git","rev-parse","HEAD^{tree}"]).decode().strip()
+
+def link_for_comparison(tokens, mode):
+    # CMake's global CXX_FLAGS may be copied to the compiler-driver link line.
+    # Only the one exact compile-definition operand is permitted as a known
+    # difference; every other flag and positional operand remains exact.
+    marker="-D"+MACRO+"=1"
+    hits=[x for x in tokens if MACRO in x]
+    if mode=="off":
+        need(not hits,"unexpected dictionary macro in stock link")
+    else:
+        need(mode=="on" and hits in ([],[marker]),"unexpected dictionary macro spelling/multiplicity in candidate link")
+    result=list(tokens)
+    if hits:result.remove(marker)
+    return result,len(hits)
+
+def token_differences(left,right):
+    from itertools import zip_longest
+    return [{"position":i,"stock":None if a is None else a[:256],"candidate":None if b is None else b[:256]}
+            for i,(a,b) in enumerate(zip_longest(left,right)) if a!=b][:16]
+
+def compare_controls(label, left_db,right_db,left_links,right_links):
+    # Inputs have only already verified source/build path placeholders; do
+    # not redact or normalize any semantic flag or arbitrary external path.
+    dbdiff=[]
+    for name in sorted(set(left_db)|set(right_db)):
+        if left_db.get(name)!=right_db.get(name):
+            dbdiff.append({"tu":name,"tokens":token_differences(left_db.get(name,[]),right_db.get(name,[]))})
+    linkdiff=[]; counts={}
+    for target in sorted(set(left_links)|set(right_links)):
+        l=left_links.get(target,[]);r=right_links.get(target,[])
+        try:
+            ln,lc=link_for_comparison(l,"off");rn,rc=link_for_comparison(r,"on")
+        except RuntimeError:
+            print(json.dumps({"control":label,"target":target,"raw_link_token_differences":token_differences(l,r)},sort_keys=True),file=sys.stderr,flush=True)
+            raise
+        counts[target]={"stock":lc,"candidate":rc}
+        if target not in left_links or target not in right_links or ln!=rn:
+            linkdiff.append({"target":target,"tokens":token_differences(ln,rn),"raw_token_differences":token_differences(l,r)})
+    if dbdiff or linkdiff:
+        print(json.dumps({"control":label,"compile_mismatch_count":len(dbdiff),"compile_differences":dbdiff[:5],
+                          "link_mismatch_count":len(linkdiff),"link_differences":linkdiff[:3]},sort_keys=True),file=sys.stderr,flush=True)
+        raise RuntimeError("same compiler/flags/link control: unexpected normalized token difference")
+    print(json.dumps({"control":label,"exact_link_macro_operand_count":counts,"other_tokens_exact":True},sort_keys=True),flush=True)
+    return counts
 
 def main():
     a=argparse.ArgumentParser();a.add_argument("--input-sha",required=True);a.add_argument("--output",type=Path,required=True);args=a.parse_args()
@@ -212,7 +262,7 @@ def main():
     # Four independent build trees; no ABI mixing or artifact reuse.
     a,adb,ap=build_one(base,"stock","off",gcc)
     b,bdb,bp=build_one(candidate,"candidate","on",gcc)
-    need(adb==bdb and ap["link_tokens"]==bp["link_tokens"],"same compiler/flags/link control")
+    product_link_macro=compare_controls("release",adb,bdb,ap["link_tokens"],bp["link_tokens"])
     need(leaves(base)==base_entries and leaves(candidate)==candidate_entries,"product source modified by build")
     ab=a/"triplebit";bb=b/"triplebit"
     for label,binary,extra in [("stock-protocol",ab,[]),("candidate-inline-protocol",bb,[]),("candidate-shared-protocol",bb,["--shared"])]:
@@ -235,7 +285,7 @@ def main():
     fb=friend_copy(candidate,"friend-candidate","candidate-test-overlay.patch")
     a2,ad2,ap2=build_one(fa,"friend-stock","off",clang,True)
     b2,bd2,bp2=build_one(fb,"friend-candidate","on",clang,True)
-    need(ad2==bd2 and ap2["link_tokens"]==bp2["link_tokens"],"same sanitizer compiler/flags/link control")
+    friend_link_macro=compare_controls("sanitizer",ad2,bd2,ap2["link_tokens"],bp2["link_tokens"])
     env={**os.environ,"ASAN_OPTIONS":"detect_leaks=1:halt_on_error=1:abort_on_error=1","UBSAN_OPTIONS":"halt_on_error=1:print_stacktrace=1","TMPDIR":str(scope)}
     def friend_run(label,build,mode,folder=None):
         result=run(label,[sys.executable,HERE/"strict_friend_guard.py",build/"s2_dictionary_fixture",mode,*([folder] if folder else [])],limit=125,env=env)
@@ -257,12 +307,12 @@ def main():
         data=path.read_bytes();need(data[:6]==b"\x7fELF\x02\x01" and data[18:20]==b">\0","expected ELF64 x86-64")
         dest=output/name;dest.write_bytes(data);dest.chmod(0o700)
         files[name]={"sha256":file_sha(dest),"size":size}
-    proof={"kind":"s2-dictionary-sharing-c659-v1","source":head,"tree":tree,"parent":PARENT,
-           "stock_tree":BASE_TREE,"candidate_product_tree":PRODUCT_TREE,"input_manifest_sha256":args.input_sha,
+    proof={"kind":"s2-dictionary-sharing-c659-v1","source":head,"tree":tree,"parent":PREVIOUS,"baseline_commit":PARENT,
+           "stock_tree":BASE_TREE,"candidate_product_tree":PRODUCT_TREE,"previous_failed_candidate":PREVIOUS,"previous_failed_tree":PREVIOUS_TREE,"input_manifest_sha256":args.input_sha,
            "stock_core":ap,"candidate_core":bp,"friend_stock_core":ap2,"friend_candidate_core":bp2,
            "compiler":{"version":checked([gcc,"--version"]).decode().splitlines()[0],"sha256":file_sha(gcc)},
            "sanitizer_compiler":{"version":checked([clang,"--version"]).decode().splitlines()[0],"sha256":file_sha(clang)},
-           "compile_db_equal_after_exact_macro_and_path_normalization":True,"configured_product_tus":27,"configured_friend_tus":28,
+           "compile_db_equal_after_exact_macro_and_path_normalization":True,"link_macro_operand_counts":{"product":product_link_macro,"friend":friend_link_macro},"other_link_tokens_exact":True,"configured_product_tus":27,"configured_friend_tus":28,
            "built_core_tus_each":21,"same_candidate_inline_shared_binary":True,"shared_flag":"--experimental-dictionary-sharing",
            "strict_friend_modes":13,"functional_checks":receipts,"performance_benchmark_executed":False,"files":files}
     (output/"manifest.json").write_text(json.dumps(proof,sort_keys=True,indent=2)+"\n")
