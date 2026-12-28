@@ -43,6 +43,14 @@ target_include_directories(triplebit_core
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
+# Private validation target only; never installed or built by default.
+option(TRIPLEBIT_PRIVATE_MEMORY_POSTING_DELTA "Build a volatile posting delta validation CLI" OFF)
+if(TRIPLEBIT_PRIVATE_MEMORY_POSTING_DELTA)
+    add_executable(triplebit_posting_delta EXCLUDE_FROM_ALL src/cli/main.cpp)
+    target_compile_definitions(triplebit_posting_delta PRIVATE TRIPLEBIT_PRIVATE_MEMORY_POSTING_DELTA)
+    target_link_libraries(triplebit_posting_delta PRIVATE triplebit_core)
+endif()
+
 include(GNUInstallDirs)
 include(CTest)
 option(TRIPLEBIT_INSTALL_MEMORY_EXPLORER "Install the experimental resident shortest-path helper" OFF)
