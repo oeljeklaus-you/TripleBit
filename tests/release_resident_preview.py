@@ -94,6 +94,34 @@ def install_wheel(wheel, env):
     return python
 
 
+def verify_common_members(base, resident, base_paths, manifest):
+    # Doctor checksums bind the final manifest. The resident manifest has its
+    # own preview metadata, so only its manifest checksum may differ.
+    checksum_name = "SHA256SUMS.doctor"
+    doctor_members = {"bin/triplebit-doctor.py", "docs/doctor.md", checksum_name}
+    exceptions = {"manifest.json"}
+    if "doctor" in manifest:
+        assert doctor_members <= base_paths
+        checked = ("bin/triplebit", "bin/triplebit-doctor.py", "docs/doctor.md", "manifest.json")
+        for install in (base, resident):
+            digests = {name: hashlib.sha256((install / name).read_bytes()).hexdigest()
+                       for name in checked}
+            expected = "".join(f"{digests[name]}  {name}\n" for name in checked).encode("ascii")
+            assert (install / checksum_name).read_bytes() == expected
+            assert manifest["binary_sha256"] == digests["bin/triplebit"]
+            assert manifest["doctor"]["sha256"] == digests["bin/triplebit-doctor.py"]
+            assert manifest["doctor"]["documentation_sha256"] == digests["docs/doctor.md"]
+            assert manifest["doctor"]["checksums"] == checksum_name
+        base_lines = (base / checksum_name).read_bytes().splitlines()
+        resident_lines = (resident / checksum_name).read_bytes().splitlines()
+        assert base_lines[:-1] == resident_lines[:-1] and base_lines[-1] != resident_lines[-1]
+        exceptions.add(checksum_name)
+    else:
+        assert not doctor_members & base_paths
+    assert all((base / file).read_bytes() == (resident / file).read_bytes()
+               for file in base_paths - exceptions)
+
+
 def verify(standard, preview, revision, temp, baseline=None):
     require_separate_outputs(temp)
     ordinary, = standard.glob("TripleBit-*.tar.gz")
@@ -117,8 +145,7 @@ def verify(standard, preview, revision, temp, baseline=None):
         "path": WORKER, "sha256": hashlib.sha256(worker.read_bytes()).hexdigest(), "enabled_by_default": False,
     }
     assert new_manifest == old_manifest and old_manifest["source"] == revision
-    assert all((base / file).read_bytes() == (resident / file).read_bytes()
-               for file in base_paths - {"manifest.json"})
+    verify_common_members(base, resident, base_paths, old_manifest)
     bundled_wheel = resident / wheel.name
     assert bundled_wheel.read_bytes() == wheel.read_bytes()
 
