@@ -30,8 +30,10 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
           timeout 45s git fetch --no-tags --depth=1 origin cc8c8f7ff9638164b9b384774102101e266dff41
           test "$(git rev-parse FETCH_HEAD)" = cc8c8f7ff9638164b9b384774102101e266dff41
+          timeout 45s git fetch --no-tags --depth=1 origin 8222f9478b1a0b2d7195dfa8e8738c0cc8971667
+          test "$(git rev-parse FETCH_HEAD)" = 8222f9478b1a0b2d7195dfa8e8738c0cc8971667
           python3 -B tests/private_dictionary_sharing/qualify.py \
-            --input-sha 954a0e39327c3c61246b0cd6defbed246028b002c4aaf9f150528f07440d7b03 \
+            --input-sha 069f89a35d3232799cab3472715fa5763b617994c7dba02442b845f857cac5f0 \
             --output "$RUNNER_TEMP/triplebit-s2-dictionary-sharing"
       - name: Upload verified S2 private comparison artifact
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s2-dictionary-sharing-20261228'

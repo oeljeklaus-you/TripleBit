@@ -19,8 +19,10 @@ import time
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
 PARENT="c659ad79740804313959d580304361ee31010796"
-PREVIOUS="cc8c8f7ff9638164b9b384774102101e266dff41"
-PREVIOUS_TREE="87334d0eeff43f2bf29cde9e1b45e883ba1a22fd"
+PREVIOUS="8222f9478b1a0b2d7195dfa8e8738c0cc8971667"
+PREVIOUS_TREE="ad716a03c639b04479a6264ba806d3c3d946fefc"
+FIRST_FAILED="cc8c8f7ff9638164b9b384774102101e266dff41"
+FIRST_FAILED_TREE="87334d0eeff43f2bf29cde9e1b45e883ba1a22fd"
 BASE_TREE="e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a"
 PRODUCT_TREE="49f595d86fb1c3d2f5930e5ed9aea836ffa2e42a"
 BRANCH="refs/heads/validation/s2-dictionary-sharing-20261228"
@@ -102,12 +104,15 @@ def source_proof(expected_sha):
     headers=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
     need([x.decode().split()[1] for x in headers if x.startswith(b"parent ")]==[PREVIOUS],"wrong correction parent")
     previous=checked(["git","cat-file","-p",PREVIOUS]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in previous if x.startswith(b"parent ")]==[PARENT],"wrong original sole parent")
+    need([x.decode().split()[1] for x in previous if x.startswith(b"parent ")]==[FIRST_FAILED],"wrong first proof correction sole parent")
+    first=checked(["git","cat-file","-p",FIRST_FAILED]).split(b"\n\n",1)[0].splitlines()
+    need([x.decode().split()[1] for x in first if x.startswith(b"parent ")]==[PARENT],"wrong original sole parent")
+    need(checked(["git","rev-parse",FIRST_FAILED+"^{tree}"]).decode().strip()==FIRST_FAILED_TREE,"first failed candidate tree")
     need(checked(["git","rev-parse",PREVIOUS+"^{tree}"]).decode().strip()==PREVIOUS_TREE,"previous failed candidate tree")
     need(set(checked(["git","diff","--name-only",PREVIOUS,head]).decode().splitlines())=={"tests/private_dictionary_sharing/qualify.py","tests/private_dictionary_sharing/inputs.json",".github/workflows/ci.yml"},"unexpected proof correction scope")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked sources")
     manifest=HERE/"inputs.json";need(file_sha(manifest)==expected_sha,"input manifest digest")
-    pins=json.loads(manifest.read_text());need(pins["parent"]==PARENT and pins["base_tree"]==BASE_TREE and pins["product_tree"]==PRODUCT_TREE and pins["correction_parent"]==PREVIOUS and pins["previous_failed_tree"]==PREVIOUS_TREE,"input manifest identity")
+    pins=json.loads(manifest.read_text());need(pins["parent"]==PARENT and pins["base_tree"]==BASE_TREE and pins["product_tree"]==PRODUCT_TREE and pins["correction_parent"]==PREVIOUS and pins["previous_failed_tree"]==PREVIOUS_TREE and pins["first_failed_parent"]==FIRST_FAILED and pins["first_failed_tree"]==FIRST_FAILED_TREE,"input manifest identity")
     for name,e in pins["files"].items():
         p=ROOT/name;need(p.is_file() and not p.is_symlink() and p.stat().st_size==e["size"] and file_sha(p)==e["sha256"] and git_hash("blob",p.read_bytes())==e["blob"],"input drift: "+name)
     need(set(checked(["git","diff","--name-only",PARENT,head]).decode().splitlines())==set(pins["changes"]),"unexpected changed source path")
@@ -158,6 +163,43 @@ def compare_controls(label, left_db,right_db,left_links,right_links):
     print(json.dumps({"control":label,"exact_link_macro_operand_count":counts,"other_tokens_exact":True},sort_keys=True),flush=True)
     return counts
 
+def cxx_driver(name):
+    # The executable's invocation spelling determines the Clang driver mode.
+    # Preserve clang++/g++ as argv[0]; resolve separately only for byte identity.
+    found=shutil.which(name)
+    need(found is not None,"missing C++ driver "+name)
+    driver=Path(os.path.abspath(found))
+    target=driver.resolve(strict=True)
+    need(driver.name==name and target.is_file() and os.access(driver,os.X_OK),"wrong C++ driver path")
+    macros=subprocess.run([str(driver),"-std=c++20","-dM","-E","-x","c++","-"],input=b"",capture_output=True,timeout=20)
+    need(macros.returncode==0 and len(macros.stdout)+len(macros.stderr)<=256*1024 and
+         b"#define __cplusplus 202002L" in macros.stdout.splitlines(),"C++20 driver macro")
+    # -### prints the invocation without executing compile/link subcommands.
+    dry=subprocess.run([str(driver),"-std=c++20","-###","-x","c++","-","-o","/dev/null"],
+                       input=b"",capture_output=True,timeout=20)
+    need(dry.returncode==0 and len(dry.stdout)+len(dry.stderr)<=64*1024,"bounded compiler-driver link diagnostic")
+    tokens=shlex.split(dry.stderr.decode(errors="strict"))
+    need("-lstdc++" in tokens or "-lc++" in tokens,"C++ runtime absent from compiler-driver dry link")
+    proof={"invocation_basename":driver.name,"resolved_basename":target.name,"resolved_sha256":file_sha(target),
+           "version":checked([driver,"--version"]).decode().splitlines()[0],"cplusplus":"202002L",
+           "driver_link_runtime":"-lstdc++" if "-lstdc++" in tokens else "-lc++"}
+    print(json.dumps({"compiler_driver":proof},sort_keys=True),flush=True)
+    return driver,proof
+
+def prove_cmake_driver(build,compiler,targets):
+    lines=(build/"CMakeCache.txt").read_text().splitlines()
+    entries=[line.split("=",1)[1] for line in lines if line.startswith(("CMAKE_CXX_COMPILER:FILEPATH=","CMAKE_CXX_COMPILER:STRING="))]
+    need(entries==[str(compiler)],"CMake did not preserve C++ invocation path")
+    for e in json.loads((build/"compile_commands.json").read_text()):
+        args=e.get("arguments") or shlex.split(e["command"])
+        need(args and args[0]==str(compiler),"compile DB C++ invocation drift")
+    for target in targets:
+        tokens=shlex.split((build/f"CMakeFiles/{target}.dir/link.txt").read_text())
+        need(tokens and tokens[0]==str(compiler),"link C++ invocation drift")
+        print(json.dumps({"driver_target":target,"driver_basename":compiler.name,
+                         "link_diagnostic":[t.replace(str(build),"<build>")[:256] for t in tokens[:96]],
+                         "link_token_count":len(tokens)},sort_keys=True),flush=True)
+
 def main():
     a=argparse.ArgumentParser();a.add_argument("--input-sha",required=True);a.add_argument("--output",type=Path,required=True);args=a.parse_args()
     need(__debug__ and not os.environ.get("PYTHONOPTIMIZE"),"unoptimized Python required")
@@ -203,8 +245,8 @@ def main():
     need(len(candidate_entries)==1488 and tree_hash(candidate_entries)==PRODUCT_TREE,"candidate full tree")
     need({k for k in base_entries if base_entries[k]!=candidate_entries[k]}==set(NAMES),"five product files only")
     for name in NAMES:need((ROOT/name).read_bytes()==(candidate/name).read_bytes(),"HEAD candidate product mismatch")
-    gcc=Path(shutil.which("g++") or "").resolve(strict=True);clang=Path(shutil.which("clang++") or "").resolve(strict=True)
-    need(gcc.is_file() and clang.is_file(),"compiler paths")
+    gcc,gcc_proof=cxx_driver("g++")
+    clang,clang_proof=cxx_driver("clang++")
     def compile_db(src,build,mode,friend=False):
         run(f"{build.name}-configured-abi",[sys.executable,HERE/"verify_compile_abi.py",src,build,"--mode",mode,*(["--friend"] if friend else [])],limit=30)
         normal={}
@@ -257,6 +299,7 @@ def main():
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON","-DCMAKE_CXX_COMPILER="+str(compiler),
             "-DCMAKE_CXX_FLAGS="+flags.strip(),"-DCMAKE_EXE_LINKER_FLAGS="+linker,"-DCMAKE_CXX_COMPILER_LAUNCHER="],limit=60)
         db=compile_db(src,build,mode,friend)
+        prove_cmake_driver(build,compiler,["triplebit"]+(["s2_dictionary_fixture"] if friend else []))
         run(name+"-build",["cmake","--build",build,"--parallel","2","--target","triplebit",*(["s2_dictionary_fixture"] if friend else [])],limit=420)
         return build,db,identity(src,build,friend)
     # Four independent build trees; no ABI mixing or artifact reuse.
@@ -308,10 +351,9 @@ def main():
         dest=output/name;dest.write_bytes(data);dest.chmod(0o700)
         files[name]={"sha256":file_sha(dest),"size":size}
     proof={"kind":"s2-dictionary-sharing-c659-v1","source":head,"tree":tree,"parent":PREVIOUS,"baseline_commit":PARENT,
-           "stock_tree":BASE_TREE,"candidate_product_tree":PRODUCT_TREE,"previous_failed_candidate":PREVIOUS,"previous_failed_tree":PREVIOUS_TREE,"input_manifest_sha256":args.input_sha,
+           "stock_tree":BASE_TREE,"candidate_product_tree":PRODUCT_TREE,"previous_failed_candidate":PREVIOUS,"previous_failed_tree":PREVIOUS_TREE,"first_failed_candidate":FIRST_FAILED,"first_failed_tree":FIRST_FAILED_TREE,"input_manifest_sha256":args.input_sha,
            "stock_core":ap,"candidate_core":bp,"friend_stock_core":ap2,"friend_candidate_core":bp2,
-           "compiler":{"version":checked([gcc,"--version"]).decode().splitlines()[0],"sha256":file_sha(gcc)},
-           "sanitizer_compiler":{"version":checked([clang,"--version"]).decode().splitlines()[0],"sha256":file_sha(clang)},
+           "compiler":gcc_proof,"sanitizer_compiler":clang_proof,
            "compile_db_equal_after_exact_macro_and_path_normalization":True,"link_macro_operand_counts":{"product":product_link_macro,"friend":friend_link_macro},"other_link_tokens_exact":True,"configured_product_tus":27,"configured_friend_tus":28,
            "built_core_tus_each":21,"same_candidate_inline_shared_binary":True,"shared_flag":"--experimental-dictionary-sharing",
            "strict_friend_modes":13,"functional_checks":receipts,"performance_benchmark_executed":False,"files":files}

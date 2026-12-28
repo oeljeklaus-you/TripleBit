@@ -91,10 +91,10 @@
       "size": 6706
     },
     "tests/private_dictionary_sharing/qualify.py": {
-      "blob": "76b258b411fa66d0d87df87f19a4f3a2ce5a7963",
-      "sha256": "c21c1fb124f82944c37e4249c78ca294fbab0a81305ee2b392b899420faf8827",
+      "blob": "ecee62ac1dce1c647b49bbe32394018b16361662",
+      "sha256": "ac88511eee7ffbdc3c07553a0d2cfab2da83f003bf03a3fa48fbd2665f8510a9",
       "mode": "100644",
-      "size": 21978
+      "size": 25094
     }
   },
   "changes": [
@@ -116,6 +116,8 @@
     "tests/private_dictionary_sharing/strict_friend_guard.py",
     "tests/private_dictionary_sharing/verify_compile_abi.py"
   ],
-  "correction_parent": "cc8c8f7ff9638164b9b384774102101e266dff41",
-  "previous_failed_tree": "87334d0eeff43f2bf29cde9e1b45e883ba1a22fd"
+  "correction_parent": "8222f9478b1a0b2d7195dfa8e8738c0cc8971667",
+  "previous_failed_tree": "ad716a03c639b04479a6264ba806d3c3d946fefc",
+  "first_failed_parent": "cc8c8f7ff9638164b9b384774102101e266dff41",
+  "first_failed_tree": "87334d0eeff43f2bf29cde9e1b45e883ba1a22fd"
 }
