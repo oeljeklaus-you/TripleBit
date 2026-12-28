@@ -8,6 +8,9 @@ import math
 from pathlib import Path
 
 CHAINS=4096
+GRAPH_TRIPLES=2*CHAINS+2
+SEED_CHUNK=256
+SEED_REVISION=(GRAPH_TRIPLES+SEED_CHUNK-1)//SEED_CHUNK
 SEED='<urn:m1:state:seed>'
 
 def check(ok,why):
@@ -45,6 +48,7 @@ def verify(path,mode,workload,readers):
     lines=admitted_lines(path);check(lines and lines[-1]=='PASS exact M1 concurrency benchmark workload','missing native PASS')
     summary=fields(lines[0],'SUMMARY');check(summary['mode']==mode and summary['workload']==workload and num(summary,'readers')==readers,'run identity')
     check(num(summary,'graph_triples')==8194 and num(summary,'read_attempts')==256 and num(summary,'write_attempts')==(64 if workload=='mixed' else 0),'attempt/cardinality contract')
+    check(num(summary,'seed_batches')==num(summary,'base_revision')==SEED_REVISION,'cumulative seed revision')
     wall=num(summary,'elapsed_ns');check(wall>0,'nonpositive measured interval')
     metrics={};reads={};writes={};rb={};wb={};triples=[]
     for line in lines[1:-1]:
@@ -60,7 +64,7 @@ def verify(path,mode,workload,readers):
             t=tuple(line.split()[1:]);check(len(t)==3,'final triple shape');triples.append(t)
         else:raise RuntimeError('unexpected output line')
     check(set(reads)==set(range(256)) and set(writes)==(set(range(64)) if workload=='mixed' else set()),'missing/extra attempt')
-    states={1:SEED};rev=1;write_ok=[];write_busy=[];w_intervals=[]
+    states={SEED_REVISION:SEED};rev=SEED_REVISION;write_ok=[];write_busy=[];w_intervals=[]
     for i,e in sorted(writes.items()):
         interval=timing(e,wall);check(interval[0]<=num(e,'api_return_ns')<=interval[1],'writer full return outside operation');check(num(e,'previous')==rev,'latest verified ACK chain mismatch')
         if e['status']=='busy':
@@ -109,12 +113,12 @@ def diagnostic(path,kind):
         rows=[fields(x,'RELEASE') for x in lines[:-1]]
         check([num(x,'retained_old_pins') for x in rows]==[1,2,0],'exact release pair/no-pin order')
         for e in rows:
-            pins=num(e,'retained_old_pins');check(num(e,'final_revision')==2 and num(e,'exact')==1,'release sentinel/ACK')
+            pins=num(e,'retained_old_pins');check(num(e,'base_revision')==SEED_REVISION and num(e,'final_revision')==SEED_REVISION+1 and num(e,'exact')==1,'release sentinel/ACK')
             check(num(e,'writer_return_ns')>0 and num(e,'a_release_ns')>=0 and num(e,'spare_release_ns')>=0,'release clocks')
             check((pins>0 or num(e,'a_release_ns')==0) and (pins==2 or num(e,'spare_release_ns')==0),'unretained pin timing')
         return {'verified':True,'diagnostic':kind,'rows':rows,'caveat':'single sample per configuration, diagnostic only'}
     check(len(lines)==2 and lines[-1]=='PASS exact M1 retention diagnostic','retention diagnostic count/PASS')
-    r=fields(lines[0],'RETENTION');check([num(r,'v'+str(i)) for i in (1,2,3,4)]==[1,2,3,4] and num(r,'busy')==num(r,'exact')==1,'cap-three refusal/ACK/sentinel contract')
+    r=fields(lines[0],'RETENTION');check([num(r,'v'+str(i)) for i in (1,2,3,4)]==list(range(SEED_REVISION,SEED_REVISION+4)) and num(r,'busy')==num(r,'exact')==1,'cap-three refusal/ACK/sentinel contract')
     check(all(num(r,k)>=0 for k in ('write2_return_ns','write3_return_ns','busy_return_ns','dropped_v1_ns','fresh_write4_return_ns')),'retention clocks')
     return {'verified':True,'diagnostic':kind,'row':r,'caveat':'single controlled retention sequence, not throughput or latency percentile'}
 

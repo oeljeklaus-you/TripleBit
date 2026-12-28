@@ -27,7 +27,7 @@ jobs:
           checkpoint="$RUNNER_TEMP/triplebit-m1-before.json"
           proof=(python3 -B tests/m1_concurrency_benchmark_artifact.py
                  --input-manifest tests/m1_concurrency_benchmark_inputs.json
-                 --manifest-sha256 8829212b72ac180b496dbfd922dce9154683abdfe938cfb7345b15bb876cace1
+                 --manifest-sha256 ef0b5e265843c802455faa5817aa866cc7e60afd27f187447db194d19ecc1af9
                  --checkpoint "$checkpoint" --output "$out")
           "${proof[@]}" --phase before
           cmake -S . -B build -DTRIPLEBIT_M1_CONCURRENCY_BENCHMARK=ON

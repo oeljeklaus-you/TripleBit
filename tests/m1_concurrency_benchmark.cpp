@@ -1,6 +1,7 @@
 // Private measurement of the same M1 owner API with/without an outer mutex.
 // Fixed synthetic read/write attempts; no durable, CLI or transport exercise.
 #include "storage/memory_generation.hpp"
+#include "sparql/syntax.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,14 @@ using Triple=std::tuple<std::string,std::string,std::string>;
 constexpr unsigned chains=4096,waves=16,reads_wave=16,writes_wave=4;
 constexpr unsigned read_count=waves*reads_wave,write_count=waves*writes_wave;
 constexpr std::uint64_t graph_size=2*chains+2;
+constexpr std::size_t seed_chunk=256,seed_term_max=32,seed_workspace=4*1024*1024;
+constexpr std::uint64_t seed_revision=(graph_size+seed_chunk-1)/seed_chunk;
+// Exact parser charges for one flat default INSERT DATA of full absolute IRIs.
+constexpr std::size_t seed_fixed_charge=4*sizeof(triplebit::detail::UpdateOperation)+
+    4*(sizeof(triplebit::Query::Group)+sizeof(triplebit::Query::Step))+2*sizeof(triplebit::detail::UpdateTemplate);
+constexpr std::size_t seed_row_charge=4*sizeof(triplebit::Query::Step)+16*seed_term_max;
+constexpr std::size_t seed_request_max=16+seed_chunk*(3*seed_term_max+5);
+static_assert(seed_revision==33&&64*seed_request_max+seed_fixed_charge+seed_chunk*seed_row_charge<seed_workspace);
 constexpr std::string_view p="<urn:m1:p>",q="<urn:m1:q>",state="<urn:m1:state>",w0="<urn:m1:witness:0>",w1="<urn:m1:witness:1>";
 constexpr std::string_view seed_state="<urn:m1:state:seed>";
 void need(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
@@ -41,10 +50,28 @@ std::string term(char type,unsigned index){return "<urn:m1:chain:"+std::string(1
 std::string event_state(unsigned event){return "<urn:m1:state:event:"+std::to_string(event)+">";}
 std::string triple(std::string_view a,std::string_view b,std::string_view c){return std::string(a)+" "+std::string(b)+" "+std::string(c)+" .\n";}
 std::string witnesses(std::string_view value){return triple(w0,state,value)+triple(w1,state,value);}
-std::string insert_graph(){
+Version seed_graph(Owner& owner){
+    // Seed commits are untimed and have no retained ReadPins. Do not exceed
+    // the parser's 4 MiB accounting workspace (64 charge bytes per input byte
+    // plus exact structural charges). Keep identical RDF/insert order.
+    const auto zero=owner.version();need(zero.revision==0,"new owner must be unseeded");
+    auto latest=zero;std::size_t count=0,total=0;
     std::string body="INSERT DATA {\n";
-    for(unsigned i=0;i<chains;++i){body+=triple(term('a',i),p,term('b',i));body+=triple(term('b',i),q,term('c',i));}
-    body+=witnesses(seed_state);body+='}';need(body.size()<=1024*1024,"seed bounded request");return body;
+    auto flush=[&]{
+        if(!count)return;
+        body+='}';need(body.size()<=seed_request_max&&64*body.size()+seed_fixed_charge+count*seed_row_charge<seed_workspace,"seed parser workspace bound");
+        const auto ack=owner.update(body,latest);
+        need(ack.previous==latest&&ack.current.epoch==zero.epoch&&ack.current.revision==latest.revision+1&&ack.changes.inserted==count&&!ack.changes.deleted,"seed chunk ACK mismatch");
+        latest=ack.current;total+=count;count=0;body="INSERT DATA {\n";
+    };
+    auto add=[&](std::string_view a,std::string_view pred,std::string_view z){
+        need(a.size()<=seed_term_max&&pred.size()<=seed_term_max&&z.size()<=seed_term_max,"seed term bound");
+        body+=triple(a,pred,z);if(++count==seed_chunk)flush();
+    };
+    for(unsigned i=0;i<chains;++i){add(term('a',i),p,term('b',i));add(term('b',i),q,term('c',i));}
+    add(w0,state,seed_state);add(w1,state,seed_state);flush();
+    need(total==graph_size&&latest.revision==seed_revision&&owner.version()==latest,"cumulative seed receipt chain");
+    return latest;
 }
 std::string update_body(std::string_view previous,std::string_view next){return "DELETE DATA {\n"+witnesses(previous)+"}; INSERT DATA {\n"+witnesses(next)+"}";}
 struct Lexicon {
@@ -140,13 +167,12 @@ void benchmark(bool serialized,bool mixed,unsigned readers){
     // Same owner limits for both arms at a given reader count. Retention
     // pressure is part of the mixed workload and may refuse writes (Busy).
     Owner owner({readers,3,graph_size,16*1024*1024});
-    const auto zero=owner.version();const auto seeded=owner.update(insert_graph(),zero);
-    need(seeded.previous==zero&&seeded.current.epoch==zero.epoch&&seeded.current.revision==1&&seeded.changes.inserted==graph_size&&!seeded.changes.deleted,"seed ACK mismatch");
-    verify_final(owner,seed_state,seeded.current);
+    const auto seeded=seed_graph(owner);
+    verify_final(owner,seed_state,seeded);
     const Lexicon terms;const auto cases=trace();std::array<ReadEvent,read_count> reads{};std::array<WriteEvent,write_count> writes{};
     // Identical untimed warmup before every fresh invocation.
-    for(unsigned i=0;i<8;++i){const auto proof=read_exact(owner,cases[i],terms);need(proof.version==seeded.current&&proof.witness==seed_state,"warmup oracle");}
-    Version latest=seeded.current;std::string latest_state(seed_state);
+    for(unsigned i=0;i<8;++i){const auto proof=read_exact(owner,cases[i],terms);need(proof.version==seeded&&proof.witness==seed_state,"warmup oracle");}
+    Version latest=seeded;std::string latest_state(seed_state);
     std::mutex outer;
     const unsigned participants=readers+(mixed?1:0);
     std::latch ready(participants),start(1);
@@ -205,7 +231,7 @@ void benchmark(bool serialized,bool mixed,unsigned readers){
     // Build independent version-to-witness history after all threads join.
     // Reader validation does not race the writer or consult an unacknowledged state.
     std::vector<std::string> states{std::string(seed_state)};
-    auto ack=seeded.current;unsigned accepted=0,busy=0;
+    auto ack=seeded;unsigned accepted=0,busy=0;
     std::vector<Timing> write_ok,write_busy,read_ok,read_busy;
     if(mixed)for(unsigned i=0;i<write_count;++i){
         const auto& event=writes[i];need(event.done&&event.previous==ack,"writer attempt order/ACK chain");
@@ -217,8 +243,8 @@ void benchmark(bool serialized,bool mixed,unsigned readers){
     for(unsigned i=0;i<read_count;++i){const auto& event=reads[i];need(event.done,"missing read attempt");
         if(event.busy){++read_refused;read_busy.push_back(event.time);continue;}
         const auto rev=event.proof.version.revision;
-        need(event.proof.version.epoch==ack.epoch&&rev>=1&&rev<=states.size(),"read pinned unacknowledged revision");
-        need(event.proof.witness==states[rev-1]&&event.proof.rows==(cases[i].broad?chains:1),"read rows differ from accepted state at pinned revision");
+        need(event.proof.version.epoch==ack.epoch&&rev>=seeded.revision&&rev-seeded.revision<states.size(),"read pinned unacknowledged revision");
+        need(event.proof.witness==states[rev-seeded.revision]&&event.proof.rows==(cases[i].broad?chains:1),"read rows differ from accepted state at pinned revision");
         result_rows+=event.proof.rows;read_ok.push_back(event.time);
     }
     const auto final_graph=verify_final(owner,states.back(),ack);
@@ -246,7 +272,7 @@ void benchmark(bool serialized,bool mixed,unsigned readers){
         <<" graph_triples="<<graph_size<<" read_attempts="<<read_count<<" read_accepted="<<read_ok.size()<<" read_busy="<<read_refused
         <<" write_attempts="<<(mixed?write_count:0)<<" write_accepted="<<accepted<<" write_busy="<<busy<<" result_rows="<<result_rows<<" elapsed_ns="<<elapsed
         <<" max_readers_in_flight="<<max_readers<<" reads_overlapping_reads="<<read_overlap<<" reads_overlapping_accepted_writes="<<read_write_overlap
-        <<" final_revision="<<ack.revision<<" final_witness="<<states.back()<<" exact_final_graph=1\n";
+        <<" seed_batches="<<seed_revision<<" base_revision="<<seeded.revision<<" final_revision="<<ack.revision<<" final_witness="<<states.back()<<" exact_final_graph=1\n";
     metrics("read_accepted",read_ok);metrics("read_busy",read_busy);metrics("write_accepted",write_ok);metrics("write_busy",write_busy);
     for(unsigned i=0;i<read_count;++i){const auto& e=reads[i];std::cout<<"READ event="<<i<<" thread="<<e.thread<<" type="<<(cases[i].broad?"broad":"selective")<<" status="<<(e.busy?"busy":"accepted")
         <<" revision="<<e.proof.version.revision<<" witness="<<(e.busy?"-":e.proof.witness)<<" rows="<<e.proof.rows<<" queue_ns="<<e.time.queue<<" exec_ns="<<e.time.execution<<" total_ns="<<e.time.total<<" submit_ns="<<e.time.submit<<" begin_ns="<<e.time.begin<<" end_ns="<<e.time.end;
@@ -273,7 +299,7 @@ void sentinel(const Owner::ReadPin& pin,Version version,std::string_view value){
     pin.select(query,[&](const triplebit::Store::Row& row){need(++seen==1&&row.size()==2&&row[0]==value&&row[1]==value,"diagnostic exact old/new witnesses");});
     need(seen==1&&pin.version()==version,"diagnostic witness cardinality/version");
 }
-Version init(Owner& owner){const auto zero=owner.version();const auto ack=owner.update(insert_graph(),zero);need(ack.previous==zero&&ack.current.epoch==zero.epoch&&ack.current.revision==1&&ack.changes.inserted==graph_size&&!ack.changes.deleted,"diagnostic seed ACK");return ack.current;}
+Version init(Owner& owner){return seed_graph(owner);}
 Version publish(Owner& owner,Version old,std::string_view previous,std::string_view next,std::uint64_t& return_ns){
     const auto body=update_body(previous,next);const auto begin=Clock::now();const auto ack=owner.update(body,old);return_ns=ns(begin,Clock::now());
     need(ack.previous==old&&ack.current.epoch==old.epoch&&ack.current.revision==old.revision+1&&ack.changes.inserted==2&&ack.changes.deleted==2,"diagnostic exact publish ACK");return ack.current;
@@ -289,7 +315,7 @@ void release_case(unsigned retained){
     if(a){sentinel(*a,v1,seed_state);const auto begin=Clock::now();a.reset();release_a=ns(begin,Clock::now());}
     if(spare){sentinel(*spare,v1,seed_state);const auto begin=Clock::now();spare.reset();release_spare=ns(begin,Clock::now());}
     verify_final(owner,next,v2);
-    std::cout<<"RELEASE retained_old_pins="<<retained<<" writer_return_ns="<<write_ns<<" a_release_ns="<<release_a<<" spare_release_ns="<<release_spare<<" final_revision="<<v2.revision<<" exact=1\n";
+    std::cout<<"RELEASE retained_old_pins="<<retained<<" writer_return_ns="<<write_ns<<" a_release_ns="<<release_a<<" spare_release_ns="<<release_spare<<" base_revision="<<v1.revision<<" final_revision="<<v2.revision<<" exact=1\n";
 }
 void release_diagnostic(){release_case(1);release_case(2);release_case(0);std::cout<<"PASS exact M1 last-reference diagnostic\n";}
 void retention_diagnostic(){

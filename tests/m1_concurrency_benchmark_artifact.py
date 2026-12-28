@@ -14,7 +14,8 @@ import subprocess
 
 TARGET = 'triplebit_m1_concurrency_benchmark'
 SOURCE = 'tests/m1_concurrency_benchmark.cpp'
-PARENT = '3bff6df8e271ae80e0af2ef24be5620d9302c0b2'
+PARENT = '20959e80dfa0cf21cf816d0779a651f1d67b6e1a'
+M1_BASE = '3bff6df8e271ae80e0af2ef24be5620d9302c0b2'
 BRANCH = 'refs/heads/validation/m1-concurrency-benchmark-20261228'
 
 def need(value, why):
@@ -58,7 +59,7 @@ def source_proof(manifest_path, expected_sha):
     need(command('git', 'status', '--porcelain', '--untracked-files=no') == '', 'tracked source changed')
     need(sha(manifest_path) == expected_sha, 'input manifest SHA differs')
     manifest = json.loads(manifest_path.read_text())
-    need(manifest['parent'] == PARENT and manifest['parent_tree'] == 'd392fe8dd2ee3feee51d1cfb861faf7b157b18bc', 'wrong source parent manifest')
+    need(manifest['parent'] == PARENT and manifest['parent_tree'] == '259e355242ba78209d5482955686c67b509472f5' and manifest['m1_base']==M1_BASE and manifest['m1_base_tree']=='d392fe8dd2ee3feee51d1cfb861faf7b157b18bc', 'wrong source parent manifest')
     need(len(manifest['core_sources']) == 21 and len(set(manifest['core_sources'])) == 21, 'wrong exact core source set')
     for relative,e in manifest['files'].items():
         path = exact_file(root, relative)
@@ -113,7 +114,7 @@ def prove_compile(root, build, manifest):
     for token in shlex.split(rhs):
         dep_path=(build/token).resolve(strict=True)
         if dep_path.is_relative_to(root): local.add(str(dep_path.relative_to(root)))
-    expected={SOURCE,'src/storage/memory_generation.hpp','src/storage/memory_session.hpp','include/triplebit.hpp'}
+    expected={SOURCE,'src/storage/memory_generation.hpp','src/storage/memory_session.hpp','include/triplebit.hpp','src/sparql/syntax.hpp'}
     need(local==expected and local<=set(manifest['files']), 'helper repository dependency set differs')
     return {'cxx_flags':a['CXX_FLAGS'],'cxx_defines':a['CXX_DEFINES'],'extra_private_include':'src',
             'repo_dependencies':sorted(local),'helper_object_sha256':sha(target/(SOURCE+'.o'))}
@@ -178,7 +179,7 @@ def main():
         a.output.mkdir();artifact=a.output/TARGET;shutil.copyfile(binary,artifact);artifact.chmod(0o700)
         need(sha(artifact)==sha(binary),'artifact copy differs')
         core=state['files']['libtriplebit_core.a']
-        proof={'kind':'m1-concurrency-benchmark-v1','source':head,'tree':tree,'parent':PARENT,'input_manifest_sha256':a.manifest_sha256,
+        proof={'kind':'m1-concurrency-benchmark-v1','source':head,'tree':tree,'parent':PARENT,'m1_base':M1_BASE,'input_manifest_sha256':a.manifest_sha256,
             'benchmark_source':m['files'][SOURCE], 'verifier_source':m['files']['tests/m1_concurrency_benchmark_verify.py'],
             'm1_header':m['files']['src/storage/memory_generation.hpp'],'m1_test':m['files']['tests/memory_generation.cpp'],
             'configuration':state['configuration'],'core_sha256':core['sha256'],'core_size':core['size'],'core_archive_members':state['archive_members'],
