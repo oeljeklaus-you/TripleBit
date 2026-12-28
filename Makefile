@@ -64,7 +64,17 @@ $(BUILD)/%.o: %.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test
+# Internal volatile-generation concurrency regression, Linux only.
+ifeq ($(shell uname -s),Linux)
+MEMORY_GENERATION_TEST = $(BUILD)/tests/memory_generation.o
+MEMORY_GENERATION_TARGET = $(BUILD)/triplebit_memory_generation_test
+$(MEMORY_GENERATION_TEST): CPPFLAGS += -Isrc
+$(MEMORY_GENERATION_TARGET): $(OBJECTS) $(MEMORY_GENERATION_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+-include $(MEMORY_GENERATION_TEST:.o=.d)
+endif
+
+test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(MEMORY_GENERATION_TARGET)
 	$(BUILD)/triplebit_receipt_page_test
 	$(BUILD)/triplebit_vacuum_prepare
 	$(BUILD)/triplebit_tests
@@ -74,6 +84,9 @@ test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(B
 	$(BUILD)/triplebit_embedded_admission
 	$(BUILD)/triplebit_personalized_rank_test
 	$(BUILD)/triplebit_checked_cursor_interior_test
+ifeq ($(shell uname -s),Linux)
+	$(MEMORY_GENERATION_TARGET)
+endif
 
 clean:
 	rm -rf $(BUILD)

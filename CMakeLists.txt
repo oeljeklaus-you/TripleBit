@@ -76,6 +76,11 @@ if(BUILD_TESTING)
         target_link_libraries(triplebit_memory_session_test PRIVATE triplebit_core)
         add_test(NAME memory_session_generations COMMAND triplebit_memory_session_test)
         set_tests_properties(memory_session_generations PROPERTIES TIMEOUT 30)
+        add_executable(triplebit_memory_generation_test tests/memory_generation.cpp)
+        target_include_directories(triplebit_memory_generation_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_link_libraries(triplebit_memory_generation_test PRIVATE triplebit_core)
+        add_test(NAME memory_generation_owner COMMAND triplebit_memory_generation_test)
+        set_tests_properties(memory_generation_owner PROPERTIES TIMEOUT 30)
         if(Python3_Interpreter_FOUND)
             add_test(NAME memory_session_protocol
                      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_session_protocol.py"
