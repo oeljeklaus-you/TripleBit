@@ -149,10 +149,17 @@ bool Graph::Cursor::next(Triple& triple) {
     const auto* disk = graph_->disk_.get();
     for (;;) {
         if (row < end) {
-            const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
-            const auto start = offset;
-            const auto [key, value] = block.decode(offset);
-            if (stats_) stats_->decoded_bytes += offset - start;
+            // range() admits a both-bound row only after block.at(row)
+            // has decoded and verified this exact pair. Its restart prefix
+            // and pair need not be decoded again merely to emit the same IDs.
+            Pair pair{key_filter, value_filter};
+            if (key_filter == 0 || value_filter == 0) {
+                const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
+                const auto start = offset;
+                pair = block.decode(offset);
+                if (stats_) stats_->decoded_bytes += offset - start;
+            }
+            const auto [key, value] = pair;
             ++row;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
             if (disk && disk_overlay_possible_) {
@@ -181,7 +188,9 @@ bool Graph::Cursor::next(Triple& triple) {
             ++block_index;
             if (stats_) ++stats_->chunks;
             range(block);
-            if (row < end) {
+            // The exact both-bound range has already verified its only row;
+            // every other range still needs its original sequential offset.
+            if (row < end && (key_filter == 0 || value_filter == 0)) {
                 const auto start = block.restarts[row / Block::restart_interval];
                 offset = start;
                 for (std::size_t i = 0; i < row % Block::restart_interval; ++i) {
