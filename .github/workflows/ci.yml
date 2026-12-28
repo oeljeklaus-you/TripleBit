@@ -22,7 +22,7 @@ jobs:
       - name: Build and attest isolated S1 bucket-sharing CLI pair
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s1-bucket-sharing-e014'
         run: |
-          echo "7b2993473afc492f33b4138c4c4be95f1bb85b484414df547b59a5df1511fb1c  tests/private_bucket_sharing/source-inputs.json" | sha256sum -c -
+          echo "61bde018204b4a1c579e03899fc75ad305d8fe0f52a7039458388e8cb411c797  tests/private_bucket_sharing/source-inputs.json" | sha256sum -c -
           echo "ece2d7f78bf0e3e3d38267567109abd1bdb60495ff50195e543c0afcd7c1ddf7  tests/private_bucket_sharing/build_pair.sh" | sha256sum -c -
           bash tests/private_bucket_sharing/build_pair.sh
       - name: Upload the isolated S1 bucket-sharing pair
