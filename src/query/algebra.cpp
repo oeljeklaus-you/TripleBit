@@ -2392,6 +2392,136 @@ std::size_t scan_count(const Query::Group& group) {
     return result + peak;
 }
 
+// Only count a two-edge mandatory star when its leaves are independent.
+// Keep IDs in the exact eager SO/OS order and avoid enumerating the
+// Cartesian products of leaf bindings. No planner estimate is a count.
+struct FactorizedStarCount {
+    std::array<Id, 2> predicates;
+    std::array<std::size_t, 2> hub_positions;
+};
+
+std::optional<FactorizedStarCount> plan_factorized_star_count(
+        const Graph& graph, const Query::Group& root, const Query& query) {
+    if (graph.on_disk() || graph.has_dataset_blanks() ||
+        query.form != Query::Form::Select || query.has_dataset_clause() ||
+        query.distinct || query.limit || query.offset || !query.order.empty() ||
+        !query.group_by.empty() || !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values ||
+        query.projection.size() != 1 || query.aggregates.size() != 1 ||
+        root.steps.size() != 2 || !root.filters.empty() || root.has_anonymous) return {};
+    const auto& aggregate = query.aggregates.front();
+    if (aggregate.kind != Query::Aggregate::Kind::Count || !aggregate.star ||
+        aggregate.distinct || aggregate.alias.empty()) return {};
+    // Public SPARQL syntax lowers COUNT(*) AS ?n to one hidden
+    // aggregate and a direct variable projection of that exact alias.
+    // Admit only that parser-normal shape, or the original direct Query
+    // API form. Arbitrary SELECT expressions and modifiers still fall back.
+    const bool direct = !aggregate.hidden && query.select_expressions.empty() &&
+        query.projection.front() == aggregate.alias;
+    const auto parsed = [&] {
+        if (!aggregate.hidden || aggregate.alias != "@aggregate:0" ||
+            query.select_expressions.size() != 1 ||
+            query.projection.front().empty() || query.projection.front().starts_with('@') ||
+            aggregate.expression.op != Op::Term || aggregate.expression.term.variable ||
+            !aggregate.expression.term.text.empty() || !aggregate.expression.args.empty() ||
+            aggregate.expression.pattern) return false;
+        const auto& selected = query.select_expressions.front();
+        const auto& expression = selected.expression;
+        return selected.alias == query.projection.front() &&
+            expression.op == Op::Term && expression.term.variable &&
+            expression.term.text == aggregate.alias && expression.args.empty() &&
+            !expression.pattern;
+    }();
+    if (!direct && !parsed) return {};
+
+    FactorizedStarCount plan{};
+    std::array<std::array<std::string_view, 2>, 2> endpoints{};
+    std::array<std::uint64_t, 2> input_rows{};
+    for (std::size_t i = 0; i < root.steps.size(); ++i) {
+        const auto& step = root.steps[i];
+        const auto& [s, p, o] = step.pattern;
+        if (step.kind != Query::Step::Kind::Triple || step.has_path() ||
+            p.variable || p.text.size() < 2 || p.text.front() != '<' || p.text.back() != '>' ||
+            !s.variable || !o.variable || s.text.empty() || o.text.empty() || s.text == o.text)
+            return {};
+        endpoints[i] = {s.text, o.text};
+        plan.predicates[i] = graph.lookup(p.text);
+        if (!plan.predicates[i]) return {};
+        input_rows[i] = graph.eager_count(0, plan.predicates[i], 0);
+    }
+    if (plan.predicates[0] == plan.predicates[1]) return {};
+    unsigned common = 0;
+    for (std::size_t a = 0; a < 2; ++a) {
+        for (std::size_t b = 0; b < 2; ++b) {
+            if (endpoints[0][a] != endpoints[1][b]) continue;
+            ++common;
+            plan.hub_positions = {2 * a, 2 * b};
+        }
+    }
+    if (common != 1) return {};
+
+    // Keep the ordinary evaluator for small or heavily skewed predicates.
+    // The product of all input rows is a conservative exact upper bound
+    // for the output bag; do not enter this path if it cannot fit uint64_t.
+    const auto smaller = std::min(input_rows[0], input_rows[1]);
+    const auto larger = std::max(input_rows[0], input_rows[1]);
+    if (smaller < 128 || larger / smaller >= 16 ||
+        larger > std::numeric_limits<std::uint64_t>::max() / smaller) return {};
+    return plan;
+}
+
+std::uint64_t run_factorized_star_count(const Graph& graph,
+                                       const FactorizedStarCount& plan,
+                                       QueryProfile::Scan* stats, std::stop_token stop) {
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    std::array<Graph::Cursor, 2> cursors;
+    std::array<Triple, 2> rows{};
+    std::array<bool, 2> live{};
+    const auto advance = [&](std::size_t i) {
+        check();
+        const Id previous = live[i] ? rows[i][plan.hub_positions[i]] : 0;
+        live[i] = cursors[i].next(rows[i]);
+        if (live[i] && (rows[i][plan.hub_positions[i]] == 0 ||
+                        rows[i][plan.hub_positions[i]] < previous))
+            throw std::logic_error("factorized star cursor order");
+    };
+    const auto key = [&](std::size_t i) { return rows[i][plan.hub_positions[i]]; };
+    for (std::size_t i = 0; i < cursors.size(); ++i) {
+        check();
+        cursors[i].reset(graph, {0, plan.predicates[i], 0}, plan.hub_positions[i] == 2, stats);
+        advance(i);
+    }
+    std::uint64_t count = 0;
+    const auto max = std::numeric_limits<std::uint64_t>::max();
+    while (live[0] && live[1]) {
+        check();
+        const auto target = std::max(key(0), key(1));
+        for (std::size_t i = 0; i < cursors.size(); ++i)
+            while (live[i] && key(i) < target) advance(i);
+        if (!live[0] || !live[1] || key(0) != key(1)) continue;
+        const auto hub = key(0);
+        std::array<std::uint64_t, 2> multiplicities{};
+        for (std::size_t i = 0; i < cursors.size(); ++i) {
+            while (live[i] && key(i) == hub) {
+                if (multiplicities[i] == max)
+                    throw std::overflow_error("factorized star degree overflow");
+                ++multiplicities[i];
+                advance(i);
+            }
+        }
+        if (multiplicities[0] > max / multiplicities[1])
+            throw std::overflow_error("factorized star product overflow");
+        const auto product = multiplicities[0] * multiplicities[1];
+        if (product > max - count)
+            throw std::overflow_error("factorized star count overflow");
+        count += product;
+    }
+    check();
+    return count;
+}
+
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
                   std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
@@ -2467,6 +2597,9 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     }
     const auto count_scan = spillable || source.correlation || aggregate_exists
         ? std::nullopt : plan_count_scan(graph, root, query, workers);
+    const auto star_count = spillable || parent_memory || source.correlation ||
+        !source.scope.empty() || !named.empty() || aggregate_exists
+        ? std::nullopt : plan_factorized_star_count(graph, root, query);
     // A single mandatory fixed-predicate triple binds both endpoints in
     // every solution. For non-distinct counts of either endpoint (or *),
     // aggregate exact dictionary IDs before materializing group terms.
@@ -2490,6 +2623,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = count_scan ? count_scan->workers : 1;
         if (count_scan) plan->operators.emplace_back(count_scan->metadata ? "eager-index-count" : "count-id-scan");
+        if (star_count) plan->operators.emplace_back("factorized-star-count");
         if (id_group_candidate) plan->operators.emplace_back("bounded-group-id-count");
         if (!skip_solutions) {
             if (const auto probe = filter_probe(source.graph, root))
@@ -2539,7 +2673,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     Budget local_memory(limit, stats ? &stats->peak_workspace_bytes : nullptr);
     auto& memory = parent_memory ? *parent_memory : local_memory;
     std::optional<OperatorTrace> trace;
-    if (operator_details && profile && !spillable && !skip_solutions && !count_scan) {
+    if (operator_details && profile && !spillable && !skip_solutions && !count_scan && !star_count) {
         trace.emplace(profile->operators);
         trace->add(root);
     }
@@ -3024,6 +3158,23 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     finish_graph();
                     return;
                 }
+            }
+        } else if (star_count) {
+            auto work = clock.measure(Phase::Aggregate);
+            const auto count = run_factorized_star_count(graph, *star_count, stats ? &stats->scans : nullptr, stop);
+            if (stats) {
+                // As for the metadata count, this is logical cardinality.
+                // scans.rows counts the physically decoded input triples.
+                stats->aggregate_input_rows = count;
+                stats->aggregate_groups = 1;
+            }
+            AggregateGroup group(&memory, query.aggregates);
+            group.accumulators.front().add_count(count);
+            evaluator.check();
+            work.finish();
+            if (emit_group(group)) {
+                finish_graph();
+                return;
             }
         } else if (count_scan) {
             auto work = clock.measure(Phase::Aggregate);
