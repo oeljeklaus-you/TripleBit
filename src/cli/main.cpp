@@ -1917,7 +1917,12 @@ bool memory_query_allowed(const triplebit::Query& query) {
 }
 
 void memory_session(int argc, char** argv) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    const bool share_dictionary = argc == 7 && std::string_view(argv[6]) == "--experimental-dictionary-sharing";
+    if ((!share_dictionary && argc != 6) || std::string_view(argv[2]) != "--address-space-mib" ||
+#else
     if (argc != 6 || std::string_view(argv[2]) != "--address-space-mib" ||
+#endif
         std::string_view(argv[4]) != "--timeout-ms")
         throw std::invalid_argument("memory-session requires --address-space-mib N --timeout-ms N");
     constexpr std::size_t mib = 1024 * 1024;
@@ -1992,7 +1997,11 @@ void memory_session(int argc, char** argv) {
                 bool changed = false;
                 deadline.run(timeout, [&](std::stop_token stop) {
                     prepared_stop = stop;
-                    staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop));
+                    staged.emplace(triplebit::experimental::MemorySession::stage(current, request, stop
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+                        , share_dictionary
+#endif
+                        ));
                     const auto counts = staged->changes;
                     changed = counts.inserted || counts.deleted;
                     if (changed && version == std::numeric_limits<std::uint64_t>::max())

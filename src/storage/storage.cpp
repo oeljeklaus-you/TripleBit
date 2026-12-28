@@ -199,6 +199,9 @@ Id Graph::lookup(std::string_view term) const {
         if (const auto local = wal_terms_.find(term)) return static_cast<Id>(disk_->count(Disk::Terms) + local);
         return disk_->lookup(term);
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    const auto& ids_ = dictionary_read().ids;
+#endif
     const auto found = ids_.find(term);
     return found == ids_.end() ? 0 : found->second;
 }
@@ -206,6 +209,11 @@ Id Graph::lookup(std::string_view term) const {
 void Graph::translate_blanks(const BlankEncoder& encode) {
     // Remove old keys before installing new ones: an input label can itself look
     // like the encoded spelling of another label. Triple IDs do not change.
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    auto& dictionary = dictionary_write();
+    auto& dictionary_ = dictionary.terms;
+    auto& ids_ = dictionary.ids;
+#endif
     std::vector<Id> changed;
     for (std::size_t i = 1; i < dictionary_.size(); ++i) {
         if (!dictionary_[i].starts_with("_:")) continue;
@@ -222,6 +230,9 @@ void Graph::normalize_terms() {
     if (canonical_terms_) return;
     canonical_terms_ = true;
     Graph normalized;
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    const auto& dictionary_ = dictionary_read().terms;
+#endif
     std::vector<Id> remap(dictionary_.size());
     bool aliases = false;
     for (std::size_t i = 1; i < dictionary_.size(); ++i) {
@@ -229,8 +240,12 @@ void Graph::normalize_terms() {
         remap[i] = normalized.intern(value ? *value : dictionary_[i]);
         aliases |= remap[i] != i;
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    dictionary_slot_ = std::move(normalized.dictionary_slot_);
+#else
     dictionary_ = std::move(normalized.dictionary_);
     ids_ = std::move(normalized.ids_);
+#endif
     if (!aliases) return;
     TripleGroups groups;
     for (const auto& [predicate, bucket] : buckets_) {
@@ -263,11 +278,25 @@ void Graph::read_term(Id id, std::pmr::string& term, TermPages* pages) const {
 }
 
 Id Graph::intern(const std::string& term) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    {
+        const auto& ids = dictionary_read().ids;
+        const auto existing = ids.find(term);
+        if (existing != ids.end()) return existing->second;
+    }
+    if (dictionary_terms().size() > std::numeric_limits<Id>::max()) {
+        throw std::length_error("32-bit dictionary ID space exhausted");
+    }
+    auto& dictionary = dictionary_write();
+    auto& dictionary_ = dictionary.terms;
+    auto& ids_ = dictionary.ids;
+#else
     const auto existing = ids_.find(term);
     if (existing != ids_.end()) return existing->second;
     if (dictionary_.size() > std::numeric_limits<Id>::max()) {
         throw std::length_error("32-bit dictionary ID space exhausted");
     }
+#endif
     const auto id = static_cast<Id>(dictionary_.size());
     dictionary_.push_back(term);
     ids_.emplace(term, id);

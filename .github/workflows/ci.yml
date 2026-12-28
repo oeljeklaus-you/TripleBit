@@ -20,6 +20,25 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Independently qualify S2 dictionary sharing
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s2-dictionary-sharing-20261228'
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
+          test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
+          python3 -B tests/private_dictionary_sharing/qualify.py \
+            --input-sha 41befb048d0831d9679540fafe8b42aa357ee7e42ba6e8861bcef6d0eebeba52 \
+            --output "$RUNNER_TEMP/triplebit-s2-dictionary-sharing"
+      - name: Upload verified S2 private comparison artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s2-dictionary-sharing-20261228'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-s2-dictionary-sharing-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-s2-dictionary-sharing
+          if-no-files-found: error
+          retention-days: 1
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py

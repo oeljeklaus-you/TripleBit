@@ -1,0 +1,29 @@
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct DictionarySharingTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -342,6 +342,7 @@
+     std::uint64_t size() const;
+ 
+ private:
++    friend struct detail::DictionarySharingTestAccess;
+     friend class DiskReader;
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -98,6 +98,7 @@
+     std::vector<ScanChunk> scan_chunks(Id predicate) const;
+ 
+ private:
++    friend struct DictionarySharingTestAccess;
+     friend struct Snapshot;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;

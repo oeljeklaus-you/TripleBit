@@ -11,6 +11,9 @@
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+#include <variant>
+#endif
 
 namespace triplebit::detail {
 
@@ -25,7 +28,7 @@ public:
     std::uint64_t size() const { return triple_count_; }
     Id lookup(std::string_view term) const;
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
-    std::string_view term(Id id) const { return dictionary_[id]; }
+    std::string_view term(Id id) const { return dictionary_terms()[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
     // Per-query, bounded read-ahead of term descriptors. Payload checksum
@@ -190,12 +193,48 @@ private:
     void seal_indexes();
     const Posting* posting(const Postings& postings, Id key) const;
 
-    std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
     struct TermHash {
         using is_transparent = void;
         std::size_t operator()(std::string_view term) const { return std::hash<std::string_view>{}(term); }
     };
-    std::unordered_map<std::string, Id, TermHash, std::equal_to<>> ids_;
+    using TermIds = std::unordered_map<std::string, Id, TermHash, std::equal_to<>>;
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+    struct Dictionary {
+        std::vector<std::string> terms{""};  // ID 0 represents an unbound term.
+        TermIds ids;
+    };
+    using SharedDictionary = std::shared_ptr<Dictionary>;
+    std::variant<Dictionary, SharedDictionary> dictionary_slot_{std::in_place_index<0>};
+
+    const Dictionary& dictionary_read() const {
+        if (const auto* shared = std::get_if<SharedDictionary>(&dictionary_slot_)) return **shared;
+        return std::get<Dictionary>(dictionary_slot_);
+    }
+    Dictionary& dictionary_write() {
+        if (auto* shared = std::get_if<SharedDictionary>(&dictionary_slot_)) {
+            // Only an unpublished, privately owned Graph may call a mutator.
+            if (shared->use_count() != 1) *shared = std::make_shared<Dictionary>(**shared);
+            return **shared;
+        }
+        return std::get<Dictionary>(dictionary_slot_);
+    }
+    void set_dictionary_sharing(bool enable) {
+        if (enable) {
+            if (auto* local = std::get_if<Dictionary>(&dictionary_slot_)) {
+                auto shared = std::make_shared<Dictionary>(std::move(*local));
+                dictionary_slot_.emplace<SharedDictionary>(std::move(shared));
+            }
+        } else if (const auto* shared = std::get_if<SharedDictionary>(&dictionary_slot_)) {
+            Dictionary local(**shared);
+            dictionary_slot_.emplace<Dictionary>(std::move(local));
+        }
+    }
+    const std::vector<std::string>& dictionary_terms() const { return dictionary_read().terms; }
+#else
+    std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
+    TermIds ids_;
+    const std::vector<std::string>& dictionary_terms() const { return dictionary_; }
+#endif
     Buckets buckets_;
     Postings outgoing_, incoming_;
     std::uint64_t triple_count_ = 0;

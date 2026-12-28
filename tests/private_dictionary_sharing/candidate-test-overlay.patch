@@ -1,0 +1,52 @@
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct DictionarySharingTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -342,6 +342,7 @@
+     std::uint64_t size() const;
+ 
+ private:
++    friend struct detail::DictionarySharingTestAccess;
+     friend class DiskReader;
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -101,6 +101,7 @@
+     std::vector<ScanChunk> scan_chunks(Id predicate) const;
+ 
+ private:
++    friend struct DictionarySharingTestAccess;
+     friend struct Snapshot;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+--- a/src/storage/storage.cpp
++++ b/src/storage/storage.cpp
+@@ -11,6 +11,10 @@
+ #include <stdexcept>
+ 
+ namespace triplebit::detail {
++
++#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
++thread_local void (*dictionary_test_after_append)(const Graph&) = nullptr;
++#endif
+ 
+ namespace {
+ 
+@@ -299,6 +303,9 @@
+ #endif
+     const auto id = static_cast<Id>(dictionary_.size());
+     dictionary_.push_back(term);
++#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
++    if (dictionary_test_after_append) dictionary_test_after_append(*this);
++#endif
+     ids_.emplace(term, id);
+     return id;
+ }

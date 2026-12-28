@@ -1,0 +1,119 @@
+{
+  "parent": "c659ad79740804313959d580304361ee31010796",
+  "base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
+  "product_tree": "49f595d86fb1c3d2f5930e5ed9aea836ffa2e42a",
+  "source_patch_sha256": "22791ab968994b0305dc66299e37be85bb9d5e7f84992deb5b5a5f6563b2df26",
+  "private_fixture_before_start_gate_sha256": "42a910bc5b2d4565e201da0f47b71ca28f3b0bbd017f079eb58fa750343f8500",
+  "corrected_compile_guard_sha256": "566973683f376cfb870f29c149eccf5c1ad2179b58624ed9533b0dcd32d531e5",
+  "files": {
+    "src/cli/main.cpp": {
+      "blob": "7e2238ca9a4f09b25713e8cf683995ec0f6b3f4f",
+      "mode": "100644",
+      "sha256": "1c7af5d3a4d46cee08fbcbf82e3da04462daf819490261d840fb64adad2b9bf8",
+      "size": 301369
+    },
+    "src/storage/graph.hpp": {
+      "blob": "a5248150c159ea3bc816a56fb492d92c23951611",
+      "mode": "100644",
+      "sha256": "a3b34a34690f278203d32c5f805f682be6d6e93272f0356ac3ef28d1d70dfe8a",
+      "size": 13902
+    },
+    "src/storage/memory_session.hpp": {
+      "blob": "fdef04c819fce79d0402a4591fe6d92599a4ceb3",
+      "mode": "100644",
+      "sha256": "2cd2011b518f54f202948c97c52d5fc0203bcfc0cd9749155712431e09c442fc",
+      "size": 625
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "2dc89f91f9c982ea309cf2b3e38c6a3f4ebdc3a0",
+      "mode": "100644",
+      "sha256": "dc669dd916df165f40a2027bd72ff84dfdf96d89c69e403b0dc63aa7f8227f8d",
+      "size": 476128
+    },
+    "src/storage/storage.cpp": {
+      "blob": "ab73133e111f66d68318d13fa8238408b8ee0d18",
+      "mode": "100644",
+      "sha256": "8e9be3ffc3b200442c6076471497063466e9a5c10e5d2a5e997cc21fb292eebc",
+      "size": 32623
+    },
+    "tests/private_dictionary_sharing/dictionary-sharing.patch": {
+      "blob": "4279151387884c72bbf04b7f2c9aafd456e8cf51",
+      "sha256": "22791ab968994b0305dc66299e37be85bb9d5e7f84992deb5b5a5f6563b2df26",
+      "mode": "100644",
+      "size": 12670
+    },
+    "tests/private_dictionary_sharing/stock-test-overlay.patch": {
+      "blob": "025a9c5a9a3d69599562f85e18cdd22e2824e27d",
+      "sha256": "db75d7d745e61a06c927ff452ae996fc722ba055b99424dd88347ed2e5f22ed6",
+      "mode": "100644",
+      "size": 827
+    },
+    "tests/private_dictionary_sharing/candidate-test-overlay.patch": {
+      "blob": "3bef70bafdf2f157d0a6483c5e216f3c26da2e23",
+      "sha256": "3b3ccf373c0c4c973b7b88c8fcb0e4944793fabe0d662daaad703473b9263df9",
+      "mode": "100644",
+      "size": 1424
+    },
+    "tests/private_dictionary_sharing/verify_compile_abi.py": {
+      "blob": "70bd5f13fa1902ac9d9dbb27b7587c0977afcf48",
+      "sha256": "566973683f376cfb870f29c149eccf5c1ad2179b58624ed9533b0dcd32d531e5",
+      "mode": "100644",
+      "size": 3250
+    },
+    "tests/private_dictionary_sharing/friend-target.cmake": {
+      "blob": "1060686b3df5c1284fc655df44690477069df9f6",
+      "sha256": "6ac11b0337c3d1e59b9ad70501ff8cf787ce9feb998b6fdc44f3d0b35b165a96",
+      "mode": "100644",
+      "size": 315
+    },
+    "tests/private_dictionary_sharing/dictionary_sharing.cpp": {
+      "blob": "fc3d58a9fb42aaea00d724e1a04c03de8aaadabd",
+      "sha256": "bbe66902614374c27c614331006552368d178142a202e7bb8927258b86691147",
+      "mode": "100644",
+      "size": 17643
+    },
+    "tests/private_dictionary_sharing/strict_friend_guard.py": {
+      "blob": "3fee954c6b06705c77a71f6a8c748f84fa3af678",
+      "sha256": "eaa7f856f84ff1f007a4bd56b69b7a202eddfd0a45df44031cf6574e56611e38",
+      "mode": "100644",
+      "size": 18707
+    },
+    "tests/private_dictionary_sharing/protocol.py": {
+      "blob": "01dee2965726add0daad370c9ac0ef6920868468",
+      "sha256": "c327cbb47b4759dbc05e0a261ee651edf62708d0a0c77d6fcbde753b1030b690",
+      "mode": "100644",
+      "size": 13663
+    },
+    "tests/private_dictionary_sharing/durable_pair.py": {
+      "blob": "6c86362d0d6f4ad86196635f85f9cc7b0e74f38a",
+      "sha256": "dd8a0086c7b9788cc98f59a5473d24a8613807fe25f31bdb7d989174b0017814",
+      "mode": "100644",
+      "size": 6706
+    },
+    "tests/private_dictionary_sharing/qualify.py": {
+      "blob": "78c441de9edcd9d44e73977e534927cb5d36d49c",
+      "sha256": "b54a3f812776487a7d71ed8c657339d3169274e71f622b0d66243aa235576cbe",
+      "mode": "100644",
+      "size": 18392
+    }
+  },
+  "changes": [
+    ".github/workflows/ci.yml",
+    "src/cli/main.cpp",
+    "src/storage/graph.hpp",
+    "src/storage/memory_session.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/storage.cpp",
+    "tests/private_dictionary_sharing/candidate-test-overlay.patch",
+    "tests/private_dictionary_sharing/dictionary-sharing.patch",
+    "tests/private_dictionary_sharing/dictionary_sharing.cpp",
+    "tests/private_dictionary_sharing/durable_pair.py",
+    "tests/private_dictionary_sharing/friend-target.cmake",
+    "tests/private_dictionary_sharing/inputs.json",
+    "tests/private_dictionary_sharing/protocol.py",
+    "tests/private_dictionary_sharing/qualify.py",
+    "tests/private_dictionary_sharing/stock-test-overlay.patch",
+    "tests/private_dictionary_sharing/strict_friend_guard.py",
+    "tests/private_dictionary_sharing/verify_compile_abi.py"
+  ]
+}

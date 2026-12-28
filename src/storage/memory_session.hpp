@@ -12,7 +12,11 @@ public:
         Store store;
         Store::UpdateResult changes;
     };
-    static Staged stage(const Store& current, std::istream& request, std::stop_token stop);
+    static Staged stage(const Store& current, std::istream& request, std::stop_token stop
+#ifdef TRIPLEBIT_EXPERIMENTAL_M0_DICTIONARY_SHARING
+                        , bool share_dictionary = false
+#endif
+                        );
 };
 
 }  // namespace triplebit::experimental
