@@ -213,6 +213,8 @@ For Docker-based single-node evaluation, use the [source container preview](http
 
 ### Verify a Linux candidate before publishing
 
+The [optional doctor preflight](doctor.md) is available only in a package built from a product ref containing the tool and its guide; it does not change existing v0.14.0 assets or replace installed verification.
+
 ```sh
 python3 tools/candidate_rehearsal.py --ref HEAD --output /tmp/triplebit-candidate --jobs 4
 ```

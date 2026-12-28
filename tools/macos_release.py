@@ -16,7 +16,8 @@ import sys
 import tarfile
 import tempfile
 
-from release import archive
+from release import (archive, add_doctor_files, finalize_manifest, doctor_source_digests,
+                     DOCTOR_SOURCES, DOCTOR_CHECKSUM, DOCTOR_CHECKED, doctor_descriptor)
 
 # Publisher's release asset digest, obtained from its GitHub Releases API.
 PCRE2_VERSION = "10.50"
@@ -140,14 +141,19 @@ def source_notice_digests(repo, revision):
 
 
 def check_archive(bundle, sums, revision, version, arch, output, *, source_tree, packager,
-                  project_notices=None):
+                  project_notices=None, doctor_sources=None):
     name, checks, wheel = artifact_names(version, arch)
     if bundle.name != name or sums.name != checks:
         raise ValueError("unexpected macOS artifact filename")
     if sums.read_text(encoding="ascii") != f"{sha256(bundle)}  {name}\n":
         raise ValueError("macOS archive checksum mismatch")
     project_notices = project_notices or {}
+    doctor_sources = doctor_sources or {}
+    if doctor_sources and set(doctor_sources) != set(DOCTOR_SOURCES):
+        raise ValueError("unexpected doctor source digest inventory")
     expected = {"bin/triplebit", "manifest.json", wheel, *NOTICES, *DOCS, *project_notices}
+    if doctor_sources:
+        expected.update((*DOCTOR_SOURCES, DOCTOR_CHECKSUM))
     with tarfile.open(bundle, "r:gz") as tar:
         members = tar.getmembers()
         if len(members) != len(expected) or {entry.name for entry in members} != expected:
@@ -176,6 +182,17 @@ def check_archive(bundle, sums, revision, version, arch, output, *, source_tree,
         expected_meta["project_notices_sha256"] = project_notices
     elif "project_notices_sha256" in manifest:
         raise ValueError("unexpected project notice metadata for historical source")
+    if doctor_sources:
+        if any(sha256(output / name) != digest for name, digest in doctor_sources.items()):
+            raise ValueError("doctor differs from exact product source")
+        expected_meta["doctor"] = doctor_descriptor(doctor_sources)
+        if not isinstance(manifest.get("doctor"), dict) or manifest["doctor"].get("read_only") is not True:
+            raise ValueError("invalid doctor metadata")
+        checks = "".join(f"{sha256(output / name)}  {name}\n" for name in DOCTOR_CHECKED)
+        if (output / DOCTOR_CHECKSUM).read_bytes() != checks.encode("ascii"):
+            raise ValueError("doctor embedded checksum mismatch")
+    elif "doctor" in manifest:
+        raise ValueError("unexpected doctor metadata for historical source")
     if any(manifest.get(key) != val for key, val in expected_meta.items()):
         raise ValueError("macOS package provenance or content mismatch")
     return manifest
@@ -329,17 +346,19 @@ def build(repo, ref, dest, pcre_source, jobs, deployment_target=None):
             wheel_name: (wheel.read_bytes(), 0o644),
             NOTICES[0]: (unicode_file.read_bytes(), 0o644),
             NOTICES[1]: (license_file.read_bytes(), 0o644),
-            "manifest.json": ((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644),
         }
         for doc in DOCS:
             files[doc] = ((tree / doc).read_bytes(), 0o644)
+        add_doctor_files(tree, files, manifest)
+        finalize_manifest(files, manifest)
         bundle, sums = base / name, base / sums_name
         archive(bundle, files, epoch)
         sums.write_text(f"{sha256(bundle)}  {name}\n", encoding="ascii")
         package = base / "extracted"
         checked = check_archive(bundle, sums, revision, version, arch, package,
                                 source_tree=source_tree, packager=packager,
-                                project_notices=project_notices)
+                                project_notices=project_notices,
+                                doctor_sources=doctor_source_digests(repo, revision))
         if checked != manifest:
             raise ValueError("manifest changed during packaging")
         qualify(tree, package, arch, target, env, revision)

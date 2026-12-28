@@ -14,7 +14,7 @@ from attach_macos_release import GitHub, attach, live_source, local_candidate, v
 from macos_release import (artifact_names, DOCS, NOTICES, PCRE2_VERSION, PCRE2_SOURCE_SHA256,
                            PACKAGER_FILES, packager_provenance, sha256)
 from release_assets import names_for, SUMS
-from release import archive
+from release import archive, add_doctor_files, finalize_manifest, DOCTOR_SOURCES
 from select_macos_release import push_tag, select
 
 REPO, TAG, SOURCE, PACKAGER = "example/TripleBit", "v0.14.0", "a" * 40, "b" * 40
@@ -170,6 +170,41 @@ def local_cases(root):
     extra.unlink()
     (repo / PACKAGER_FILES[0]).write_bytes(b"dirty packager")
     refuse(lambda: local_candidate(repo, artifact_dir, TAG, product, product), "recorded Git revision")
+    # A different synthetic tag contains the complete doctor source pair.
+    # The historical synthetic tag and archives above remain byte-for-byte unchanged.
+    (repo / PACKAGER_FILES[0]).write_bytes(("fixture " + PACKAGER_FILES[0]).encode())
+    (repo / "VERSION").write_text("0.14.1\n")
+    for ref in DOCTOR_SOURCES.values():
+        path = repo / ref
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(("fixture doctor " + ref).encode())
+    subprocess.run(["git","add","VERSION",*DOCTOR_SOURCES.values()],cwd=repo,check=True)
+    subprocess.run(["git","-c","user.name=Fixture","-c","user.email=fixture@example.invalid",
+                    "commit","-qm","doctor-enabled product"],cwd=repo,check=True)
+    new_ref=subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
+    new_tree=subprocess.check_output(["git","rev-parse","HEAD^{tree}"],cwd=repo,text=True).strip()
+    new_tag="v0.14.1"
+    subprocess.run(["git","tag",new_tag,new_ref],cwd=repo,check=True)
+    new_name,new_sum,new_wheel=artifact_names(new_tag[1:],"arm64")
+    new_payload=dict(payload)
+    del new_payload[wheel]
+    new_payload[new_wheel]=(b"new synthetic wheel",0o644)
+    new_manifest=dict(manifest,source=new_ref,source_tree=new_tree,version=new_tag[1:],
+                      wheel_sha256=hashlib.sha256(new_payload[new_wheel][0]).hexdigest(),
+                      **packager_provenance(repo))
+    add_doctor_files(repo,new_payload,new_manifest)
+    finalize_manifest(new_payload,new_manifest)
+    folder=root/"doctor-artifacts";folder.mkdir()
+    archive(folder/new_name,new_payload,1234567890)
+    (folder/new_sum).write_text(f"{sha256(folder/new_name)}  {new_name}\n")
+    new_got=local_candidate(repo,folder,new_tag,new_ref,new_ref)
+    assert new_got=={new_name:(folder/new_name).read_bytes(),new_sum:(folder/new_sum).read_bytes()}
+    changed={**new_payload,"bin/triplebit-doctor.py":(b"tampered",0o644)}
+    archive(folder/new_name,changed,1234567890)
+    (folder/new_sum).write_text(f"{sha256(folder/new_name)}  {new_name}\n")
+    refuse(lambda:local_candidate(repo,folder,new_tag,new_ref,new_ref), "exact product source")
+    assert got=={NAME:bundle.read_bytes(),SUMFILE:sums.read_bytes()}
+
 
 
 class FakeOpen:

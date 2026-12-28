@@ -52,7 +52,7 @@ Download the [published v0.14.0 release](https://github.com/oeljeklaus-you/Tripl
 | macOS arm64 | [Native CLI and embedded wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package); qualified on macOS 26.7.3, linker minimum 26.7; not Developer ID signed or notarized |
 | Other environments | Build the same tagged source with a C++20 compiler, GNU Make and documented dependencies; no Intel Mac, older macOS or Windows binary support claim |
 
-Verify matching checksums and manifests before installing. For source builds:
+Verify matching checksums and manifests before installing. The [optional read-only doctor](docs/doctor.md) is an unreleased packaging capability, **not included in v0.14.0**. For source builds:
 
 ```sh
 make -j4 all test
@@ -184,7 +184,7 @@ Please use the
 [contribution guide](CONTRIBUTING.md) for reproducible reports and
 [security policy](SECURITY.md) for private vulnerability reports.
 
-The implementation follows the Triple Matrix idea from Yuan et al.,
+The implementation follows the Triple Matrix idea from Pingpeng Yuan, Pu Liu, Buwen Wu, Hai Jin, Wenya Zhang, and Ling Liu,
 [TripleBit: a Fast and Compact System for Large Scale RDF Data](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf),
-PVLDB 6(7), 2013. This implementation's storage, execution and benchmark
+PVLDB 6(7):517–528, 2013. This implementation's storage, execution and benchmark
 results are its own.

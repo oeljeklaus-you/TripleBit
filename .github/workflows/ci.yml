@@ -490,6 +490,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      - name: Verify offline doctor and distribution metadata fixtures
+        run: |
+          python tests/test_triplebit_doctor.py
+          python tests/doctor_distribution.py
+          python tests/linux_distribution_sbom.py
       - name: Rebuild twice and compare release bytes
         run: |
           python tools/release.py --output dist/first --resident-preview-output dist/preview-first

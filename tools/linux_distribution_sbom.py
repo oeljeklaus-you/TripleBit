@@ -115,7 +115,22 @@ def verify(artifact, repo, source, expected_sha, expected_size):
              "licenses/UNICODE-LICENSE.txt": "src/rdf/UNICODE-LICENSE.txt",
              **{f"docs/{name}": f"docs/{name}" for name in
                 ("http.md", "operations.md", "snapshot-format.md")}}
-    native = bounded_tar(outer[native_name], set(paths) | {"manifest.json", "bin/triplebit", wheel_name})
+    doctor_paths = {"bin/triplebit-doctor.py": "tools/triplebit_doctor.py",
+                    "docs/doctor.md": "docs/doctor.md"}
+    doctor_rows = git(repo, "ls-tree", source, "--", *doctor_paths.values()).decode().splitlines()
+    doctor_present = []
+    for row in doctor_rows:
+        meta, ref = row.split("\t", 1)
+        mode, kind, _ = meta.split()
+        require(mode in ("100644", "100755") and kind == "blob", "doctor source must be regular")
+        doctor_present.append(ref)
+    require(not doctor_present or set(doctor_present) == set(doctor_paths.values()),
+            "incomplete doctor product source")
+    expected_members = set(paths) | {"manifest.json", "bin/triplebit", wheel_name}
+    if doctor_present:
+        paths.update(doctor_paths)
+        expected_members.update((*doctor_paths, "SHA256SUMS.doctor"))
+    native = bounded_tar(outer[native_name], expected_members)
     for path, ref in paths.items():
         require(native[path] == blob(ref), "native source member mismatch: " + path)
     require(blob("src/rdf/unicode_case_data.hpp").startswith(
@@ -128,8 +143,20 @@ def verify(artifact, repo, source, expected_sha, expected_size):
     require(manifest["source"] == source and manifest["version"] == version
             and manifest["target"] == "linux-x86_64" and manifest["api_major"] == 1
             and manifest["source_date_epoch"] == epoch, "native manifest pin mismatch")
-    require(set(manifest) == {"source", "version", "target", "api_major", "source_date_epoch",
-                             "compiler", "linker", "libc", "pcre2", "openssl"}
+    expected_fields = {"source", "version", "target", "api_major", "source_date_epoch",
+                       "compiler", "linker", "libc", "pcre2", "openssl"}
+    if doctor_present:
+        expected_fields.update(("binary_sha256", "doctor"))
+        descriptor = {"path": "bin/triplebit-doctor.py", "sha256": digest(native["bin/triplebit-doctor.py"]),
+                      "documentation": "docs/doctor.md", "documentation_sha256": digest(native["docs/doctor.md"]),
+                      "requires_python": ">=3.10", "read_only": True, "checksums": "SHA256SUMS.doctor"}
+        require(manifest.get("binary_sha256") == digest(native["bin/triplebit"])
+                and manifest.get("doctor") == descriptor
+                and manifest["doctor"].get("read_only") is True, "doctor manifest mismatch")
+        checks = "".join(f"{digest(native[name])}  {name}\n" for name in
+                         ("bin/triplebit", "bin/triplebit-doctor.py", "docs/doctor.md", "manifest.json"))
+        require(native["SHA256SUMS.doctor"] == checks.encode("ascii"), "doctor embedded checksum mismatch")
+    require(set(manifest) == expected_fields
             and all(isinstance(manifest[x], str) and manifest[x] for x in
                     ("compiler", "linker", "libc", "pcre2", "openssl")), "manifest fields mismatch")
     dist = f"triplebit_http-{version}.dist-info/"

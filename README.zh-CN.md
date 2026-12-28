@@ -43,7 +43,7 @@
 | macOS arm64 | [原生 CLI 与内嵌 wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package)，实际验收 macOS 26.7.3，链接最低 26.7，未经 Developer ID 签名或公证 |
 | 其他环境 | 从同一标签源码构建，使用 C++20 编译器、GNU Make 和文档依赖；不宣称 Intel Mac、旧版 macOS 或 Windows 二进制支持 |
 
-安装前核对配套校验文件和清单。源码构建：
+安装前核对配套校验文件和清单。[可选只读 doctor](docs/doctor.md) 是尚未发布的打包功能，**不包含在 v0.14.0 下载包中**。源码构建：
 
 ```sh
 make -j4 all test
@@ -136,6 +136,6 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 第三方材料仍按各自许可，详见 [NOTICE](NOTICE) 和[第三方来源审查](docs/third-party-provenance.md)。本次变更不修改已发布的 v0.14.0 标签或制品。欢迎参考
 [贡献指南](CONTRIBUTING.md)提交可复现问题，安全漏洞请按[安全说明](SECURITY.md)私下报告。
 
-实现参考 Yuan 等人的论文
+实现参考 Pingpeng Yuan, Pu Liu, Buwen Wu, Hai Jin, Wenya Zhang, and Ling Liu 的论文
 [TripleBit: a Fast and Compact System for Large Scale RDF Data](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)
-（PVLDB 6(7), 2013）中的 Triple Matrix 思路，存储、执行和测量为此实现自身的成果。
+（PVLDB 6(7):517–528, 2013）中的 Triple Matrix 思路，存储、执行和测量为此实现自身的成果。

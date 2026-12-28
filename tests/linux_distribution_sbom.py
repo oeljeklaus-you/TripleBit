@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import unittest
 import warnings
+from unittest.mock import patch
 import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
@@ -80,6 +81,27 @@ class Gate(unittest.TestCase):
             **{n: "synthetic" for n in ("compiler", "linker", "libc", "pcre2", "openssl")}
         }).encode()
 
+        doctor_refs = ("tools/triplebit_doctor.py", "docs/doctor.md")
+        present = sbom.git(REPO, "ls-tree", "--name-only", cls.source, "--", *doctor_refs).decode().splitlines()
+        if present:
+            assert set(present) == set(doctor_refs)
+            cls.native = cls.doctor_fixture(cls.native, cls.blob(doctor_refs[0]), cls.blob(doctor_refs[1]))
+
+    @classmethod
+    def doctor_fixture(cls, native, script, guide):
+        files = dict(native)
+        files["bin/triplebit-doctor.py"] = script
+        files["docs/doctor.md"] = guide
+        m = json.loads(files["manifest.json"])
+        m["binary_sha256"] = sbom.digest(files["bin/triplebit"])
+        m["doctor"] = {"path": "bin/triplebit-doctor.py", "sha256": sbom.digest(script),
+                       "documentation": "docs/doctor.md", "documentation_sha256": sbom.digest(guide),
+                       "requires_python": ">=3.10", "read_only": True, "checksums": "SHA256SUMS.doctor"}
+        files["manifest.json"] = json.dumps(m).encode()
+        files["SHA256SUMS.doctor"] = "".join(f"{sbom.digest(files[n])}  {n}\n" for n in
+            ("bin/triplebit", "bin/triplebit-doctor.py", "docs/doctor.md", "manifest.json")).encode()
+        return files
+
     @classmethod
     def blob(cls, name):
         return sbom.git(REPO, "show", cls.source + ":" + name)
@@ -134,9 +156,34 @@ class Gate(unittest.TestCase):
                       for c in files[r["relatedSpdxElement"]]["checksums"] if c["algorithm"] == "SHA1"]
             self.assertEqual(p["packageVerificationCode"]["packageVerificationCodeValue"],
                              hashlib.sha1("".join(sorted(hashes)).encode()).hexdigest())
-        self.assertEqual(len(files), 3 + 9 + len(self.wheel))
+        self.assertEqual(len(files), 3 + len(self.native) + 1 + len(self.wheel))
         self.assertEqual(len(doc["packages"]), 4)
         self.assertEqual(inventory["external_runtime_profiles"]["python_bare"]["requires_dist"], [])
+
+    def test_optional_doctor_inventory_and_tampering(self):
+        script, guide = b"synthetic doctor bytes", b"synthetic operator guide"
+        original = sbom.git
+        refs = {"tools/triplebit_doctor.py": script, "docs/doctor.md": guide}
+        def fixture_git(repo, *args):
+            if args[:2] == ("ls-tree", self.source) and args[2:3] == ("--",) and set(args[3:]) == set(refs):
+                return "".join(f"100644 blob {'a'*40}\t{n}\n" for n in refs).encode()
+            if args[0] == "show" and args[1].startswith(self.source + ":") and args[1].split(":", 1)[1] in refs:
+                return refs[args[1].split(":", 1)[1]]
+            return original(repo, *args)
+        files = self.doctor_fixture(self.native, script, guide)
+        with patch.object(sbom, "git", fixture_git):
+            inv, spdx = self.verify(zbytes(self.artifact(native=files)))
+            self.assertEqual(inv["native_members"]["bin/triplebit-doctor.py"]["sha256"], sbom.digest(script))
+            self.assertEqual(inv["native_members"]["SHA256SUMS.doctor"]["sha256"], sbom.digest(files["SHA256SUMS.doctor"]))
+            self.assertTrue(any(f["fileName"] == "./native/bin/triplebit-doctor.py" for f in spdx["files"]))
+            for change in ({"bin/triplebit-doctor.py": b"tampered"}, {"docs/doctor.md": b"tampered"},
+                           {"SHA256SUMS.doctor": b"tampered"},
+                           {"manifest.json": files["manifest.json"].replace(b'"read_only": true', b'"read_only": 1')}):
+                with self.assertRaises(ValueError):
+                    self.verify(zbytes(self.artifact(native={**files, **change})))
+            removed = dict(files)
+            del removed["SHA256SUMS.doctor"]
+            with self.assertRaises(ValueError):self.verify(zbytes(self.artifact(native=removed)))
 
     def test_pin_checksum_and_unexpected(self):
         files = self.artifact()

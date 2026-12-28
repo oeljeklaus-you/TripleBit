@@ -11,7 +11,7 @@ from macos_release import (
     ARCHES, DOCS, NOTICES, PCRE2_SOURCE_SHA256, PCRE2_VERSION, artifact_names,
     check_archive, minimum_os, packager_provenance, sha256, system_libraries, PACKAGER_FILES,
 )
-from release import archive
+from release import archive, add_doctor_files, finalize_manifest, doctor_source_digests, DOCTOR_SOURCES
 
 
 def refuse(action, expected):
@@ -33,9 +33,9 @@ PACKAGER = {"packager_source": "b" * 40, "packager_files_sha256": {name: "c" * 6
 NAME, SUMS, WHEEL = artifact_names(VERSION, ARCH)
 
 
-def check(bundle, sums, source, version, arch, out, *, tree=TREE, packager=PACKAGER, project_notices=None):
+def check(bundle, sums, source, version, arch, out, *, tree=TREE, packager=PACKAGER, project_notices=None, doctor_sources=None):
     return check_archive(bundle, sums, source, version, arch, out,
-                         source_tree=tree, packager=packager, project_notices=project_notices)
+                         source_tree=tree, packager=packager, project_notices=project_notices, doctor_sources=doctor_sources)
 
 
 def archive_case(root):
@@ -80,6 +80,26 @@ def archive_case(root):
     rebuild(files)
     refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "missing-project",
                          project_notices=expected), "archive asset")
+    fake_tree = root / "doctor-source"
+    for name, path in DOCTOR_SOURCES.items():
+        f = fake_tree / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(("fixture " + name).encode())
+    doctor_meta = dict(meta)
+    doctor_files = dict(files)
+    add_doctor_files(fake_tree, doctor_files, doctor_meta)
+    finalize_manifest(doctor_files, doctor_meta)
+    source_digests = {n: digest(doctor_files[n][0]) for n in DOCTOR_SOURCES}
+    rebuild(doctor_files)
+    assert check(bundle, sums, SOURCE, VERSION, ARCH, root / "doctor-package",
+                 doctor_sources=source_digests) == doctor_meta
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "doctor-on-old-tag"), "archive asset")
+    rebuild({**doctor_files, "SHA256SUMS.doctor": (b"tampered", 0o644)})
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "doctor-bad-checks",
+                         doctor_sources=source_digests), "embedded checksum")
+    rebuild({**doctor_files, "bin/triplebit-doctor.py": (b"tampered", 0o644)})
+    refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "doctor-bad-source",
+                         doctor_sources=source_digests), "exact product source")
     rebuild(files)
     sums.write_text("0" * 64 + "  " + NAME + "\n")
     refuse(lambda: check(bundle, sums, SOURCE, VERSION, ARCH, root / "bad-sha"), "checksum mismatch")
@@ -122,6 +142,24 @@ def packager_case(root):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
     assert got == {"packager_source": revision,
                    "packager_files_sha256": {name: sha256(repo / name) for name in PACKAGER_FILES}}
+    assert doctor_source_digests(repo, revision) == {}
+    doctor_refs = list(DOCTOR_SOURCES.values())
+    for ref in doctor_refs:
+        path = repo / ref
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(("doctor fixture " + ref).encode())
+    subprocess.run(["git","add",*doctor_refs],cwd=repo,check=True)
+    subprocess.run(["git","-c","user.name=Fixture","-c","user.email=fixture@example.invalid",
+                    "commit","-qm","doctor-enabled product"],cwd=repo,check=True)
+    new = subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
+    assert doctor_source_digests(repo, revision) == {}
+    assert doctor_source_digests(repo, new) == {n:sha256(repo / p) for n,p in DOCTOR_SOURCES.items()}
+    (repo / doctor_refs[0]).unlink()
+    subprocess.run(["git","add","-u",doctor_refs[0]],cwd=repo,check=True)
+    subprocess.run(["git","-c","user.name=Fixture","-c","user.email=fixture@example.invalid",
+                    "commit","-qm","incomplete product fixture"],cwd=repo,check=True)
+    incomplete = subprocess.check_output(["git","rev-parse","HEAD"],cwd=repo,text=True).strip()
+    refuse(lambda:doctor_source_digests(repo,incomplete), "both doctor")
     (repo / PACKAGER_FILES[0]).write_bytes(b"unauthenticated modification")
     refuse(lambda: packager_provenance(repo), "differs from its recorded Git revision")
 

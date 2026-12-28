@@ -47,6 +47,8 @@ an immutable release may refuse an attachment.
 
 ## Install the published v0.14.0 macOS arm64 package
 
+The [optional doctor](doctor.md) is not part of this historical download. Future product refs containing the tool and guide use a fixed, verified inner inventory; archive metadata validation is not a native Mac doctor qualification.
+
 The exact public package contains product source `4b7f88d` and packager
 `7c61c5d`, qualified on native arm64 macOS 26.7.3 with linker minimum 26.7.
 It is not Developer ID signed or notarized. No Intel,

@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from macos_release import artifact_names, check_archive, packager_provenance, sha256, source_notice_digests
+from macos_release import artifact_names, check_archive, packager_provenance, sha256, source_notice_digests, doctor_source_digests
 from release_assets import names_for, SUMS
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -62,7 +62,8 @@ def local_candidate(repo, artifacts, tag, source, packager):
             (root / n).write_bytes(data)
         check_archive(root / name, root / sums, source, version, "arm64", root / "unpacked",
                       source_tree=tree, packager=provenance,
-                      project_notices=source_notice_digests(repo, source))
+                      project_notices=source_notice_digests(repo, source),
+                      doctor_sources=doctor_source_digests(repo, source))
     return desired
 
 

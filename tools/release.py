@@ -42,6 +42,58 @@ def project_notice_files(tree):
     return files
 
 
+DOCTOR_SOURCES = {"bin/triplebit-doctor.py": "tools/triplebit_doctor.py",
+                  "docs/doctor.md": "docs/doctor.md"}
+DOCTOR_CHECKSUM = "SHA256SUMS.doctor"
+DOCTOR_CHECKED = ("bin/triplebit", "bin/triplebit-doctor.py", "docs/doctor.md", "manifest.json")
+
+
+def doctor_source_digests(repo, revision):
+    """Use the selected product ref; never add current tools to historical tags."""
+    rows = run("git", "ls-tree", revision, "--", *DOCTOR_SOURCES.values(), cwd=repo).splitlines()
+    present = []
+    for row in rows:
+        meta, ref = row.split("\t", 1)
+        mode, kind, _ = meta.split()
+        if mode not in ("100644", "100755") or kind != "blob":
+            raise ValueError("doctor source must be a regular tracked file")
+        present.append(ref)
+    if not present:
+        return {}
+    if set(present) != set(DOCTOR_SOURCES.values()):
+        raise ValueError("product source must contain both doctor and doctor documentation")
+    return {name: hashlib.sha256(subprocess.check_output(
+        ["git", "show", f"{revision}:{ref}"], cwd=repo)).hexdigest()
+            for name, ref in DOCTOR_SOURCES.items()}
+
+
+def doctor_descriptor(digests):
+    return {"path": "bin/triplebit-doctor.py", "sha256": digests["bin/triplebit-doctor.py"],
+            "documentation": "docs/doctor.md", "documentation_sha256": digests["docs/doctor.md"],
+            "requires_python": ">=3.10", "read_only": True, "checksums": DOCTOR_CHECKSUM}
+
+
+def add_doctor_files(tree, files, manifest):
+    present = [name for name, ref in DOCTOR_SOURCES.items() if (tree / ref).exists() or (tree / ref).is_symlink()]
+    if not present:
+        return
+    if set(present) != set(DOCTOR_SOURCES):
+        raise ValueError("product source must contain both doctor and doctor documentation")
+    for name, ref in DOCTOR_SOURCES.items():
+        if (tree / ref).is_symlink() or not (tree / ref).is_file():
+            raise ValueError("doctor source must be a regular file")
+        files[name] = ((tree / ref).read_bytes(), 0o644)
+    manifest["binary_sha256"] = hashlib.sha256(files["bin/triplebit"][0]).hexdigest()
+    manifest["doctor"] = doctor_descriptor({name: hashlib.sha256(files[name][0]).hexdigest() for name in DOCTOR_SOURCES})
+
+
+def finalize_manifest(files, manifest):
+    files["manifest.json"] = ((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644)
+    if "doctor" in manifest:
+        checks = "".join(f"{hashlib.sha256(files[name][0]).hexdigest()}  {name}\n" for name in DOCTOR_CHECKED)
+        files[DOCTOR_CHECKSUM] = (checks.encode("ascii"), 0o644)
+
+
 def build(repo, ref, dest, jobs, *, resident_preview=None):
     if platform.system() != "Linux":
         raise SystemExit("the binary release target is Linux")
@@ -93,11 +145,12 @@ def build(repo, ref, dest, jobs, *, resident_preview=None):
             "bin/triplebit": ((tree / "build/triplebit").read_bytes(), 0o755),
             **project_notice_files(tree),
             "licenses/UNICODE-LICENSE.txt": ((tree / "src/rdf/UNICODE-LICENSE.txt").read_bytes(), 0o644),
-            "manifest.json": ((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644),
             wheel.name: (wheel.read_bytes(), 0o644),
         }
         for doc in ("operations.md", "http.md", "snapshot-format.md"):
             files["docs/" + doc] = ((tree / "docs" / doc).read_bytes(), 0o644)
+        add_doctor_files(tree, files, manifest)
+        finalize_manifest(files, manifest)
         archive(base / name, files, epoch)
         names = [name, wheel.name]
         checks = "".join(f"{hashlib.sha256((base / n).read_bytes()).hexdigest()}  {n}\n" for n in names)
@@ -115,9 +168,7 @@ def build(repo, ref, dest, jobs, *, resident_preview=None):
             })
             preview_files = dict(files)
             preview_files[path] = (worker, 0o755)
-            preview_files["manifest.json"] = (
-                (json.dumps(preview_manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644,
-            )
+            finalize_manifest(preview_files, preview_manifest)
             preview_name = f"TripleBit-{version}-{target}-resident-preview.tar.gz"
             archive(base / preview_name, preview_files, epoch)
             resident_preview.mkdir(parents=True, exist_ok=True)
