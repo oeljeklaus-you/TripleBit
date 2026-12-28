@@ -74,10 +74,13 @@ rotation windows, as separate operator actions.
 
 ## Qualification boundary / 验收边界
 
-The isolated doctor implementation has fixture-only unit tests and a tiny
-installed Linux synthetic qualification; those do not validate this new
-distribution wiring or a native Mac runtime. The proposed release needs
-exact package, deployment and mutation-free readback tests on each target.
+The [exact main-source Linux CI package qualification](benchmarks/p3-linux-package-d01f18f-qualification.md)
+independently verified the actual extracted doctor: default exit 1 (metadata
+only, review required), bounded deep Linux exit 0, exact active/archived
+receipts and backup checks, and unchanged file inventories on a tiny
+synthetic fixture. It is not a new public release, representative deployment
+or native Mac runtime qualification. The current doctor-enabled Mac package
+and deep Mac verification still need their own exact target tests.
 Preserve all historical evidence and release checksums. Distribution/source
 rights, third-party dependency closure and vulnerability review remain
 separate.

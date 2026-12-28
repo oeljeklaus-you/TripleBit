@@ -27,6 +27,8 @@ capabilities and previews are marked in their own guides.
 
 ## Quickstart
 
+For just the stable CLI, try the [no-compiler and no-Python Linux quickstart](../README.md#quickstart) first. The following guide adds optional application integration and recovery.
+
 ### 1. Install
 
 Choose a deployment path:
@@ -211,6 +213,7 @@ TripleBit 是一个采用 C++20 的单机 RDF 图数据库，面向本机持久�
 | 性能与架构 | [可复现实验](benchmarks.md) · [架构](architecture.md) · [能力验收](capability-evidence.md) |
 | 项目发展 | [中文路线图](roadmap.zh-CN.md) · [版本日志](../CHANGELOG.md) |
 
+如仅体验 CLI，请先运行[免编译、免 Python 的 Linux 正式版快速上手](../README.zh-CN.md#快速上手)。
 上方示例固定使用正式发行的 v0.14.0。Linux x86-64 用户需核对
 Ubuntu 24.04 构建版运行条件并校验下载制品；macOS arm64 可用
 [独立公开归档及校验文件](macos-package.md#install-the-published-v0140-macos-arm64-package)

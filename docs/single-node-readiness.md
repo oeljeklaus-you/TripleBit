@@ -21,6 +21,15 @@ The separate earlier native Mac 26.3.1 candidate below is not the official
 download. Post-release main features (Node HTTPS graph creation, grouped
 HAVING EXISTS, [restricted grouped SELECT projection](benchmarks/p1-grouped-select-exists-qualification.md) and [ordering](benchmarks/p1-grouped-order-exists-qualification.md), [conditional aggregate witnesses](benchmarks/p1-conditional-aggregate-exists-qualification.md), [one direct aliased GROUP BY witness](benchmarks/p1-group-key-exists-qualification.md), recorded-write execution timeout, and [checked disk cursor interior probes](benchmarks/p3-checked-cursor-interior.md)) are not in this tag.
 
+## Later Linux CI package qualification
+
+The [exact d01f18f CI package qualification](benchmarks/p3-linux-package-d01f18f-qualification.md)
+records the independently verified Linux artifact and actual bundled doctor,
+bare installed Python wheel, exact synthetic receipts and backup verification.
+It preserves the public v0.14.0 release identity; it does not establish a
+new Mac package, representative workload, long-run tail latency or production
+certification.
+
 The next deployment gates are exact target-host installation and upgrade,
 representative application pilot and license/provenance review. Publication
 does not certify the application's latency, security or recovery objectives.

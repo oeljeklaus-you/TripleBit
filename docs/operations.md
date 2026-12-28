@@ -131,6 +131,8 @@ trusted-local single-node pilot, not production certification.
 
 ## Install and start
 
+For the verified stable CLI-only route, start with the [no-compiler, no-Python quickstart](../README.md#quickstart). This section adds the optional service.
+
 Download the archive, wheel and SHA256SUMS from the published
 [v0.14.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0). This Linux example pins the exact verified
 release assets. For macOS arm64 use the [separate archive/checksum instructions](macos-package.md#install-the-published-v0140-macos-arm64-package).
@@ -213,7 +215,7 @@ For Docker-based single-node evaluation, use the [source container preview](http
 
 ### Verify a Linux candidate before publishing
 
-The [optional doctor preflight](doctor.md) is available only in a package built from a product ref containing the tool and its guide; it does not change existing v0.14.0 assets or replace installed verification.
+The [optional doctor preflight](doctor.md) is available only in a package built from a product ref containing the tool and its guide; it does not change existing v0.14.0 assets or replace installed verification. The [exact d01f18f Linux CI archive and installed doctor qualification](benchmarks/p3-linux-package-d01f18f-qualification.md) passed the scoped local checks; this is an unreleased CI artifact, not production acceptance or new Mac evidence.
 
 ```sh
 python3 tools/candidate_rehearsal.py --ref HEAD --output /tmp/triplebit-candidate --jobs 4

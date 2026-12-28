@@ -4,14 +4,63 @@
 
 # TripleBit
 
-**紧凑、持久化的单机 RDF 图数据库**
+**紧凑、可靠的单机 RDF 图数据库**
 
-用 SPARQL 查询关联数据、跨图追踪关系，并检索带来源和版本的证据。
-采用 C++20 构建，面向内存优先的探索方向，同时保留可靠的磁盘持久化。
+导入 RDF、用 SPARQL 查询关联关系，并通过可校验的备份恢复数据。
+无需编译即可使用预编译 CLI，需要应用接入时再选择 Python 或 Java SDK。
+采用 C++20、持久化磁盘存储及可选驻留遍历。
 
-[快速上手](docs/wiki.md#quickstart) · [下载最新发布版](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [产品文档](docs/wiki.md#中文快速开始) · [性能基准](docs/benchmarks.md) · [English](README.md)
+[下载正式版 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) · [快速上手](#快速上手) · [产品文档](docs/wiki.md#中文快速开始) · [性能基准](docs/benchmarks.md) · [English](README.md)
 
 </div>
+
+## 快速上手
+
+### Linux 正式版 CLI：无需编译，无需 Python
+
+在兼容 Ubuntu 24.04 的 x86-64 系统上满足[原生运行依赖](docs/operations.md#linux-release-operations)后，
+直接下载正式版 [v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)，
+核验固定 SHA-256，再创建全新的演示库并查询：
+
+```sh
+work=$(mktemp -d) &&
+archive=TripleBit-0.14.0-linux-x86_64.tar.gz &&
+curl -fL --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 90 --max-filesize 4194304 \
+  "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.14.0/$archive" \
+  -o "$work/$archive" &&
+(cd "$work" && printf '%s  %s\n' \
+  'e7b902677b38a0cb06711cdc09e6327645deb92da2499f536e2dde9e019e6721' \
+  "$archive" | sha256sum --strict -c -) &&
+mkdir "$work/install" &&
+tar -xzf "$work/$archive" -C "$work/install" &&
+cd "$work/install" &&
+db="$work/db" &&
+bin/triplebit dataset-create "$db" &&
+printf '%s\n' 'INSERT DATA {
+  <urn:alice> <urn:knows> <urn:bob> .
+  <urn:bob> <urn:knows> <urn:carol> .
+}' | bin/triplebit dataset-update "$db" - &&
+printf '%s\n' 'SELECT ?person WHERE {
+  <urn:alice> <urn:knows> ?friend .
+  ?friend <urn:knows> ?person .
+}' | bin/triplebit dataset-query "$db" -
+```
+
+预期结果：`<urn:carol>`。该完整示例已使用[正式发行资产实际核验](docs/benchmarks/p3-linux-package-d01f18f-qualification.md#published-v0140-quickstart)，
+不是源码编译。连接及下载耗时取决于网络。
+
+### 选择安装方式或应用接入
+
+| 平台 | 安装方式 |
+| --- | --- |
+| Linux x86-64 | [原生 CLI 与可选 Python wheel](docs/operations.md#install-and-start)，独立可选驻留预览、Java JAR/POM |
+| macOS arm64 | [正式原生归档及内嵌 wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package)，实测 26.7.3，链接最低 26.7，未经 Developer ID 签名或公证 |
+| 其他环境 | [构建同一标签源码](CONTRIBUTING.md#build-and-test)，需要 C++20 及文档依赖；不宣称 Intel Mac、旧版 macOS 或 Windows 二进制支持 |
+
+应用可按[托管库、HTTP 及 Python/Java SDK 示例](docs/wiki.md#quickstart)接入，
+默认只读本机服务。源码构建使用 `make -j4 all test` 和 `build/triplebit`，
+不必在正式预编译版安装时编译。
+[只读 doctor](docs/doctor.md) 是后续 CI 打包功能，**不包含在正式 v0.14.0 下载包中**。
 
 ## 为什么选择 TripleBit？
 
@@ -30,47 +79,6 @@
 
 正式 v0.14.0 Linux 预编译 CLI 与同一源码版本的只读示例，无需编译即可追踪 **两张客户订单中的 140 件已装载货物**。
 当前源码扩展版还演示带约束的写入和恢复。全部演示数据均为虚构，不涉及真实客户资料。
-
-## 快速上手
-
-### 安装
-
-下载[正式发行 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)：
-
-| 平台 | 安装方式 |
-| --- | --- |
-| 与 Ubuntu 24.04 构建版兼容的 Linux x86-64 | [原生 CLI 与 Python wheel](docs/operations.md#install-and-start)，独立可选驻留内存预览、Java JAR/POM |
-| macOS arm64 | [原生 CLI 与内嵌 wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package)，实际验收 macOS 26.7.3，链接最低 26.7，未经 Developer ID 签名或公证 |
-| 其他环境 | 从同一标签源码构建，使用 C++20 编译器、GNU Make 和文档依赖；不宣称 Intel Mac、旧版 macOS 或 Windows 二进制支持 |
-
-安装前核对配套校验文件和清单。[可选只读 doctor](docs/doctor.md) 是尚未发布的打包功能，**不包含在 v0.14.0 下载包中**。源码构建：
-
-```sh
-make -j4 all test
-```
-
-### 创建数据库并查询
-
-在源码目录执行；如使用已解压的发布包，请将 `build/triplebit` 换成 `bin/triplebit`。
-
-```sh
-demo_dir=$(mktemp -d)
-db="$demo_dir/db"
-build/triplebit dataset-create "$db"
-printf '%s\n' 'INSERT DATA {
-  <urn:alice> <urn:knows> <urn:bob> .
-  <urn:bob> <urn:knows> <urn:carol> .
-}' | build/triplebit dataset-update "$db" -
-printf '%s\n' 'SELECT ?person WHERE {
-  <urn:alice> <urn:knows> ?friend .
-  ?friend <urn:knows> ?person .
-}' | build/triplebit dataset-query "$db" -
-```
-
-预期结果：`<urn:carol>`。
-
-接下来可体验[托管库、HTTP 和 SDK](docs/wiki.md#quickstart)，或运行
-[免编译供应链溯源示例](examples/supply-chain/README.md#no-compiler-published-v0140-query-only-walkthrough)。
 
 ## 产品能力
 
@@ -131,6 +139,10 @@ Oxigraph 部分预热 HTTP 查询更快，TripleBit 持续写入及检查点长�
 八个发布资产（含独立附加的两个 macOS arm64 文件）均已实际下载并核验校验值。
 固定 v0.13.0 的演示仍是经过核验的历史示例；各平台验收边界详见[单机验收报告](docs/single-node-readiness.md)。可复现部署应固定发布标签并校验
 实际制品，不只看 wheel 的文件名。源码独有或实验能力均在对应文档中标明。
+
+后续源码 `d01f18f` 的[独立 Linux CI 制品验收](docs/benchmarks/p3-linux-package-d01f18f-qualification.md)
+已核验实际原生归档、wheel、对应源码许可声明及已安装 doctor。
+该制品是 Actions 开发产物，**并非新的正式发行版**；新版含 doctor 的 Mac 制品仍未完成独立验收。
 
 当前源码版本的项目自有材料采用 [Apache License 2.0](LICENSE)，
 第三方材料仍按各自许可，详见 [NOTICE](NOTICE) 和[第三方来源审查](docs/third-party-provenance.md)。本次变更不修改已发布的 v0.14.0 标签或制品。欢迎参考

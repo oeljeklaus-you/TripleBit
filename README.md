@@ -4,16 +4,66 @@
 
 # TripleBit
 
-**A compact, durable RDF graph database for local knowledge graphs**
+**A compact, durable RDF database for one machine**
 
-Query connected data with SPARQL, trace relationships across graphs, and
-retrieve evidence with its source and version. Built in C++20 for a single
-machine, with a memory-first exploration direction and authoritative
-on-disk storage.
+Load RDF, query relationships with SPARQL, and recover data from verified
+backups. Start with the prebuilt CLI, then connect a local Python or Java
+application. C++20, durable on-disk storage and opt-in resident traversal.
 
-[Get started](docs/wiki.md#quickstart) · [Download latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [Documentation](docs/wiki.md) · [Benchmarks](docs/benchmarks.md) · [中文](README.zh-CN.md)
+[Download stable v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) · [Get started](#quickstart) · [Documentation](docs/wiki.md) · [Benchmarks](docs/benchmarks.md) · [中文](README.zh-CN.md)
 
 </div>
+
+## Quickstart
+
+### Try the published Linux CLI — no compiler or Python
+
+On an Ubuntu 24.04-compatible x86-64 system with the documented
+[native dependencies](docs/operations.md#linux-release-operations),
+download the exact published [v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)
+archive, verify its SHA-256 and query a new disposable graph:
+
+```sh
+work=$(mktemp -d) &&
+archive=TripleBit-0.14.0-linux-x86_64.tar.gz &&
+curl -fL --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 90 --max-filesize 4194304 \
+  "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.14.0/$archive" \
+  -o "$work/$archive" &&
+(cd "$work" && printf '%s  %s\n' \
+  'e7b902677b38a0cb06711cdc09e6327645deb92da2499f536e2dde9e019e6721' \
+  "$archive" | sha256sum --strict -c -) &&
+mkdir "$work/install" &&
+tar -xzf "$work/$archive" -C "$work/install" &&
+cd "$work/install" &&
+db="$work/db" &&
+bin/triplebit dataset-create "$db" &&
+printf '%s\n' 'INSERT DATA {
+  <urn:alice> <urn:knows> <urn:bob> .
+  <urn:bob> <urn:knows> <urn:carol> .
+}' | bin/triplebit dataset-update "$db" - &&
+printf '%s\n' 'SELECT ?person WHERE {
+  <urn:alice> <urn:knows> ?friend .
+  ?friend <urn:knows> ?person .
+}' | bin/triplebit dataset-query "$db" -
+```
+
+Expected result: `<urn:carol>`. This example was actually verified against the
+[published asset](docs/benchmarks/p3-linux-package-d01f18f-qualification.md#published-v0140-quickstart),
+not a source build. Connection/download time depends on the network.
+
+### Choose a package or integration
+
+| Platform | Installation |
+| --- | --- |
+| Linux x86-64 | [Native CLI and optional Python wheel](docs/operations.md#install-and-start); separate opt-in resident preview and Java JAR/POM |
+| macOS arm64 | [Published native archive and embedded wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package); qualified on macOS 26.7.3, linker minimum 26.7; not Developer ID signed or notarized |
+| Other environments | [Build the exact tagged source](CONTRIBUTING.md#build-and-test) using C++20 and the documented dependencies; no Intel Mac, older macOS or Windows binary support claim |
+
+For optional [Python, HTTP and Java integration](docs/wiki.md#quickstart),
+use the matching installed version. Source builds use `make -j4 all test`
+and `build/triplebit` instead of `bin/triplebit`.
+The [read-only doctor](docs/doctor.md) is a later CI packaging capability,
+**not included in the public v0.14.0 release**.
 
 ## Why TripleBit?
 
@@ -39,47 +89,6 @@ The published v0.14.0 Linux prebuilt CLI and its same-source query-only
 script trace **140 loaded pieces across two customer orders** without a
 compiler. The expanded source example also tests guarded updates and
 recovery. Both use fictional data, not customer records.
-
-## Quickstart
-
-### Install
-
-Download the [published v0.14.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0):
-
-| Platform | Installation |
-| --- | --- |
-| Ubuntu 24.04-compatible Linux x86-64 | [Native CLI and Python wheel](docs/operations.md#install-and-start); optional separate resident preview; Java JAR/POM |
-| macOS arm64 | [Native CLI and embedded wheel](docs/macos-package.md#install-the-published-v0140-macos-arm64-package); qualified on macOS 26.7.3, linker minimum 26.7; not Developer ID signed or notarized |
-| Other environments | Build the same tagged source with a C++20 compiler, GNU Make and documented dependencies; no Intel Mac, older macOS or Windows binary support claim |
-
-Verify matching checksums and manifests before installing. The [optional read-only doctor](docs/doctor.md) is an unreleased packaging capability, **not included in v0.14.0**. For source builds:
-
-```sh
-make -j4 all test
-```
-
-### Create and query a database
-
-From the source checkout (use `bin/triplebit` for the extracted release):
-
-```sh
-demo_dir=$(mktemp -d)
-db="$demo_dir/db"
-build/triplebit dataset-create "$db"
-printf '%s\n' 'INSERT DATA {
-  <urn:alice> <urn:knows> <urn:bob> .
-  <urn:bob> <urn:knows> <urn:carol> .
-}' | build/triplebit dataset-update "$db" -
-printf '%s\n' 'SELECT ?person WHERE {
-  <urn:alice> <urn:knows> ?friend .
-  ?friend <urn:knows> ?person .
-}' | build/triplebit dataset-query "$db" -
-```
-
-Expected result: `<urn:carol>`.
-
-Run a [managed dataset example with HTTP and SDKs](docs/wiki.md#quickstart),
-or start with the [no-compiler supply-chain walkthrough](examples/supply-chain/README.md#no-compiler-published-v0140-query-only-walkthrough).
 
 ## Capabilities
 
@@ -176,6 +185,11 @@ platform qualification and limits are in the [readiness report](docs/single-node
 For a stable, reproducible deployment, pin the release tag and
 validate its artifacts, not just the wheel filename. Current experimental
 or source-only features are explicitly marked in the linked guides.
+
+For the later source `d01f18f`, an [exact Linux CI package qualification](docs/benchmarks/p3-linux-package-d01f18f-qualification.md)
+verified the fresh native archive and wheel, source-specific notices and
+installed doctor. This is an Actions artifact, **not a new GitHub Release**.
+The latest doctor-enabled Mac package has not been independently qualified.
 
 This source revision is licensed under [Apache License 2.0](LICENSE) for
 the project’s own materials; see [NOTICE](NOTICE), the separate third-party

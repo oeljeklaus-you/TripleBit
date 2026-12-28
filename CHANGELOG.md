@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Optional read-only [doctor](docs/doctor.md) included in matching Linux/macOS
+  source packages, with exact manifest and executable pins; the separate
+  [d01f18f Linux CI artifact](docs/benchmarks/p3-linux-package-d01f18f-qualification.md)
+  passed independently verified installation and bounded synthetic checks.
+  Existing v0.14.0 release assets do not change. The current Mac package is
+  not independently qualified.
+
 - SPARQL `IRI()` and its `URI()` synonym reject incomplete or non-hex
   percent escapes when constructing an IRI from a string. They preserve
   valid escape spelling, existing IRI arguments and BASE resolution.
