@@ -20,6 +20,24 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Independently qualify bulk phase attribution
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/bulk-phase-attribution-20261229'
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
+          test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
+          python3 -B tests/private_bulk_phase/qualify.py \
+            --input-sha 6523a7d7166632274d4bcbb0fd5ead2126dc9c848fa4197b1cc2e042ec4fa44f \
+            --output "$RUNNER_TEMP/triplebit-bulk-phase-attribution"
+      - name: Upload verified bulk phase private diagnostic artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/bulk-phase-attribution-20261229'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-bulk-phase-attribution-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-bulk-phase-attribution
+          if-no-files-found: error
+          retention-days: 1
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py

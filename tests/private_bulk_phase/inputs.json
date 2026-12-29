@@ -1,0 +1,46 @@
+{
+  "base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
+  "changes": [
+    ".github/workflows/ci.yml",
+    "src/storage/snapshot.cpp",
+    "tests/private_bulk_phase/attribution.patch",
+    "tests/private_bulk_phase/driver.py",
+    "tests/private_bulk_phase/inputs.json",
+    "tests/private_bulk_phase/qualify.py",
+    "tests/private_bulk_phase/verify_compile_abi.py"
+  ],
+  "files": {
+    "src/storage/snapshot.cpp": {
+      "blob": "d66047608eb1765b785d5a0eabaa26fae507b9ac",
+      "mode": "100644",
+      "sha256": "bdc5eec36370f2bc01a6eba7c6ff038849d41d77393347c1cd7ff91a343d8ca0",
+      "size": 480974
+    },
+    "tests/private_bulk_phase/attribution.patch": {
+      "blob": "5550370d2d6349ba45bff4625a1993ad7f6cd29c",
+      "mode": "100644",
+      "sha256": "280c9ed0f912747a21f39b3536d8be319c59eafee6c460684f9253d161452437",
+      "size": 10847
+    },
+    "tests/private_bulk_phase/driver.py": {
+      "blob": "d1fdd9586964a8fbbe64b3e8c51815fd1f392d9f",
+      "mode": "100644",
+      "sha256": "3bc4a963eb7ce803076ccdf979b60ffe83e35eec0a18dc6e89457899166f72ae",
+      "size": 9216
+    },
+    "tests/private_bulk_phase/qualify.py": {
+      "blob": "b6ce331a64c1d7dba62675139141caf084d6ee0a",
+      "mode": "100644",
+      "sha256": "bfa84e273e27398b064ecc1919532e5ec2ddbd642bd5c2a03494efaf82879c39",
+      "size": 21969
+    },
+    "tests/private_bulk_phase/verify_compile_abi.py": {
+      "blob": "03d1454841e62457489461bdd73aeeed45be241a",
+      "mode": "100644",
+      "sha256": "e25a0fb00338d0ca61881d8e186c78a3e92dba46fb419230838bc462f3302a2e",
+      "size": 2717
+    }
+  },
+  "parent": "c659ad79740804313959d580304361ee31010796",
+  "product_tree": "dacb11e5f003ab0e9a65a5e8deddec3f331ee1a2"
+}

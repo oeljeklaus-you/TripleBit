@@ -1,0 +1,214 @@
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -274,6 +274,50 @@
+     std::string path_;
+     bool active_ = false;
+ };
++
++// Private timing only: no per-row clock, worker, public option, or format change.
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++enum class BulkBuildPhase : std::size_t {
++    Setup, ParseOccurrenceAdd, TermSortIdAdd, IdRestoreLaneAdds, SOFinish,
++    OSFinish, RewindIndexSetup, DictionaryWrite, MatrixPostingAdd, PostingFinish,
++    FooterWrite, Sync, Publication, Count
++};
++
++struct BulkBuildDiagnostic {
++    using Clock = std::chrono::steady_clock;
++    using Phase = BulkBuildPhase;
++    Phase phase = Phase::Setup;
++    Clock::time_point last = Clock::now();
++    std::array<std::uint64_t, static_cast<std::size_t>(Phase::Count)> elapsed_ns{};
++    std::uint64_t input_rows = 0;
++
++    void mark(Phase next) noexcept {
++        const auto now = Clock::now();
++        elapsed_ns[static_cast<std::size_t>(phase)] +=
++            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count());
++        last = now;
++        phase = next;
++    }
++
++    void report(std::size_t budget, std::uint64_t unique_rows) noexcept {
++        mark(Phase::Count); // run exactly once; only after successful atomic publication
++        const auto total = std::accumulate(elapsed_ns.begin(), elapsed_ns.end(), std::uint64_t{0});
++        const auto ns = [&](Phase p) { return static_cast<unsigned long long>(elapsed_ns[static_cast<std::size_t>(p)]); };
++        std::fprintf(stderr,
++            "TB_BULK_PHASE_V1 budget=%llu input_rows=%llu unique_rows=%llu"
++            " setup_ns=%llu parse_occurrence_add_ns=%llu term_sort_id_add_ns=%llu"
++            " id_restore_lane_adds_ns=%llu so_finish_ns=%llu os_finish_ns=%llu"
++            " rewind_index_setup_ns=%llu dictionary_write_ns=%llu matrix_posting_add_ns=%llu"
++            " posting_finish_ns=%llu footer_write_ns=%llu sync_ns=%llu publication_ns=%llu total_ns=%llu\n",
++            static_cast<unsigned long long>(budget), static_cast<unsigned long long>(input_rows),
++            static_cast<unsigned long long>(unique_rows), ns(Phase::Setup), ns(Phase::ParseOccurrenceAdd),
++            ns(Phase::TermSortIdAdd), ns(Phase::IdRestoreLaneAdds), ns(Phase::SOFinish), ns(Phase::OSFinish),
++            ns(Phase::RewindIndexSetup), ns(Phase::DictionaryWrite), ns(Phase::MatrixPostingAdd),
++            ns(Phase::PostingFinish), ns(Phase::FooterWrite), ns(Phase::Sync), ns(Phase::Publication),
++            static_cast<unsigned long long>(total));
++    }
++};
++#endif
+ 
+ class Writer {
+ public:
+@@ -1103,7 +1147,11 @@
+                                bool create_only, Store::CheckpointTiming* timing);
+     static void write_graph(const Graph& graph, Writer& out, Identity identity);
+     static void write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed);
+-    static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget);
++    static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++                                    , BulkBuildDiagnostic& diagnostic
++#endif
++                                    );
+     static void write_checkpoint(const Graph& graph, Writer& out, Identity identity, std::stop_token stop = {});
+     static std::vector<JournalBatch> stage_net_wal(const Graph& graph, std::uint64_t& bytes_left,
+                                                   std::stop_token stop);
+@@ -2446,7 +2494,11 @@
+     out.bytes(block.bytes.data(), block.bytes.size());
+ }
+ 
+-std::uint64_t Snapshot::write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget) {
++std::uint64_t Snapshot::write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++                                  , BulkBuildDiagnostic& diagnostic
++#endif
++                                  ) {
+     using Disk = Graph::Disk;
+     // Fixed workspace covers one encoded block, file buffers and merge cursors.
+     constexpr std::size_t fixed_workspace = 96 * 1024;
+@@ -2465,6 +2517,9 @@
+         SortBuffer ids(memory, sort_workspace, true, std::nullopt,
+             [](const SortRow& a, const SortRow& b) { return a.ordinal < b.ordinal; }, {}, {}, {});
+         std::uint64_t ordinal = 0;
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++        diagnostic.mark(BulkBuildPhase::ParseOccurrenceAdd);
++#endif
+         parse_triples(input, [&](const LexicalTriple& triple) {
+             if (ordinal > std::numeric_limits<std::uint64_t>::max() - triple.size()) {
+                 throw std::length_error("too many input triples");
+@@ -2475,6 +2530,10 @@
+                 occurrences.add(record);
+             }
+         }, parser_workspace / 32);
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++        diagnostic.mark(BulkBuildPhase::TermSortIdAdd);
++        diagnostic.input_rows = ordinal / 3;
++#endif
+         Text previous(&memory);
+         occurrences.finish([&](const SortRow& record) {
+             if (previous != record.data) {
+@@ -2494,6 +2553,9 @@
+         SortBuffer so(memory, sort_workspace, true, std::nullopt, order, equal, {}, {});
+         SortBuffer os(memory, sort_workspace, true, std::nullopt, order, equal, {}, {});
+         Triple triple{};
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++        diagnostic.mark(BulkBuildPhase::IdRestoreLaneAdds);
++#endif
+         ids.finish([&](const SortRow& record) {
+             const auto position = record.ordinal % triple.size();
+             std::memcpy(&triple[position], record.data.data(), sizeof(Id));
+@@ -2505,6 +2567,9 @@
+             }
+             return false;
+         });
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++        diagnostic.mark(BulkBuildPhase::SOFinish);
++#endif
+         Id predicate = 0;
+         std::uint64_t count = 0;
+         so.finish([&](const SortRow& record) {
+@@ -2527,11 +2592,17 @@
+             counts.append(predicate);
+             counts.append(count);
+         }
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++        diagnostic.mark(BulkBuildPhase::OSFinish);
++#endif
+         os.finish([&](const SortRow& record) {
+             reverse.append(bulk_key(record));
+             return false;
+         });
+     }
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(BulkBuildPhase::RewindIndexSetup);
++#endif
+     dictionary.rewind();
+     counts.rewind();
+     forward.rewind();
+@@ -2539,6 +2610,9 @@
+ 
+     IndexSpool terms(Disk::widths[Disk::Terms]), buckets(Disk::widths[Disk::Buckets]), chunks(Disk::widths[Disk::Chunks]);
+     IndexSpool outgoing(Disk::widths[Disk::Outgoing]), incoming(Disk::widths[Disk::Incoming]);
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(BulkBuildPhase::DictionaryWrite);
++#endif
+     write_snapshot_header(out, identity.high, identity.low, identity.version, term_count, predicate_count);
+     out.number<Id>(0);  // Terms use the full canonical spelling without prefix compression.
+     {
+@@ -2556,6 +2630,9 @@
+     }
+     // Each sorted lane yields one posting per (endpoint, predicate). Order
+     // them by endpoint for the outgoing and incoming lookup tables.
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(BulkBuildPhase::MatrixPostingAdd);
++#endif
+     SortBuffer postings(memory, sort_workspace, true, std::nullopt,
+         [](const SortRow& a, const SortRow& b) { return bulk_key(a) < bulk_key(b); }, {}, {}, {});
+     std::vector<Pair> pairs;
+@@ -2594,11 +2671,17 @@
+         write_lane(forward, predicate, count, false);
+         write_lane(reverse, predicate, count, true);
+     }
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(BulkBuildPhase::PostingFinish);
++#endif
+     postings.finish([&](const SortRow& record) {
+         const auto key = bulk_key(record);
+         (key[0] == 0 ? outgoing : incoming).append({key[1], key[2], record.ordinal});
+         return false;
+     });
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(BulkBuildPhase::FooterWrite);
++#endif
+     out.finish();
+     std::array<std::uint64_t, 2 + 2 * Disk::TableCount> footer{out.position(), triple_count};
+     const auto table = [&](Disk::Table index, IndexSpool& records) {
+@@ -9082,13 +9165,26 @@
+     if (memory_budget < detail::minimum_build_budget) {
+         throw std::invalid_argument("disk build budget must be at least 131072 bytes");
+     }
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    detail::BulkBuildDiagnostic diagnostic;
++#endif
+     const auto target = std::filesystem::weakly_canonical(detail::parent_of(path)) / path.filename();
+     detail::TemporaryPath temporary(detail::parent_of(target));
+     detail::Descriptor fd(temporary.create(), "create temporary snapshot");
+     auto file = detail::stream(fd, "wb");
+     detail::Writer out(file.get());
+-    const auto count = detail::Snapshot::write_bulk(triples, out, detail::new_identity(), memory_budget);
++    const auto count = detail::Snapshot::write_bulk(triples, out, detail::new_identity(), memory_budget
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++                                                     , diagnostic
++#endif
++                                                     );
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(detail::BulkBuildPhase::Sync);
++#endif
+     detail::sync_and_close(file);
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.mark(detail::BulkBuildPhase::Publication);
++#endif
+     // Readers keep using the previous snapshot while sorting and encoding.
+     const detail::SnapshotWriterLock lock(target);
+     std::optional<detail::Journal> journal;
+@@ -9098,6 +9194,9 @@
+     temporary.replace(target);
+     if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync snapshot directory after rename");
+     if (journal) detail::remove_segments(*journal);
++#if defined(TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE) && TRIPLEBIT_PRIVATE_BULK_PHASE_TRACE
++    diagnostic.report(memory_budget, count);
++#endif
+     return count;
+ }
+ 
