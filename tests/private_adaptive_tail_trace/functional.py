@@ -78,7 +78,7 @@ def main():
                 projected();receipt();bad_t()
                 projected();bad_t('bad');bad_t()
                 projected();s.update(insert([rows[0]]),v,0,0);bad_t()
-                projected();s.send('Q','SELECT ?missing WHERE { <urn:s> ?p <urn:o> }',v,ok=False,error='unbound projected variable');bad_t()
+                projected();s.send('Q','SELECT ?s WHERE { GRAPH <urn:g> { ?s <urn:p> ?o } }',v,ok=False,error='memory-session supports default-graph SELECT and ASK');bad_t()
                 projected();receipt();bad_t()
             else:
                 for _ in range(5):projected()

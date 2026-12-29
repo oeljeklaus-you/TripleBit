@@ -41,10 +41,10 @@
       "size": 32194
     },
     "tests/private_adaptive_tail_trace/functional.py": {
-      "blob": "6c1be2d73e9f06c718161d5d3c383fbd5bd98d53",
+      "blob": "9f5d56f74f312387b88a2626c824128eb686728a",
       "mode": "100644",
-      "sha256": "40ccf0a20af69843b7231d6203a6126473eb064b89084a15813ec8031ae05cc8",
-      "size": 7041
+      "sha256": "8b2c7657e6f1eef7d1e3b441d6ac8c02742dbf695a2323055aba1f2b967ea981",
+      "size": 7074
     },
     "tests/private_adaptive_tail_trace/product.patch": {
       "blob": "0ea2800ed553975ec1c231bbae95763735cb38ba",
@@ -53,10 +53,10 @@
       "size": 20398
     },
     "tests/private_adaptive_tail_trace/qualify_next.py": {
-      "blob": "158667e0105f42d91159d6ee68dd427a12ca1ce8",
+      "blob": "35088bee58db8d3ae57742392b9cfea4c8faba23",
       "mode": "100644",
-      "sha256": "e5db119cc6ef945578f682553321ec1c154be14f8d59147905ec33606caee401",
-      "size": 18604
+      "sha256": "27629d82be312684152c884dc7d78ecd0e642311a1cd3dbf4290c32d3a8e3648",
+      "size": 18930
     },
     "tests/private_adaptive_tail_trace/runtime-skip-fixture.cpp": {
       "blob": "fe3abb43e64eeff6603e25179329c3fc6dbec61d",
@@ -79,14 +79,12 @@
   },
   "forward_changes": [
     ".github/workflows/adaptive-tail-trace-validation.yml",
-    "src/cli/main.cpp",
     "tests/private_adaptive_tail_trace/functional.py",
     "tests/private_adaptive_tail_trace/inputs.json",
-    "tests/private_adaptive_tail_trace/product.patch",
     "tests/private_adaptive_tail_trace/qualify_next.py"
   ],
-  "forward_parent": "f579039fc8f611b18a38ff6948aa013d63c18e65",
-  "forward_parent_tree": "545fa65c1d4343d024abfe6d8b9fdb2bc156e84f",
+  "forward_parent": "1b8d42bc8312e9fca8b01ffa0d7e709746001ac1",
+  "forward_parent_tree": "ec676ed389716efd56acef73f3ddead548ca1c75",
   "lane": "discriminator",
   "parent": "4de1067b9bde6be06c2651b47a8ec9d391c06d2a",
   "parent_tree": "0f3b5b42941dbf54bf77c505572e0cfae521c496",
