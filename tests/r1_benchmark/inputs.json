@@ -1,0 +1,44 @@
+{
+  "base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
+  "files": {
+    "CMakeLists.txt": {
+      "blob": "6e4715325b95eeb4c51433d596339f46630abce2",
+      "mode": "100644",
+      "sha256": "7a8571ab405c186aa00533a992667e09413721267092b9973b618bbf193a4df9",
+      "size": 28276
+    },
+    "Makefile": {
+      "blob": "290c7a6def57fd6cf67e61f6e8f05f06c9ae4c7c",
+      "mode": "100644",
+      "sha256": "abd0619e031477497b63b63218c8707993fd7eae0facd9182cb284857347c092",
+      "size": 6624
+    },
+    "src/storage/memory_generation.hpp": {
+      "blob": "388173f079543af28b787a2d8a74d555dff6cadb",
+      "mode": "100644",
+      "sha256": "b885919d05a889c167b0c33b3f200b205dd45a3faa10e21abb0bf137fbae9b46",
+      "size": 13766
+    },
+    "tests/memory_generation_reclaim.cpp": {
+      "blob": "62dc024caafa5ed9e19a05a84b69e13e55a02a63",
+      "mode": "100644",
+      "sha256": "0ed1f35758156f65a26ae43af482abb5d99a1d4e5474638bb6e4f5e36cc24244",
+      "size": 16100
+    },
+    "tests/r1_benchmark/driver.cpp": {
+      "blob": "e7c00b102d2f45a70e7d356fd83825a3a94c9f4b",
+      "mode": "100644",
+      "sha256": "3ab2ea41928b93308c8f83dd41bd155e4022ed09c29d055f450639319d67e87e",
+      "size": 14981
+    },
+    "tests/r1_benchmark/qualify.py": {
+      "blob": "4fddadaaebd25aa8fe05fb6f13df0c06aa2bfebc",
+      "mode": "100644",
+      "sha256": "54145ffc74760a750b9178f62f8d33f2787943e2ae1173092bdcde75b35276b6",
+      "size": 16330
+    }
+  },
+  "parent": "c659ad79740804313959d580304361ee31010796",
+  "product_tree": "3acdef8dd62178e20ef81e71cdc21c03e0f40922",
+  "scope": "shared core release build and deterministic native fixture controls only; no hosted benchmark"
+}

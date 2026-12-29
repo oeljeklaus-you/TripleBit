@@ -1,0 +1,25 @@
+name: R1 private validation
+on:
+  push:
+    branches:
+      - validation/r1-reclaim-c659
+permissions:
+  contents: read
+jobs:
+  shared-core-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build and verify exact R1 core and helper candidates
+        run: |
+          python3 -B tests/r1_benchmark/qualify.py --input-sha 9d89a0cb23e73261e132dc96afc2b98b9a42acf539f7627b5a5ab234ad47b224 --output "$RUNNER_TEMP/r1-validated"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1-reclaim-c659-build-proof
+          path: ${{ runner.temp }}/r1-validated/
+          if-no-files-found: error
+          retention-days: 1
