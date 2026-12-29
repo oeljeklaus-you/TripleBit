@@ -1,4 +1,10 @@
 {
+  "baseline_configuration": {
+    "build_type": "Release",
+    "compiler_sha256": "fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b",
+    "compiler_version": "x86_64-linux-gnu-g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "generator": "Unix Makefiles"
+  },
   "core_sources": [
     "src/retrieval/hybrid.cpp",
     "src/retrieval/text.cpp",
@@ -32,6 +38,11 @@
       "blob": "9356be6b7a1e97e1f7d1a83572253cb3c1820241",
       "sha256": "6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935",
       "size": 94024
+    },
+    "src/cli/main.cpp": {
+      "blob": "c06acf7c48b83ca1e266696190e04259ab6a95dd",
+      "sha256": "f1555bf9301b2f54318953763859e714442583f58bb98c82f6f975409ceba061",
+      "size": 300966
     },
     "src/query/algebra.cpp": {
       "blob": "75e0698d0219202fc8224f30b7c150a4bb46d258",
@@ -139,9 +150,9 @@
       "size": 19305
     },
     "src/storage/snapshot.cpp": {
-      "blob": "71f40c9ffcc8bcc4edec9f28ecbba198ed3a6103",
-      "sha256": "470a3b0051f430c483fca0aa5aaa6d6c5cedde0b5c82145a97d6c8cb36c6bc2e",
-      "size": 475821
+      "blob": "86c282cf2ab6c5ba02bad561a8de7d562d6c5db5",
+      "sha256": "df6ee82d58f7b410dd7e27cb5c59f9b3487c621ed27c36a91152e63433412b7f",
+      "size": 477057
     },
     "src/storage/storage.cpp": {
       "blob": "532a954f4ba2ca3c89a965e25ffe85e5eab8430b",
@@ -168,15 +179,20 @@
       "sha256": "b6ced41328ed3485bfe1f0a45fb4462508e3954119bcf0d490190c627199947e",
       "size": 14985
     },
+    "tests/memory_session.cpp": {
+      "blob": "a7bc74a8038e2dbeed0a153d824941d3dd03e09f",
+      "sha256": "c8e1f365f51cce3f9ab108af3c4cf3bf4e327bef2e8420158c571946b5b6caa8",
+      "size": 5926
+    },
     "tests/w0_benchmark/generate_fixture.py": {
       "blob": "50712c3f5307a1ac0482432f4576d676bd5c74b1",
       "sha256": "ecf686f2f4399b571dbe3427af19f3d116d7993c403f67cd1d5d10a0ac0dd1d1",
       "size": 4278
     },
     "tests/w0_benchmark/proof.py": {
-      "blob": "523682da944ec504f6e47ad28b73c44f911136ff",
-      "sha256": "601b3c806bb8f83e49e66bf818703e02b0fb1119f4ca1feb89078ca515a23261",
-      "size": 15052
+      "blob": "ce2588834790e233f42ad968269b8bc164891203",
+      "sha256": "c10741accbb89b3f273a4b0c6efc150988341b250e7f83546c62cfb840fd1c2c",
+      "size": 21561
     },
     "tests/w0_benchmark/writer.cpp": {
       "blob": "465a6c2d4058c2e1f36e368e593f4c2d013b976b",
@@ -186,6 +202,12 @@
   },
   "m1_base": "c659ad79740804313959d580304361ee31010796",
   "m1_base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
-  "parent": "1d730b1a5c44a2802ef7362557faf750bbd68248",
-  "parent_tree": "b903385a6c3f1c22bbc34d9df0be09ff6a9e6e65"
+  "parent": "ac9dbb4140525bbd7e50972cd3349577878e1458",
+  "parent_tree": "1163600d5b005c2ade9a73f59a64c28fc970f78d",
+  "product_combination_tree": "7e206c9383dc355915aa0c39b08903b0b7cc7591",
+  "s3_commit": "b8ddc81585c3192c654962ce5ad6ae70fe18848c",
+  "s3_tree": "84f18a6185266731af20301b6801e848dd02b326",
+  "source_combination_tree": "9e480e2255320007cc21818be9d1080cc24220c4",
+  "w0_product": "1d730b1a5c44a2802ef7362557faf750bbd68248",
+  "w0_product_tree": "b903385a6c3f1c22bbc34d9df0be09ff6a9e6e65"
 }

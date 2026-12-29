@@ -20,12 +20,14 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
-      - name: Qualify W0 fixed-total-quota benchmark build only
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-concurrent-benchmark-deps-20261229'
+      - name: Qualify W0+S3 fixed-total-quota benchmark build only
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-s3-benchmark-20261229'
         run: |
           set -euo pipefail
-          timeout 45s git fetch --no-tags --depth=1 origin 1d730b1a5c44a2802ef7362557faf750bbd68248
-          test "$(git rev-parse FETCH_HEAD)" = 1d730b1a5c44a2802ef7362557faf750bbd68248
+          timeout 45s git fetch --no-tags --depth=1 origin ac9dbb4140525bbd7e50972cd3349577878e1458
+          test "$(git rev-parse FETCH_HEAD)" = ac9dbb4140525bbd7e50972cd3349577878e1458
+          timeout 45s git fetch --no-tags --depth=1 origin b8ddc81585c3192c654962ce5ad6ae70fe18848c
+          test "$(git rev-parse FETCH_HEAD)" = b8ddc81585c3192c654962ce5ad6ae70fe18848c
           mkdir "$RUNNER_TEMP/w0-fixture"
           cp tests/w0_benchmark/generate_fixture.py "$RUNNER_TEMP/w0-fixture/"
           python3 -B "$RUNNER_TEMP/w0-fixture/generate_fixture.py"
@@ -34,7 +36,7 @@ jobs:
           checkpoint="$RUNNER_TEMP/triplebit-w0-before.json"
           proof=(python3 -B tests/w0_benchmark/proof.py
                  --input-manifest tests/w0_benchmark/inputs.json
-                 --manifest-sha256 c10e11deeb152c4672a85fe0638828934d5190fd4636459a67f27954aa75e56b
+                 --manifest-sha256 d1e09b57b3980f80aadec0bca28949f3f90b642afe9302d12bb2de732f5a24c1
                  --checkpoint "$checkpoint" --output "$out")
           "${proof[@]}" --phase before
           cmake -S . -B build -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=ON
@@ -43,11 +45,11 @@ jobs:
           cmake -S . -B build -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=OFF
           "${proof[@]}" --phase after
           (cd "$out"; sha256sum -c SHA256SUMS)
-      - name: Upload W0 fixed-total-quota build-only artifact
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-concurrent-benchmark-deps-20261229'
+      - name: Upload W0+S3 fixed-total-quota build-only artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-s3-benchmark-20261229'
         uses: actions/upload-artifact@v4
         with:
-          name: triplebit-w0-concurrent-benchmark-${{ github.sha }}
+          name: triplebit-w0-s3-concurrent-benchmark-${{ github.sha }}
           path: ${{ runner.temp }}/triplebit-w0-concurrent/
           retention-days: 1
           if-no-files-found: error
