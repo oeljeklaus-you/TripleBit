@@ -293,7 +293,7 @@ void forced_controls(const Fixture& f) {
     auto vt=limited_triples.update(tiny,limited_triples.version()).current;
     const auto tb=attempt(vt,[&]{return limited_triples.update(tiny2,vt);});
     need(tb.outcome==Outcome::TripleBusy&&!tb.commit&&limited_triples.version()==vt&&all(limited_triples.pin()).size()==1,"typed triple budget/no change");
-    for(const auto* x:{&c,&d,&st,&can,&ib,&tb})std::cout<<"CONTROL "<<name(x->outcome)<<" "<<x->expected.revision<<" "<<x->latency_ns<<"\n";
+    for(const auto* x:std::array<const Attempt*,6>{&c,&d,&st,&can,&ib,&tb})std::cout<<"CONTROL "<<name(x->outcome)<<" "<<x->expected.revision<<" "<<x->latency_ns<<"\n";
     std::cout<<"PASS CONTROLS retention writer_busy stale cancelled staged_abort input_budget triple_budget old/new exact\n"<<std::flush;
 }
 }

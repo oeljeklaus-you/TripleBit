@@ -11,6 +11,7 @@ def need(x,m):
 need(sha(PRIOR)==PRIOR_SHA,'exact prior qualified helper source')
 sp=importlib.util.spec_from_file_location('qualified_helpers',PRIOR);old=importlib.util.module_from_spec(sp);sp.loader.exec_module(old)
 PARENT='2b7d35ae5c75a69d64107ce5730e1b01c3680595';PARENT_TREE='281f556cfd2f3ff4bd26fe5af823fc5fca87bb12'
+FAILED='a9b081a1a4b71d9c3b949dea5653acb16e088128';FAILED_TREE='0178604db080f87beba4f232c60cee9baa260557'
 ANCESTOR='96af507de625e97063c8cded22a85910e5db3c84';ANCESTOR_TREE='c8649f4472764b8b8a93b32392b693271a5ebe7b'
 BASE='1c937500c0a47107cddea98dbf7bafb86a2f3a6b';BASE_TREE='05b8a6bf2f61db42254b8cb7415eeef635c61b64';FROZEN_TREE='363e798a916b328c53b4e8d3e8c2282c876233ca'
 BRANCH='refs/heads/validation/same-graph-baseline-20261229';PREFIX='tests/private_same_graph_baseline/'
@@ -23,14 +24,14 @@ def prove(expected):
     need(__debug__ and not os.environ.get('PYTHONOPTIMIZE'),'assertions required')
     need(sys.platform=='linux' and os.environ.get('GITHUB_EVENT_NAME')=='push' and os.environ.get('GITHUB_REF')==BRANCH,'exact branch-only Linux CI')
     head=old.checked(['git','rev-parse','HEAD']).decode().strip();need(head==os.environ.get('GITHUB_SHA'),'checkout identity')
-    for rev,parent in [('HEAD',PARENT),(PARENT,ANCESTOR),(ANCESTOR,BASE)]:
+    for rev,parent in [('HEAD',FAILED),(FAILED,PARENT),(PARENT,ANCESTOR),(ANCESTOR,BASE)]:
         got=old.checked(['git','rev-list','--parents','-n','1',rev]).decode().split()
         need(got==([head,parent] if rev=='HEAD' else [rev,parent]),'sole exact validation ancestry')
     need(not old.checked(['git','status','--porcelain','--untracked-files=no']),'dirty tracked source')
     mf=HERE/'inputs.json';need(sha(mf)==expected,'exact input manifest')
     m=json.loads(mf.read_text())
     need(m['branch']==BRANCH and m['parent']==PARENT and m['parent_tree']==PARENT_TREE and m['base']==BASE and m['base_tree']==BASE_TREE and m['frozen_product_tree']==FROZEN_TREE and m['fragment']==FRAGMENT,'identity')
-    for rev,t in [(PARENT,PARENT_TREE),(ANCESTOR,ANCESTOR_TREE),(BASE,BASE_TREE)]:
+    for rev,t in [(FAILED,FAILED_TREE),(PARENT,PARENT_TREE),(ANCESTOR,ANCESTOR_TREE),(BASE,BASE_TREE)]:
         need(old.checked(['git','rev-parse',rev+'^{tree}']).decode().strip()==t,'ancestor tree')
     base=old.entries(BASE);parent=old.entries(PARENT);actual=old.entries(head)
     full=old.checked(['git','rev-parse','HEAD^{tree}']).decode().strip()
@@ -38,6 +39,12 @@ def prove(expected):
     delta={n for n in set(parent)|set(actual) if parent.get(n)!=actual.get(n)}
     need(delta==CHANGED==set(m['changes']) and set(m['files'])==CHANGED-{PREFIX+'inputs.json',WORKFLOW},'fixture-only additions')
     need(all(n not in parent for n in CHANGED),'additive validation paths')
+    prev=old.entries(FAILED)
+    forward={n for n in set(prev)|set(actual) if prev.get(n)!=actual.get(n)}
+    need(old.tree_hash(prev)==FAILED_TREE and m['forward_parent']==FAILED and m['forward_parent_tree']==FAILED_TREE and
+         forward==set(m['forward_changes'])=={PREFIX+FIX,PREFIX+'qualify.py',PREFIX+'inputs.json',WORKFLOW},
+         'exact fixture const-only correction paths')
+
     for n,p in m['files'].items():
         old.check_pin(ROOT/n,p);need(actual[n]==old.thin({n:p})[n],'physical fixture leaf')
     product={**base,**{n:parent[n] for n in old.CHANGED}}
@@ -113,7 +120,7 @@ def main():
         for label,exe in bins.items():
             data=exe.read_bytes();need(0<len(data)<=16*MIB and data[:6]==b'\x7fELF\x02\x01' and data[18:20]==b'>\0','bounded ELF64 x86-64 fixture')
             n='triplebit-same-graph-'+label;f=output/n;f.write_bytes(data);f.chmod(0o700);files[n]={'size':len(data),'sha256':sha(f)}
-        proof={'kind':'same-graph-one-owner-build-only-v1','source':head,'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'base':BASE,'base_tree':BASE_TREE,'frozen_product_tree':FROZEN_TREE,'input_sha256':args.input_sha,'fixture_sha256':sha(HERE/FIX),'model_sha256':sha(HERE/'model.py'),'shapes':m['shapes'],'compiler':cp,'configured_tus':28,'built_core_tus':21,'main_product_distinct':True,'frozen_pair_same_source_macro_only':True,'same_normalized_compile_and_link_recipe':True,'modes':proofs,'files':files,'native_workload_executed':False,'performance_benchmark_executed':False,'functional_native_pass':False}
+        proof={'kind':'same-graph-one-owner-build-only-v1','source':head,'tree':tree,'parent':FAILED,'parent_tree':FAILED_TREE,'qualified_frozen_ancestor':PARENT,'qualified_frozen_ancestor_tree':PARENT_TREE,'base':BASE,'base_tree':BASE_TREE,'frozen_product_tree':FROZEN_TREE,'input_sha256':args.input_sha,'fixture_sha256':sha(HERE/FIX),'model_sha256':sha(HERE/'model.py'),'shapes':m['shapes'],'compiler':cp,'configured_tus':28,'built_core_tus':21,'main_product_distinct':True,'frozen_pair_same_source_macro_only':True,'same_normalized_compile_and_link_recipe':True,'modes':proofs,'files':files,'native_workload_executed':False,'performance_benchmark_executed':False,'functional_native_pass':False}
         (output/'manifest.json').write_text(json.dumps(proof,sort_keys=True,indent=2)+'\n')
         (output/'SHA256SUMS').write_text(''.join(f'{sha(output/n)}  {n}\n' for n in [*files,'manifest.json']))
     print('PASS exact main/frozen OFF/ON build-only qualification; no helper execution',flush=True)

@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  INPUT_SHA: 08901cc01a28417907b7243255d9ec59767dd33c2480d32c4319aa4c9398137f
+  INPUT_SHA: 0320d9b803ecd2ae8c09ca9bc0efa673598d4c29e7c567eceaaf233dc93e81a8
 jobs:
   build-only:
     if: github.event_name == 'push' && github.ref == 'refs/heads/validation/same-graph-baseline-20261229'
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Exact product source, model and main/frozen OFF/ON fixture build only
         run: python3 -B tests/private_same_graph_baseline/qualify.py --input-sha "$INPUT_SHA"
