@@ -26,7 +26,7 @@ jobs:
           from pathlib import Path
           pins = {
             'src/storage/scan.cpp': '2517d2cad064d479c6dd9d02bdad383a0e48b03ffca4baf2cf4401aad4638594',
-            'tests/range_offset_reuse.cpp': '378661733619c1800de534f6396e26b2773ead80a058e7630f938fda76421c64',
+            'tests/range_offset_reuse.cpp': '40ef01a7e7e26390dee1160b811bada802c46ea1f2c425dcecc85e97a79d8cf2',
             'tests/compare_range_offset_reuse.py': 'fd725e1672780f5fb01ebb046788fd841f4a8aadf3d78fdf3b4412eb03096ee0',
           }
           for path, digest in pins.items():

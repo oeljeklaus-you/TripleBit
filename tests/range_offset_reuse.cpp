@@ -8,7 +8,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <cstdlib>
+#include <stdlib.h>
+#include <unistd.h>
 
 using namespace triplebit;
 using namespace triplebit::detail;
