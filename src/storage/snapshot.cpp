@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+#include "w0_warm_diagnostic.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8458,7 +8461,13 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         throw std::invalid_argument("memory session requires a standalone eager graph");
 
     constexpr std::size_t workspace = 4 * 1024 * 1024;
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+    experimental::warm_diag::mark(experimental::warm_diag::Phase::ParseUpdates);
+#endif
     const auto operations = detail::parse_updates(request, detail::UpdateTargets::SingleGraph, workspace);
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+    experimental::warm_diag::mark(experimental::warm_diag::Phase::ValidateUpdates);
+#endif
     if (operations.empty()) throw std::invalid_argument("memory session requires an update");
     for (const auto& op : operations) {
         check();
@@ -8467,7 +8476,13 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             !op.writes.begin()->first.empty())
             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
     }
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+    experimental::warm_diag::mark(experimental::warm_diag::Phase::GraphCopy);
+#endif
     auto next = std::make_shared<detail::Graph>(*current.graph_);
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+    experimental::warm_diag::mark(experimental::warm_diag::Phase::ApplyUpdates);
+#endif
     const auto result = detail::apply_updates(operations, false,
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");
@@ -8478,6 +8493,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
     if (!result.inserted && !result.deleted) return {current, result};
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+    experimental::warm_diag::mark(experimental::warm_diag::Phase::RebuildPostings);
+#endif
     next->statistics_.clear();
     next->rebuild_postings();
     check();

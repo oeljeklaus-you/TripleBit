@@ -1,0 +1,286 @@
+{
+  "changed_paths": [
+    ".github/workflows/ci.yml",
+    "CMakeLists.txt",
+    "src/storage/memory_generation.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/w0_warm_diagnostic.hpp",
+    "tests/w0_benchmark/warm_diagnostic.cpp",
+    "tests/w0_warm_diag/BUILD-ONLY-PLAN.md",
+    "tests/w0_warm_diag/inputs.json",
+    "tests/w0_warm_diag/proof.py",
+    "tests/w0_warm_diag/selftest.py",
+    "tests/w0_warm_diag/verify_diagnostic.py"
+  ],
+  "core_sources": [
+    "src/retrieval/hybrid.cpp",
+    "src/retrieval/text.cpp",
+    "src/retrieval/vector.cpp",
+    "src/rdf/regex.cpp",
+    "src/rdf/digest.cpp",
+    "src/rdf/rdf_value.cpp",
+    "src/rdf/shacl.cpp",
+    "src/sparql/syntax.cpp",
+    "src/sparql/sparql_update.cpp",
+    "src/query/algebra.cpp",
+    "src/query/execution.cpp",
+    "src/query/explore.cpp",
+    "src/query/parallel/parallel_scan.cpp",
+    "src/query/parallel/query_workers.cpp",
+    "src/storage/storage.cpp",
+    "src/storage/wal_changes.cpp",
+    "src/storage/wal_dictionary.cpp",
+    "src/storage/scan.cpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/dataset_backup.cpp",
+    "src/storage/dataset_vacuum.cpp"
+  ],
+  "files": {
+    "CMakeLists.txt": {
+      "blob": "9dabbe41d24c9479907a2f688d5295ce041ce05b",
+      "mode": "100644",
+      "sha256": "f9e0bd10de723abf62ba8cfeffac93249ae5d9ea5e902d660fd57cac70a834b9",
+      "size": 29502
+    },
+    "include/triplebit.hpp": {
+      "blob": "9356be6b7a1e97e1f7d1a83572253cb3c1820241",
+      "mode": "100644",
+      "sha256": "6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935",
+      "size": 94024
+    },
+    "src/cli/main.cpp": {
+      "blob": "c06acf7c48b83ca1e266696190e04259ab6a95dd",
+      "mode": "100644",
+      "sha256": "f1555bf9301b2f54318953763859e714442583f58bb98c82f6f975409ceba061",
+      "size": 300966
+    },
+    "src/query/algebra.cpp": {
+      "blob": "75e0698d0219202fc8224f30b7c150a4bb46d258",
+      "mode": "100644",
+      "sha256": "ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9",
+      "size": 174589
+    },
+    "src/query/execution.cpp": {
+      "blob": "d76b593df4deebecb5caa67c85e2342be7d588b1",
+      "mode": "100644",
+      "sha256": "2a02dd7da857bc534b2ab5138ed6e2d24e36f85d98447837a34ab05c54273fe8",
+      "size": 63718
+    },
+    "src/query/explore.cpp": {
+      "blob": "f33df2d7a73ebff68b009743b1a6c6f2c27380dc",
+      "mode": "100644",
+      "sha256": "68fbb6e17dd27342d76a4d691b80fc01856638ba8fe56237947e2d7a374e7e8f",
+      "size": 30976
+    },
+    "src/query/parallel/parallel_scan.cpp": {
+      "blob": "760a6070300fecbb898dbed52646c3cd70d29987",
+      "mode": "100644",
+      "sha256": "eb1d2d4621654f3ccdf10e3a528a05a7b8c56ad9a2321757f8690da8e34e7d07",
+      "size": 11422
+    },
+    "src/query/parallel/query_workers.cpp": {
+      "blob": "56d2369a9ce54e18ec62fec0bba78693480fa251",
+      "mode": "100644",
+      "sha256": "ed36122048184cee13b2ad35da81bfa45123f4eb68e6b5bdb44780de1aac2bd4",
+      "size": 3389
+    },
+    "src/rdf/digest.cpp": {
+      "blob": "2baf796aa3a7db5b5da1b935df3bd155fa638dca",
+      "mode": "100644",
+      "sha256": "c4bdec0f8a84b1db797c9a2f09686585824618e1b9c937606f238734bb3a6db6",
+      "size": 2690
+    },
+    "src/rdf/rdf_value.cpp": {
+      "blob": "ac1b433bdd6ad177218cdc162ea92965baf5cdf9",
+      "mode": "100644",
+      "sha256": "ed09b1e7d3130f5699055c5c4d4b08582fe8bcd29a890db9cfa8a604d047c42b",
+      "size": 42212
+    },
+    "src/rdf/regex.cpp": {
+      "blob": "4ed4de7173958134293a569368b454038c7373d7",
+      "mode": "100644",
+      "sha256": "e7b392b7a8c1a3e765513249175f86ae9f63407be5f6618d4e78b23e6b306fa6",
+      "size": 8750
+    },
+    "src/rdf/shacl.cpp": {
+      "blob": "8a4e84668c4252a1508812aefa4116c8b84c6048",
+      "mode": "100644",
+      "sha256": "71c8683c8353c9ff5598389aa5844aec8b803f556b79843def293f61fc38603f",
+      "size": 88616
+    },
+    "src/retrieval/hybrid.cpp": {
+      "blob": "dc2591b0076dc4bfeb1ddf5f02c1bc7f91d6dcb4",
+      "mode": "100644",
+      "sha256": "53427baf3ff471355f743478aac1f28703269207e1073d81577d7d3d4f54168f",
+      "size": 12583
+    },
+    "src/retrieval/text.cpp": {
+      "blob": "34b268b06159d31f58dcb3ad2732987c8be308f0",
+      "mode": "100644",
+      "sha256": "9d63ac47c9443abef496242a273d63a0f37aeaeda78e5639f3f0a65389cf15e9",
+      "size": 16910
+    },
+    "src/retrieval/vector.cpp": {
+      "blob": "7e1bb8d662386fc3a3325d56e8d90b7164531a4d",
+      "mode": "100644",
+      "sha256": "60cf338dfb835fd602d87ee03b92e235553f01c05ba4ab915546a286018f55d5",
+      "size": 24257
+    },
+    "src/sparql/sparql_update.cpp": {
+      "blob": "26be0f97d3bad3974512c2dc3974b8e4bed7036d",
+      "mode": "100644",
+      "sha256": "8f9331ca004ec4a85a34a3e91520a3487d7cd17112c1bcb3e1b7dc0f7470a7a0",
+      "size": 12329
+    },
+    "src/sparql/syntax.cpp": {
+      "blob": "66fe7b41a5b37af5ab64cdf0400614d85b6a1ab5",
+      "mode": "100644",
+      "sha256": "970c9478e27df14b1d48dcf19eb16010998275973d52aed158703135ad2d35cc",
+      "size": 69669
+    },
+    "src/storage/dataset_backup.cpp": {
+      "blob": "f739ebfaef98c33e249b85b6fc85f662cdcbafc9",
+      "mode": "100644",
+      "sha256": "b31f5cc70483a31711bc222a1ed15f97ad6c11098c4e7ce2f7a163cba415d189",
+      "size": 9269
+    },
+    "src/storage/dataset_vacuum.cpp": {
+      "blob": "b69c2cb964784e2c2e78f669857a75d1b35e31a6",
+      "mode": "100644",
+      "sha256": "981fd0de4a574a0f5226cb69a17bcfaefe4f87219f372ba2cbbd0339da834f87",
+      "size": 13194
+    },
+    "src/storage/memory_generation.hpp": {
+      "blob": "d88fc1d44cc342364adbf66fa219c8d70a307f8f",
+      "mode": "100644",
+      "sha256": "072d7b4d927b6ad376512a9c8589856263a4949bf3852dd58615142b7a1f3e63",
+      "size": 11228
+    },
+    "src/storage/memory_graph_set.hpp": {
+      "blob": "2f2450e6465396af4b8515e5ac05edf7ee5c12cd",
+      "mode": "100644",
+      "sha256": "00e8d8c2c75c3ad5e2f3cfb4ae6447084f99609bd892e8849c86904a480bffed",
+      "size": 5659
+    },
+    "src/storage/memory_session.hpp": {
+      "blob": "737b1a4e8b785c4593fdc9994386dd67ab719414",
+      "mode": "100644",
+      "sha256": "5cdbff6e9780dbd922fadeacef0d246aaf1dd606154f8640f83bd8d45281f71a",
+      "size": 485
+    },
+    "src/storage/scan.cpp": {
+      "blob": "57f1d8f80a81c98c6dbd8db47a265d57da942c16",
+      "mode": "100644",
+      "sha256": "30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316",
+      "size": 19305
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "7259232ea45dd45c3430d57610fdd2b38467a218",
+      "mode": "100644",
+      "sha256": "13cfa74af6ad77a1b9a050f9600fe1ef0cfafb4f6e44d2b81e26bc9f68d40a98",
+      "size": 476773
+    },
+    "src/storage/storage.cpp": {
+      "blob": "532a954f4ba2ca3c89a965e25ffe85e5eab8430b",
+      "mode": "100644",
+      "sha256": "f1cda909a940ddd37e4927af507b591a28c92832d0dc875c40da115f2806af08",
+      "size": 31600
+    },
+    "src/storage/w0_warm_diagnostic.hpp": {
+      "blob": "ad7e02a86ec70e6e52a27bbaa99ec24abe6ec2c5",
+      "mode": "100644",
+      "sha256": "02ac56a57628fe41bd25d950cced17a7a5dcfec9cb4043fce2c4d1c29743aedd",
+      "size": 5610
+    },
+    "src/storage/wal_changes.cpp": {
+      "blob": "80deea400233c350f45c617a228412987761f365",
+      "mode": "100644",
+      "sha256": "b1cc6dfa113b3cbaa44cf05ab17b5bf3008a57d8b9a13ff9e1bb65050d228fa6",
+      "size": 13124
+    },
+    "src/storage/wal_dictionary.cpp": {
+      "blob": "f7c748a1d48f65f6151f829c5ff9c3900c8b5894",
+      "mode": "100644",
+      "sha256": "e2d58495fd26987260aad5d4684eb5d0f92e87a2bafa87f4b07f47f7a4ff7c92",
+      "size": 5441
+    },
+    "tests/memory_generation.cpp": {
+      "blob": "cde8ba009ba7a8af06bde119245760b52e64f1fd",
+      "mode": "100644",
+      "sha256": "766aefcd8efcc0086bdf83cb230fed2c870ae63f809ad3de89df238b2a91edac",
+      "size": 13479
+    },
+    "tests/memory_graph_set.cpp": {
+      "blob": "de2678bf700a134cce64fdc9cd8e30d6aab7d7a3",
+      "mode": "100644",
+      "sha256": "b6ced41328ed3485bfe1f0a45fb4462508e3954119bcf0d490190c627199947e",
+      "size": 14985
+    },
+    "tests/w0_benchmark/generate_fixture.py": {
+      "blob": "50712c3f5307a1ac0482432f4576d676bd5c74b1",
+      "mode": "100644",
+      "sha256": "ecf686f2f4399b571dbe3427af19f3d116d7993c403f67cd1d5d10a0ac0dd1d1",
+      "size": 4278
+    },
+    "tests/w0_benchmark/inputs.json": {
+      "blob": "d642a37bfd100220b30c416c334ccd1c1916a189",
+      "mode": "100644",
+      "sha256": "c10e11deeb152c4672a85fe0638828934d5190fd4636459a67f27954aa75e56b",
+      "size": 7491
+    },
+    "tests/w0_benchmark/proof.py": {
+      "blob": "523682da944ec504f6e47ad28b73c44f911136ff",
+      "mode": "100644",
+      "sha256": "601b3c806bb8f83e49e66bf818703e02b0fb1119f4ca1feb89078ca515a23261",
+      "size": 15052
+    },
+    "tests/w0_benchmark/warm_diagnostic.cpp": {
+      "blob": "4eb7e2d92db448dda2df9f52ee31f3dd84463c7e",
+      "mode": "100644",
+      "sha256": "73dc7c8a6b4c3f14b3b705938b4dee6e36f58d8c67e81675f1d6e0d8ce8b93d6",
+      "size": 12797
+    },
+    "tests/w0_benchmark/writer.cpp": {
+      "blob": "465a6c2d4058c2e1f36e368e593f4c2d013b976b",
+      "mode": "100644",
+      "sha256": "be957b8d577314e1dcb7da2dce019b86425f1bff47515bd393a1ebb3cf154a65",
+      "size": 8782
+    },
+    "tests/w0_warm_diag/BUILD-ONLY-PLAN.md": {
+      "blob": "89f26bf79492ce7bc8ccc0bb15a5e930e4cab504",
+      "mode": "100644",
+      "sha256": "6e8449adcd0b52d5692e5d01b019a946e33bdb6070f4b7de15dcbaa735f2f934",
+      "size": 10950
+    },
+    "tests/w0_warm_diag/proof.py": {
+      "blob": "ec936c4cc2b4f9cde85faae01bc91af63d39ef4e",
+      "mode": "100644",
+      "sha256": "4bd98a1985b224c4e0f58d33ded340913fb8df1331d82fbd5a1d8a3fb620b9f5",
+      "size": 20769
+    },
+    "tests/w0_warm_diag/selftest.py": {
+      "blob": "aa187c7990ca984b5dadfd507f49039e43c83ed0",
+      "mode": "100644",
+      "sha256": "5710e64cff4263b9ecbb0e8c42d6ffa89fb0cfdca761b9be48de6fd1a669bd2e",
+      "size": 1700
+    },
+    "tests/w0_warm_diag/verify_diagnostic.py": {
+      "blob": "3fe60de93683d95cb23e422d3502854ed5d0ecff",
+      "mode": "100644",
+      "sha256": "9fed6eb7160b8ea9627f07e508199005a791efa17901f544e83ed16d7b374470",
+      "size": 5818
+    }
+  },
+  "m1_base": "c659ad79740804313959d580304361ee31010796",
+  "parent": "ac9dbb4140525bbd7e50972cd3349577878e1458",
+  "parent_tree": "1163600d5b005c2ade9a73f59a64c28fc970f78d",
+  "source_paths": [
+    "CMakeLists.txt",
+    "src/storage/memory_generation.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/w0_warm_diagnostic.hpp",
+    "tests/w0_benchmark/warm_diagnostic.cpp"
+  ],
+  "source_tree": "f08b4b96890c1f7829bb1e5f99881559cdb0ccb4",
+  "w0_base": "1d730b1a5c44a2802ef7362557faf750bbd68248"
+}

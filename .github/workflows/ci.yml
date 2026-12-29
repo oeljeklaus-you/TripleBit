@@ -51,6 +51,45 @@ jobs:
           path: ${{ runner.temp }}/triplebit-w0-concurrent/
           retention-days: 1
           if-no-files-found: error
+      - name: Qualify W0 warm-only allocation diagnostic build only
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-warm-attribution-cachetype-20261229'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin ac9dbb4140525bbd7e50972cd3349577878e1458
+          test "$(git rev-parse FETCH_HEAD)" = ac9dbb4140525bbd7e50972cd3349577878e1458
+          mkdir "$RUNNER_TEMP/w0-warm-fixture"
+          cp tests/w0_benchmark/generate_fixture.py "$RUNNER_TEMP/w0-warm-fixture/"
+          python3 -B "$RUNNER_TEMP/w0-warm-fixture/generate_fixture.py"
+          echo "4987a4f8a4d0453d38872ea2f105d2a18e8f9917ec4267ea771085f279a15cfb  $RUNNER_TEMP/w0-warm-fixture/fixture.json" | sha256sum -c -
+          out="$RUNNER_TEMP/triplebit-w0-warm"
+          checkpoint="$RUNNER_TEMP/triplebit-w0-warm-before.json"
+          diag="$RUNNER_TEMP/triplebit-w0-warm-build"
+          proof=(python3 -B tests/w0_warm_diag/proof.py
+                 --input-manifest tests/w0_warm_diag/inputs.json
+                 --manifest-sha256 ae87a6233e180aed7e2f2c8866023efcac3804cd733f8e7b3c962886e1def7ce
+                 --checkpoint "$checkpoint" --output "$out" --diagnostic-build "$diag")
+          "${proof[@]}" --phase before
+          python3 -B tests/w0_warm_diag/selftest.py
+          compiler="$(sed -n 's/^CMAKE_CXX_COMPILER:FILEPATH=//p' build/CMakeCache.txt)"
+          test -n "$compiler" && test -x "$compiler"
+          timeout 60s cmake -S . -B "$diag" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF \
+            -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=OFF -DTRIPLEBIT_W0_WARM_DIAGNOSTIC=ON \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON -DCMAKE_CXX_COMPILER="$compiler" \
+            -DCMAKE_CXX_FLAGS= -DCMAKE_EXE_LINKER_FLAGS= -DCMAKE_CXX_COMPILER_LAUNCHER=
+          grep -Fxq CMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON "$diag/CMakeCache.txt"
+          timeout 420s cmake --build "$diag" --parallel 2 --target triplebit triplebit_w0_warm_diagnostic
+          "${proof[@]}" --phase pack
+          (cd "$out"; sha256sum -c SHA256SUMS)
+      - name: Upload W0 warm diagnostic build-only artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-warm-attribution-cachetype-20261229'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-w0-warm-diagnostic-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-w0-warm/
+          retention-days: 1
+          if-no-files-found: error
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py

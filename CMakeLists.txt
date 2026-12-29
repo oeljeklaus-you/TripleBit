@@ -419,3 +419,15 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Private warm-up attribution target. Never built in the default graph.
+option(TRIPLEBIT_W0_WARM_DIAGNOSTIC "Build W0 warm-only allocation diagnostic" OFF)
+if(TRIPLEBIT_W0_WARM_DIAGNOSTIC)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "W0 warm diagnostic requires Linux")
+    endif()
+    add_compile_definitions(TRIPLEBIT_PRIVATE_W0_WARM_DIAG=1)
+    add_executable(triplebit_w0_warm_diagnostic EXCLUDE_FROM_ALL tests/w0_benchmark/warm_diagnostic.cpp)
+    target_include_directories(triplebit_w0_warm_diagnostic PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_w0_warm_diagnostic PRIVATE triplebit_core)
+endif()
