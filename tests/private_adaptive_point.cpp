@@ -39,14 +39,20 @@ void cold(ap::State& st,Id p){
 int main(){
     try{
         constexpr unsigned n=1024;
-        const std::string p="<urn:a0:p>",seed="<urn:a0:seed>";
+        const std::string p="<urn:a0:p>",seed="<urn:a0:seed>",balanced="<urn:a0:seed-balanced>";
         std::ostringstream raw;
-        std::vector<std::array<std::string,2>> expected;
+        std::vector<std::array<std::string,2>> expected,balanced_expected;
         for(unsigned i=0;i<n;++i)raw<<nt(term('s',i),p,term('o',i));
         for(unsigned i=0;i<64;++i){
             unsigned k=(i*37+13)%n;
-            raw<<nt(term('s',k),seed,term('o',k))<<nt(term('s',k),seed,term('o',(k+3)%n));
-            expected.push_back({term('s',k),term('o',k)});
+            // Preserve the original 128-row seed as a natural MergeJoin control.
+            raw<<nt(term('s',k),balanced,term('o',k))<<nt(term('s',k),balanced,term('o',(k+3)%n));
+            balanced_expected.push_back({term('s',k),term('o',k)});
+            // 1024/64 reaches the stock IndexedJoin choice without forcing it.
+            if(i<32){
+                raw<<nt(term('s',k),seed,term('o',k))<<nt(term('s',k),seed,term('o',(k+3)%n));
+                expected.push_back({term('s',k),term('o',k)});
+            }
         }
         const auto input=raw.str();std::istringstream graw(input),sraw(input);
         auto graph=Graph::build(graw);auto store=Store::build(sraw);
@@ -146,9 +152,27 @@ int main(){
             retained.clear();need(budget->tables.load()==0,"all retained tokens released");
         }
         {
-            // Test real JoinState dispatch; exact RDF bag independent from table.
+            // Negative control: the original fixture takes stock MergeJoin,
+            // which must neither build nor consume an adaptive point table.
             ap::State state(budget);admit(state,predicate);
+            const auto query="SELECT ?s ?o { ?s "+balanced+" ?o . ?s "+p+" ?o }";
+            std::istringstream ep(query);
+            need(store.explain(parse_query(ep)).strategy==QueryPlan::Strategy::MergeJoin,"natural balanced MergeJoin");
+            std::istringstream q(query);std::vector<std::array<std::string,2>> got;
+            {ap::Scope context(state,{});store.select(parse_query(q),[&](const Store::Row& row){
+                need(row.size()==2,"balanced projection");got.push_back({std::string(row[0]),std::string(row[1])});
+            });context.finish();}
+            std::sort(got.begin(),got.end());std::sort(balanced_expected.begin(),balanced_expected.end());
+            need(got==balanced_expected&&!state.index&&state.pending.predicate==predicate&&state.counters.builds==0,
+                 "balanced MergeJoin exact stock fallback");
+        }
+        {
+            // Test actual normally planned JoinState dispatch and real heat.
+            // No synthetic pending state: two complete read windows must admit it.
+            ap::State state(budget);
             const auto query="SELECT ?s ?o { ?s "+seed+" ?o . ?s "+p+" ?o }";
+            std::istringstream ep(query);
+            need(store.explain(parse_query(ep)).strategy==QueryPlan::Strategy::IndexedJoin,"natural selective IndexedJoin");
             auto collect=[&] {
                 std::istringstream q(query);std::vector<std::array<std::string,2>> rows;
                 store.select(parse_query(q),[&](const Store::Row& row){
@@ -156,6 +180,14 @@ int main(){
                 });std::sort(rows.begin(),rows.end());return rows;
             };
             std::sort(expected.begin(),expected.end());need(collect()==expected,"stock exact bag");
+            for(unsigned i=0;i<128;++i){
+                ap::Scope context(state,{});need(collect()==expected,"naturally indexed cold bag");context.finish();
+                need(!state.index&&state.counters.builds==0,"no indexed build before two windows");
+                if(i<127)need(!state.pending.predicate,"no early natural admission");
+            }
+            need(state.window==2&&state.pending.predicate==predicate&&state.counters.probes==8192&&
+                 state.counters.sampled==512&&state.counters.sampled_bytes>=24*512,
+                 "natural JoinState probes qualify two complete windows");
             {ap::Scope context(state,{});need(collect()==expected,"indexed exact bag");context.finish();}
             need(state.counters.builds==1&&state.counters.hits>0&&state.counters.misses>0,"actual fixed point dispatch");
             // No profile/public behavior assumptions: original non-owner query still stock.
@@ -225,13 +257,19 @@ int main(){
             while(std::getline(lines,line)){request+=line+" ";if(++count==64)flush();}flush();
             const auto version=owner.version();
             auto pin=owner.pin();auto old=experimental::MemoryGenerationTestAccess::current(owner);
-            admit(old->adaptive,predicate);
             const auto query="SELECT ?s ?o { ?s "+seed+" ?o . ?s "+p+" ?o }";
             const auto collect=[&](const auto& reader){
                 std::vector<std::array<std::string,2>> got;
                 reader.select(query,[&](const Store::Row& row){got.push_back({std::string(row[0]),std::string(row[1])});});
                 std::sort(got.begin(),got.end());return got;
             };
+            for(unsigned i=0;i<128;++i){
+                need(collect(pin)==expected&&!old->adaptive.index,"owner natural cold window");
+                if(i<127)need(!old->adaptive.pending.predicate,"owner no early admission");
+            }
+            need(old->adaptive.window==2&&old->adaptive.pending.predicate==predicate&&
+                 old->adaptive.counters.probes==8192&&old->adaptive.counters.sampled==512,
+                 "owner real two-window admission");
             need(collect(pin)==expected&&old->adaptive.index,"actual owner retained index");
             const auto held=old->adaptive.index;
             const auto hit=nt(term('s',13),p,term('o',13));

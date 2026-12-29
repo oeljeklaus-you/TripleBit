@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           shasum -a 256 -c <<'PINS'
-          0a6b3891c4ad06f7b275c0b87d765985f8409a9463ab9bac1d7e7dfe489f22bd  tests/private_adaptive_point.cpp
+          cd515c1f51d656b059200f48be405a112ae73ec059761591effaafc67c1a2cef  tests/private_adaptive_point.cpp
           950b97cc391bfb833a867fe237069ab63e9c5fff55986256e93651df037e7ad8  tests/private_adaptive_point_worker.cpp
           dc01dfe36a85ddf48e48bddd2c18dd537c9b2a228fb52c9331f97ac37accf314  tests/private_adaptive_point.mk
           955be1afb797aa3ab94ba397d13ce352b0677846da9c278e076500ce7bf3dfdb  tests/private_adaptive_point_fixture.py
@@ -31,7 +31,7 @@ jobs:
           6412a0afdd61235eaf35c032d9293598d75675650f5f7265cb0cb74c7b0dc0fc  src/query/adaptive_point_index.hpp
           3ebe070fa2ffa0a2152909ff65dc2293443fa03d16c3078c122379571cbb4bf1  src/query/execution.cpp
           ee65129d11428dd694a8e625066979b2fc352c210cde278bf26b4c39d38a3219  src/storage/memory_generation.hpp
-          068cc4d2ddff5170f922e7f7e79792bbf355dabc6d4ddf5572be0141169bbe2b  tests/private_adaptive_point_qualify.py
+          003814b62c67c78e72cfa86b8197bdd4cd34cf4c9f507c034de72f5603295a66  tests/private_adaptive_point_qualify.py
           PINS
       - name: Configure and run complete Release correctness suite
         shell: bash
@@ -76,12 +76,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Build qualified matched Release owner workers only
         shell: bash
         run: |
           set -euo pipefail
-          echo '068cc4d2ddff5170f922e7f7e79792bbf355dabc6d4ddf5572be0141169bbe2b  tests/private_adaptive_point_qualify.py' | sha256sum -c -
+          echo '003814b62c67c78e72cfa86b8197bdd4cd34cf4c9f507c034de72f5603295a66  tests/private_adaptive_point_qualify.py' | sha256sum -c -
           python3 -B tests/private_adaptive_point_qualify.py
       - uses: actions/upload-artifact@v4
         if: success()

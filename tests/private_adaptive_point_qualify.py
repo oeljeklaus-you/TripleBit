@@ -2,6 +2,8 @@
 import hashlib,json,os,pathlib,re,shlex,shutil,subprocess,sys,io
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 PARENT="1c937500c0a47107cddea98dbf7bafb86a2f3a6b"
+FIX_PARENT="b9ee076100a59df7f84007b4ece8507df6d12b1d"
+FIX_TREE="1c37d3e7694e39c63fb77a4cb92b34cfe787d8ec"
 BASE_TREE="05b8a6bf2f61db42254b8cb7415eeef635c61b64"
 BRANCH="refs/heads/validation/a0-adaptive-point-1c937500"
 MACRO="TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX"
@@ -15,7 +17,7 @@ CHANGES={"src/query/adaptive_point_index.hpp","src/query/execution.cpp","src/sto
  "tests/private_adaptive_point.cpp","tests/private_adaptive_point_worker.cpp","tests/private_adaptive_point_qualify.py",
  "tests/private_adaptive_point.mk","tests/private_adaptive_point_fixture.py","CMakeLists.txt",".github/workflows/a0-adaptive-validation.yml"}
 PINS={
-  "tests/private_adaptive_point.cpp": "0a6b3891c4ad06f7b275c0b87d765985f8409a9463ab9bac1d7e7dfe489f22bd",
+  "tests/private_adaptive_point.cpp": "cd515c1f51d656b059200f48be405a112ae73ec059761591effaafc67c1a2cef",
   "tests/private_adaptive_point_worker.cpp": "950b97cc391bfb833a867fe237069ab63e9c5fff55986256e93651df037e7ad8",
   "tests/private_adaptive_point.mk": "dc01dfe36a85ddf48e48bddd2c18dd537c9b2a228fb52c9331f97ac37accf314",
   "tests/private_adaptive_point_fixture.py": "955be1afb797aa3ab94ba397d13ce352b0677846da9c278e076500ce7bf3dfdb",
@@ -103,7 +105,9 @@ def semantic(worker,mode):
 def main():
     need(sys.platform=="linux" and os.environ.get("GITHUB_REF")==BRANCH and os.environ.get("GITHUB_EVENT_NAME")=="push","exact branch/event")
     head=git("rev-parse","HEAD");tree=git("rev-parse","HEAD^{tree}")
-    need(head==os.environ.get("GITHUB_SHA") and git("rev-parse","HEAD^")==PARENT and len(git("rev-list","--parents","-n1",head).split())==2 and git("rev-parse",PARENT+"^{tree}")==BASE_TREE,"exact parent/tree")
+    need(head==os.environ.get("GITHUB_SHA") and git("rev-parse","HEAD^")==FIX_PARENT and len(git("rev-list","--parents","-n1",head).split())==2,"exact correction parent")
+    need(git("rev-parse",FIX_PARENT+"^")==PARENT and len(git("rev-list","--parents","-n1",FIX_PARENT).split())==2 and git("rev-parse",FIX_PARENT+"^{tree}")==FIX_TREE and git("rev-parse",PARENT+"^{tree}")==BASE_TREE,"exact base/correction ancestry")
+    need(set(git("diff","--name-only",FIX_PARENT,head).splitlines())=={"tests/private_adaptive_point.cpp","tests/private_adaptive_point_qualify.py",".github/workflows/a0-adaptive-validation.yml"},"test/proof correction only")
     need(set(git("diff","--name-only",PARENT,head).splitlines())==CHANGES,"exact staged scope")
     need(not git("status","--porcelain","--untracked-files=no"),"clean tracked source")
     for path,pin in PINS.items():need(sha(ROOT/path)==pin,"source SHA "+path)
@@ -133,7 +137,7 @@ def main():
     shutil.copyfile(ROOT/"tests/private_adaptive_point_fixture.py",artifact/"fixture.py")
     need(not git("status","--porcelain","--untracked-files=no"),"unchanged tracked source")
     files={p.name:{"size":p.stat().st_size,"sha256":sha(p)} for p in sorted(artifact.iterdir())}
-    manifest={"kind":"a0-release-owner-pair-v1","source":head,"tree":tree,"parent":PARENT,"base_tree":BASE_TREE,
+    manifest={"kind":"a0-release-owner-pair-v1","source":head,"tree":tree,"parent":FIX_PARENT,"base_commit":PARENT,"base_tree":BASE_TREE,
       "branch":BRANCH,"run_id":int(os.environ["GITHUB_RUN_ID"]),"run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),
       "same_source_macro_off_on":True,"swar_default_both":True,"timed_benchmark_executed":False,
       "compiler":{"path":str(compiler),"sha256":sha(compiler),"version":check([compiler,"--version"]).decode(),"cxx_standard":"202002L"},
