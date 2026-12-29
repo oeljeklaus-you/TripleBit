@@ -25,10 +25,12 @@ jobs:
         timeout-minutes: 27
         run: |
           set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin ee298fcd0328dde32c420b42514b1582242e9dd4
+          test "$(git rev-parse FETCH_HEAD)" = ee298fcd0328dde32c420b42514b1582242e9dd4
           timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
           test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
           python3 -B tests/private_edit_copy/qualify.py \
-            --input-sha fb0c887e4dfd360ee19c8f74553b14d66cb46d9dad9340bbc645a1ae20cf972a \
+            --input-sha ab0d0acb9ff181215ffb515b50561e5209946126aac04f55a1b74d9d87836fa1 \
             --output "$RUNNER_TEMP/triplebit-s3-edit-copy"
       - name: Upload verified S3 private comparison artifact
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s3-edit-copy-20261229'

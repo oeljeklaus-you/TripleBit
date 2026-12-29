@@ -413,6 +413,10 @@ int main(int argc,char** argv){
         need(argc==3,"usage: structural|seed|read-seed|wal|checkpoint-backup|read-restored private-directory");
         auto work=std::filesystem::canonical(argv[2]);need(std::filesystem::is_directory(work),"private directory");
         const std::string mode=argv[1];if(mode=="structural"){structural(work);indexed_control();directional_update();owner_semantics();}else durable(mode,work);
-        std::cout<<"PASS "<<mode<<"\n"<<std::flush;return 0;
+        std::cout<<"PASS "<<mode<<"\n"<<std::flush;
+        // The observer must record exact PASS before permitting exit-time LSan.
+        std::string exit_gate;
+        need(static_cast<bool>(std::getline(std::cin,exit_gate))&&exit_gate=="EXIT","strict fixture EXIT gate");
+        return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

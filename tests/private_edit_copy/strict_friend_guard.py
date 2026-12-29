@@ -100,6 +100,10 @@ def wait_terminal(fd, absolute_deadline):
         poll.poll(int(remaining*1000))
     require(time.monotonic()<=absolute_deadline, "terminal transition wall cap")
 
+def authorize_exit(output, error, active, already_sent):
+    require(output==READY+PASS and not error and not active and not already_sent,
+            "EXIT gate requires exact PASS, empty stderr, no child and unsent gate")
+
 def self_test():
     parent = dict(pid=11,ppid=1,tgid=11,pgid=11,session=11,start=10,
                   uid=(1,1,1,1),tracer=12,exe=(2,3),rss=100,hwm=100,cpu=1)
@@ -156,6 +160,15 @@ def self_test():
                 continue
             raise AssertionError("adverse terminal transition accepted")
     print("guard terminal controls: 2 positive, 13 rejected")
+    authorize_exit(READY+PASS,b"",set(),False)
+    for args in ((READY,b"",set(),False),(READY+PASS,b"failure",set(),False),
+                 (READY+PASS,b"",{12},False),(READY+PASS,b"",set(),True)):
+        try:
+            authorize_exit(*args)
+        except RuntimeError:
+            continue
+        raise AssertionError("adverse EXIT gate accepted")
+    print("guard EXIT controls: 1 positive, 4 rejected")
 
 
 def limits():
@@ -183,6 +196,7 @@ def main():
     fd = hfd = None
     helper_pid = helper_start = None
     bound = False
+    exit_sent = False
     peak = helper_peak = 0
     streams = {}
     observed = set()
@@ -199,7 +213,6 @@ def main():
         require(max(direct["rss"],direct["hwm"])<=CAP and direct["cpu"]<=WALL and
                 not children(p.pid), "initial process guard")
         p.stdin.write(b"START\n")
-        p.stdin.close()
         with selectors.DefaultSelector() as sel:
             for fp in (p.stdout, p.stderr):
                 streams[fp] = bytearray()
@@ -238,6 +251,7 @@ def main():
                     # helper proof and flushed PASS can enter terminal wait.
                     missing_direct = (isinstance(exc, FileNotFoundError) and
                         exc.filename in (f"/proc/{p.pid}/exe",f"/proc/{p.pid}/status"))
+                    require(exit_sent,"terminal transition without observer-authorized EXIT")
                     terminal_transition_eligible(bytes(streams[p.stdout]),bound,observed,
                         helper_pid,fd is not None,hfd is not None,missing_direct)
                     require(terminal(hfd) and reaped(hfd),"helper not terminal and owner-reaped")
@@ -258,8 +272,10 @@ def main():
                 if active:
                     observed.update(active)
                     diagnostic={"observed":sorted(observed),"parent":parent,
-                                "postpass":bytes(streams[p.stdout])==READY+PASS}
+                                "postpass":bytes(streams[p.stdout])==READY+PASS,
+                                "exit_sent":exit_sent}
                     require(len(observed)==len(active)==1,"multiple/unknown children")
+                    require(exit_sent,"child before observer-authorized EXIT")
                     require(bytes(streams[p.stdout])==READY+PASS,"child before exact flushed PASS")
                     pid=next(iter(active))
                     if hfd is None:
@@ -310,8 +326,15 @@ def main():
                     require(bound and terminal(hfd),"helper escaped owned child inventory")
                     # Final acceptance below checks that the exact pidfd was
                     # owner-reaped rather than merely exited.
+                elif not exit_sent and bytes(streams[p.stdout])==READY+PASS:
+                    # No timing inference: the test has to wait on stdin until
+                    # we record PASS, see no child, and authorize native exit.
+                    authorize_exit(bytes(streams[p.stdout]),bytes(streams[p.stderr]),active,exit_sent)
+                    require(p.stdin.write(b"EXIT\n")==5,"EXIT gate write")
+                    exit_sent=True
+                    p.stdin.close()
             # A very fast or ambiguously observed helper is NOT certified.
-            require(bound and hfd is not None and terminal(hfd) and reaped(hfd),
+            require(exit_sent and bound and hfd is not None and terminal(hfd) and reaped(hfd),
                     "no positively bound and owner-reaped LSan helper")
             drain(0)
             require(not sel.get_map(),"unclosed native output streams")
@@ -327,7 +350,7 @@ def main():
         print((READY+PASS).decode(),end="")
         print(f"guard: sha256={before} aggregate_peak_rss={peak+helper_peak} "
               f"cpu_seconds={usage.ru_utime+usage.ru_stime:.3f} wall_seconds={time.monotonic()-start:.3f} "
-              "positively_bound_owner_reaped_tracer=1")
+              "positively_bound_owner_reaped_tracer=1 observer_authorized_exit=1")
     except BaseException:
         print("guard HOLD evidence:",json.dumps(diagnostic,sort_keys=True)[:4096],file=sys.stderr)
         raise
@@ -355,9 +378,21 @@ def main():
         for owned in (hfd,fd):
             if owned is not None:
                 os.close(owned)
+        if p.stdin and not p.stdin.closed:
+            p.stdin.close()
+        # Drain bounded evidence only after failure/termination; this cannot
+        # turn a rejected execution into a pass or supply helper identity.
         for fp,data in streams.items():
-            if fp is p.stderr and data:
-                print(bytes(data[:OUTPUT]).decode(errors="replace"),file=sys.stderr)
+            if fp is p.stderr:
+                while len(data)<OUTPUT:
+                    try:
+                        chunk=os.read(fp.fileno(),min(4096,OUTPUT-len(data)))
+                    except (BlockingIOError,OSError,ValueError):
+                        break
+                    if not chunk:break
+                    data.extend(chunk)
+                if data:
+                    print(bytes(data[:OUTPUT]).decode(errors="replace"),file=sys.stderr)
 
 if __name__=="__main__":
     if sys.argv[1:]==["--self-test"]:

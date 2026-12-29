@@ -19,6 +19,8 @@ import time
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
 PARENT="c659ad79740804313959d580304361ee31010796"
+PREVIOUS="ee298fcd0328dde32c420b42514b1582242e9dd4"
+PREVIOUS_TREE="0f988f06de8703be07eaca6813eeac90086e1942"
 BASE_TREE="e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a"
 PRODUCT_TREE="97240de15d38759317b81cbff3d0cd828a55921a"
 BRANCH="refs/heads/validation/s3-edit-copy-20261229"
@@ -97,7 +99,12 @@ def source_proof(expected_sha):
     head=checked(["git","rev-parse","HEAD"]).decode().strip()
     need(head==os.environ.get("GITHUB_SHA"),"checkout not head")
     headers=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in headers if x.startswith(b"parent ")]==[PARENT],"wrong sole parent")
+    need([x.decode().split()[1] for x in headers if x.startswith(b"parent ")]==[PREVIOUS],"wrong sole parent")
+    previous_headers=checked(["git","cat-file","-p",PREVIOUS]).split(b"\n\n",1)[0].splitlines()
+    need([x.decode().split()[1] for x in previous_headers if x.startswith(b"parent ")]==[PARENT],"wrong original sole parent")
+    need(checked(["git","rev-parse",PREVIOUS+"^{tree}"]).decode().strip()==PREVIOUS_TREE,"original validation tree")
+    repair={".github/workflows/ci.yml","tests/private_edit_copy/edit_copy.cpp","tests/private_edit_copy/strict_friend_guard.py","tests/private_edit_copy/qualify.py","tests/private_edit_copy/inputs.json"}
+    need(set(checked(["git","diff","--name-only",PREVIOUS,head]).decode().splitlines())==repair,"unexpected correction path")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked sources")
     manifest=HERE/"inputs.json";need(file_sha(manifest)==expected_sha,"input manifest digest")
     pins=json.loads(manifest.read_text());need(pins["parent"]==PARENT and pins["base_tree"]==BASE_TREE and pins["product_tree"]==PRODUCT_TREE,"input manifest identity")
@@ -314,7 +321,7 @@ def main():
     env={**os.environ,"ASAN_OPTIONS":"detect_leaks=1:halt_on_error=1:abort_on_error=1","UBSAN_OPTIONS":"halt_on_error=1:print_stacktrace=1","TMPDIR":str(scope)}
     def friend_run(label,build,mode,folder=None):
         result=run(label,[sys.executable,HERE/"strict_friend_guard.py",build/"s3_edit_copy_fixture",mode,*([folder] if folder else [])],limit=125,env=env)
-        need("READY edit-copy-test-v1\nPASS "+mode+"\n" in result and "positively_bound_owner_reaped_tracer=1" in result,"missing strict actual sanitizer proof")
+        need("READY edit-copy-test-v1\nPASS "+mode+"\n" in result and "positively_bound_owner_reaped_tracer=1" in result and "observer_authorized_exit=1" in result,"missing strict actual sanitizer proof")
     for label,build in [("off-structural",a2),("on-structural",b2)]:
         data=scope/label;data.mkdir()
         friend_run(label,build,"structural",data)

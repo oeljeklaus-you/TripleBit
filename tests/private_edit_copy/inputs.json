@@ -41,10 +41,10 @@
       "size": 2265
     },
     "tests/private_edit_copy/edit_copy.cpp": {
-      "blob": "0625034cf60dfdef3915479ed9a078456b3bff48",
+      "blob": "bfd259cb8375d8849ef2cf75870f800789c0b8e9",
       "mode": "100644",
-      "sha256": "0455e07e4e659fa354c6d269e4e51993bc4ac01ab2fb5e47e611b6eb5c681095",
-      "size": 28471
+      "sha256": "64fd097af24e5a55a0f4ac2b1cbfc90151b19de42fb0fd75d657600cf891e0e7",
+      "size": 28705
     },
     "tests/private_edit_copy/friend-fault-overlay.patch": {
       "blob": "2023975366e6d30edd6e3ce93e6ab34eea16c1d2",
@@ -65,16 +65,16 @@
       "size": 13533
     },
     "tests/private_edit_copy/qualify.py": {
-      "blob": "8c33226c4a48c548f4c55acdb18e3685c9a27ff2",
+      "blob": "fe085bca89ee3f70e549ceb02292b1a7e8a48b2e",
       "mode": "100644",
-      "sha256": "d3eb0b05f731dc9a29f6d240309d560701ff26d71bd4c7cfdd15ab5466ee83ba",
-      "size": 23050
+      "sha256": "886a11e2268c33587589e436c3f7c24865cdd173dada5befef4da1733db5ebd8",
+      "size": 23874
     },
     "tests/private_edit_copy/strict_friend_guard.py": {
-      "blob": "d42c48255f69a8c6443af7d2227dda4c5abf5073",
+      "blob": "003d2f121a455c4bf08b09b97b0af630cf3522a5",
       "mode": "100644",
-      "sha256": "feb29ab3b653d56981c346fab63db2fcda4dc653c594bc6ba0bb488ce9a357f9",
-      "size": 18608
+      "sha256": "97e4bef715145449704ae2b824d929fc0b3ff6357eee8f0dbbef88c15652c9d8",
+      "size": 20556
     },
     "tests/private_edit_copy/verify_compile_abi.py": {
       "blob": "df03c33fa142e2402b123e9cdf956ef01eb7c598",
