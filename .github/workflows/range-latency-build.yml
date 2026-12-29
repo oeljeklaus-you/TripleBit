@@ -1,0 +1,29 @@
+name: Private range latency release artifacts
+on:
+  push:
+    branches:
+      - 'validation/range-latency-adcb63a1'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact private qualifier and build matched Release artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '2eeba29d1f414ffbeb0b05afbe78ad3f1f46fb20b41cfee511d6453246de0ba4  tests/private_range_latency/qualify.py' | sha256sum -c -
+          python3 -B tests/private_range_latency/qualify.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: range-latency-release-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/range-latency-build/artifact/*
+          if-no-files-found: error
+          retention-days: 7
