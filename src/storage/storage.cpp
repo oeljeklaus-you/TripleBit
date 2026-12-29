@@ -238,11 +238,21 @@ Id Graph::lookup(std::string_view term) const {
         if (const auto local = wal_terms_.find(term)) return static_cast<Id>(disk_->count(Disk::Terms) + local);
         return disk_->lookup(term);
     }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    if (frozen_dictionary_) {
+        const auto& index = frozen_dictionary_->ids;
+        const auto found = index.find(term);
+        return found == index.end() ? 0 : found->second;
+    }
+#endif
     const auto found = ids_.find(term);
     return found == ids_.end() ? 0 : found->second;
 }
 
 void Graph::translate_blanks(const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    materialize_inline_dictionary();
+#endif
     // Remove old keys before installing new ones: an input label can itself look
     // like the encoded spelling of another label. Triple IDs do not change.
     std::vector<Id> changed;
@@ -259,6 +269,9 @@ void Graph::translate_blanks(const BlankEncoder& encode) {
 
 void Graph::normalize_terms() {
     if (canonical_terms_) return;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    materialize_inline_dictionary();
+#endif
     canonical_terms_ = true;
     Graph normalized;
     std::vector<Id> remap(dictionary_.size());
@@ -301,7 +314,42 @@ void Graph::read_term(Id id, std::pmr::string& term, TermPages* pages) const {
         term.assign(visible_blanks_->visible(std::string_view(term).substr(2)));
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+void Graph::freeze_inline_dictionary() {
+    if (frozen_dictionary_) return;
+    if (disk_ || visible_blanks_ || dictionary_.empty() || !dictionary_.front().empty() ||
+        ids_.size() != dictionary_.size() - 1)
+        throw std::logic_error("invalid inline volatile dictionary");
+    // Move existing containers without reconstructing, renumbering or
+    // duplicating lexical entries. Allocate only the owner first; until
+    // it is installed the creating stage remains private.
+    auto owner = std::make_shared<FrozenDictionary>();
+    owner->terms.swap(dictionary_);
+    owner->ids.swap(ids_);
+    frozen_dictionary_ = std::move(owner);
+}
+
+void Graph::materialize_inline_dictionary() {
+    if (!frozen_dictionary_) return;
+    // Complete both allocating copies before mutating the private graph.
+    // On failure the old immutable owner and both inline fields stay intact.
+    auto terms = frozen_dictionary_->terms;
+    auto index = frozen_dictionary_->ids;
+    dictionary_.swap(terms);
+    ids_.swap(index);
+    frozen_dictionary_.reset();
+}
+#endif
+
 Id Graph::intern(const std::string& term) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    if (frozen_dictionary_) {
+        const auto& index = frozen_dictionary_->ids;
+        const auto found = index.find(term);
+        if (found != index.end()) return found->second;
+        materialize_inline_dictionary();
+    }
+#endif
     const auto existing = ids_.find(term);
     if (existing != ids_.end()) return existing->second;
     if (dictionary_.size() > std::numeric_limits<Id>::max()) {

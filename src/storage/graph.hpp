@@ -25,7 +25,7 @@ public:
     std::uint64_t size() const { return triple_count_; }
     Id lookup(std::string_view term) const;
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
-    std::string_view term(Id id) const { return dictionary_[id]; }
+    std::string_view term(Id id) const { return dictionary_view()[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
     // Per-query, bounded read-ahead of term descriptors. Payload checksum
@@ -193,12 +193,34 @@ private:
     void seal_indexes();
     const Posting* posting(const Postings& postings, Id key) const;
 
+    // Preserve the exact ID order for queries and snapshot serialization.
+    const std::vector<std::string>& dictionary_view() const noexcept {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+        if (frozen_dictionary_) return frozen_dictionary_->terms;
+#endif
+        return dictionary_;
+    }
     std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
     struct TermHash {
         using is_transparent = void;
         std::size_t operator()(std::string_view term) const { return std::hash<std::string_view>{}(term); }
     };
-    std::unordered_map<std::string, Id, TermHash, std::equal_to<>> ids_;
+    using TermIndex = std::unordered_map<std::string, Id, TermHash, std::equal_to<>>;
+    TermIndex ids_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    // This owner becomes const before publication. Never mutate it even
+    // if unique: copies/read pins may hold the same lexical storage.
+    struct FrozenDictionary {
+        std::vector<std::string> terms;
+        TermIndex ids;
+    };
+    std::shared_ptr<const FrozenDictionary> frozen_dictionary_;
+    // Only a successful changed volatile stage may freeze an inline
+    // dictionary. The first novel lexical term or other mutator copies
+    // both containers privately before changing either one.
+    void freeze_inline_dictionary();
+    void materialize_inline_dictionary();
+#endif
     Buckets buckets_;
     Postings outgoing_, incoming_;
     std::uint64_t triple_count_ = 0;

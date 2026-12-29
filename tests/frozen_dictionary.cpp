@@ -1,0 +1,168 @@
+// Uninstrumented public-API regression of immutable volatile dictionaries.
+#include "storage/memory_generation.hpp"
+#include "storage/memory_session.hpp"
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <random>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <stop_token>
+#include <string_view>
+#include <tuple>
+
+namespace {
+using triplebit::Store;
+using triplebit::experimental::MemorySession;
+using Owner=triplebit::experimental::MemoryGenerationOwner;
+using Triple=std::tuple<std::string,std::string,std::string>;
+using Rows=std::set<Triple>;
+constexpr std::size_t below_rows=8190,threshold=16384;
+constexpr std::size_t disk_budget=2*1024*1024;
+const std::string predicate="<urn:frozen:p>";
+const std::string long_term="<urn:frozen:long:"+std::string(256,'x')+">";
+const std::string cross1="<urn:frozen:threshold-1>",cross2="<urn:frozen:threshold-2>";
+const std::string novel1="<urn:frozen:novel-p>",novel2="<urn:frozen:novel-o>",novel3="<urn:frozen:novel-o2>";
+void require(bool b,const char* reason){if(!b)throw std::runtime_error(reason);}
+std::string subj(std::size_t i){return "<urn:frozen:s"+std::to_string(i)+">";}
+std::string obj(std::size_t i){return i?("<urn:frozen:o"+std::to_string(i)+">"):long_term;}
+Triple edge(std::size_t i,std::string object){return {subj(i),predicate,std::move(object)};}
+Triple row(std::size_t i,bool blank=false){return {blank&&i==0?"_:frozen-original":subj(i),predicate,obj(i)};}
+std::string rdf(const Triple& t){return std::get<0>(t)+" "+std::get<1>(t)+" "+std::get<2>(t)+" .";}
+std::string add(const Triple& t){return "INSERT DATA { "+rdf(t)+" }";}
+std::string del(const Triple& t){return "DELETE DATA { "+rdf(t)+" }";}
+Rows expected_seed(std::size_t n,bool blank=false){Rows r;for(std::size_t i=0;i<n;++i)r.insert(row(i,blank));return r;}
+Store seed(std::size_t n,bool blank=false){
+    std::ostringstream text;for(const auto& t:expected_seed(n,blank))text<<rdf(t)<<"\n";
+    std::istringstream in(text.str());return Store::build(in);
+}
+MemorySession::Staged stage(const Store& s,std::string request,std::stop_token stop={}){
+    std::istringstream in(std::move(request));return MemorySession::stage(s,in,stop);
+}
+Rows all(const Store& s){
+    std::istringstream query("SELECT ?s ?p ?o WHERE { ?s ?p ?o }");Rows found;std::size_t count=0;
+    s.select(triplebit::parse_query(query),[&](const Store::Row& r){
+        require(r.size()==3,"row width");found.emplace(r[0],r[1],r[2]);++count;
+    });
+    require(count==s.size()&&count==found.size(),"exact bag multiplicity");return found;
+}
+bool ask(const Store& s,const Triple& t){
+    std::istringstream q("ASK WHERE { "+rdf(t)+" }");return s.ask(triplebit::parse_query(q));
+}
+void receipt(const MemorySession::Staged& r,std::uint64_t deleted,std::uint64_t inserted){
+    require(r.changes.deleted==deleted&&r.changes.inserted==inserted,"exact receipt");
+}
+Rows crossed_rows(){
+    auto r=expected_seed(below_rows);
+    r.insert(edge(0,cross1));r.insert(edge(0,cross2));return r;
+}
+Rows swapped_rows(){
+    auto r=crossed_rows();require(r.erase(row(1))==1,"swap oracle remove");
+    require(r.insert(edge(1,obj(2))).second,"swap oracle add");return r;
+}
+
+Store boundary_and_mixed(){
+    // 8190 disjoint subject/object pairs + predicate + reserved ID0
+    // produce 16382 slots. Each novel object adds one slot.
+    auto inline_seed=seed(below_rows);auto before=expected_seed(below_rows);
+    require(all(inline_seed)==before,"below boundary first");
+    auto a=stage(inline_seed,add(edge(0,cross1)));receipt(a,0,1);
+    before.insert(edge(0,cross1));require(all(a.store)==before,"below boundary second");
+    auto noop=stage(a.store,add(edge(0,cross1)));receipt(noop,0,0);
+    require(all(noop.store)==before,"below boundary no-op");
+    auto b=stage(a.store,add(edge(0,cross2)));receipt(b,0,1);
+    require(all(b.store)==crossed_rows()&&all(a.store)==before,"exact crossed and old bag");
+    auto pin=b.store;
+    auto c=stage(pin,del(row(1))+"; "+add(edge(1,obj(2))));receipt(c,1,1);
+    require(all(pin)==crossed_rows()&&all(c.store)==swapped_rows()&&
+            ask(pin,row(1))&&!ask(c.store,row(1))&&ask(c.store,edge(1,obj(2))),"old/new exact bag");
+    auto missing=stage(c.store,del(edge(0,"<urn:absent>")));receipt(missing,0,0);
+    require(all(missing.store)==swapped_rows(),"frozen no-op");
+    const Triple new1{subj(0),novel1,novel2},new2{subj(1),novel1,novel3};
+    auto d=stage(c.store,del(edge(1,obj(2)))+"; "+add(row(1))+"; "+add(new1)+"; "+add(new2));
+    receipt(d,1,3);
+    auto expected=swapped_rows();expected.erase(edge(1,obj(2)));expected.insert(row(1));expected.insert(new1);expected.insert(new2);
+    require(all(d.store)==expected&&all(c.store)==swapped_rows()&&!ask(c.store,new1),"novel detach preserves old owner");
+    auto net=stage(d.store,add(edge(0,"<urn:net-zero>"))+"; "+del(edge(0,"<urn:net-zero>")));
+    receipt(net,1,1);require(all(net.store)==expected,"positive receipt net-zero RDF");
+    std::stop_source stop;stop.request_stop();bool cancelled=false;
+    try{(void)stage(d.store,add(edge(0,"<urn:cancelled>")),stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled&&all(d.store)==expected,"pre-cancelled update unchanged");
+    return c.store;
+}
+void blanks(){
+    auto s=seed(below_rows+1,true);auto r=stage(s,add(edge(1,obj(2))));receipt(r,0,1);
+    auto wanted=expected_seed(below_rows+1,true);wanted.insert(edge(1,obj(2)));
+    require(all(r.store)==wanted&&all(s)==expected_seed(below_rows+1,true),"blank generation exact");
+}
+void active_reader_pin(){
+    Owner owner({2,2,10000,4*1024*1024});
+    for(std::size_t i=0;i<below_rows+1;){
+        auto end=std::min<std::size_t>(i+512,below_rows+1);std::string request="INSERT DATA { ";
+        for(auto j=i;j<end;++j)request+=rdf(row(j))+" ";
+        request+="}";auto r=owner.update(request,owner.version());
+        require(r.changes.inserted==end-i&&!r.changes.deleted,"owner seed receipt");i=end;
+    }
+    const auto old_version=owner.version();
+    Owner::Commit changed{};bool emitted=false;
+    {
+        auto pin=owner.pin();
+        pin.select("SELECT ?o WHERE { "+subj(1)+" "+predicate+" ?o }",[&](const Store::Row& r){
+            require(!emitted&&r.size()==1&&r[0]==obj(1),"old callback value");auto borrowed=r[0];
+            changed=owner.update(del(row(1))+"; "+add(edge(1,obj(2))),old_version);
+            require(borrowed==obj(1)&&changed.changes.deleted==1&&changed.changes.inserted==1,
+                    "borrowed reader survives overlapping publication");emitted=true;
+        });
+        require(emitted&&pin.version()==old_version&&pin.ask("ASK WHERE { "+rdf(row(1))+" }"),"old retained pin");
+        auto fresh=owner.pin();
+        require(fresh.version()==changed.current&&!fresh.ask("ASK WHERE { "+rdf(row(1))+" }")&&
+                fresh.ask("ASK WHERE { "+rdf(edge(1,obj(2)))+" }"),"fresh retained pin");
+        bool busy=false;try{(void)owner.update(del(edge(1,obj(2))),changed.current);}catch(const Owner::Busy&){busy=true;}
+        require(busy&&owner.version()==changed.current,"retention limit not bypassed");
+    }
+    auto restored=owner.update(del(edge(1,obj(2)))+"; "+add(row(1)),changed.current);
+    require(restored.changes.deleted==1&&restored.changes.inserted==1,"release pin then commit");
+}
+
+struct Temp {
+    std::filesystem::path path;
+    Temp(){
+        std::random_device rand;
+        for(unsigned i=0;i<64;++i){
+            auto trial=std::filesystem::temp_directory_path()/("triplebit-frozen-dictionary-"+std::to_string(rand())+"-"+std::to_string(i));
+            if(std::filesystem::create_directory(trial)){path=std::move(trial);return;}
+        }
+        throw std::runtime_error("failed to allocate fresh test directory");
+    }
+    ~Temp(){std::error_code ec;std::filesystem::remove_all(path,ec);}
+};
+void verify_saved(const std::filesystem::path& p,const Rows& wanted){
+    auto eager=Store::open(p);
+    require(all(eager)==wanted&&all(Store::open_disk(p,disk_budget))==wanted&&Store::verify(p)==wanted.size(),"eager/disk/restart exact");
+}
+void wal(const std::filesystem::path& p) {
+    verify_saved(p,swapped_rows());auto pinned=Store::open_disk(p,disk_budget);
+    const Triple after=edge(0,"<urn:wal-novel>");
+    std::istringstream d(rdf(edge(0,cross2))+"\n"),a(rdf(after)+"\n");
+    const auto r=Store::update_snapshot(p,d,a,disk_budget);require(r.deleted==1&&r.inserted==1,"WAL receipt");
+    auto wanted=swapped_rows();wanted.erase(edge(0,cross2));wanted.insert(after);
+    verify_saved(p,wanted);require(all(pinned)==swapped_rows(),"old disk pin after WAL");
+    Store::checkpoint(p,disk_budget);verify_saved(p,wanted);
+    auto backup=p;backup += ".backup";auto restored=p;restored += ".restored";
+    require(!std::filesystem::exists(backup)&&!std::filesystem::exists(restored),"backup/restore test destination occupied");
+    Store::backup(p,backup);Store::restore(backup,restored);verify_saved(restored,wanted);
+    require(all(pinned)==swapped_rows(),"old disk pin after checkpoint");
+}
+
+}
+int main(){
+    try{
+        Temp temp;const auto snapshot=temp.path/"graph.tb";
+        auto s=boundary_and_mixed();s.save(snapshot);verify_saved(snapshot,swapped_rows());
+        wal(snapshot);blanks();active_reader_pin();
+        std::cout<<"PASS frozen dictionary threshold, exact retained generations, novel fallback, blank and durable roundtrip\n";
+        return 0;
+    }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
+}

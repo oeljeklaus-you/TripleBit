@@ -91,6 +91,13 @@ $(BUILD)/%.o: %.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+FROZEN_DICTIONARY_TEST = $(BUILD)/tests/frozen_dictionary.o
+FROZEN_DICTIONARY_TARGET = $(BUILD)/triplebit_frozen_dictionary_test
+$(FROZEN_DICTIONARY_TEST): CPPFLAGS += -Isrc
+$(FROZEN_DICTIONARY_TARGET): $(OBJECTS) $(FROZEN_DICTIONARY_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+-include $(FROZEN_DICTIONARY_TEST:.o=.d)
+
 # Internal volatile-generation concurrency regression, Linux only.
 ifeq ($(shell uname -s),Linux)
 MEMORY_GENERATION_TEST = $(BUILD)/tests/memory_generation.o
@@ -101,7 +108,8 @@ $(MEMORY_GENERATION_TARGET): $(OBJECTS) $(MEMORY_GENERATION_TEST)
 -include $(MEMORY_GENERATION_TEST:.o=.d)
 endif
 
-test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(BUILD)/triplebit_swar_decode_test $(BUILD)/triplebit_swar_decode_scalar_test $(MEMORY_GENERATION_TARGET)
+test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(BUILD)/triplebit_swar_decode_test $(BUILD)/triplebit_swar_decode_scalar_test $(MEMORY_GENERATION_TARGET) $(FROZEN_DICTIONARY_TARGET)
+	$(FROZEN_DICTIONARY_TARGET)
 	$(BUILD)/triplebit_receipt_page_test
 	$(BUILD)/triplebit_vacuum_prepare
 	$(BUILD)/triplebit_tests

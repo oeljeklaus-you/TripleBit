@@ -158,3 +158,24 @@ Run `python3 experiments/memory/shape_bench.py build/triplebit build/memory_work
 after building the binaries above. It makes both fixtures in a temporary
 directory, checks full response equality, and separates actual memory hits
 from disk fallback. [M3 measurements and method](../../docs/benchmarks/m3-resident-shapes.md).
+
+
+### Immutable dictionaries for volatile DATA generations
+
+A changed volatile DATA generation with at least 16,384 lexical slots
+(including the reserved unbound ID) can share its immutable dictionary
+vector and lexical lookup map with preceding generations. Existing-term
+edits avoid copying both containers. Small dictionaries retain the inline
+path. The first novel term in a stage still copies both containers privately
+before updating them, so novel-heavy writes are not promised the same gain.
+Old reader pins retain their own immutable lexicon and generation; no change
+to write serialization, request/version admission, memory caps, snapshot
+formats or the durable WAL. Compressed predicate buckets and derived postings
+still require their existing staging work. This is not a general graph,
+multiwriter, HTTP, or durable database throughput claim.
+
+Disabled in normal builds; for experimental evaluation only, use a clean
+uniform build with compiler option
+`-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1` throughout.
+Compiler flags must be consistent across every library and test translation
+unit; do not mix object files from different settings.
