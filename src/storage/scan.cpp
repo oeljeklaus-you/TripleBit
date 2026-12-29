@@ -142,6 +142,14 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     }
     if (subjects != nullptr && objects != nullptr) {
         other = candidates == subjects ? objects : subjects;
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
+        // Probe tiny/skewed lists as before. Wide compressed lists revisit
+        // their run stream on each degree() lookup, so prefer one merge
+        // only when the lists have comparable cardinality.
+        const auto small = candidates->size(), large = other->size();
+        merge_postings = small >= 32 && other->bits.size() >= 32 &&
+                         (large - 1) / small < 4;
+#endif
     }
 }
 
@@ -320,6 +328,40 @@ void Graph::Cursor::range(const Block& block) {
 bool Graph::Cursor::next_bucket() {
     if (graph_->disk_) return next_disk_bucket();
     const Bucket* selected = nullptr;
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
+    Id subject_degree = 0, object_degree = 0;
+    if (merge_postings) {
+        // Every rank is in the exact ascending predicate order of Iterator.
+        // No inferred selectivity, extra graph index, or candidate pruning
+        // beyond the exact set intersection. Preserve the baseline order.
+        const auto advance_other = [&] {
+            merge_other_predicate = merge_other_iterator.next(*other);
+            if (merge_other_predicate) ++merge_other_rank;
+        };
+        if (!merge_other_started) {
+            merge_other_started = true;
+            advance_other();
+        }
+        while (merge_other_predicate &&
+               (predicate = posting_iterator.next(*candidates)) != 0) {
+            const auto rank = merge_candidate_rank++;
+            while (merge_other_predicate && merge_other_predicate < predicate)
+                advance_other();
+            if (merge_other_predicate == predicate) {
+                const auto degree_at = [](const Posting& posting, std::size_t item) {
+                    return posting.bits.empty() ? posting.entries.at(item).second :
+                                                  posting.counts.at(item);
+                };
+                const auto candidate_degree = degree_at(*candidates, rank);
+                const auto other_degree = degree_at(*other, merge_other_rank - 1);
+                subject_degree = candidates == subjects ? candidate_degree : other_degree;
+                object_degree = candidates == objects ? candidate_degree : other_degree;
+                selected = &graph_->buckets_.find(predicate)->second;
+                break;
+            }
+        }
+    } else
+#endif
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
             if (other == nullptr || other->degree(predicate) != 0) {
@@ -333,6 +375,11 @@ bool Graph::Cursor::next_bucket() {
         ++bucket;
     }
     if (selected == nullptr) return false;
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
+    if (merge_postings)
+        reversed = object_degree < subject_degree;
+    else
+#endif
     reversed = subjects == nullptr && objects == nullptr ? object_order :
                objects != nullptr &&
                (subjects == nullptr || objects->degree(predicate) < subjects->degree(predicate));

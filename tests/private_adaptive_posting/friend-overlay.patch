@@ -1,0 +1,10 @@
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -227,6 +227,7 @@
+ };
+ 
+ class Graph::Cursor {
++    friend struct AdaptivePostingTestAccess;
+ public:
+     // Reset before reading. Zero denotes an unbound position. The order
+     // preference applies when neither endpoint is bound.

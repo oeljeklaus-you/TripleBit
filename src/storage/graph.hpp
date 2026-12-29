@@ -276,6 +276,13 @@ private:
     const Posting* candidates = nullptr;
     const Posting* other = nullptr;
     Posting::Iterator posting_iterator;
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
+    // Local state of an eager, both-bound variable-predicate intersection.
+    Posting::Iterator merge_other_iterator;
+    std::size_t merge_candidate_rank = 0, merge_other_rank = 0;
+    Id merge_other_predicate = 0;
+    bool merge_postings = false, merge_other_started = false;
+#endif
     const Direction* direction = nullptr;
     std::size_t block_index = 0, block_end = 0;
     std::size_t row = 0, end = 0, offset = 0;
