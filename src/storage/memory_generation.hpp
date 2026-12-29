@@ -1,6 +1,9 @@
 #pragma once
 
 #include "memory_session.hpp"
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+#include "query/adaptive_point_index.hpp"
+#endif
 
 #include <atomic>
 #include <limits>
@@ -40,6 +43,11 @@ private:
     struct Generation {
         Store store;
         Version version;
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+        mutable detail::adaptive_point::State adaptive;
+        Generation(Store s,Version v,std::shared_ptr<detail::adaptive_point::Budget> b)
+            :store(std::move(s)),version(v),adaptive(std::move(b)){}
+#endif
     };
     static constexpr std::size_t mib = 1024 * 1024;
     static void check(std::stop_token stop) {
@@ -113,6 +121,9 @@ public:
             QueryUse use(in_use_);
             check(stop);
             auto query = parse_read(request, Query::Form::Select);
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+            detail::adaptive_point::Scope adaptive(get().adaptive,stop);
+#endif
             auto remaining = 16 * mib;
             std::size_t rows = 0;
             get().store.select_parallel(query, [&](const Store::Row& row) {
@@ -125,11 +136,22 @@ public:
                 check(stop);
                 emit(row);
             }, 1, stop);
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+            adaptive.finish();
+#endif
         }
         bool ask(std::string_view request, std::stop_token stop = {}) const {
             QueryUse use(in_use_);
             check(stop);
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+            auto query=parse_read(request,Query::Form::Ask);
+            detail::adaptive_point::Scope adaptive(get().adaptive,stop);
+            const auto result=get().store.ask_parallel(query,1,stop);
+            adaptive.finish();
+            return result;
+#else
             return get().store.ask_parallel(parse_read(request, Query::Form::Ask), 1, stop);
+#endif
         }
     private:
         std::shared_ptr<Admission> admission_;
@@ -139,7 +161,12 @@ public:
 
     explicit MemoryGenerationOwner(Limits limits)
         : limits_(validate(limits)), admission_(std::make_shared<Admission>(limits_.readers)),
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+          adaptive_budget_(std::make_shared<detail::adaptive_point::Budget>()),
+          current_(std::make_shared<const Generation>(Store{},initial_version(),adaptive_budget_)) {}
+#else
           current_(std::make_shared<const Generation>(Generation{Store{}, initial_version()})) {}
+#endif
     MemoryGenerationOwner(const MemoryGenerationOwner&) = delete;
     MemoryGenerationOwner& operator=(const MemoryGenerationOwner&) = delete;
     // The owner must outlive calls into it. A completed pin can outlive it.
@@ -201,7 +228,11 @@ private:
             throw std::length_error("memory generation version exhausted");
         auto version = old->version;
         ++version.revision;
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+        auto next = std::make_shared<const Generation>(std::move(staged.store),version,adaptive_budget_);
+#else
         auto next = std::make_shared<const Generation>(Generation{std::move(staged.store), version});
+#endif
         const Commit result{old->version, version, staged.changes};
         before_publish(); // No-op in normal calls. Private deterministic test seam.
         check(stop);
@@ -216,6 +247,9 @@ private:
     // A resource-bounded host process remains necessary for a hard byte cap.
     const Limits limits_;
     const std::shared_ptr<Admission> admission_;
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+    const std::shared_ptr<detail::adaptive_point::Budget> adaptive_budget_;
+#endif
     std::atomic<std::shared_ptr<const Generation>> current_;
     std::mutex writer_;
     std::array<std::weak_ptr<const Generation>, 8> history_{};

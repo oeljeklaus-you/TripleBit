@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+#include "adaptive_point_index.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -424,6 +427,9 @@ private:
         std::size_t next_row = 0;
         std::array<std::size_t, 3> introduced{};
         std::size_t introduced_count = 0;
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+        detail::adaptive_point::Probe adaptive;
+#endif
     };
 
     // A broad final two-pattern star/chain can stream one ordered seed
@@ -535,16 +541,45 @@ private:
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+        frame.adaptive={};
+        if (!groups) {
+            auto* scan = frame.stats ? &frame.stats->probe : probe_;
+            // Leave ordinary public profiling and grouped plans unchanged.
+            if (!scan && !patterns_[index][1].variable)
+                if (auto* context=detail::adaptive_point::active_scope)
+                    context->prepare(storage_,values,frame.adaptive);
+            if (!frame.adaptive.handled())
+                frame.cursor.reset(storage_,values,false,frame.adaptive.sampled?&frame.adaptive.sample:scan,
+                                   degrees_ ? &*degrees_ : nullptr);
+        } else if (frame.stats) ++frame.stats->group_opens;
+#else
         if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,
                                         degrees_ ? &*degrees_ : nullptr);
         else if (frame.stats) ++frame.stats->group_opens;
+#endif
         frame.next_row = 0;
         chosen_[index] = true;
         return true;
     }
 
     bool next(Frame& frame, const Groups* groups, Triple& triple) {
+#if defined(TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX) && TRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX
+        if (!groups) {
+            auto& p=frame.adaptive;
+            if (p.handled()) {
+                if (p.done) return false;
+                p.scope->record(p);
+                if (p.answer==detail::adaptive_point::Answer::Hit) { triple=p.values;return true; }
+                return false;
+            }
+            const auto got=frame.cursor.next(triple);
+            if (p.scope&&!p.done) p.scope->record(p);
+            return got;
+        }
+#else
         if (!groups) return frame.cursor.next(triple);
+#endif
         const auto& rows = (*groups)[frame.pattern];
         if (frame.next_row == rows.size()) return false;
         triple = rows[frame.next_row++];

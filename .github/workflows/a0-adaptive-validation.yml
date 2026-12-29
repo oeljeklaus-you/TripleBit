@@ -1,0 +1,92 @@
+name: Private A0 adaptive point validation
+on:
+  push:
+    branches:
+      - 'validation/a0-adaptive-point-1c937500'
+permissions:
+  contents: read
+jobs:
+  correctness:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        mode: [off, on]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c <<'PINS'
+          0a6b3891c4ad06f7b275c0b87d765985f8409a9463ab9bac1d7e7dfe489f22bd  tests/private_adaptive_point.cpp
+          950b97cc391bfb833a867fe237069ab63e9c5fff55986256e93651df037e7ad8  tests/private_adaptive_point_worker.cpp
+          dc01dfe36a85ddf48e48bddd2c18dd537c9b2a228fb52c9331f97ac37accf314  tests/private_adaptive_point.mk
+          955be1afb797aa3ab94ba397d13ce352b0677846da9c278e076500ce7bf3dfdb  tests/private_adaptive_point_fixture.py
+          b166be6b583541b1b958f2e918a106cb2311d01e89ae5bbe5b6b0045fb6b0bca  CMakeLists.txt
+          6412a0afdd61235eaf35c032d9293598d75675650f5f7265cb0cb74c7b0dc0fc  src/query/adaptive_point_index.hpp
+          3ebe070fa2ffa0a2152909ff65dc2293443fa03d16c3078c122379571cbb4bf1  src/query/execution.cpp
+          ee65129d11428dd694a8e625066979b2fc352c210cde278bf26b4c39d38a3219  src/storage/memory_generation.hpp
+          068cc4d2ddff5170f922e7f7e79792bbf355dabc6d4ddf5572be0141169bbe2b  tests/private_adaptive_point_qualify.py
+          PINS
+      - name: Configure and run complete Release correctness suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=
+          test_target=OFF
+          if [[ '${{ matrix.mode }}' == on ]]; then
+            flags='-DTRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX=1'
+            if [[ '${{ runner.os }}' == Linux ]]; then test_target=ON; fi
+          fi
+          cmake -S . -B build-a0 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_FLAGS="$flags" -DTRIPLEBIT_PRIVATE_A0_TEST_BUILD="$test_target"
+          cmake --build build-a0 --parallel 2
+          ctest --test-dir build-a0 --output-on-failure
+          if [[ "$test_target" == ON ]]; then
+            ctest --test-dir build-a0 -N -R '^private_a0_adaptive_point$' | grep -F 'Total Tests: 1'
+          fi
+  strict-sanitizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Opt-in full Make correctness and targeted strict sanitizer
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_PRIVATE_ADAPTIVE_POINT_INDEX=1'
+          make test BUILD=build-a0-san CXX=clang++ CXXFLAGS="$flags"
+          make -f Makefile -f tests/private_adaptive_point.mk BUILD=build-a0-san build-a0-san/triplebit_a0_test CXX=clang++ CXXFLAGS="$flags"
+          timeout 180 build-a0-san/triplebit_a0_test
+  paired-artifact:
+    needs: [correctness, strict-sanitizer]
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Build qualified matched Release owner workers only
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '068cc4d2ddff5170f922e7f7e79792bbf355dabc6d4ddf5572be0141169bbe2b  tests/private_adaptive_point_qualify.py' | sha256sum -c -
+          python3 -B tests/private_adaptive_point_qualify.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: a0-release-owner-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/a0-pair/artifact/*
+          if-no-files-found: error
+          retention-days: 7
