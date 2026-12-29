@@ -4,11 +4,13 @@
 
 # TripleBit
 
-**A compact, durable RDF database for one machine**
+**A compact RDF graph database for real-time relationship queries**
 
-Load RDF, query relationships with SPARQL, and recover data from verified
-backups. Start with the prebuilt CLI, then connect a local Python or Java
-application. C++20, durable on-disk storage and opt-in resident traversal.
+TripleBit is built for applications that need to store and query connected
+facts efficiently on one machine. Its C++20 engine combines compressed triple
+indexes with SPARQL, durable on-disk storage and a separate experimental
+in-memory preview. Start with the stable prebuilt CLI, then connect a local
+Python or Java application.
 
 [Download stable v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) · [Get started](#quickstart) · [Documentation](docs/wiki.md) · [Benchmarks](docs/benchmarks.md) · [中文](README.zh-CN.md)
 
@@ -68,8 +70,18 @@ The [read-only doctor](docs/doctor.md) is a later CI packaging capability,
 ## Why TripleBit?
 
 Relationships are often the most valuable part of a dataset. TripleBit
-brings them together in a database you can run on your own machine,
-inspect with standard RDF queries, and recover from verified backups.
+focuses on resource-efficient RDF storage and responsive, exact relationship
+queries for knowledge graphs, local AI and operational applications.
+
+**Choose the mode that fits your workload:**
+
+- [Stable v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0):
+  durable single-node storage, SPARQL queries and verified backup/recovery.
+- [Experimental v0.15.0 preview](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.15.0):
+  a serial, volatile Linux memory-session CLI for bounded in-memory workloads.
+  It is not a durable database or a public concurrent service. Immutable
+  generations are a later internal source preview with one writer per graph.
+  The read-only resident traversal helper is a separate opt-in experiment.
 
 | Compact by design | Trustworthy data | Evidence-driven exploration |
 | --- | --- | --- |
@@ -141,8 +153,9 @@ for exact package evidence and remaining gates, and [the changelog](CHANGELOG.md
 for release-by-release changes.
 
 **Deployment scope:** single node, local or trusted-loopback applications.
-The Linux resident helper is a separate opt-in preview, not a general
-in-memory SPARQL engine. Shared production authorization, distributed
+The Linux resident helper is a separate opt-in traversal preview, not a general
+in-memory SPARQL engine. The volatile memory-session preview is separate from
+the durable stable engine. Shared production authorization, distributed
 queries, automatic failover, and complete SPARQL/SHACL/RDFS/OWL conformance
 are not claimed.
 

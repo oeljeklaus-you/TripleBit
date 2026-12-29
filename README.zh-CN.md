@@ -4,11 +4,11 @@
 
 # TripleBit
 
-**紧凑、可靠的单机 RDF 图数据库**
+**面向实时关系查询的轻量级、高内存效率 RDF 图数据库**
 
-导入 RDF、用 SPARQL 查询关联关系，并通过可校验的备份恢复数据。
-无需编译即可使用预编译 CLI，需要应用接入时再选择 Python 或 Java SDK。
-采用 C++20、持久化磁盘存储及可选驻留遍历。
+TripleBit 专注于在单机上高效存储和查询关联关系。C++20 内核采用压缩三元组索引与
+SPARQL，提供持久化磁盘存储，以及独立的实验性内存预览模式。
+可直接使用稳定版预编译 CLI，也可通过 Python 或 Java SDK 接入本地应用。
 
 [下载正式版 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) · [快速上手](#快速上手) · [产品文档](docs/wiki.md#中文快速开始) · [性能基准](docs/benchmarks.md) · [English](README.md)
 
@@ -64,8 +64,13 @@ printf '%s\n' 'SELECT ?person WHERE {
 
 ## 为什么选择 TripleBit？
 
-关联关系往往是数据中最有价值的部分。TripleBit 让你在自己的机器上管理 RDF
-数据、通过标准查询理解关系，并从经过核验的备份恢复数据。
+关联关系往往是数据中最有价值的部分。TripleBit 专注于节省资源的 RDF 存储与
+响应及时、结果精确的关系查询，面向知识图谱、本地 AI 和业务关系分析等应用。
+
+**根据负载选择模式：**
+
+- [稳定版 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)：单机持久化存储、SPARQL 查询及经过核验的备份恢复。
+- [实验预览版 v0.15.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.15.0)：Linux 串行、易失的内存会话 CLI，面向有界内存负载；不属于持久化数据库或对外并发服务。不变快照代际是后续内部源码预览，每张图目前仅一个写者。只读驻留遍历助手是另一项独立可选实验。
 
 | 紧凑存储 | 数据可靠 | 证据可追溯 |
 | --- | --- | --- |
@@ -103,8 +108,9 @@ printf '%s\n' 'SELECT ?person WHERE {
 
 [能力验收及边界](docs/capability-evidence.md) · [单机验收清单](docs/single-node-readiness.md) · [版本变更日志](CHANGELOG.md)。
 
-**部署范围：** 当前面向单机、可信本机应用。Linux 驻留内存助手是独立的可选预览，
-不是通用全内存 SPARQL 引擎。不宣称已实现生产共享权限、分布式查询、自动故障切换或
+**部署范围：** 当前面向单机、可信本机应用。Linux 驻留内存助手是独立的可选遍历预览，
+不是通用全内存 SPARQL 引擎。易失内存会话预览与稳定持久化内核相互独立。
+不宣称已实现生产共享权限、分布式查询、自动故障切换或
 完整 SPARQL/SHACL/RDFS/OWL 标准覆盖。
 
 ## 实测性能
