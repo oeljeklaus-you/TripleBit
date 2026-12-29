@@ -20,6 +20,37 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Qualify W0 fixed-total-quota benchmark build only
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-concurrent-benchmark-deps-20261229'
+        run: |
+          set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin 1d730b1a5c44a2802ef7362557faf750bbd68248
+          test "$(git rev-parse FETCH_HEAD)" = 1d730b1a5c44a2802ef7362557faf750bbd68248
+          mkdir "$RUNNER_TEMP/w0-fixture"
+          cp tests/w0_benchmark/generate_fixture.py "$RUNNER_TEMP/w0-fixture/"
+          python3 -B "$RUNNER_TEMP/w0-fixture/generate_fixture.py"
+          echo "4987a4f8a4d0453d38872ea2f105d2a18e8f9917ec4267ea771085f279a15cfb  $RUNNER_TEMP/w0-fixture/fixture.json" | sha256sum -c -
+          out="$RUNNER_TEMP/triplebit-w0-concurrent"
+          checkpoint="$RUNNER_TEMP/triplebit-w0-before.json"
+          proof=(python3 -B tests/w0_benchmark/proof.py
+                 --input-manifest tests/w0_benchmark/inputs.json
+                 --manifest-sha256 c10e11deeb152c4672a85fe0638828934d5190fd4636459a67f27954aa75e56b
+                 --checkpoint "$checkpoint" --output "$out")
+          "${proof[@]}" --phase before
+          cmake -S . -B build -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=ON
+          cmake --build build --parallel --target triplebit_w0_concurrent_benchmark
+          "${proof[@]}" --phase pack
+          cmake -S . -B build -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=OFF
+          "${proof[@]}" --phase after
+          (cd "$out"; sha256sum -c SHA256SUMS)
+      - name: Upload W0 fixed-total-quota build-only artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-concurrent-benchmark-deps-20261229'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-w0-concurrent-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-w0-concurrent/
+          retention-days: 1
+          if-no-files-found: error
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py

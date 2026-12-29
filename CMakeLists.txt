@@ -43,6 +43,17 @@ target_include_directories(triplebit_core
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
+# Private validation-only benchmark. Never installed or built by default.
+option(TRIPLEBIT_W0_CONCURRENT_BENCHMARK "Build W0 fixed-graph writer benchmark" OFF)
+if(TRIPLEBIT_W0_CONCURRENT_BENCHMARK)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "W0 benchmark requires Linux")
+    endif()
+    add_executable(triplebit_w0_concurrent_benchmark EXCLUDE_FROM_ALL tests/w0_benchmark/writer.cpp)
+    target_include_directories(triplebit_w0_concurrent_benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_w0_concurrent_benchmark PRIVATE triplebit_core)
+endif()
+
 include(GNUInstallDirs)
 include(CTest)
 option(TRIPLEBIT_INSTALL_MEMORY_EXPLORER "Install the experimental resident shortest-path helper" OFF)
