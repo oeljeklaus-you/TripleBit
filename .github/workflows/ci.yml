@@ -742,7 +742,17 @@ jobs:
           else
             test "$?" -eq 2
           fi
+          release_title="TripleBit $RELEASE_VERSION"
+          release_mode=()
+          release_notes="Linux x86-64 CLI, optional Linux resident preview (off by default), Python wheel and Java 17+ SDK from commit $GITHUB_SHA. Verify with SHA256SUMS. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) and [user guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/wiki.md)."
+          # v0.15.0 is explicitly a preview milestone, not the latest stable release.
+          # Other numeric versions retain the existing stable publication policy.
+          if [[ "$RELEASE_VERSION" == "0.15.0" ]]; then
+            release_title="$release_title (Preview)"
+            release_mode+=(--prerelease)
+            release_notes="Experimental volatile memory milestone: S3 DATA update staging skips redundant derived-index copies. M1 immutable generations are an internal source preview with one writer; the packaged Linux memory-session CLI remains serial and volatile, not a public concurrent or durable database. $release_notes"
+          fi
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "TripleBit $RELEASE_VERSION" \
-            --notes "Linux x86-64 CLI, optional Linux resident preview (off by default), Python wheel and Java 17+ SDK from commit $GITHUB_SHA. Verify with SHA256SUMS. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) and [user guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/wiki.md)." \
+            --title "$release_title" "${release_mode[@]}" \
+            --notes "$release_notes" \
             "${assets[@]}"

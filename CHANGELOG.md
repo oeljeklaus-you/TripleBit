@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## 0.15.0 (Preview)
+
+**Preview milestone.** The Linux-only volatile memory session is experimental;
+it is not a durable database or public multi-writer server. The internal
+immutable generation owner is an internal source preview: pinned readers
+may continue while a single writer stages a new graph version, subject to
+reader and generation bounds. The packaged Linux memory-session CLI still
+runs a serial frame loop; the separate resident-preview archive adds a
+read-only memory worker, not a concurrent M1 API.
+DATA-only memory writes avoid cloning derived endpoint postings and statistics
+before rebuilding them. Authoritative graph structures are still copied and
+the derived postings are still rebuilt on a change.
+
+Controlled synthetic evidence (not a production guarantee): the internal
+eight-reader comparison showed 2.05–2.17 times read-only throughput vs the
+serialized control, with long-query P95 reduced by about 54–60% in those two
+matched runs. Single-reader overhead increased. In the separate same-source
+macro-off/on 65,536-triple volatile wire tests, the median write latency for
+distributed endpoints decreased 46.5% for existing IDs and 51.3% for new
+lexical terms; dense endpoints decreased 3.7% with mixed blocks. The four
+workloads used eight measured requests per arm (1,064 exact protocol
+verifications); these small samples are not P95 or concurrent-write results.
+
+中文：v0.15.0 是易失内存引擎预览版，内部不可变图版本让读者持有旧快照，
+单写者可同时准备新版本。S3 的 DATA 写入路径省去即将重建的派生索引复制，
+目前仍会复制权威图数据并重建索引。上述数据是同机合成负载对照，
+并非 HTTP、持久化、多写者或生产性能承诺。其余实验方案暂未纳入。
+
 - Optional read-only [doctor](docs/doctor.md) included in matching Linux/macOS
   source packages, with exact manifest and executable pins; the separate
   [d01f18f Linux CI artifact](docs/benchmarks/p3-linux-package-d01f18f-qualification.md)
