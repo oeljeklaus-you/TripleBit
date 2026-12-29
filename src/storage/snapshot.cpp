@@ -8467,7 +8467,23 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             !op.writes.begin()->first.empty())
             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
     }
-    auto next = std::make_shared<detail::Graph>(*current.graph_);
+    // DATA-only staging never queries the private graph. The endpoint
+    // postings and statistics are derived state discarded on every change;
+    // a no-op returns the original Store. Copy all remaining graph fields.
+    const auto& base = *current.graph_;
+    auto next = std::make_shared<detail::Graph>();
+    next->visible_blanks_ = base.visible_blanks_;
+    next->dictionary_ = base.dictionary_;
+    next->ids_ = base.ids_;
+    next->buckets_ = base.buckets_;
+    next->triple_count_ = base.triple_count_;
+    next->canonical_terms_ = base.canonical_terms_;
+    next->disk_ = base.disk_;
+    next->memory_budget_ = base.memory_budget_;
+    next->wal_terms_ = base.wal_terms_;
+    next->disk_changes_ = base.disk_changes_;
+    next->disk_insertions_ = base.disk_insertions_;
+    next->overlay_estimates_ = base.overlay_estimates_;
     const auto result = detail::apply_updates(operations, false,
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");
@@ -8479,6 +8495,14 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     check();
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
+    // Keep the existing hash capacity hint without copying posting nodes or
+    // their encoded payload. The full rebuild below remains authoritative.
+    const auto prepare = [](auto& scratch, const auto& previous) {
+        scratch.max_load_factor(previous.max_load_factor());
+        if (previous.bucket_count() > 1) scratch.rehash(previous.bucket_count());
+    };
+    prepare(next->outgoing_, base.outgoing_);
+    prepare(next->incoming_, base.incoming_);
     next->rebuild_postings();
     check();
     return {Store(std::move(next)), result};
