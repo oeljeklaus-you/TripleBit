@@ -1,0 +1,81 @@
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct EndpointDeltaTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -346,6 +346,7 @@
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+     friend class experimental::MemorySession;
++    friend struct detail::EndpointDeltaTestAccess;
+     friend class DatasetStore;
+     explicit Store(std::shared_ptr<const detail::Graph> graph);
+ 
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -100,6 +100,7 @@
+ private:
+     friend struct Snapshot;
+     friend struct SwarDecodeTestAccess;
++    friend struct EndpointDeltaTestAccess;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+     struct Disk;
+@@ -231,6 +232,7 @@
+     static constexpr std::size_t endpoint_override_cap = 1024;
+     std::shared_ptr<const FrozenEndpoints> frozen_endpoints_;
+     std::vector<IncomingOverride> incoming_overrides_;
++    inline static thread_local void (*endpoint_test_fault_)(unsigned) = nullptr;
+     void freeze_inline_endpoints();
+     bool stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id inserted);
+ #endif
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -8555,6 +8555,7 @@
+         next->stage_endpoint_swap(base, swap_predicate, swap_removed, swap_inserted)) {
+         // Same subject and predicate, with a different object: outgoing
+         // degrees are unchanged; only the two incoming endpoints differ.
++        if (detail::Graph::endpoint_test_fault_) detail::Graph::endpoint_test_fault_(6);
+     } else {
+         prepare(next->outgoing_, base.frozen_endpoints_ ? base.frozen_endpoints_->outgoing : base.outgoing_);
+         prepare(next->incoming_, base.frozen_endpoints_ ? base.frozen_endpoints_->incoming : base.incoming_);
+--- a/src/storage/storage.cpp
++++ b/src/storage/storage.cpp
+@@ -523,6 +523,7 @@
+     if (frozen_endpoints_ || !canonical_terms_ || on_disk() || has_dataset_blanks() ||
+         buckets_.size() != 1 || triple_count_ < 4096 || triple_count_ > 65536 ||
+         outgoing_.size() + incoming_.size() < 4096) return;
++    if (endpoint_test_fault_) endpoint_test_fault_(1);
+     auto owner = std::make_shared<FrozenEndpoints>();
+     owner->outgoing.swap(outgoing_);
+     owner->incoming.swap(incoming_);
+@@ -574,6 +575,7 @@
+         if (!existing[i] && needed[i]) ++projected;
+     }
+     if (projected > endpoint_override_cap) return false;
++    if (endpoint_test_fault_) endpoint_test_fault_(2);
+     auto overrides = base.incoming_overrides_;
+     // Erase inverse changes first so the private vector never temporarily
+     // exceeds the configured entry cap, even for a full overlay.
+@@ -583,6 +585,7 @@
+         if (!needed[i]) continue;
+         std::shared_ptr<const Posting> value;
+         if (counts[i]) {
++            if (endpoint_test_fault_) endpoint_test_fault_(static_cast<unsigned>(3+i));
+             auto entry = std::make_shared<Posting>();
+             entry->total = counts[i];
+             entry->entries.emplace_back(predicate, static_cast<Id>(counts[i]));
+@@ -595,6 +598,7 @@
+     if (overrides.size() != projected) throw std::logic_error("endpoint override cardinality mismatch");
+     frozen_endpoints_ = base.frozen_endpoints_;
+     incoming_overrides_ = std::move(overrides);
++    if (endpoint_test_fault_) endpoint_test_fault_(5);
+     return true;
+ }
+ 

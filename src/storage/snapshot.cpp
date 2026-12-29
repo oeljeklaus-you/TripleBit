@@ -984,7 +984,7 @@ struct Snapshot {
             const auto id = new_identity();
             const auto marker = "tb" + std::to_string(id.high) + "-" + std::to_string(id.low) + "_";
             const auto prefix = "_:" + marker;
-            if (std::none_of(graph.dictionary_.begin(), graph.dictionary_.end(),
+            if (std::none_of(graph.dictionary_view().begin(), graph.dictionary_view().end(),
                              [&](const auto& term) { return term.starts_with(prefix); })) return marker;
         }
     }
@@ -1010,7 +1010,7 @@ struct Snapshot {
 
     static void verify_dataset_blanks(const Graph& graph, const DatasetBlanks& blanks, std::stop_token stop) {
         if (blanks.escape.empty()) return;
-        for (const auto& term : graph.dictionary_) {
+        for (const auto& term : graph.dictionary_view()) {
             check_read_stop(stop);
             verify_physical_blank(blanks, term);
         }
@@ -1712,6 +1712,9 @@ Graph Snapshot::verified(const std::filesystem::path& path, bool standalone) {
 }
 
 void Snapshot::verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (graph.frozen_endpoints_) throw std::logic_error("snapshot verification requires recovered inline postings");
+#endif
     check_read_stop(stop);
     const auto check_batch = [&](std::uint64_t index) {
         if (index % 256 == 0 && stop.stop_possible()) {
@@ -2345,7 +2348,7 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     using Disk = Graph::Disk;
     using Record = Disk::Record;
     write_snapshot_header(out, identity.high, identity.low, identity.version,
-                          static_cast<Id>(graph.dictionary_.size() - 1), static_cast<Id>(graph.buckets_.size()));
+                          static_cast<Id>(graph.dictionary_view().size() - 1), static_cast<Id>(graph.buckets_.size()));
     const auto prefix_of = [](std::string_view term) {
         if (term.front() != '<') return std::string_view{};
         const auto slash = term.rfind('/');
@@ -2354,8 +2357,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     };
     std::unordered_map<std::string_view, Id> prefix_ids;
     std::vector<std::string_view> prefixes;
-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
-        const auto prefix = prefix_of(graph.dictionary_[i]);
+    for (std::size_t i = 1; i < graph.dictionary_view().size(); ++i) {
+        const auto prefix = prefix_of(graph.dictionary_view()[i]);
         if (!prefix.empty() &&
             prefix_ids.try_emplace(prefix, static_cast<Id>(prefixes.size() + 1)).second) {
             prefixes.push_back(prefix);
@@ -2369,8 +2372,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         out.bytes(prefix.data(), prefix.size());
     }
     std::vector<Record> terms;
-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
-        const std::string_view term = graph.dictionary_[i];
+    for (std::size_t i = 1; i < graph.dictionary_view().size(); ++i) {
+        const std::string_view term = graph.dictionary_view()[i];
         const auto prefix = prefix_of(term);
         const auto prefix_id = prefix.empty() ? 0 : prefix_ids.at(prefix);
         const auto suffix = term.substr(prefix.size());
@@ -2410,7 +2413,7 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     const auto base_end = out.position();
     std::vector<Id> lexical(terms.size());
     std::iota(lexical.begin(), lexical.end(), Id{1});
-    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_[a] < graph.dictionary_[b]; });
+    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_view()[a] < graph.dictionary_view()[b]; });
     std::sort(outgoing.begin(), outgoing.end());
     std::sort(incoming.begin(), incoming.end());
     std::array<std::uint64_t, 2 + 2 * Disk::TableCount> footer{base_end, graph.size()};
@@ -8471,10 +8474,56 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
+    // The original parser and apply_updates still own all write semantics.
+    Id swap_predicate = 0, swap_removed = 0, swap_inserted = 0;
+    if (base.frozen_endpoints_ && base.canonical_terms_ && base.buckets_.size() == 1 &&
+        operations.size() == 2 && !operations[0].silent && !operations[1].silent) {
+        const auto& first = operations[0].writes.begin()->second;
+        const auto& second = operations[1].writes.begin()->second;
+        const auto exact_iri = [&](const Query::Term& term) -> Id {
+            if (term.variable || term.text.size() < 3 || term.text.size() > 256 ||
+                term.text.front() != '<' || term.text.back() != '>' ||
+                !std::all_of(term.text.begin() + 1, term.text.end() - 1, [](unsigned char c) {
+                    return c > 32 && c < 127 && c != '<' && c != '>' && c != '\\';
+                })) return 0;
+            const auto id = base.lookup(term.text);
+            return id && base.term(id) == term.text ? id : 0;
+        };
+        if (first.remove.size() == 1 && first.insert.empty() &&
+            second.insert.size() == 1 && second.remove.empty()) {
+            const auto& before = first.remove.front();
+            const auto& after = second.insert.front();
+            const auto subject = exact_iri(before.subject);
+            const auto predicate = exact_iri(before.predicate);
+            const auto removed = exact_iri(before.object);
+            const auto inserted = exact_iri(after.object);
+            if (subject && subject == exact_iri(after.subject) && predicate &&
+                predicate == exact_iri(after.predicate) && predicate == base.buckets_.begin()->first &&
+                removed && inserted && removed != inserted) {
+                swap_predicate = predicate;
+                swap_removed = removed;
+                swap_inserted = inserted;
+            }
+        }
+    }
+#endif
     auto next = std::make_shared<detail::Graph>();
     next->visible_blanks_ = base.visible_blanks_;
-    next->dictionary_ = base.dictionary_;
-    next->ids_ = base.ids_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    // The owner is immutable and lives as long as any Store/reader pin
+    // or private next stage retains it. Stage never changes a shared term.
+    if (base.frozen_dictionary_) {
+        next->frozen_dictionary_ = base.frozen_dictionary_;
+        next->dictionary_.clear();
+    } else {
+#endif
+        next->dictionary_ = base.dictionary_;
+        next->ids_ = base.ids_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    }
+#endif
     next->buckets_ = base.buckets_;
     next->triple_count_ = base.triple_count_;
     next->canonical_terms_ = base.canonical_terms_;
@@ -8501,10 +8550,32 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         scratch.max_load_factor(previous.max_load_factor());
         if (previous.bucket_count() > 1) scratch.rehash(previous.bucket_count());
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (swap_predicate && result.inserted == 1 && result.deleted == 1 &&
+        next->stage_endpoint_swap(base, swap_predicate, swap_removed, swap_inserted)) {
+        // Same subject and predicate, with a different object: outgoing
+        // degrees are unchanged; only the two incoming endpoints differ.
+    } else {
+        prepare(next->outgoing_, base.frozen_endpoints_ ? base.frozen_endpoints_->outgoing : base.outgoing_);
+        prepare(next->incoming_, base.frozen_endpoints_ ? base.frozen_endpoints_->incoming : base.incoming_);
+        next->rebuild_postings();
+        next->freeze_inline_endpoints();
+    }
+#else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
     next->rebuild_postings();
+#endif
     check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    // Experimental fixed threshold (includes reserved ID 0), not an
+    // asserted optimum. W0's 16,386-slot dictionary crosses it on the
+    // final successful seed. Small volatile graphs remain inline.
+    constexpr std::size_t frozen_minimum_slots = 16384;
+    if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
+        next->freeze_inline_dictionary();
+    check();
+#endif
     return {Store(std::move(next)), result};
 }
 
