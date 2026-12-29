@@ -27,6 +27,9 @@ ADMISSION_TEST = $(BUILD)/tests/embedded_graph_write_admission.o
 BENCH = $(BUILD)/tests/benchmark.o
 MATRIX = $(BUILD)/tests/parallel_matrix.o
 VECTORS = $(BUILD)/tests/benchmark_vectors.o
+SWAR_TEST = $(BUILD)/tests/swar_decode.o
+SCALAR_SWAR_TEST = $(BUILD)/tests/swar_decode_scalar.o
+SCALAR_STORAGE = $(BUILD)/src/storage/storage_scalar.o
 
 .PHONY: all test clean
 all: $(BUILD)/triplebit
@@ -57,6 +60,24 @@ $(BUILD)/triplebit_checked_cursor_interior_test: $(OBJECTS) $(BUILD)/tests/check
 $(BUILD)/triplebit_exact_pair_replay_test: $(OBJECTS) $(BUILD)/tests/exact_pair_replay.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(SWAR_TEST) $(SCALAR_SWAR_TEST) $(SCALAR_STORAGE): CPPFLAGS += -Isrc
+$(SCALAR_SWAR_TEST) $(SCALAR_STORAGE): CPPFLAGS += -DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1
+
+$(SCALAR_SWAR_TEST): tests/swar_decode.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(SCALAR_STORAGE): src/storage/storage.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/triplebit_swar_decode_test: $(OBJECTS) $(SWAR_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+# Explicit object list excludes default storage; never link both definitions.
+$(BUILD)/triplebit_swar_decode_scalar_test: $(filter-out $(BUILD)/src/storage/storage.o,$(OBJECTS)) $(SCALAR_STORAGE) $(SCALAR_SWAR_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(BUILD)/triplebit_embedded_admission: $(OBJECTS) $(ADMISSION_TEST)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
@@ -80,7 +101,7 @@ $(MEMORY_GENERATION_TARGET): $(OBJECTS) $(MEMORY_GENERATION_TEST)
 -include $(MEMORY_GENERATION_TEST:.o=.d)
 endif
 
-test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(MEMORY_GENERATION_TARGET)
+test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(BUILD)/triplebit_swar_decode_test $(BUILD)/triplebit_swar_decode_scalar_test $(MEMORY_GENERATION_TARGET)
 	$(BUILD)/triplebit_receipt_page_test
 	$(BUILD)/triplebit_vacuum_prepare
 	$(BUILD)/triplebit_tests
@@ -92,6 +113,8 @@ test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(B
 	$(BUILD)/triplebit_checked_cursor_interior_test
 	$(BUILD)/triplebit_exact_pair_replay_test
 	$(BUILD)/triplebit_eager_factorized_star_test
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(BUILD)/triplebit_swar_decode_test
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(BUILD)/triplebit_swar_decode_scalar_test
 ifeq ($(shell uname -s),Linux)
 	$(MEMORY_GENERATION_TARGET)
 endif
@@ -144,3 +167,5 @@ $(BUILD)/triplebit_eager_count_bench: $(OBJECTS) $(BUILD)/tests/benchmark_eager_
 -include $(BUILD)/tests/checked_cursor_interior.d $(BUILD)/tests/exact_pair_replay.d
 
 -include $(BUILD)/tests/eager_factorized_star.d
+
+-include $(SWAR_TEST:.o=.d) $(SCALAR_SWAR_TEST:.o=.d) $(SCALAR_STORAGE:.o=.d)

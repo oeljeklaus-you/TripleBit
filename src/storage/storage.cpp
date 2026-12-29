@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#ifndef TRIPLEBIT_FORCE_SCALAR_ID_DECODE
+#include <cstring>
+#endif
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -22,6 +25,34 @@ void append_id(std::vector<std::uint8_t>& bytes, std::uint64_t value, unsigned r
 }
 
 std::uint64_t read_id(const std::vector<std::uint8_t>& bytes, std::size_t& offset, unsigned role) {
+#ifndef TRIPLEBIT_FORCE_SCALAR_ID_DECODE
+    // The high bit changes role between adjacent key/delta IDs. With eight
+    // readable bytes, find the first other-role byte in one integer word,
+    // then compact the low seven bits of each of at most five ID bytes.
+    // No vector ISA or alignment assumption; unsupported endian order,
+    // short tails, malformed and noncanonical encodings use the exact
+    // original decoder (including its exception and offset behavior).
+    if constexpr (std::endian::native == std::endian::little) {
+        if ((role == 0 || role == 0x80U) && offset <= bytes.size() && bytes.size() - offset >= 8) {
+            static_assert(sizeof(std::uint64_t) == 8);
+            constexpr std::uint64_t roles = 0x8080808080808080ULL;
+            std::uint64_t word;
+            std::memcpy(&word, bytes.data() + offset, sizeof(word));
+            const auto changed = (word ^ (role == 0x80U ? roles : 0ULL)) & roles;
+            const auto length = static_cast<unsigned>(std::countr_zero(changed)) / 8U;
+            if (length >= 1 && length <= 5 &&
+                (length == 1 || ((word >> ((length - 1) * 8)) & 0x7fU) != 0)) {
+                const auto packed = (word & 0x000000000000007fULL) |
+                    ((word & 0x0000000000007f00ULL) >> 1) |
+                    ((word & 0x00000000007f0000ULL) >> 2) |
+                    ((word & 0x000000007f000000ULL) >> 3) |
+                    ((word & 0x0000007f00000000ULL) >> 4);
+                offset += length;
+                return packed & ((std::uint64_t{1} << (length * 7)) - 1);
+            }
+        }
+    }
+#endif
     std::uint64_t value = 0;
     unsigned shift = 0;
     unsigned digit;
@@ -40,6 +71,14 @@ std::uint64_t read_id(const std::vector<std::uint8_t>& bytes, std::size_t& offse
 }
 
 }  // namespace
+
+bool Graph::Block::word_decoder_enabled() noexcept {
+#ifndef TRIPLEBIT_FORCE_SCALAR_ID_DECODE
+    return std::endian::native == std::endian::little;
+#else
+    return false;
+#endif
+}
 
 Pair Graph::Block::decode(std::size_t& offset) const {
     const auto key_role = object_first ? 0x80U : 0U;

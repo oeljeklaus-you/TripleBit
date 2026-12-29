@@ -99,6 +99,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend struct SwarDecodeTestAccess;
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;
@@ -120,6 +121,8 @@ private:
         std::vector<std::uint8_t> bytes;
         std::vector<std::uint16_t> restarts;
 
+        // Internal regression oracle: identifies the linked decoder policy.
+        static bool word_decoder_enabled() noexcept;
         Pair decode(std::size_t& offset) const;
         Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
     };
