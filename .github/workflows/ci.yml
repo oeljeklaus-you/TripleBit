@@ -20,6 +20,24 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Independently qualify S4 paged dictionary
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s4-paged-dictionary-20261229'
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
+          test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
+          python3 -B tests/private_paged_dictionary/qualify.py \
+            --input-sha fe50fd704b15c9f1244fcede5a339b105c9223de5ed149868a3c92c042d636e3 \
+            --output "$RUNNER_TEMP/triplebit-s4-paged-dictionary"
+      - name: Upload verified S4 private comparison artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s4-paged-dictionary-20261229'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-s4-paged-dictionary-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-s4-paged-dictionary
+          if-no-files-found: error
+          retention-days: 1
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py

@@ -984,8 +984,14 @@ struct Snapshot {
             const auto id = new_identity();
             const auto marker = "tb" + std::to_string(id.high) + "-" + std::to_string(id.low) + "_";
             const auto prefix = "_:" + marker;
-            if (std::none_of(graph.dictionary_.begin(), graph.dictionary_.end(),
-                             [&](const auto& term) { return term.starts_with(prefix); })) return marker;
+            bool found = false;
+            for (std::size_t id = 0; id < graph.dictionary_size(); ++id) {
+                if (graph.dictionary_at(id).starts_with(prefix)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return marker;
         }
     }
 
@@ -1010,9 +1016,9 @@ struct Snapshot {
 
     static void verify_dataset_blanks(const Graph& graph, const DatasetBlanks& blanks, std::stop_token stop) {
         if (blanks.escape.empty()) return;
-        for (const auto& term : graph.dictionary_) {
+        for (std::size_t id = 0; id < graph.dictionary_size(); ++id) {
             check_read_stop(stop);
-            verify_physical_blank(blanks, term);
+            verify_physical_blank(blanks, graph.dictionary_at(id));
         }
     }
 
@@ -2345,7 +2351,7 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     using Disk = Graph::Disk;
     using Record = Disk::Record;
     write_snapshot_header(out, identity.high, identity.low, identity.version,
-                          static_cast<Id>(graph.dictionary_.size() - 1), static_cast<Id>(graph.buckets_.size()));
+                          static_cast<Id>(graph.dictionary_size() - 1), static_cast<Id>(graph.buckets_.size()));
     const auto prefix_of = [](std::string_view term) {
         if (term.front() != '<') return std::string_view{};
         const auto slash = term.rfind('/');
@@ -2354,8 +2360,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     };
     std::unordered_map<std::string_view, Id> prefix_ids;
     std::vector<std::string_view> prefixes;
-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
-        const auto prefix = prefix_of(graph.dictionary_[i]);
+    for (std::size_t i = 1; i < graph.dictionary_size(); ++i) {
+        const auto prefix = prefix_of(graph.dictionary_at(i));
         if (!prefix.empty() &&
             prefix_ids.try_emplace(prefix, static_cast<Id>(prefixes.size() + 1)).second) {
             prefixes.push_back(prefix);
@@ -2369,8 +2375,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         out.bytes(prefix.data(), prefix.size());
     }
     std::vector<Record> terms;
-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
-        const std::string_view term = graph.dictionary_[i];
+    for (std::size_t i = 1; i < graph.dictionary_size(); ++i) {
+        const std::string_view term = graph.dictionary_at(i);
         const auto prefix = prefix_of(term);
         const auto prefix_id = prefix.empty() ? 0 : prefix_ids.at(prefix);
         const auto suffix = term.substr(prefix.size());
@@ -2410,7 +2416,7 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     const auto base_end = out.position();
     std::vector<Id> lexical(terms.size());
     std::iota(lexical.begin(), lexical.end(), Id{1});
-    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_[a] < graph.dictionary_[b]; });
+    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_at(a) < graph.dictionary_at(b); });
     std::sort(outgoing.begin(), outgoing.end());
     std::sort(incoming.begin(), incoming.end());
     std::array<std::uint64_t, 2 + 2 * Disk::TableCount> footer{base_end, graph.size()};
@@ -8468,6 +8474,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
     }
     auto next = std::make_shared<detail::Graph>(*current.graph_);
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+    next->enable_paged_memory_dictionary(stop);
+#endif
     const auto result = detail::apply_updates(operations, false,
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");

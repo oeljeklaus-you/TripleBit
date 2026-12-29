@@ -199,11 +199,17 @@ Id Graph::lookup(std::string_view term) const {
         if (const auto local = wal_terms_.find(term)) return static_cast<Id>(disk_->count(Disk::Terms) + local);
         return disk_->lookup(term);
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+    if (paged_dictionary_) return paged_dictionary_->lookup(term);
+#endif
     const auto found = ids_.find(term);
     return found == ids_.end() ? 0 : found->second;
 }
 
 void Graph::translate_blanks(const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+    materialize_inline_dictionary();
+#endif
     // Remove old keys before installing new ones: an input label can itself look
     // like the encoded spelling of another label. Triple IDs do not change.
     std::vector<Id> changed;
@@ -220,6 +226,9 @@ void Graph::translate_blanks(const BlankEncoder& encode) {
 
 void Graph::normalize_terms() {
     if (canonical_terms_) return;
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+    materialize_inline_dictionary();
+#endif
     canonical_terms_ = true;
     Graph normalized;
     std::vector<Id> remap(dictionary_.size());
@@ -262,7 +271,59 @@ void Graph::read_term(Id id, std::pmr::string& term, TermPages* pages) const {
         term.assign(visible_blanks_->visible(std::string_view(term).substr(2)));
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+void Graph::enable_paged_memory_dictionary(std::stop_token stop) {
+    if (paged_dictionary_) return;
+    if (disk_ || visible_blanks_ || dictionary_.empty() || !dictionary_.front().empty() ||
+        ids_.size() != dictionary_.size() - 1)
+        throw std::logic_error("invalid inline volatile dictionary");
+    auto directory = std::make_shared<PagedMemoryDictionary>();
+    for (std::size_t id = 1; id < dictionary_.size(); ++id) {
+        if (id % 128 == 0 && stop.stop_requested()) throw std::runtime_error("query cancelled");
+        const auto& term = dictionary_[id];
+        const auto found = ids_.find(term);
+        if (found == ids_.end() || found->second != id || directory->intern(term) != id)
+            throw std::logic_error("volatile dictionary ID mismatch");
+    }
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    decltype(dictionary_) empty_terms;
+    decltype(ids_) empty_index;
+    dictionary_.swap(empty_terms);
+    ids_.swap(empty_index);
+    paged_dictionary_ = std::move(directory);
+}
+
+void Graph::materialize_inline_dictionary() {
+    if (!paged_dictionary_) return;
+    decltype(dictionary_) terms;
+    decltype(ids_) index;
+    terms.reserve(paged_dictionary_->size());
+    index.reserve(paged_dictionary_->size() - 1);
+    for (std::size_t id = 0; id < paged_dictionary_->size(); ++id) {
+        const auto& term = paged_dictionary_->term(id);
+        terms.push_back(term);
+        if (id && !index.emplace(term, static_cast<Id>(id)).second)
+            throw std::logic_error("duplicate volatile dictionary key");
+    }
+    dictionary_.swap(terms);
+    ids_.swap(index);
+    paged_dictionary_.reset();
+}
+#endif
+
 Id Graph::intern(const std::string& term) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+    if (paged_dictionary_) {
+        if (const auto found = paged_dictionary_->lookup(term)) return found;
+        if (paged_dictionary_.use_count() != 1) {
+            auto detached = std::make_shared<PagedMemoryDictionary>(*paged_dictionary_);
+            const auto id = detached->intern(term);
+            paged_dictionary_ = std::move(detached);
+            return id;
+        }
+        return paged_dictionary_->intern(term);
+    }
+#endif
     const auto existing = ids_.find(term);
     if (existing != ids_.end()) return existing->second;
     if (dictionary_.size() > std::numeric_limits<Id>::max()) {

@@ -1,0 +1,110 @@
+{
+  "base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
+  "changes": [
+    ".github/workflows/ci.yml",
+    "src/storage/graph.hpp",
+    "src/storage/paged_memory_dictionary.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/storage.cpp",
+    "tests/private_paged_dictionary/BUILD-ONLY-PLAN.md",
+    "tests/private_paged_dictionary/durable_pair.py",
+    "tests/private_paged_dictionary/friend-overlay.patch",
+    "tests/private_paged_dictionary/friend-target.cmake",
+    "tests/private_paged_dictionary/inputs.json",
+    "tests/private_paged_dictionary/paged-dictionary.patch",
+    "tests/private_paged_dictionary/paged_dictionary.cpp",
+    "tests/private_paged_dictionary/protocol.py",
+    "tests/private_paged_dictionary/qualify.py",
+    "tests/private_paged_dictionary/strict_friend_guard.py",
+    "tests/private_paged_dictionary/verify_compile_abi.py"
+  ],
+  "files": {
+    "src/storage/graph.hpp": {
+      "blob": "37554532d84a5e6050f30ed58656732a31dd390c",
+      "mode": "100644",
+      "sha256": "9b34457ec3634824c309b9e8b71a15c3bfd32358829791f1be35c2425c28761b",
+      "size": 13353
+    },
+    "src/storage/paged_memory_dictionary.hpp": {
+      "blob": "70a4409c75edb6c9cf7172656d94b0e5e01615c5",
+      "mode": "100644",
+      "sha256": "9d694bae0f26dbda46511cc851c682a19e5dcda78987d2509307f9c3f29e3026",
+      "size": 4960
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "8ebf25c70de6e598272aea6d44730ae39df98425",
+      "mode": "100644",
+      "sha256": "163a4cf9abaad857a3686006ba495de68464620226bfdaf41a9a0fcc455860d8",
+      "size": 476092
+    },
+    "src/storage/storage.cpp": {
+      "blob": "69780e9240bbcb02e20fc290029cc9f97cdb8e2f",
+      "mode": "100644",
+      "sha256": "b688709ab5d146369a3cd471f83b87283ee88b6a90e8eb1098e609c4b5bc4f64",
+      "size": 34155
+    },
+    "tests/private_paged_dictionary/BUILD-ONLY-PLAN.md": {
+      "blob": "4bb68cae80504b96e5ec9699b5019f852b604d47",
+      "mode": "100644",
+      "sha256": "b7a855fe8df1ca8f45831705207dabdf7bbd895170131d348474d239f388771f",
+      "size": 10691
+    },
+    "tests/private_paged_dictionary/durable_pair.py": {
+      "blob": "6077dec4741d15b332f498308e31d3d8bd8d333f",
+      "mode": "100644",
+      "sha256": "bdd5d36bd2d5e28f3c49bc9b520bd3f937473aeda69dd2b9287081d4dcc26eb4",
+      "size": 6682
+    },
+    "tests/private_paged_dictionary/friend-overlay.patch": {
+      "blob": "0f0fba297dbb86b6d4dc4cca8945b2ebc322cd93",
+      "mode": "100644",
+      "sha256": "003a14b8ee61db9346b99fea7124b4852c6daa84690ffe7c69acc97462dfa084",
+      "size": 1911
+    },
+    "tests/private_paged_dictionary/friend-target.cmake": {
+      "blob": "c69a30da516c5303a33970fa04a09abad37dda0b",
+      "mode": "100644",
+      "sha256": "d8549cb9dcc762fedea0d10c5996cf4657b6a88e84ce8e82c5456e6ee71b8b0f",
+      "size": 314
+    },
+    "tests/private_paged_dictionary/paged-dictionary.patch": {
+      "blob": "34122cc9646c019dd222e8a4712c2551b3cd773e",
+      "mode": "100644",
+      "sha256": "21d06e41490d26305b4015d7d88cccbbfcc77a1f4e13f679938b0e0b43b3533c",
+      "size": 15478
+    },
+    "tests/private_paged_dictionary/paged_dictionary.cpp": {
+      "blob": "f1fa5e809c568433151b07c98ee624322cd1263d",
+      "mode": "100644",
+      "sha256": "65ee4e51a3ad0fcb36a651cf87ea48d9f685a2ccbe9598976569871a431c1f1c",
+      "size": 22373
+    },
+    "tests/private_paged_dictionary/protocol.py": {
+      "blob": "38868d8f19d671252f03c4a471f538a83b9c4af7",
+      "mode": "100644",
+      "sha256": "497ac8f333f797294cedb187f8a703b4b7063e9ffc29e468315b87102f10acd4",
+      "size": 13533
+    },
+    "tests/private_paged_dictionary/qualify.py": {
+      "blob": "03219263d286c840b561a10ba2c799187e95528b",
+      "mode": "100644",
+      "sha256": "0c50bac284cc96f7af5683ea155736b96aa48651eb839ab6b7556d06131311c1",
+      "size": 23921
+    },
+    "tests/private_paged_dictionary/strict_friend_guard.py": {
+      "blob": "46fc1e0d6afeefc1e1577f44d450e2d39707efe6",
+      "mode": "100644",
+      "sha256": "1523f006a00bab96c8ad76e6a1d9d3093faabec798fd3b21c61bbfcec32cad06",
+      "size": 20534
+    },
+    "tests/private_paged_dictionary/verify_compile_abi.py": {
+      "blob": "a019b302b2ba85bbf010b82f5a5a1b697f51c40b",
+      "mode": "100644",
+      "sha256": "3e37edd2792e32aa5f3c880a794fd3634b99c17db6432a6c5f5b6bc635b29598",
+      "size": 2877
+    }
+  },
+  "friend_tree": "db8553c9150cc03c719ad4b20dc9d8dd5892a99a",
+  "parent": "c659ad79740804313959d580304361ee31010796",
+  "product_tree": "ad1457eb5f4502c5c377a820bfd9f2ae1b99de37"
+}

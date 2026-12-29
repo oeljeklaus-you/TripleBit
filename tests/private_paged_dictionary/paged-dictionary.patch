@@ -1,0 +1,347 @@
+diff --git a/src/storage/graph.hpp b/src/storage/graph.hpp
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -4,6 +4,9 @@
+ #include "wal_dictionary.hpp"
+ #include "wal_changes.hpp"
+ #include "overlay_estimates.hpp"
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++#include "paged_memory_dictionary.hpp"
++#endif
+ 
+ #include <triplebit.hpp>
+ 
+@@ -25,7 +28,7 @@
+     std::uint64_t size() const { return triple_count_; }
+     Id lookup(std::string_view term) const;
+     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
+-    std::string_view term(Id id) const { return dictionary_[id]; }
++    std::string_view term(Id id) const { return dictionary_at(id); }
+     bool on_disk() const { return static_cast<bool>(disk_); }
+     std::size_t memory_budget() const { return memory_budget_; }
+     // Per-query, bounded read-ahead of term descriptors. Payload checksum
+@@ -190,6 +193,29 @@
+     void seal_indexes();
+     const Posting* posting(const Postings& postings, Id key) const;
+ 
++    // Snapshot serialization reads the exact ID order in either representation.
++    std::size_t dictionary_size() const {
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++        if (paged_dictionary_) return paged_dictionary_->size();
++#endif
++        return dictionary_.size();
++    }
++    const std::string& dictionary_at(std::size_t id) const {
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++        if (paged_dictionary_) return paged_dictionary_->term(id);
++#endif
++        return dictionary_[id];
++    }
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++    // Only MemorySession::stage enables the new representation. Any path
++    // requiring inline mutation materializes it first, preserving disk and
++    // dataset behavior. Persistent files continue to use original IDs.
++    void enable_paged_memory_dictionary(std::stop_token stop);
++    void materialize_inline_dictionary();
++    // Existing-term stages share the whole immutable directory. New lexical
++    // terms detach the spine once, then only their append page and shard.
++    std::shared_ptr<PagedMemoryDictionary> paged_dictionary_;
++#endif
+     std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
+     struct TermHash {
+         using is_transparent = void;
+diff --git a/src/storage/paged_memory_dictionary.hpp b/src/storage/paged_memory_dictionary.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/storage/paged_memory_dictionary.hpp
+@@ -0,0 +1,117 @@
++#pragma once
++
++// Experimental internal directory for immutable volatile generations.
++// Every graph holds its own page-pointer spine and 64 shard pointers.  A
++// private writer detaches only the append page and lexical shard it touches.
++// Nothing about the persisted term sequence, IDs, or snapshot format changes.
++#include <triplebit.hpp>
++
++#include <array>
++#include <functional>
++#include <limits>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <unordered_map>
++#include <vector>
++
++namespace triplebit::detail {
++
++class PagedMemoryDictionary {
++    static constexpr std::size_t page_terms = 128;
++    static constexpr std::size_t shard_count = 64;
++    static_assert((shard_count & (shard_count - 1)) == 0);
++    using Page = std::vector<std::string>;
++    struct Hash {
++        using is_transparent = void;
++        std::size_t operator()(std::string_view text) const {
++            return std::hash<std::string_view>{}(text);
++        }
++    };
++    using Index = std::unordered_map<std::string, Id, Hash, std::equal_to<>>;
++    std::vector<std::shared_ptr<Page>> pages_;
++    std::array<std::shared_ptr<Index>, shard_count> shards_{};
++    std::size_t size_ = 0;
++
++    static std::size_t shard_for(std::string_view term) {
++        return Hash{}(term) & (shard_count - 1);
++    }
++
++public:
++    PagedMemoryDictionary() {
++        auto first = std::make_shared<Page>();
++        first->reserve(page_terms);
++        first->emplace_back(); // ID 0 is reserved and never in the hash index.
++        pages_.push_back(std::move(first));
++        size_ = 1;
++    }
++
++    std::size_t size() const noexcept { return size_; }
++    const std::string& term(std::size_t id) const {
++        return (*pages_[id / page_terms])[id % page_terms];
++    }
++    Id lookup(std::string_view term) const {
++        const auto& shard = shards_[shard_for(term)];
++        if (!shard) return 0;
++        const auto found = shard->find(term);
++        return found == shard->end() ? 0 : found->second;
++    }
++
++    Id intern(const std::string& term) {
++        if (const auto found = lookup(term)) return found;
++        if (size_ > std::numeric_limits<Id>::max() ||
++            size_ == std::numeric_limits<std::size_t>::max())
++            throw std::length_error("32-bit dictionary ID space exhausted");
++        const auto id = static_cast<Id>(size_);
++        const auto page_index = size_ / page_terms;
++        const auto shard_index = shard_for(term);
++        const bool new_page = page_index == pages_.size();
++        // Inspect uniqueness before making a local owning copy. Only the
++        // unpublished directory is mutable. MemorySession retains its source
++        // Store throughout staging, so source-owned pages/shards stay shared
++        // until publication; a count of one is a private-stage allocation,
++        // not a general synchronization rule for shared_ptr or weak_ptr.
++        auto page = new_page ? std::make_shared<Page>() :
++            (pages_[page_index].use_count() == 1 ? pages_[page_index] :
++                std::make_shared<Page>(*pages_[page_index]));
++        const auto& stored_shard = shards_[shard_index];
++        auto shard = !stored_shard ? std::make_shared<Index>() :
++            (stored_shard.use_count() == 1 ? stored_shard : std::make_shared<Index>(*stored_shard));
++        // Allocate everything that can grow before installing the pair.
++        // Existing pages never exceed page_terms entries; vector capacity
++        // is restored to the fixed cap on a detached append page.
++        page->reserve(page_terms);
++        if (new_page) {
++            // Geometric growth of the pointer spine, still bounded by its
++            // maximum representable size. Keep the page itself private.
++            if (pages_.size() == pages_.capacity()) {
++                const auto capacity = pages_.capacity();
++                const auto doubled = capacity <= pages_.max_size() / 2 ?
++                    capacity * 2 : pages_.max_size();
++                if (doubled <= capacity) throw std::length_error("volatile dictionary page spine exhausted");
++                pages_.reserve(doubled);
++            }
++        }
++        std::string value(term);
++        const auto [entry, inserted] = shard->emplace(value, id);
++        if (!inserted) throw std::logic_error("duplicate volatile dictionary key");
++        // Keep paired lexical-to-ID and ID-to-lexical updates atomic even
++        // inside a private stage. Invariant remains intact on a throw.
++        try {
++            page->push_back(std::move(value));
++        } catch (...) {
++            shard->erase(entry);
++            throw;
++        }
++        // No allocation after this point; page spine capacity and the new
++        // page's capacity were ensured above.
++        if (new_page) pages_.push_back(std::move(page));
++        else pages_[page_index] = std::move(page);
++        shards_[shard_index] = std::move(shard);
++        ++size_;
++        return id;
++    }
++};
++
++} // namespace triplebit::detail
+diff --git a/src/storage/snapshot.cpp b/src/storage/snapshot.cpp
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -984,8 +984,14 @@
+             const auto id = new_identity();
+             const auto marker = "tb" + std::to_string(id.high) + "-" + std::to_string(id.low) + "_";
+             const auto prefix = "_:" + marker;
+-            if (std::none_of(graph.dictionary_.begin(), graph.dictionary_.end(),
+-                             [&](const auto& term) { return term.starts_with(prefix); })) return marker;
++            bool found = false;
++            for (std::size_t id = 0; id < graph.dictionary_size(); ++id) {
++                if (graph.dictionary_at(id).starts_with(prefix)) {
++                    found = true;
++                    break;
++                }
++            }
++            if (!found) return marker;
+         }
+     }
+ 
+@@ -1010,9 +1016,9 @@
+ 
+     static void verify_dataset_blanks(const Graph& graph, const DatasetBlanks& blanks, std::stop_token stop) {
+         if (blanks.escape.empty()) return;
+-        for (const auto& term : graph.dictionary_) {
++        for (std::size_t id = 0; id < graph.dictionary_size(); ++id) {
+             check_read_stop(stop);
+-            verify_physical_blank(blanks, term);
++            verify_physical_blank(blanks, graph.dictionary_at(id));
+         }
+     }
+ 
+@@ -2345,7 +2351,7 @@
+     using Disk = Graph::Disk;
+     using Record = Disk::Record;
+     write_snapshot_header(out, identity.high, identity.low, identity.version,
+-                          static_cast<Id>(graph.dictionary_.size() - 1), static_cast<Id>(graph.buckets_.size()));
++                          static_cast<Id>(graph.dictionary_size() - 1), static_cast<Id>(graph.buckets_.size()));
+     const auto prefix_of = [](std::string_view term) {
+         if (term.front() != '<') return std::string_view{};
+         const auto slash = term.rfind('/');
+@@ -2354,8 +2360,8 @@
+     };
+     std::unordered_map<std::string_view, Id> prefix_ids;
+     std::vector<std::string_view> prefixes;
+-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
+-        const auto prefix = prefix_of(graph.dictionary_[i]);
++    for (std::size_t i = 1; i < graph.dictionary_size(); ++i) {
++        const auto prefix = prefix_of(graph.dictionary_at(i));
+         if (!prefix.empty() &&
+             prefix_ids.try_emplace(prefix, static_cast<Id>(prefixes.size() + 1)).second) {
+             prefixes.push_back(prefix);
+@@ -2369,8 +2375,8 @@
+         out.bytes(prefix.data(), prefix.size());
+     }
+     std::vector<Record> terms;
+-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
+-        const std::string_view term = graph.dictionary_[i];
++    for (std::size_t i = 1; i < graph.dictionary_size(); ++i) {
++        const std::string_view term = graph.dictionary_at(i);
+         const auto prefix = prefix_of(term);
+         const auto prefix_id = prefix.empty() ? 0 : prefix_ids.at(prefix);
+         const auto suffix = term.substr(prefix.size());
+@@ -2410,7 +2416,7 @@
+     const auto base_end = out.position();
+     std::vector<Id> lexical(terms.size());
+     std::iota(lexical.begin(), lexical.end(), Id{1});
+-    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_[a] < graph.dictionary_[b]; });
++    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_at(a) < graph.dictionary_at(b); });
+     std::sort(outgoing.begin(), outgoing.end());
+     std::sort(incoming.begin(), incoming.end());
+     std::array<std::uint64_t, 2 + 2 * Disk::TableCount> footer{base_end, graph.size()};
+@@ -8468,6 +8474,9 @@
+             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
+     }
+     auto next = std::make_shared<detail::Graph>(*current.graph_);
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++    next->enable_paged_memory_dictionary(stop);
++#endif
+     const auto result = detail::apply_updates(operations, false,
+         [&](const std::string&, const Query&, const auto&) {
+             throw std::logic_error("unexpected memory update WHERE");
+diff --git a/src/storage/storage.cpp b/src/storage/storage.cpp
+--- a/src/storage/storage.cpp
++++ b/src/storage/storage.cpp
+@@ -199,11 +199,17 @@
+         if (const auto local = wal_terms_.find(term)) return static_cast<Id>(disk_->count(Disk::Terms) + local);
+         return disk_->lookup(term);
+     }
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++    if (paged_dictionary_) return paged_dictionary_->lookup(term);
++#endif
+     const auto found = ids_.find(term);
+     return found == ids_.end() ? 0 : found->second;
+ }
+ 
+ void Graph::translate_blanks(const BlankEncoder& encode) {
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++    materialize_inline_dictionary();
++#endif
+     // Remove old keys before installing new ones: an input label can itself look
+     // like the encoded spelling of another label. Triple IDs do not change.
+     std::vector<Id> changed;
+@@ -220,6 +226,9 @@
+ 
+ void Graph::normalize_terms() {
+     if (canonical_terms_) return;
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++    materialize_inline_dictionary();
++#endif
+     canonical_terms_ = true;
+     Graph normalized;
+     std::vector<Id> remap(dictionary_.size());
+@@ -262,7 +271,59 @@
+         term.assign(visible_blanks_->visible(std::string_view(term).substr(2)));
+ }
+ 
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++void Graph::enable_paged_memory_dictionary(std::stop_token stop) {
++    if (paged_dictionary_) return;
++    if (disk_ || visible_blanks_ || dictionary_.empty() || !dictionary_.front().empty() ||
++        ids_.size() != dictionary_.size() - 1)
++        throw std::logic_error("invalid inline volatile dictionary");
++    auto directory = std::make_shared<PagedMemoryDictionary>();
++    for (std::size_t id = 1; id < dictionary_.size(); ++id) {
++        if (id % 128 == 0 && stop.stop_requested()) throw std::runtime_error("query cancelled");
++        const auto& term = dictionary_[id];
++        const auto found = ids_.find(term);
++        if (found == ids_.end() || found->second != id || directory->intern(term) != id)
++            throw std::logic_error("volatile dictionary ID mismatch");
++    }
++    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
++    decltype(dictionary_) empty_terms;
++    decltype(ids_) empty_index;
++    dictionary_.swap(empty_terms);
++    ids_.swap(empty_index);
++    paged_dictionary_ = std::move(directory);
++}
++
++void Graph::materialize_inline_dictionary() {
++    if (!paged_dictionary_) return;
++    decltype(dictionary_) terms;
++    decltype(ids_) index;
++    terms.reserve(paged_dictionary_->size());
++    index.reserve(paged_dictionary_->size() - 1);
++    for (std::size_t id = 0; id < paged_dictionary_->size(); ++id) {
++        const auto& term = paged_dictionary_->term(id);
++        terms.push_back(term);
++        if (id && !index.emplace(term, static_cast<Id>(id)).second)
++            throw std::logic_error("duplicate volatile dictionary key");
++    }
++    dictionary_.swap(terms);
++    ids_.swap(index);
++    paged_dictionary_.reset();
++}
++#endif
++
+ Id Graph::intern(const std::string& term) {
++#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
++    if (paged_dictionary_) {
++        if (const auto found = paged_dictionary_->lookup(term)) return found;
++        if (paged_dictionary_.use_count() != 1) {
++            auto detached = std::make_shared<PagedMemoryDictionary>(*paged_dictionary_);
++            const auto id = detached->intern(term);
++            paged_dictionary_ = std::move(detached);
++            return id;
++        }
++        return paged_dictionary_->intern(term);
++    }
++#endif
+     const auto existing = ids_.find(term);
+     if (existing != ids_.end()) return existing->second;
+     if (dictionary_.size() > std::numeric_limits<Id>::max()) {

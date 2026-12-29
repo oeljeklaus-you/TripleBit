@@ -1,0 +1,51 @@
+diff --git a/include/triplebit.hpp b/include/triplebit.hpp
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct PagedMemoryDictionaryTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -346,6 +346,7 @@
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+     friend class experimental::MemorySession;
++    friend struct detail::PagedMemoryDictionaryTestAccess;
+     friend class DatasetStore;
+     explicit Store(std::shared_ptr<const detail::Graph> graph);
+ 
+diff --git a/src/storage/graph.hpp b/src/storage/graph.hpp
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -102,6 +102,7 @@
+ 
+ private:
+     friend struct Snapshot;
++    friend struct PagedMemoryDictionaryTestAccess;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+     struct Disk;
+diff --git a/src/storage/paged_memory_dictionary.hpp b/src/storage/paged_memory_dictionary.hpp
+--- a/src/storage/paged_memory_dictionary.hpp
++++ b/src/storage/paged_memory_dictionary.hpp
+@@ -19,6 +19,8 @@
+ namespace triplebit::detail {
+ 
+ class PagedMemoryDictionary {
++    friend struct PagedMemoryDictionaryTestAccess;
++    inline static thread_local void (*test_after_index_insert_)() = nullptr;
+     static constexpr std::size_t page_terms = 128;
+     static constexpr std::size_t shard_count = 64;
+     static_assert((shard_count & (shard_count - 1)) == 0);
+@@ -99,6 +101,7 @@
+         // Keep paired lexical-to-ID and ID-to-lexical updates atomic even
+         // inside a private stage. Invariant remains intact on a throw.
+         try {
++            if (test_after_index_insert_) test_after_index_insert_();
+             page->push_back(std::move(value));
+         } catch (...) {
+             shard->erase(entry);

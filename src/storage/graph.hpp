@@ -4,6 +4,9 @@
 #include "wal_dictionary.hpp"
 #include "wal_changes.hpp"
 #include "overlay_estimates.hpp"
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+#include "paged_memory_dictionary.hpp"
+#endif
 
 #include <triplebit.hpp>
 
@@ -25,7 +28,7 @@ public:
     std::uint64_t size() const { return triple_count_; }
     Id lookup(std::string_view term) const;
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
-    std::string_view term(Id id) const { return dictionary_[id]; }
+    std::string_view term(Id id) const { return dictionary_at(id); }
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
     // Per-query, bounded read-ahead of term descriptors. Payload checksum
@@ -190,6 +193,29 @@ private:
     void seal_indexes();
     const Posting* posting(const Postings& postings, Id key) const;
 
+    // Snapshot serialization reads the exact ID order in either representation.
+    std::size_t dictionary_size() const {
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+        if (paged_dictionary_) return paged_dictionary_->size();
+#endif
+        return dictionary_.size();
+    }
+    const std::string& dictionary_at(std::size_t id) const {
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+        if (paged_dictionary_) return paged_dictionary_->term(id);
+#endif
+        return dictionary_[id];
+    }
+#ifdef TRIPLEBIT_EXPERIMENTAL_PAGED_MEMORY_DICTIONARY
+    // Only MemorySession::stage enables the new representation. Any path
+    // requiring inline mutation materializes it first, preserving disk and
+    // dataset behavior. Persistent files continue to use original IDs.
+    void enable_paged_memory_dictionary(std::stop_token stop);
+    void materialize_inline_dictionary();
+    // Existing-term stages share the whole immutable directory. New lexical
+    // terms detach the spine once, then only their append page and shard.
+    std::shared_ptr<PagedMemoryDictionary> paged_dictionary_;
+#endif
     std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
     struct TermHash {
         using is_transparent = void;
