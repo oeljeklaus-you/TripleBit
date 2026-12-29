@@ -1,9 +1,12 @@
 // Uninstrumented public-API regression of immutable volatile dictionaries.
+#if defined(__linux__)
 #include "storage/memory_generation.hpp"
+#endif
 #include "storage/memory_session.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <set>
 #include <sstream>
@@ -15,10 +18,12 @@
 namespace {
 using triplebit::Store;
 using triplebit::experimental::MemorySession;
+#if defined(__linux__)
 using Owner=triplebit::experimental::MemoryGenerationOwner;
+#endif
 using Triple=std::tuple<std::string,std::string,std::string>;
 using Rows=std::set<Triple>;
-constexpr std::size_t below_rows=8190,threshold=16384;
+constexpr std::size_t below_rows=8190;
 constexpr std::size_t disk_budget=2*1024*1024;
 const std::string predicate="<urn:frozen:p>";
 const std::string long_term="<urn:frozen:long:"+std::string(256,'x')+">";
@@ -74,7 +79,18 @@ Store boundary_and_mixed(){
     auto b=stage(a.store,add(edge(0,cross2)));receipt(b,0,1);
     require(all(b.store)==crossed_rows()&&all(a.store)==before,"exact crossed and old bag");
     auto pin=b.store;
-    auto c=stage(pin,del(row(1))+"; "+add(edge(1,obj(2))));receipt(c,1,1);
+    // The portable Store path retains the old Graph throughout a live
+    // callback, independently of the Linux-only generation coordinator.
+    std::optional<MemorySession::Staged> changed;
+    std::istringstream query("SELECT ?o WHERE { "+subj(1)+" "+predicate+" ?o }");
+    pin.select(triplebit::parse_query(query),[&](const Store::Row& r){
+        require(!changed&&r.size()==1&&r[0]==obj(1),"old callback value");
+        auto borrowed=r[0];
+        changed.emplace(stage(pin,del(row(1))+"; "+add(edge(1,obj(2)))));
+        require(borrowed==obj(1),"old callback survives private generation creation");
+    });
+    require(changed.has_value(),"old callback emitted");
+    auto c=std::move(*changed);receipt(c,1,1);
     require(all(pin)==crossed_rows()&&all(c.store)==swapped_rows()&&
             ask(pin,row(1))&&!ask(c.store,row(1))&&ask(c.store,edge(1,obj(2))),"old/new exact bag");
     auto missing=stage(c.store,del(edge(0,"<urn:absent>")));receipt(missing,0,0);
@@ -97,6 +113,7 @@ void blanks(){
     auto wanted=expected_seed(below_rows+1,true);wanted.insert(edge(1,obj(2)));
     require(all(r.store)==wanted&&all(s)==expected_seed(below_rows+1,true),"blank generation exact");
 }
+#if defined(__linux__)
 void active_reader_pin(){
     Owner owner({2,2,10000,4*1024*1024});
     for(std::size_t i=0;i<below_rows+1;){
@@ -126,6 +143,7 @@ void active_reader_pin(){
     require(restored.changes.deleted==1&&restored.changes.inserted==1,"release pin then commit");
 }
 
+#endif  // Linux-only MemoryGenerationOwner (atomic shared_ptr).
 struct Temp {
     std::filesystem::path path;
     Temp(){
@@ -161,7 +179,10 @@ int main(){
     try{
         Temp temp;const auto snapshot=temp.path/"graph.tb";
         auto s=boundary_and_mixed();s.save(snapshot);verify_saved(snapshot,swapped_rows());
-        wal(snapshot);blanks();active_reader_pin();
+        wal(snapshot);blanks();
+#if defined(__linux__)
+        active_reader_pin();
+#endif
         std::cout<<"PASS frozen dictionary threshold, exact retained generations, novel fallback, blank and durable roundtrip\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
