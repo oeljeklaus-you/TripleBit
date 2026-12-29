@@ -1,5 +1,8 @@
 """Model-only qualifier controls. Never launch compiler/native program."""
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import runpy
 import tempfile
@@ -51,4 +54,35 @@ with tempfile.TemporaryDirectory(prefix="frozen-source-model-") as td:
     for bad in (good.replace(g["MACRO"],""),good+" libtriplebit_core.a",good.replace("-o "+g["W0"],"-o libtriplebit_core.a")):
         p.write_text(bad);reject(lambda:g["link_control"](b,g["W0"],g["WRITER"],"on"))
     p.write_text(good);assert g["link_control"](b,g["W0"],g["WRITER"],"on")==links["on"]
-print("PASS model-only exact macro control: compile OFF/ON 2 positive, 5 rejected; link 2 positive, 3 rejected. No native/compiler.")
+with tempfile.TemporaryDirectory(prefix="frozen-readonly-source-model-") as td:
+    temp=Path(td).resolve();src=temp/"source";src.mkdir();f=src/"mod.py";f.write_text("value=17\n")
+    before=g["leaves"](src);mode=f.stat().st_mode&0o777;root_mode=src.stat().st_mode&0o777
+    oldtemp=os.environ.get("RUNNER_TEMP");os.environ["RUNNER_TEMP"]=str(temp)
+    try:
+        # Exactly the failure mechanism: -I ignores inherited Python env.
+        cmd=[sys.executable,"-I","-c","import sys; sys.path.insert(0,sys.argv[1]); import mod; assert mod.value==17",str(src)]
+        with g["read_only_source"](src):
+            assert not os.access(src,os.W_OK) and not os.access(f,os.W_OK)
+            subprocess.run(cmd,check=True,timeout=10,env={**os.environ,"PYTHONDONTWRITEBYTECODE":"1"})
+            assert not list(src.rglob("*.pyc"))
+            g["prove_source_unchanged"](src,before,"model protected source")
+        assert (f.stat().st_mode&0o777)==mode and (src.stat().st_mode&0o777)==root_mode
+        g["prove_source_unchanged"](src,before,"model restored permissions")
+        try:
+            with g["read_only_source"](src):
+                assert not os.access(f,os.W_OK)
+                raise ValueError("synthetic test failure")
+        except ValueError:pass
+        assert (f.stat().st_mode&0o777)==mode and (src.stat().st_mode&0o777)==root_mode
+        g["prove_source_unchanged"](src,before,"model restored permissions after exception")
+        # Test additions, removals and byte modifications all fail closed.
+        extra=src/"unexpected";extra.write_bytes(b"x")
+        reject(lambda:g["prove_source_unchanged"](src,before,"model addition"));extra.unlink()
+        original=f.read_bytes();f.write_bytes(b"drift")
+        reject(lambda:g["prove_source_unchanged"](src,before,"model change"));f.write_bytes(original)
+        f.unlink();reject(lambda:g["prove_source_unchanged"](src,before,"model removal"));f.write_bytes(original)
+        g["prove_source_unchanged"](src,before,"model restored source")
+    finally:
+        if oldtemp is None:os.environ.pop("RUNNER_TEMP",None)
+        else:os.environ["RUNNER_TEMP"]=oldtemp
+print("PASS model-only exact macro control: compile OFF/ON 2 positive, 5 rejected; link 2 positive, 3 rejected; protected isolated Python import and exact full-tree gate 3 rejected. No native/compiler.")

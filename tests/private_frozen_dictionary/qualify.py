@@ -1,5 +1,6 @@
 """Branch-only frozen lexical-owner qualification. Paired helper build ONLY."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -20,6 +21,10 @@ PREFIX="tests/private_frozen_dictionary/"
 WORKFLOW=".github/workflows/frozen-dictionary-validation.yml"
 PARENT="1c937500c0a47107cddea98dbf7bafb86a2f3a6b"
 BASE_TREE="05b8a6bf2f61db42254b8cb7415eeef635c61b64"
+VALIDATION_PARENT="96af507de625e97063c8cded22a85910e5db3c84"
+VALIDATION_PARENT_TREE="c8649f4472764b8b8a93b32392b693271a5ebe7b"
+CORRECTION_PATHS={".github/workflows/frozen-dictionary-validation.yml",
+                  PREFIX+"qualify.py",PREFIX+"model_test.py",PREFIX+"inputs.json"}
 PRODUCT_TREE="363e798a916b328c53b4e8d3e8c2282c876233ca"
 BRANCH="refs/heads/validation/w0-frozen-dictionary-20261229"
 MACRO="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"
@@ -91,17 +96,72 @@ def leaves(root):
         out[n]=pin(p.read_bytes(),"100755" if p.stat().st_mode&stat.S_IXUSR else "100644")
     return out
 def thin(e):return {n:{k:p[k] for k in ("mode","blob")} for n,p in e.items()}
+def prove_source_unchanged(root,before,phase):
+    actual=leaves(root)
+    missing=sorted(set(before)-set(actual));added=sorted(set(actual)-set(before))
+    changed=sorted(n for n in set(before)&set(actual) if before[n]!=actual[n])
+    if missing or added or changed:
+        print(json.dumps({"source_proof_phase":phase,"missing_count":len(missing),"added_count":len(added),
+                 "changed_count":len(changed),"missing":missing[:32],
+                 "added":[{"path":n,"pin":actual[n]} for n in added[:32]],
+                 "changed":[{"path":n,"before":before[n],"after":actual[n]} for n in changed[:32]]},
+                 sort_keys=True),flush=True)
+        raise RuntimeError("exact source inventory changed: "+phase)
+
+@contextmanager
+def read_only_source(root):
+    # CI test #63 launches pinned offline_batch scripts with python -I.
+    # Isolated Python ignores PYTHONDONTWRITEBYTECODE, including inherited
+    # env from the parent -E -B drill. Protect the *entire* verified source
+    # instead of deleting or ignoring guessed generated-cache files.
+    # Only the ephemeral exact extracted source tree is chmod'd. Build and
+    # test working/scratch dirs outside it remain writable and unmodified.
+    temp=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    need(root.resolve(strict=True)==root and root.is_relative_to(temp)
+         and root!=temp and os.geteuid()!=0,
+         "read-only guard requires owned temporary source and unprivileged CI")
+    paths=[root,*root.rglob("*")]
+    need(all(not p.is_symlink() and (p.is_dir() or p.is_file()) for p in paths),"unexpected source path type")
+    modes=[(p,stat.S_IMODE(p.stat().st_mode)) for p in paths]
+    changed=[]
+    try:
+        # Files and deepest dirs first; preserve every executable/read bit.
+        for p,mode in sorted(modes,key=lambda e:len(e[0].parts),reverse=True):
+            p.chmod(mode&~0o222);changed.append((p,mode))
+        need(all(not os.access(p,os.W_OK) and stat.S_IMODE(p.stat().st_mode)==(mode&~0o222)
+                 for p,mode in modes),"read-only source protection not effective")
+        yield
+    finally:
+        # Restore exactly the recorded permission bits for temp cleanup.
+        # Do not delete any path or chmod a new/symlinked path after work.
+        unrestored=[]
+        for p,mode in sorted(changed,key=lambda e:len(e[0].parts)):
+            try:
+                if p.is_symlink() or not p.is_relative_to(root) or p.resolve(strict=True)!=p:
+                    unrestored.append(p.relative_to(root).as_posix());continue
+                p.chmod(mode)
+            except (OSError,RuntimeError):
+                unrestored.append(p.relative_to(root).as_posix())
+        need(not unrestored,"source path/mode restore failures: "+repr(unrestored[:32]))
+
 def source_proof(expected):
     need(__debug__ and not os.environ.get("PYTHONOPTIMIZE"),"unoptimized verifier")
     need(sys.platform in ("linux","darwin") and os.environ.get("GITHUB_EVENT_NAME")=="push" and os.environ.get("GITHUB_REF")==BRANCH,"branch-only CI")
     head=checked(["git","rev-parse","HEAD"]).decode().strip()
     need(head==os.environ.get("GITHUB_SHA"),"checkout SHA")
     h=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[PARENT],"exact sole parent")
+    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[VALIDATION_PARENT],"exact corrective parent")
+    previous=checked(["git","cat-file","-p",VALIDATION_PARENT]).split(b"\n\n",1)[0].splitlines()
+    need([x.decode().split()[1] for x in previous if x.startswith(b"parent ")]==[PARENT],"exact validation ancestor")
+    need(checked(["git","rev-parse",VALIDATION_PARENT+"^{tree}"]).decode().strip()==VALIDATION_PARENT_TREE,"exact prior validation tree")
+    need(set(checked(["git","diff","--name-only","--no-renames",VALIDATION_PARENT,head]).decode().splitlines())==CORRECTION_PATHS,
+         "qualification-only correction paths")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked source")
     manifest=HERE/"inputs.json";need(sha(manifest)==expected,"input manifest SHA")
     m=json.loads(manifest.read_text())
-    need((m["parent"],m["base_tree"],m["product_tree"])==(PARENT,BASE_TREE,PRODUCT_TREE),"input identity")
+    need((m["parent"],m["base_tree"],m["product_tree"])==(PARENT,BASE_TREE,PRODUCT_TREE) and
+         (m["validation_parent"],m["validation_parent_tree"])==(VALIDATION_PARENT,VALIDATION_PARENT_TREE) and
+         set(m["correction_paths"])==CORRECTION_PATHS,"input identity")
     need(set(m["product_files"])==CHANGED and set(m["files"])==set(m["changes"])-{PREFIX+"inputs.json",WORKFLOW},"pin scope")
     need(set(checked(["git","diff","--name-only","--no-renames",PARENT,head]).decode().splitlines())==set(m["changes"]),"changed paths")
     base,actual=entries(PARENT),entries(head)
@@ -283,7 +343,8 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
     need(dbs["off"]==dbs["on"] and links["off"]==links["on"],"paired normalized compiler/link controls differ")
     need(tree_hash(leaves(src))==src_tree,"paired source changed during build")
     evidence={"kind":"w0-frozen-dictionary-short512-build-only-v1","source":head,"tree":tree,
-              "parent":PARENT,"parent_tree":BASE_TREE,"product_tree":PRODUCT_TREE,"paired_source_tree":src_tree,
+              "parent":VALIDATION_PARENT,"parent_tree":VALIDATION_PARENT_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,
+              "product_tree":PRODUCT_TREE,"paired_source_tree":src_tree,
               "input_manifest_sha256":expected,"compiler":cp,"flags":["-O3","-DNDEBUG","-std=c++20"],
               "macro_only_difference":MACRO,"compile_tus":28,
               "normalized_compile_sha256":sha_bytes(json.dumps(dbs["off"],sort_keys=True).encode()),
@@ -318,12 +379,18 @@ def main():
         work=Path(td);src=work/"source"
         kind="product" if x.task=="product-on" else "test" if x.task in ("functional","sanitizer") else "pair"
         src_tree=prepare(src,base,product,m,kind)
+        source_before=leaves(src)
+        need(tree_hash(source_before)==src_tree,"source inventory before work")
         if x.task=="product-on":
             b=work/"on";configure(src,b,compiler,"on",tests=True)
             run(["cmake","--build",b,"--parallel","2"],timeout=1200)
-            run(["ctest","--test-dir",b,"--output-on-failure"],timeout=1200)
+            prove_source_unchanged(src,source_before,"after product configure/build before CTest")
+            with read_only_source(src):
+                try:run(["ctest","--test-dir",b,"--output-on-failure"],timeout=1200)
+                finally:prove_source_unchanged(src,source_before,"after CTest while source read-only")
         elif x.task=="functional":functional(src,work,compiler)
         elif x.task=="sanitizer":sanitizer(src,work,compiler)
         else:qualify_pair(src,work,compiler,cp,head,tree,src_tree,x.manifest_sha256,m)
+        prove_source_unchanged(src,source_before,"after qualification")
         need(tree_hash(leaves(src))==src_tree,"source changed after work")
 if __name__=="__main__":main()

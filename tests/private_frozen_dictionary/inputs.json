@@ -40,6 +40,12 @@
     "tests/private_frozen_dictionary/test-overlay.patch",
     "tests/private_frozen_dictionary/w0_writer.cpp"
   ],
+  "correction_paths": [
+    ".github/workflows/frozen-dictionary-validation.yml",
+    "tests/private_frozen_dictionary/inputs.json",
+    "tests/private_frozen_dictionary/model_test.py",
+    "tests/private_frozen_dictionary/qualify.py"
+  ],
   "files": {
     "src/storage/graph.hpp": {
       "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
@@ -78,16 +84,16 @@
       "size": 5659
     },
     "tests/private_frozen_dictionary/model_test.py": {
-      "blob": "5954c564ceebe1fa125eaf1079ee655637dd157c",
+      "blob": "dc4b5851bf8a9824d486ff2130804585e3b76d95",
       "mode": "100644",
-      "sha256": "17b2e9e8a6329e9de14f7e369335fa6b74d0d321252eda45d59066a99ae170c5",
-      "size": 3312
+      "sha256": "38fbae88892e12deafbb8c8c553e3575184d9ad1ca564bd93c18455c30c4ea9b",
+      "size": 5557
     },
     "tests/private_frozen_dictionary/qualify.py": {
-      "blob": "39cda48bebc1991182b33fa1179cdf18d7ce8b02",
+      "blob": "204f62ddd1aee22e13098f37ec5ffc3d951b8c0b",
       "mode": "100644",
-      "sha256": "0ffe33e6621510ee9a4f860bbc3f8dfe8f4984820ce190b05bd201b37b2f5e9f",
-      "size": 21687
+      "sha256": "826d3063921efe666e488920f1848e5191e30ab67928e9ba09c7e6892636056d",
+      "size": 26033
     },
     "tests/private_frozen_dictionary/test-overlay.patch": {
       "blob": "a0c26630b373c098b744f7a2cf31c0b90d4c4f2f",
@@ -155,5 +161,7 @@
   },
   "test_overlay_tree": "117c6287e7b355495af0460b54efa8262128c51a",
   "test_source_tree": "cb61ecd7b3429597b184514573d3328bb37a2e10",
-  "validation_leaves": 1498
+  "validation_leaves": 1498,
+  "validation_parent": "96af507de625e97063c8cded22a85910e5db3c84",
+  "validation_parent_tree": "c8649f4472764b8b8a93b32392b693271a5ebe7b"
 }

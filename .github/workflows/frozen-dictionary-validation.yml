@@ -9,7 +9,7 @@ permissions:
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  INPUT_SHA: bef9916176af7d4e3acd6ceeec91cc36ab863736673565129e714c19d6b42466
+  INPUT_SHA: a7eb66037ef229fec8348c12241a239414549e3f95c151540c5d78651ca71ddd
 
 jobs:
   product-on:
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Qualify exact product ON without friend overlay
         run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task product-on
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify exact source and control model
         run: |
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Test exact frozen ON friend fixture with ASan UBSan LSan
         run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task sanitizer
@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Build and prove exact OFF ON short512 pair only (no execution)
         run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task pair
