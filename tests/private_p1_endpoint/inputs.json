@@ -40,6 +40,11 @@
     "tests/private_p1_endpoint/test-overlay.patch",
     "tests/private_p1_endpoint/w0_writer.cpp"
   ],
+  "correction_paths": [
+    ".github/workflows/p1-endpoint-validation.yml",
+    "tests/private_p1_endpoint/inputs.json",
+    "tests/private_p1_endpoint/qualify.py"
+  ],
   "files": {
     "src/storage/graph.hpp": {
       "blob": "597cec6b4f2e830e7920150bee26806b444e2dd9",
@@ -84,10 +89,10 @@
       "size": 2278
     },
     "tests/private_p1_endpoint/qualify.py": {
-      "blob": "2a77fd5e521c42b4b9c2e6d3b326a182714479e2",
+      "blob": "0d3a421f6aec52bfdae6577420ff0279e861d2d4",
       "mode": "100644",
-      "sha256": "08887fc82c5e55e83a73d4a031e7465f5f5a9fdd29d44d7ecbbe008d519d9a3b",
-      "size": 27639
+      "sha256": "10c96ebf27fa114f0d2f228de973808881996dca20b561668ce115061b8061b2",
+      "size": 28555
     },
     "tests/private_p1_endpoint/test-overlay.patch": {
       "blob": "b44ed89d1dca498acafa7d871495188212d34612",
@@ -176,5 +181,7 @@
   },
   "test_overlay_tree": "149d53ec0d6d0cb596cb69e995c0c81c97009650",
   "test_source_tree": "48ebf2a55b3a64d95ab180d819364e585d65e40b",
-  "validation_leaves": 1498
+  "validation_leaves": 1498,
+  "validation_parent": "9dfe055ae2db635b867db5486682832396f606ec",
+  "validation_parent_tree": "b315a61cf83bc04d881820327badf9de9b4651e7"
 }

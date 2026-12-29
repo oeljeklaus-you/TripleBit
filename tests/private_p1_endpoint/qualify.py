@@ -24,6 +24,9 @@ BASE_TREE="05b8a6bf2f61db42254b8cb7415eeef635c61b64"
 OFF_TREE="363e798a916b328c53b4e8d3e8c2282c876233ca"
 PRODUCT_TREE="294852388a3d7b063db60b0154f009f1c5f95a7c"
 BRANCH="refs/heads/validation/p1-endpoint-20261229"
+VALIDATION_PARENT="9dfe055ae2db635b867db5486682832396f606ec"
+VALIDATION_PARENT_TREE="b315a61cf83bc04d881820327badf9de9b4651e7"
+CORRECTION_PATHS={WORKFLOW,PREFIX+"qualify.py",PREFIX+"inputs.json"}
 FROZEN="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"
 MACRO="-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"
 CHANGED={"src/storage/graph.hpp","src/storage/storage.cpp","src/storage/snapshot.cpp"}
@@ -148,11 +151,16 @@ def source_proof(expected):
     head=checked(["git","rev-parse","HEAD"]).decode().strip()
     need(head==os.environ.get("GITHUB_SHA"),"checkout SHA")
     h=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[PARENT],"exact independent base parent")
+    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[VALIDATION_PARENT],"exact corrective parent")
+    previous=checked(["git","cat-file","-p",VALIDATION_PARENT]).split(b"\n\n",1)[0].splitlines()
+    need([x.decode().split()[1] for x in previous if x.startswith(b"parent ")]==[PARENT],"exact independent base ancestor")
+    need(checked(["git","rev-parse",VALIDATION_PARENT+"^{tree}"]).decode().strip()==VALIDATION_PARENT_TREE,"exact previous validation tree")
+    need(set(checked(["git","diff","--name-only","--no-renames",VALIDATION_PARENT,head]).decode().splitlines())==CORRECTION_PATHS,
+         "qualification-only correction paths")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked source")
     manifest=HERE/"inputs.json";need(sha(manifest)==expected,"input manifest SHA")
     m=json.loads(manifest.read_text())
-    need((m["parent"],m["base_tree"],m["product_tree"],m["off_tree"])==(PARENT,BASE_TREE,PRODUCT_TREE,OFF_TREE),"input identity")
+    need((m["parent"],m["base_tree"],m["product_tree"],m["off_tree"])==(PARENT,BASE_TREE,PRODUCT_TREE,OFF_TREE) and (m["validation_parent"],m["validation_parent_tree"])==(VALIDATION_PARENT,VALIDATION_PARENT_TREE) and set(m["correction_paths"])==CORRECTION_PATHS,"input identity")
     need(set(m["product_files"])==CHANGED and set(m["files"])==set(m["changes"])-{PREFIX+"inputs.json",WORKFLOW},"pin scope")
     need(set(checked(["git","diff","--name-only","--no-renames",PARENT,head]).decode().splitlines())==set(m["changes"]),"changed paths")
     base,actual=entries(PARENT),entries(head)
@@ -366,7 +374,7 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
     need(dbs["off"]==dbs["on"] and links["off"]==links["on"] and cli_links["off"]==cli_links["on"],"paired normalized compiler/link controls differ")
     need(tree_hash(leaves(src))==src_tree,"paired source changed during build")
     evidence={"kind":"p1-endpoint-w0-short512-cli-build-only-v1","source":head,"tree":tree,
-              "parent":PARENT,"parent_tree":BASE_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,"frozen_off_tree":OFF_TREE,
+              "parent":VALIDATION_PARENT,"parent_tree":VALIDATION_PARENT_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,"frozen_off_tree":OFF_TREE,
               "product_tree":PRODUCT_TREE,"paired_source_tree":src_tree,
               "input_manifest_sha256":expected,"compiler":cp,"flags":["-O3","-DNDEBUG","-std=c++20"],
               "macro_only_difference":MACRO,"common_frozen_macro":FROZEN,"compile_tus":28,
