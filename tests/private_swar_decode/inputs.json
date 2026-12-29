@@ -1,0 +1,82 @@
+{
+  "base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
+  "changes": [
+    ".github/workflows/ci.yml",
+    "src/storage/storage.cpp",
+    "tests/private_swar_decode/durable_pair.py",
+    "tests/private_swar_decode/friend-overlay.patch",
+    "tests/private_swar_decode/friend-target.cmake",
+    "tests/private_swar_decode/inputs.json",
+    "tests/private_swar_decode/protocol.py",
+    "tests/private_swar_decode/qualify.py",
+    "tests/private_swar_decode/strict_friend_guard.py",
+    "tests/private_swar_decode/swar-id-decode.patch",
+    "tests/private_swar_decode/swar_decode.cpp",
+    "tests/private_swar_decode/verify_compile_abi.py"
+  ],
+  "files": {
+    "src/storage/storage.cpp": {
+      "blob": "acff95c9ac52a891e6119749e1c0f74d8eaecfdf",
+      "mode": "100644",
+      "sha256": "d72213db7776361843893e2f1dc09e55071ddff79db181564b839b898d4f6e49",
+      "size": 33279
+    },
+    "tests/private_swar_decode/durable_pair.py": {
+      "blob": "6077dec4741d15b332f498308e31d3d8bd8d333f",
+      "mode": "100644",
+      "sha256": "bdd5d36bd2d5e28f3c49bc9b520bd3f937473aeda69dd2b9287081d4dcc26eb4",
+      "size": 6682
+    },
+    "tests/private_swar_decode/friend-overlay.patch": {
+      "blob": "d535febdc6611a435c92087491d9c85d608f0c04",
+      "mode": "100644",
+      "sha256": "318cca01ada2ff48430cb5e4405abf1a68748a637262e1d5e4a1fcea38f349f1",
+      "size": 281
+    },
+    "tests/private_swar_decode/friend-target.cmake": {
+      "blob": "4dc64d621c0992e65f0a839e7cfa648dc132fbe3",
+      "mode": "100644",
+      "sha256": "4dd3d8934cc9d0cf89ee76f8ce6f945beba78a245b4ba5de3361ece2465752af",
+      "size": 294
+    },
+    "tests/private_swar_decode/protocol.py": {
+      "blob": "1f8b3c0600d467d57f4e011c9c4c856c4a323179",
+      "mode": "100644",
+      "sha256": "54cede8529d63fd86725ccf1307799d41085e776f2f86fde29280d3979f133a8",
+      "size": 14750
+    },
+    "tests/private_swar_decode/qualify.py": {
+      "blob": "076f7ddb8f5a220853f7a7d7bef67dffe8fc601a",
+      "mode": "100644",
+      "sha256": "c2b91b1da2174b3360ad55f3b104e5a883fa95ccc06280ef696c28316c2bef05",
+      "size": 23341
+    },
+    "tests/private_swar_decode/strict_friend_guard.py": {
+      "blob": "107c4b4729b06363ab51a3a0c01596ef16019d0b",
+      "mode": "100644",
+      "sha256": "5d4043378db69644b8f34a8287dfac97a49a675a90f3717866d4c43ee3257176",
+      "size": 20329
+    },
+    "tests/private_swar_decode/swar-id-decode.patch": {
+      "blob": "95906b0c6b9c945d8bd4f7541584d376ae5f0096",
+      "mode": "100644",
+      "sha256": "4b32048b85a9be2289c12db0c0c1e133511020d8882d617d28ba3541310c86aa",
+      "size": 2105
+    },
+    "tests/private_swar_decode/swar_decode.cpp": {
+      "blob": "f56d40cf54d8dba9b02134467b654389e11a843e",
+      "mode": "100644",
+      "sha256": "fa94205c026962ef98dd09bc843a881199c5d009fe75be95c160e7f866a62622",
+      "size": 10028
+    },
+    "tests/private_swar_decode/verify_compile_abi.py": {
+      "blob": "43bea81e6f3dde7609138085d1e413a93375be8e",
+      "mode": "100644",
+      "sha256": "112f3e4afea918ae04c728285b1110ab29af99c19035da4fd2aa5e6633c7020c",
+      "size": 2858
+    }
+  },
+  "friend_tree": "3172b659fe63c8383009774fc51e385d5104262e",
+  "parent": "c659ad79740804313959d580304361ee31010796",
+  "product_tree": "69aec6a8ad3e2167b9688aeef01404916ec7f5d9"
+}

@@ -20,6 +20,24 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Independently qualify SWAR ID decoder
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/swar-id-decode-20261229'
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
+          test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
+          python3 -B tests/private_swar_decode/qualify.py \
+            --input-sha f9e787775dd987eb1ae4ee0b8b23ac34299df04b1021ff91e06e2285813bc505 \
+            --output "$RUNNER_TEMP/triplebit-swar-id-decode"
+      - name: Upload verified SWAR ID decoder private comparison artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/swar-id-decode-20261229'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-swar-id-decode-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-swar-id-decode
+          if-no-files-found: error
+          retention-days: 1
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py

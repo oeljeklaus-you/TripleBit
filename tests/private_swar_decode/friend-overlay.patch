@@ -1,0 +1,10 @@
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -99,6 +99,7 @@
+ 
+ private:
+     friend struct Snapshot;
++    friend struct SwarDecodeTestAccess;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+     struct Disk;
