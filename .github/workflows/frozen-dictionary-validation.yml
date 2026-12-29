@@ -1,81 +1,37 @@
-name: Frozen dictionary independent qualification
-
+name: Frozen dictionary novel256 independent pair
 on:
   push:
-    branches: [validation/w0-frozen-dictionary-20261229]
-
+    branches: [validation/w0-frozen-dictionary-novel256-20261229]
 permissions:
   contents: read
-
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  INPUT_SHA: a7eb66037ef229fec8348c12241a239414549e3f95c151540c5d78651ca71ddd
-
+  INPUT_SHA: 29e9026eaeda8d48ac96cafab16497744720cf8c08448be212db7141ac3aa06f
 jobs:
-  product-on:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 3
-          persist-credentials: false
-      - name: Qualify exact product ON without friend overlay
-        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task product-on
-  correctness:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 3
-          persist-credentials: false
-      - name: Verify exact source and control model
-        run: |
-          python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task source
-          python3 -B tests/private_frozen_dictionary/model_test.py
-      - name: Test OFF and ON with private friend overlay and cross-mode durable roundtrip
-        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task functional
-  sanitizer:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 3
-          persist-credentials: false
-      - name: Test exact frozen ON friend fixture with ASan UBSan LSan
-        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task sanitizer
   pair-build-only:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
-    needs: [product-on, correctness, sanitizer]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-novel256-20261229'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
-      - name: Build and prove exact OFF ON short512 pair only (no execution)
+      - name: Verify exact novel source and previously qualified product ancestry
+        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task source
+      - name: Build and prove exact novel256 OFF ON pair only (no execution)
         run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task pair
-      - name: Upload OFF build-only binary and proof
+      - name: Upload OFF novel256 build-only binary and proof
         uses: actions/upload-artifact@v4
         with:
-          name: frozen-dictionary-short512-off-${{ github.sha }}
-          path: ${{ runner.temp }}/frozen-dictionary-pair/off/
+          name: frozen-dictionary-novel256-off-${{ github.sha }}
+          path: ${{ runner.temp }}/frozen-dictionary-novel-pair/off/
           retention-days: 1
           if-no-files-found: error
-      - name: Upload ON build-only binary and proof
+      - name: Upload ON novel256 build-only binary and proof
         uses: actions/upload-artifact@v4
         with:
-          name: frozen-dictionary-short512-on-${{ github.sha }}
-          path: ${{ runner.temp }}/frozen-dictionary-pair/on/
+          name: frozen-dictionary-novel256-on-${{ github.sha }}
+          path: ${{ runner.temp }}/frozen-dictionary-novel-pair/on/
           retention-days: 1
           if-no-files-found: error

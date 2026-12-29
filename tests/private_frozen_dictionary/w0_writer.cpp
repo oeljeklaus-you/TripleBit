@@ -1,4 +1,4 @@
-// W0+S3 fixed four graph lanes, 128 measured edits per lane; full retained fixture; private build-only.
+// Frozen dictionary novel256 regression: existing warm, unique novel timed objects, full retained fixture.
 #include "storage/memory_graph_set.hpp"
 #include <openssl/sha.h>
 #include <array>
@@ -16,19 +16,19 @@ using Clock=std::chrono::steady_clock;
 using Token=Set::Version;
 constexpr unsigned lanes=4, rows=8192, seeds=16, warm=16, timed=256;
 // Keep fixture and Event capacity exactly as the full control; execute only this prefix.
-constexpr unsigned measured=128;
+constexpr unsigned measured=64;
 static_assert(measured<timed);
 constexpr const char* short_final[4]={
-  "0f98c90a722982a847c0f1a09fd684d9a44f9957873174e50c81d8db21e29bb7",
-  "f3138e86fa7f0ba5ab3e20f90488f604145692b5ead1ffc018e5b79da86c11fc",
-  "22e419012619ee5ccf0d384a469dbac248587910f17b26496a064376c03e07ea",
-  "af5d3e4b3d778dc73985de8baa4846d8f04855d1ff4860d35be39e520d45c8c4"
+  "0b8c4c3de4db03ceccb3a3498fc0a3f18f6b1a067958b26e7e7160ce4fded70b",
+  "25fa51c12207cfb2a15f1da458ee8d0ad8879ee9527eedb245d679d39f2e7d42",
+  "d08fccb6b461064e7b356da3f5ba13b8cf2eb3076f08311b2385e66ca54243c1",
+  "4cfcae1ae9aa51425b899db2276c542567cf2996de37b51bd4ad6afa7fde2563"
 };
 constexpr const char* expected[4][4]={
-{"ee89c4345e19609c042518ba8ae3754e6de5cb7fc9f558a8ccd8896c80cf1c04","9dee754febfc2bef080ad787dce9862b712a15506287377e17ea5af4169cda04","ee51d138cefffc4e0ef007ae85c43a6bdb055b654a603195e90740167a56db62","8c872894793c88967bb1722d6db6f20b1389173a593bd91de653075379b5b73c"},
-{"421939b21323262523864489d919d9baa21a9e26c91f920963b8302f9caf90a4","5246ed1ec3ef927cabf8180e06e5d0c8c7715f4a1d291798758944fe48127156","a8b343fdfc64ec5ffbf0cd0f250f279f0ccabc960dcce2999525a7bedf6d5e34","a8595785b89c1569794a9c57be1a2d347cec749ff3563384e229a6d28f314882"},
-{"7f2a3e894c3a906f9e11fc2052cde528b778dfce72bf1c01c7d25bec29d34d7c","430e98ebcac27d2b92f902f48801359cdee273c0cc5b70f0b81f2a4ee1f9e5c0","a3a50c2c34424805763b90675c3110254f6189e163ee20d3e5fa3a2f04f771a7","ced497b36b87ad4aad84898a86b14f607390dee3d96478d6120fe3d3f22838a9"},
-{"ac74b3e96bcfb6a54742fc2fee3eb15b649b1470024b1deb5c43d878e227f0c9","285cf42e22e592aa315e188efbbf9c2bcd5a3578b83540a585db5f8a068611f2","baed4ae2a6c766abeff7e09149941bca2e913c17e8da308b0bb537675264e91e","ce49a75fd786ec4dc727101dd8969c7e73a2ca4a62f2449b70f9c5502a11e48e"}};
+{"ee89c4345e19609c042518ba8ae3754e6de5cb7fc9f558a8ccd8896c80cf1c04","9dee754febfc2bef080ad787dce9862b712a15506287377e17ea5af4169cda04","5ec86f38c65bb40c31bce971e2fecaac96a04058532de62d50b637dc52deb5e4","684e6e569b5e62414d11a7a800b0c0c921db9855c2579a822872cc44c9945a15"},
+{"421939b21323262523864489d919d9baa21a9e26c91f920963b8302f9caf90a4","5246ed1ec3ef927cabf8180e06e5d0c8c7715f4a1d291798758944fe48127156","3ad87bd108bfbb3078300160a697efdedb2f315b9cdde4b1a2a548a76028c36a","bd941a9d44387c277f0457b2f7f11069472a5a059918c8fa4d87513011ea78b6"},
+{"7f2a3e894c3a906f9e11fc2052cde528b778dfce72bf1c01c7d25bec29d34d7c","430e98ebcac27d2b92f902f48801359cdee273c0cc5b70f0b81f2a4ee1f9e5c0","de68e7fdf1f71589b9753f97e99651a1b8e9727e1e0b3bc0e5b3b99997094f8b","fc246456017b29f1a90bb2eb8deb9a4312ffe039f7e5b86a193c6f74036365fb"},
+{"ac74b3e96bcfb6a54742fc2fee3eb15b649b1470024b1deb5c43d878e227f0c9","285cf42e22e592aa315e188efbbf9c2bcd5a3578b83540a585db5f8a068611f2","9937ba3053931921dba30051106745e9ecfafff7303426525064d71b0d48d79a","a8d43abf9d28290f4ba3acbffdbd4cd407039851da08b44c0a6f85259eca6019"}};
 void need(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 std::string digest(std::string_view s){
   unsigned char h[SHA256_DIGEST_LENGTH]; need(SHA256(reinterpret_cast<const unsigned char*>(s.data()),s.size(),h)!=nullptr,"sha256");
@@ -38,8 +38,8 @@ std::string digest(std::string_view s){
 std::string iri(unsigned l,char kind,unsigned i){
   char b[40]; std::snprintf(b,sizeof b,"<urn:w0:l%u:%c%05u>",l,kind,i); return b;
 }
-std::string triple(unsigned l,unsigned s,unsigned o){
-  return iri(l,'s',s)+" <urn:w0:l"+std::to_string(l)+":p00> "+iri(l,'o',o)+" .";
+std::string triple(unsigned l,unsigned s,unsigned o,char kind='o'){
+  return iri(l,'s',s)+" <urn:w0:l"+std::to_string(l)+":p00> " +iri(l,kind,o)+" .";
 }
 using Requests=std::array<std::array<std::string,seeds+warm+timed>,lanes>;
 Requests fixture(){
@@ -52,7 +52,7 @@ Requests fixture(){
     }
     for(unsigned j=0;j<warm+timed;++j){
       unsigned t=2*((31*j)%4096);
-      r[l][seeds+j]="DELETE DATA { "+triple(l,t,t)+" }; INSERT DATA { "+triple(l,t,t+1)+" }";
+      r[l][seeds+j]="DELETE DATA { "+triple(l,t,t)+" }; INSERT DATA { "+triple(l,t,j<warm?t+1:t,j<warm?'o':'n')+" }";
     }
     std::string hashes;size_t bytes=0;
     for(auto& q:r[l]){bytes+=q.size();hashes+=digest(q);}
@@ -159,7 +159,7 @@ int run(unsigned n){
     need(tok[l].generation.revision==seeds+warm+measured,"final revision");bag(s,l,tok[l],2);
     std::cout<<"LANE "<<l;for(auto v:tok[l].generation.epoch)std::cout<<" "<<v;
     std::cout<<" "<<tok[l].generation.revision<<" "<<short_final[l]<<"\n";
-    for(unsigned j=0;j<measured;++j){auto& e=events[l][j];need(e.valid&&e.elapsed>0&&e.revision==33+j,"ordered receipt");std::cout<<"EVENT "<<l<<" "<<j<<" "<<e.revision<<" "<<e.elapsed<<"\n";}
+    for(unsigned j=0;j<measured;++j){auto& e=events[l][j];need(e.valid&&e.elapsed>0&&e.revision==33+j,"ordered receipt");std::cout<<"EVENT "<<l<<" "<<j<<" "<<e.revision<<" "<<e.elapsed<<" NOVEL1 "<<digest(req[l][seeds+warm+j])<<"\n";}
   }
   std::cout<<"PASS "<<ns(end-g.start)<<"\n";return 0;
 }

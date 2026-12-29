@@ -72,10 +72,10 @@
       "size": 16442
     },
     "tests/private_frozen_dictionary/generate_fixture.py": {
-      "blob": "50712c3f5307a1ac0482432f4576d676bd5c74b1",
+      "blob": "b37b138cb493dbb9a1a3c349afb47826e707007f",
       "mode": "100644",
-      "sha256": "ecf686f2f4399b571dbe3427af19f3d116d7993c403f67cd1d5d10a0ac0dd1d1",
-      "size": 4278
+      "sha256": "ceeed9ee0f310bd1abe9114f6a7fdb3714f8cb8499c3d511fc4404cdb34a73f6",
+      "size": 3839
     },
     "tests/private_frozen_dictionary/memory_graph_set.hpp": {
       "blob": "2f2450e6465396af4b8515e5ac05edf7ee5c12cd",
@@ -90,10 +90,10 @@
       "size": 5557
     },
     "tests/private_frozen_dictionary/qualify.py": {
-      "blob": "204f62ddd1aee22e13098f37ec5ffc3d951b8c0b",
+      "blob": "3085e919718bfffbb036a2aea24cc65cd2b4f0c0",
       "mode": "100644",
-      "sha256": "826d3063921efe666e488920f1848e5191e30ab67928e9ba09c7e6892636056d",
-      "size": 26033
+      "sha256": "4981b34fb0e19eb685505f37d7c7c5f14df4107e66fc25e346c76e06528a541f",
+      "size": 29693
     },
     "tests/private_frozen_dictionary/test-overlay.patch": {
       "blob": "a0c26630b373c098b744f7a2cf31c0b90d4c4f2f",
@@ -102,15 +102,34 @@
       "size": 3308
     },
     "tests/private_frozen_dictionary/w0_writer.cpp": {
-      "blob": "3864fd8ce8859a65a1833e7189c60632f638c9cb",
+      "blob": "eae4e2f8ecbdb8b112998095d73048b02dc35f3e",
       "mode": "100644",
-      "sha256": "ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec",
-      "size": 9365
+      "sha256": "dfd110108d953a21e019fb37daa1544d4acb86d3df6a180c1d4f8df85f4c4770",
+      "size": 9449
     }
   },
+  "novel_parent": "2b7d35ae5c75a69d64107ce5730e1b01c3680595",
+  "novel_parent_tree": "281f556cfd2f3ff4bd26fe5af823fc5fca87bb12",
+  "novel_paths": [
+    ".github/workflows/frozen-dictionary-validation.yml",
+    "tests/private_frozen_dictionary/generate_fixture.py",
+    "tests/private_frozen_dictionary/inputs.json",
+    "tests/private_frozen_dictionary/qualify.py",
+    "tests/private_frozen_dictionary/w0_writer.cpp"
+  ],
   "pair_fragment": "\n# Private ephemeral W0 short512 build only; never installed/run in hosted CI.\nif(NOT CMAKE_SYSTEM_NAME STREQUAL \"Linux\")\n    message(FATAL_ERROR \"Private W0 pair requires Linux\")\nendif()\nadd_executable(triplebit_w0_concurrent_benchmark EXCLUDE_FROM_ALL tests/w0_benchmark/writer.cpp)\ntarget_include_directories(triplebit_w0_concurrent_benchmark PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/src\")\ntarget_link_libraries(triplebit_w0_concurrent_benchmark PRIVATE triplebit_core OpenSSL::Crypto)\n",
-  "pair_source_tree": "07a3866ca2862d9ae10a44c6f90355ff2d8bea8e",
+  "pair_source_tree": "d5591aae6963cd11785043356c02238d679b449d",
   "parent": "1c937500c0a47107cddea98dbf7bafb86a2f3a6b",
+  "prior_pair_compiler": {
+    "path_basename": "g++",
+    "sha256": "fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b",
+    "version": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+  },
+  "prior_pair_cores": {
+    "off": "7c171df5e5e11a497eb5579fe381f37006e11dba2f326a88ce77d3f0d18cd1f7",
+    "on": "140ecb7272ba5b1ac37846cdb6c9d1f1c48b63c63bd2d17bed7aaa9147ed7941"
+  },
+  "prior_pair_evidence": "98b83986f9b2dbb215204c69833f736519af8ed7b3c5782b32443dff8b23ccd0",
   "product_files": {
     "src/storage/graph.hpp": {
       "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
@@ -161,7 +180,11 @@
   },
   "test_overlay_tree": "117c6287e7b355495af0460b54efa8262128c51a",
   "test_source_tree": "cb61ecd7b3429597b184514573d3328bb37a2e10",
+  "timed_class": "NOVEL1",
+  "timed_updates": 256,
+  "timed_updates_per_lane": 64,
   "validation_leaves": 1498,
   "validation_parent": "96af507de625e97063c8cded22a85910e5db3c84",
-  "validation_parent_tree": "c8649f4472764b8b8a93b32392b693271a5ebe7b"
+  "validation_parent_tree": "c8649f4472764b8b8a93b32392b693271a5ebe7b",
+  "warm_class": "EXISTING0"
 }

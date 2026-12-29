@@ -1,4 +1,4 @@
-"""Branch-only frozen lexical-owner qualification. Paired helper build ONLY."""
+"""Branch-only frozen dictionary novel256 build-only pair qualification."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -23,10 +23,16 @@ PARENT="1c937500c0a47107cddea98dbf7bafb86a2f3a6b"
 BASE_TREE="05b8a6bf2f61db42254b8cb7415eeef635c61b64"
 VALIDATION_PARENT="96af507de625e97063c8cded22a85910e5db3c84"
 VALIDATION_PARENT_TREE="c8649f4472764b8b8a93b32392b693271a5ebe7b"
+NOVEL_PARENT="2b7d35ae5c75a69d64107ce5730e1b01c3680595"
+NOVEL_PARENT_TREE="281f556cfd2f3ff4bd26fe5af823fc5fca87bb12"
+NOVEL_PATHS={WORKFLOW,PREFIX+"inputs.json",PREFIX+"qualify.py",PREFIX+"generate_fixture.py",PREFIX+"w0_writer.cpp"}
+PRIOR_PAIR_CORES={'off': '7c171df5e5e11a497eb5579fe381f37006e11dba2f326a88ce77d3f0d18cd1f7', 'on': '140ecb7272ba5b1ac37846cdb6c9d1f1c48b63c63bd2d17bed7aaa9147ed7941'}
+PRIOR_PAIR_COMPILER={'path_basename': 'g++', 'sha256': 'fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b', 'version': 'g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0'}
+PRIOR_PAIR_EVIDENCE="98b83986f9b2dbb215204c69833f736519af8ed7b3c5782b32443dff8b23ccd0"
 CORRECTION_PATHS={".github/workflows/frozen-dictionary-validation.yml",
                   PREFIX+"qualify.py",PREFIX+"model_test.py",PREFIX+"inputs.json"}
 PRODUCT_TREE="363e798a916b328c53b4e8d3e8c2282c876233ca"
-BRANCH="refs/heads/validation/w0-frozen-dictionary-20261229"
+BRANCH="refs/heads/validation/w0-frozen-dictionary-novel256-20261229"
 MACRO="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"
 CHANGED={"src/storage/graph.hpp","src/storage/storage.cpp","src/storage/snapshot.cpp"}
 CORE="""src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp
@@ -41,11 +47,11 @@ BENCH={"tests/benchmark.cpp","tests/parallel_matrix.cpp","tests/benchmark_vector
 W0="triplebit_w0_concurrent_benchmark"; WRITER="tests/w0_benchmark/writer.cpp"
 HEADER="src/storage/memory_graph_set.hpp"
 TEST="triplebit_private_frozen_dictionary_test"; TESTSRC="tests/frozen_dictionary_private.cpp"
-FIXSHA="4987a4f8a4d0453d38872ea2f105d2a18e8f9917ec4267ea771085f279a15cfb"
-SHORT_DIGESTS=["0f98c90a722982a847c0f1a09fd684d9a44f9957873174e50c81d8db21e29bb7",
-               "f3138e86fa7f0ba5ab3e20f90488f604145692b5ead1ffc018e5b79da86c11fc",
-               "22e419012619ee5ccf0d384a469dbac248587910f17b26496a064376c03e07ea",
-               "af5d3e4b3d778dc73985de8baa4846d8f04855d1ff4860d35be39e520d45c8c4"]
+FIXSHA="3b9ac19df8a198d8eb712b79c9e3f4eb63ec5e88bf149d3c90eda4355b7a977c"
+SHORT_DIGESTS=["0b8c4c3de4db03ceccb3a3498fc0a3f18f6b1a067958b26e7e7160ce4fded70b",
+               "25fa51c12207cfb2a15f1da458ee8d0ad8879ee9527eedb245d679d39f2e7d42",
+               "d08fccb6b461064e7b356da3f5ba13b8cf2eb3076f08311b2385e66ca54243c1",
+               "4cfcae1ae9aa51425b899db2276c542567cf2996de37b51bd4ad6afa7fde2563"]
 MIB=1024**2
 def need(ok,msg):
     if not ok:raise RuntimeError(msg)
@@ -150,18 +156,28 @@ def source_proof(expected):
     head=checked(["git","rev-parse","HEAD"]).decode().strip()
     need(head==os.environ.get("GITHUB_SHA"),"checkout SHA")
     h=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[VALIDATION_PARENT],"exact corrective parent")
+    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[NOVEL_PARENT],"exact novel parent")
+    novel_parent=checked(["git","cat-file","-p",NOVEL_PARENT]).split(b"\n\n",1)[0].splitlines()
+    need([x.decode().split()[1] for x in novel_parent if x.startswith(b"parent ")]==[VALIDATION_PARENT],"exact corrected pair ancestor")
+    need(checked(["git","rev-parse",NOVEL_PARENT+"^{tree}"]).decode().strip()==NOVEL_PARENT_TREE,"exact previously qualified pair source tree")
+    need(set(checked(["git","diff","--name-only","--no-renames",NOVEL_PARENT,head]).decode().splitlines())==NOVEL_PATHS,
+         "novel-only benchmark qualification paths")
     previous=checked(["git","cat-file","-p",VALIDATION_PARENT]).split(b"\n\n",1)[0].splitlines()
     need([x.decode().split()[1] for x in previous if x.startswith(b"parent ")]==[PARENT],"exact validation ancestor")
     need(checked(["git","rev-parse",VALIDATION_PARENT+"^{tree}"]).decode().strip()==VALIDATION_PARENT_TREE,"exact prior validation tree")
-    need(set(checked(["git","diff","--name-only","--no-renames",VALIDATION_PARENT,head]).decode().splitlines())==CORRECTION_PATHS,
+    need(set(checked(["git","diff","--name-only","--no-renames",VALIDATION_PARENT,NOVEL_PARENT]).decode().splitlines())==CORRECTION_PATHS,
          "qualification-only correction paths")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked source")
     manifest=HERE/"inputs.json";need(sha(manifest)==expected,"input manifest SHA")
     m=json.loads(manifest.read_text())
     need((m["parent"],m["base_tree"],m["product_tree"])==(PARENT,BASE_TREE,PRODUCT_TREE) and
          (m["validation_parent"],m["validation_parent_tree"])==(VALIDATION_PARENT,VALIDATION_PARENT_TREE) and
-         set(m["correction_paths"])==CORRECTION_PATHS,"input identity")
+         set(m["correction_paths"])==CORRECTION_PATHS and
+         (m["novel_parent"],m["novel_parent_tree"])==(NOVEL_PARENT,NOVEL_PARENT_TREE) and
+         set(m["novel_paths"])==NOVEL_PATHS and m["prior_pair_cores"]==PRIOR_PAIR_CORES and
+         m["prior_pair_evidence"]==PRIOR_PAIR_EVIDENCE and m["prior_pair_compiler"]==PRIOR_PAIR_COMPILER and
+         m["timed_updates"]==256 and m["timed_updates_per_lane"]==64 and m["warm_class"]=="EXISTING0" and
+         m["timed_class"]=="NOVEL1","input identity")
     need(set(m["product_files"])==CHANGED and set(m["files"])==set(m["changes"])-{PREFIX+"inputs.json",WORKFLOW},"pin scope")
     need(set(checked(["git","diff","--name-only","--no-renames",PARENT,head]).decode().splitlines())==set(m["changes"]),"changed paths")
     base,actual=entries(PARENT),entries(head)
@@ -325,16 +341,38 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
     run([sys.executable,"-B",fd/"generate_fixture.py"],cwd=fd,timeout=30)
     need(sha(fd/"fixture.json")==FIXSHA,"exact retained full fixture")
     fixture=json.loads((fd/"fixture.json").read_text())
+    need(fixture["kind"]=="w0-frozen-dictionary-novel256-fixture-v1" and fixture["warm_updates_total"]==64 and
+         fixture["timed_updates_total"]==256 and fixture["timed_updates_per_lane"]==64 and
+         fixture["retained_timed_requests_per_lane"]==256,"novel fixture scope")
     for lane,e in fixture["fixture"].items():
         need(len(e["edits"])==272 and all(x["target"]==2*((31*j)%4096) for j,x in enumerate(e["edits"])),"retained prefix")
-        changed={x["target"] for x in e["edits"][:144]}
-        rows=("\t".join((f"<urn:w0:l{lane}:s{i:05d}>",f"<urn:w0:l{lane}:p00>",f"<urn:w0:l{lane}:o{i+int(i in changed):05d}>")) for i in range(8192))
-        need(sha_bytes("\n".join(rows).encode())==SHORT_DIGESTS[int(lane)],"exact short512 bag")
+        seen=set();warm={};novel={}
+        for j,x in enumerate(e["edits"]):
+            t=2*((31*j)%4096);kind="o" if j<16 else "n";idx=t+1 if j<16 else t
+            new=f"<urn:w0:l{lane}:{kind}{idx:05d}>"
+            subject=f"<urn:w0:l{lane}:s{t:05d}>";predicate=f"<urn:w0:l{lane}:p00>"
+            request=f"DELETE DATA {{ {subject} {predicate} <urn:w0:l{lane}:o{t:05d}> . }}; INSERT DATA {{ {subject} {predicate} {new} . }}"
+            need(t not in seen and x["index"]==j and x["new_object"]==new and x["eligibility"]==("EXISTING0" if j<16 else "NOVEL1") and
+                 x["predicted_new_term_count"]==int(j>=16) and x["prior_revision"]==16+j and x["new_revision"]==17+j and
+                 x["inserted"]==x["deleted"]==1 and x["request_sha256"]==sha_bytes(request.encode()) and x["request_bytes"]==len(request.encode()),
+                 "exact independent per-operation novel eligibility and request")
+            seen.add(t)
+            if j<16:warm[t]=new
+            elif j<80:novel[t]=new
+        def digest_rows(changes):
+            rows=("\t".join((f"<urn:w0:l{lane}:s{i:05d}>",f"<urn:w0:l{lane}:p00>",changes.get(i,f"<urn:w0:l{lane}:o{i:05d}>"))) for i in range(8192))
+            return sha_bytes("\n".join(rows).encode())
+        need(len(warm)==16 and len(novel)==64 and not set(warm)&set(novel) and
+             digest_rows({})==e["initial_rdf_sha256"] and digest_rows(warm)==e["warm_rdf_sha256"] and
+             digest_rows({**warm,**novel})==e["measured_rdf_sha256"]==SHORT_DIGESTS[int(lane)],"exact novel256 final bag")
+        need(e["all_changed_input_bytes"]==498160 and e["measured_revision"]==96,"retained request bytes and revision")
+    need(cp==PRIOR_PAIR_COMPILER,"same previously qualified compiler")
     dbs={};links={};binaries={};proofs={}
     for mode in ("off","on"):
         b=work/("pair-"+mode);configure(src,b,compiler,mode)
         dbs[mode]=compile_control(src,b,mode,compiler,WRITER)
         build_target(b,W0);links[mode]=link_control(b,W0,WRITER,mode);proofs[mode]=core_and_helper(src,b,W0,WRITER)
+        need(proofs[mode]["core_sha256"]==PRIOR_PAIR_CORES[mode],"identical previously qualified product core bytes")
         need(set(proofs[mode]["repo_dependencies"])=={WRITER,HEADER,"src/storage/memory_generation.hpp","src/storage/memory_session.hpp","include/triplebit.hpp"},"exact writer repo dependencies")
         binary=b/W0;need(0<binary.stat().st_size<=16*MIB and os.access(binary,os.X_OK),"bounded executable")
         with binary.open("rb") as f:magic=f.read(20)
@@ -342,8 +380,9 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
         binaries[mode]={"sha256":sha(binary),"size":binary.stat().st_size}
     need(dbs["off"]==dbs["on"] and links["off"]==links["on"],"paired normalized compiler/link controls differ")
     need(tree_hash(leaves(src))==src_tree,"paired source changed during build")
-    evidence={"kind":"w0-frozen-dictionary-short512-build-only-v1","source":head,"tree":tree,
-              "parent":VALIDATION_PARENT,"parent_tree":VALIDATION_PARENT_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,
+    evidence={"kind":"w0-frozen-dictionary-novel256-build-only-v1","source":head,"tree":tree,
+              "parent":NOVEL_PARENT,"parent_tree":NOVEL_PARENT_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,
+              "prior_pair_evidence_sha256":PRIOR_PAIR_EVIDENCE,"prior_pair_core_sha256":PRIOR_PAIR_CORES,
               "product_tree":PRODUCT_TREE,"paired_source_tree":src_tree,
               "input_manifest_sha256":expected,"compiler":cp,"flags":["-O3","-DNDEBUG","-std=c++20"],
               "macro_only_difference":MACRO,"compile_tus":28,
@@ -351,11 +390,12 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
               "normalized_link_sha256":sha_bytes(json.dumps(links["off"]).encode()),
               "fixture_sha256":FIXSHA,"short_final_rdf_sha256":SHORT_DIGESTS,"writer_pin":m["files"][PREFIX+"w0_writer.cpp"],
               "graph_set_header_pin":m["files"][PREFIX+"memory_graph_set.hpp"],"graph_lanes":4,"rows_per_lane":8192,
-              "warm_updates":64,"timed_updates":512,"timed_updates_per_lane":128,"retained_full_fixture":True,
+              "warm_updates":64,"timed_updates":256,"timed_updates_per_lane":64,"retained_full_fixture":True,
+              "warm_class":"EXISTING0","timed_class":"NOVEL1","retained_timed_requests_per_lane":256,
               "required_rlimit_as_soft_bytes":256*MIB,"required_rlimit_as_hard_bytes":1024*MIB,"native_workload_executed":False,
               "benchmark_executed":False,"test_overlay_used":False,"proofs":proofs,"binaries":binaries}
     pair=sha_bytes(json.dumps(evidence,sort_keys=True,separators=(",",":")).encode())
-    out=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)/"frozen-dictionary-pair"
+    out=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)/"frozen-dictionary-novel-pair"
     out.mkdir()
     for mode in ("off","on"):
         dest=out/mode;dest.mkdir();binary=dest/W0
@@ -369,7 +409,7 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
 def main():
     a=argparse.ArgumentParser()
     a.add_argument("--manifest-sha256",required=True)
-    a.add_argument("--task",required=True,choices=("source","product-on","functional","sanitizer","pair"))
+    a.add_argument("--task",required=True,choices=("source","pair"))
     x=a.parse_args();head,tree,base,product,m=source_proof(x.manifest_sha256)
     if x.task=="source":print("PASS exact parent/product and full validation scope");return
     need(x.task=="product-on" or sys.platform=="linux","private native correctness and pair Linux only")
