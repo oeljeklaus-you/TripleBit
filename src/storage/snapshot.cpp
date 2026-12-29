@@ -8449,7 +8449,7 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
 experimental::MemorySession::Staged experimental::MemorySession::stage(
-        const Store& current, std::istream& request, std::stop_token stop) {
+        const Store& current, std::istream& request, std::stop_token stop, bool incremental_postings) {
     const auto check = [&] {
         if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     };
@@ -8468,20 +8468,27 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             throw std::invalid_argument("memory session supports only default graph INSERT DATA and DELETE DATA");
     }
     auto next = std::make_shared<detail::Graph>(*current.graph_);
+    auto delta = incremental_postings ? std::make_unique<detail::Graph::PostingDelta>() : nullptr;
     const auto result = detail::apply_updates(operations, false,
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");
         },
         [&](const std::string&, std::istream& triples, Store::Edit action) {
             check();
-            return next->apply_changes(triples, action);
+            return next->apply_changes(triples, action, nullptr, {}, delta.get());
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
-    next->rebuild_postings();
+    auto path = PostingPath::Full;
+    if (delta) {
+        if (!delta->eligible) path = PostingPath::RequestedCap;
+        else if (next->apply_posting_delta(*delta, stop)) path = PostingPath::Incremental;
+        else path = PostingPath::EndpointCap;
+    }
+    if (path != PostingPath::Incremental) next->rebuild_postings();
     check();
-    return {Store(std::move(next)), result};
+    return {Store(std::move(next)), result, path};
 }
 
 struct Store::Transaction::State {

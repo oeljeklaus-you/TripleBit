@@ -9,6 +9,7 @@
 #include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace triplebit::detail {
 
@@ -329,7 +330,29 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
-std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+void Graph::PostingDelta::collect(Id predicate, const std::vector<Pair>& existing,
+    const std::vector<Pair>& changes, Store::Edit edit, std::size_t changed) {
+    if (!eligible) return;
+    // Bound candidate lookups, not merely actual changes.
+    if (changes.size() > max_pairs - requested) {
+        eligible = false;
+        return;
+    }
+    requested += changes.size();
+    const auto before = size;
+    for (const auto& pair : changes) {
+        const bool present = std::binary_search(existing.begin(), existing.end(), pair);
+        if (present != (edit == Store::Edit::Delete)) continue;
+        if (size > entries.size() - 2) throw std::logic_error("posting delta bound invariant");
+        const std::int32_t sign = edit == Store::Edit::Insert ? 1 : -1;
+        entries[size++] = {false, pair.first, predicate, sign};
+        entries[size++] = {true, pair.second, predicate, sign};
+    }
+    if (size - before != 2 * changed) throw std::logic_error("posting delta cardinality mismatch");
+}
+
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal,
+                                  const BlankEncoder& encode, PostingDelta* delta) {
     const auto groups = read_triples(triples, edit, encode);
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
@@ -359,6 +382,10 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
             changed += existing.size() - merged.size();
         }
         if (merged.size() == existing.size()) continue;
+        if (delta)
+            delta->collect(predicate, existing, changes, edit,
+                           edit == Store::Edit::Insert ? merged.size() - existing.size() :
+                                                        existing.size() - merged.size());
         if (journal) {
             for (const auto& [subject, object] : changes) {
                 const bool present = std::binary_search(existing.begin(), existing.end(), Pair{subject, object});
@@ -381,6 +408,140 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
     }
 
     return changed;
+}
+
+bool Graph::apply_posting_delta(PostingDelta& delta, std::stop_token stop) {
+    if (!delta.eligible) return false;
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    auto& edits = delta.entries;
+    const auto key = [](const PostingDelta::Entry& e) {
+        return std::tie(e.incoming, e.endpoint, e.predicate);
+    };
+    std::sort(edits.begin(), edits.begin() + delta.size,
+              [&](const auto& a, const auto& b) { return key(a) < key(b); });
+    // Compact signed deltas in place; at most max_pairs terms in any sum.
+    std::size_t compact = 0;
+    for (std::size_t first = 0; first < delta.size;) {
+        auto end = first + 1;
+        std::int64_t sum = edits[first].change;
+        while (end < delta.size && key(edits[end]) == key(edits[first])) sum += edits[end++].change;
+        if (sum) {
+            edits[compact] = edits[first];
+            edits[compact++].change = static_cast<std::int32_t>(sum);
+        }
+        first = end;
+    }
+    const auto group_end = [&](std::size_t first) {
+        auto end = first + 1;
+        while (end < compact && edits[end].incoming == edits[first].incoming &&
+               edits[end].endpoint == edits[first].endpoint) ++end;
+        return end;
+    };
+    // Deterministic cap preflight before modifying any posting.
+    for (std::size_t first = 0; first < compact; first = group_end(first)) {
+        check();
+        const auto& map = edits[first].incoming ? incoming_ : outgoing_;
+        const auto pos = map.find(edits[first].endpoint);
+        if (pos != map.end()) {
+            const auto old_size = pos->second.size();
+            if (old_size > PostingDelta::max_old_entries - delta.old_entries) return false;
+            delta.old_entries += old_size;
+        }
+    }
+    for (std::size_t first = 0; first < compact;) {
+        check();
+        const auto end = group_end(first);
+        auto& map = edits[first].incoming ? incoming_ : outgoing_;
+        const auto endpoint = edits[first].endpoint;
+        const auto pos = map.find(endpoint);
+        const Posting* old = pos == map.end() ? nullptr : &pos->second;
+        const auto old_size = old ? old->size() : 0;
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_POSTING_DEGREE_ONLY
+        Posting next;
+        next.entries.reserve(old_size + end - first);
+#endif
+        Posting::Iterator iterator;
+        Id old_pred = 0, old_degree = 0, previous = 0;
+        std::size_t rank = 0;
+        std::uint64_t old_total = 0;
+        const auto advance = [&] {
+            old_pred = old ? iterator.next(*old) : 0;
+            if (!old_pred) {
+                if (rank != old_size || (old && old_total != old->total))
+                    throw std::logic_error("posting delta old total mismatch");
+                old_degree = 0;
+                return;
+            }
+            if (rank >= old_size || old_pred <= previous)
+                throw std::logic_error("posting delta old ordering mismatch");
+            old_degree = old->bits.empty() ? old->entries[rank].second : old->counts[rank];
+            if (!old_degree || old_degree > std::numeric_limits<std::uint64_t>::max() - old_total)
+                throw std::logic_error("posting delta old degree mismatch");
+            old_total += old_degree;
+            previous = old_pred;
+            ++rank;
+        };
+        advance();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_POSTING_DEGREE_ONLY
+        // One signed change to the first existing predicate, with a strictly
+        // positive degree after the edit, leaves all encoded predicate ranks
+        // unchanged. Most singleton-predicate postings satisfy this shape.
+        // Reuse the original validating iterator exactly once; no extra scan
+        // or candidate lookup, and no mutation until the old total is proved.
+        if (old && end - first == 1 && old_pred == edits[first].predicate) {
+            const auto before = old_degree;
+            const auto updated = static_cast<std::int64_t>(before) + edits[first].change;
+            if (updated > 0 && updated <= std::numeric_limits<Id>::max()) {
+                while (old_pred) advance();
+                const auto remainder = old_total - before;
+                if (static_cast<std::uint64_t>(updated) >
+                    std::numeric_limits<std::uint64_t>::max() - remainder)
+                    throw std::logic_error("posting delta total overflow");
+                auto& posting = pos->second;
+                if (posting.bits.empty())
+                    posting.entries.front().second = static_cast<Id>(updated);
+                else
+                    posting.counts.front() = static_cast<Id>(updated);
+                posting.total = remainder + static_cast<std::uint64_t>(updated);
+                first = end;
+                continue;
+            }
+        }
+        // All other shapes run the original merge, starting with the already
+        // validated first entry. Membership/degree-zero changes still reseal.
+        Posting next;
+        next.entries.reserve(old_size + end - first);
+#endif
+        std::size_t i = first;
+        while (old_pred || i < end) {
+            const auto predicate = !old_pred ? edits[i].predicate :
+                i == end ? old_pred : std::min(old_pred, edits[i].predicate);
+            const auto degree = old_pred == predicate ? old_degree : Id{0};
+            const auto change = i < end && edits[i].predicate == predicate ? edits[i++].change : 0;
+            const auto updated = static_cast<std::int64_t>(degree) + change;
+            if (updated < 0 || updated > std::numeric_limits<Id>::max())
+                throw std::logic_error("posting delta degree overflow");
+            if (updated) {
+                if (static_cast<std::uint64_t>(updated) > std::numeric_limits<std::uint64_t>::max() - next.total)
+                    throw std::logic_error("posting delta total overflow");
+                next.total += static_cast<std::uint64_t>(updated);
+                next.entries.emplace_back(predicate, static_cast<Id>(updated));
+            }
+            if (old_pred == predicate) advance();
+        }
+        if (next.entries.empty()) {
+            if (old) map.erase(pos);
+        } else {
+            next.seal();
+            map.insert_or_assign(endpoint, std::move(next));
+        }
+        first = end;
+    }
+    check();
+    return true;
 }
 
 void Graph::rebuild_postings() {

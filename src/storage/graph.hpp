@@ -174,12 +174,27 @@ private:
         Id degree(Id predicate) const;
     };
     using Postings = std::unordered_map<Id, Posting>;
+    // Private eager-stage experiment. A disabled collector means full rebuild.
+    struct PostingDelta {
+        static constexpr std::size_t max_pairs = 2048, max_old_entries = 8192;
+        struct Entry {
+            bool incoming;
+            Id endpoint, predicate;
+            std::int32_t change;
+        };
+        std::array<Entry, 2 * max_pairs> entries{};
+        std::size_t requested = 0, size = 0, old_entries = 0;
+        bool eligible = true;
+        void collect(Id predicate, const std::vector<Pair>& existing,
+                     const std::vector<Pair>& changes, Store::Edit edit, std::size_t changed);
+    };
+    bool apply_posting_delta(PostingDelta& delta, std::stop_token stop);
 
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
-                                const BlankEncoder& encode = {});
+                                const BlankEncoder& encode = {}, PostingDelta* delta = nullptr);
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);

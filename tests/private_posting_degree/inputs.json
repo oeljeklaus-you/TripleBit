@@ -1,0 +1,116 @@
+{
+  "base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
+  "changes": [
+    ".github/workflows/ci.yml",
+    "src/cli/main.cpp",
+    "src/storage/graph.hpp",
+    "src/storage/memory_session.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/storage.cpp",
+    "tests/private_posting_degree/durable_pair.py",
+    "tests/private_posting_degree/friend-only.patch",
+    "tests/private_posting_degree/friend-target.cmake",
+    "tests/private_posting_degree/inputs.json",
+    "tests/private_posting_degree/posting_degree.cpp",
+    "tests/private_posting_degree/posting_delta.cpp",
+    "tests/private_posting_degree/product.patch",
+    "tests/private_posting_degree/protocol.py",
+    "tests/private_posting_degree/qualify.py",
+    "tests/private_posting_degree/strict_friend_guard.py",
+    "tests/private_posting_degree/verify_compile_abi.py"
+  ],
+  "files": {
+    "src/cli/main.cpp": {
+      "blob": "87f5dd78bbdefd89d5f45a675182b8a198c6de93",
+      "mode": "100644",
+      "sha256": "cfa5159aac9045c8ef07b354a7a65dea9822b823b660ef804e7f278b4d0affe6",
+      "size": 301138
+    },
+    "src/storage/graph.hpp": {
+      "blob": "c22d77c5af4e83f0320dca8b8a89956a1fda0118",
+      "mode": "100644",
+      "sha256": "854a536de4cdd471e63bd7994ab0a7753db02d5d5cc7e740024007163b4c95a5",
+      "size": 12867
+    },
+    "src/storage/memory_session.hpp": {
+      "blob": "3dd7497099afba8217af37331de76cb1257f4133",
+      "mode": "100644",
+      "sha256": "2d28fcaa4fc874db456e95aeee5d13958d5c95796c7390cd2fed5e860600cede",
+      "size": 691
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "9d414cac6ed9cc06d168b1614d8f2368cbf48d96",
+      "mode": "100644",
+      "sha256": "8ecf467735639049f75f8a98ead3e07fd4c244861d254bb6b2613c109e305db5",
+      "size": 476276
+    },
+    "src/storage/storage.cpp": {
+      "blob": "4c0b2cb4af7e46c1e15d591c26dd4463e29bd94f",
+      "mode": "100644",
+      "sha256": "af902f1596625a4c8f53bc999cf2588997384f31fcea70a0de6518a5039e559f",
+      "size": 39329
+    },
+    "tests/private_posting_degree/durable_pair.py": {
+      "blob": "4e215737d4a628b41536b1f2a120c22b3141eeaa",
+      "mode": "100644",
+      "sha256": "449b412250a17c3a54171543e37af568a98b9687b746cd7ff394e5094e77f37e",
+      "size": 6682
+    },
+    "tests/private_posting_degree/friend-only.patch": {
+      "blob": "d632510b2cf788094e9e0f4fceaa1cd86b0e1729",
+      "mode": "100644",
+      "sha256": "e1f79455da8e05953c0cb3d421b8bb9982b9c6b1f609518dc26fb3c4e5d034f2",
+      "size": 283
+    },
+    "tests/private_posting_degree/friend-target.cmake": {
+      "blob": "b606f66b691c33defd88b648c3cd926c58c4693d",
+      "mode": "100644",
+      "sha256": "6ef51adb5d09e461fd6fc0c8dcb882690641cdbdc08824c3620d8398b85fa3dc",
+      "size": 524
+    },
+    "tests/private_posting_degree/posting_degree.cpp": {
+      "blob": "4f8102746f8b7a91c6bc59f3f8f1c33184a6a6d4",
+      "mode": "100644",
+      "sha256": "6d8b8374713e89c9f4ba7fdc2df99b97969c615722920141847980cbb252eaa4",
+      "size": 11011
+    },
+    "tests/private_posting_degree/posting_delta.cpp": {
+      "blob": "defe2a27ab527dba8e25998acaf2d534953cc0a0",
+      "mode": "100644",
+      "sha256": "609d24838b6d133feca0e5f5f77ab4497f2626d01d2b769a914e0c55a71da851",
+      "size": 22358
+    },
+    "tests/private_posting_degree/product.patch": {
+      "blob": "8c337ff1780764af42b51b79bdf1f56f4168be6b",
+      "mode": "100644",
+      "sha256": "3e63f89d3740b625cc0f0ee86e6d6e8365b716a7d97ca1374aff08737747b695",
+      "size": 13989
+    },
+    "tests/private_posting_degree/protocol.py": {
+      "blob": "38868d8f19d671252f03c4a471f538a83b9c4af7",
+      "mode": "100644",
+      "sha256": "497ac8f333f797294cedb187f8a703b4b7063e9ffc29e468315b87102f10acd4",
+      "size": 13533
+    },
+    "tests/private_posting_degree/qualify.py": {
+      "blob": "2160387cd61883d1020cbfd01038ff5f3ca41512",
+      "mode": "100644",
+      "sha256": "e384c08f332d8f1cd813c234fcd926fd3c0f0b6152d69ed73afa68de607752aa",
+      "size": 24775
+    },
+    "tests/private_posting_degree/strict_friend_guard.py": {
+      "blob": "4ed086e50d3cfe694925a0d6b28099b75ad19a90",
+      "mode": "100644",
+      "sha256": "7f1f3c0738fbac532219ebe2e3f930fe087601bb0a2f9f616843ea00466dcba7",
+      "size": 20691
+    },
+    "tests/private_posting_degree/verify_compile_abi.py": {
+      "blob": "8dd129599b24b5b64e5bbe47d92b8fc8d5b1e91a",
+      "mode": "100644",
+      "sha256": "3abdac02f92afa938bf34d762abda1de548f2cf78cf4a5b23a1ca07d888d63fd",
+      "size": 3278
+    }
+  },
+  "parent": "c659ad79740804313959d580304361ee31010796",
+  "product_tree": "5c642264ae735cc953228efa7d37dd84550f7628"
+}
