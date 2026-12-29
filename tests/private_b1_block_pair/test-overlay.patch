@@ -1,0 +1,89 @@
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct B1BlockPairTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -346,6 +346,7 @@
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+     friend class experimental::MemorySession;
++    friend struct detail::B1BlockPairTestAccess;
+     friend class DatasetStore;
+     explicit Store(std::shared_ptr<const detail::Graph> graph);
+ 
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -99,6 +99,7 @@
+ 
+ private:
+     friend struct Snapshot;
++    friend struct B1BlockPairTestAccess;
+     friend struct SwarDecodeTestAccess;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -49,6 +49,7 @@
+ #endif
+ 
+ namespace triplebit::detail {
++void b1_test_event(unsigned);  // private test overlay only
+ namespace {
+ 
+ constexpr std::string_view magic = "TRIPLEBIT";
+@@ -8614,6 +8615,7 @@
+         return BlockFusion{*removed, *inserted, std::move(*so), std::move(*os)};
+     }();
+     unsigned fusion_calls = 0;
++    if (fusion) detail::b1_test_event(1);
+ #endif
+     auto next = std::make_shared<detail::Graph>();
+     next->visible_blanks_ = base.visible_blanks_;
+@@ -8664,6 +8666,7 @@
+                     !next->dictionary_.empty() || !next->ids_.empty())
+                     throw std::logic_error("B1 staged triple/dictionary invariant");
+                 ++fusion_calls;
++                detail::b1_test_event(removing ? 2 : 3);
+                 // No query or visible change occurs between these two DATA
+                 // callbacks. Deletion's exact count is local to staging.
+                 if (removing) return std::uint64_t{1};
+@@ -8691,9 +8694,12 @@
+                         throw std::logic_error("B1 local encoding invariant");
+                     return std::move(result.blocks.front());
+                 };
++                detail::b1_test_event(4);
+                 auto so = encode(fusion->so, bucket.so, original->second.so, false);
++                detail::b1_test_event(5);
+                 check();
+                 auto os = encode(fusion->os, bucket.os, original->second.os, true);
++                detail::b1_test_event(6);
+                 check();
+                 const auto install = [](detail::Graph::Direction& direction, std::size_t index,
+                                         detail::Graph::Block block) {
+@@ -8707,10 +8713,12 @@
+                 // partially updated generation or silently retried delete.
+                 install(bucket.so, fusion->so.index, std::move(so));
+                 install(bucket.os, fusion->os.index, std::move(os));
++                detail::b1_test_event(7);
+                 check();
+                 return std::uint64_t{1};
+             }
+ #endif
++            detail::b1_test_event(0);
+             return next->apply_changes(triples, action);
+         }, detail::UpdateTargets::SingleGraph, workspace);
+     check();
+@@ -8730,6 +8738,7 @@
+     prepare(next->outgoing_, base.outgoing_);
+     prepare(next->incoming_, base.incoming_);
+     next->rebuild_postings();
++    detail::b1_test_event(8);
+     check();
+ #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+     // Experimental fixed threshold (includes reserved ID 0), not an

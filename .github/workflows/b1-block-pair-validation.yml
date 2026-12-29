@@ -1,0 +1,81 @@
+name: B1 block-pair independent qualification
+
+on:
+  push:
+    branches: [validation/b1-block-pair-fusion-20261229]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  INPUT_SHA: 62dd3be5bfd6e08b9ec9e53806a1daad815d98cad2cebaa26f40e37fb668f57f
+
+jobs:
+  product-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Qualify exact frozen ON plus B1 ON without friend overlay
+        run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task product-on
+  correctness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact source and control model
+        run: |
+          python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task source
+          python3 -B tests/private_b1_block_pair/model_test.py
+      - name: Test OFF and ON with private friend overlay and cross-mode durable roundtrip
+        run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task functional
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Test exact B1 ON friend fixture with ASan UBSan LSan
+        run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task sanitizer
+  pair-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    needs: [product-on, correctness, sanitizer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Build and prove exact OFF ON short512 pair only (no execution)
+        run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task pair
+      - name: Upload OFF build-only binary and proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: b1-block-pair-short512-off-${{ github.sha }}
+          path: ${{ runner.temp }}/b1-block-pair/off/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload ON build-only binary and proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: b1-block-pair-short512-on-${{ github.sha }}
+          path: ${{ runner.temp }}/b1-block-pair/on/
+          retention-days: 1
+          if-no-files-found: error
