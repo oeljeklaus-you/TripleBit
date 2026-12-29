@@ -1,6 +1,9 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+#include "../common/adaptive_tail_trace.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -92,6 +95,9 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     stats_ = stats;
     degrees_ = degrees;
     if (stats_) ++stats_->opens;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    TB_ADAPTIVE_TAIL_INC(cursor_resets);
+#endif
     filter = terms;
     object_order = prefer_object;
     if (graph.disk_) {
@@ -149,6 +155,9 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
         const auto small = candidates->size(), large = other->size();
         merge_postings = small >= 32 && other->bits.size() >= 32 &&
                          (large - 1) / small < 4;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        if (merge_postings) TB_ADAPTIVE_TAIL_INC(merge_admitted);
+#endif
 #endif
     }
 }
@@ -179,6 +188,9 @@ bool Graph::Cursor::next(Triple& triple) {
                 }
             }
             if (stats_) ++stats_->rows;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+            TB_ADAPTIVE_TAIL_INC(cursor_emitted);
+#endif
             return true;
         }
         if (block_index < block_end) {
@@ -274,8 +286,15 @@ void Graph::Cursor::seek_ordered_key(OrderedProbe& probe, Id key) {
 }
 
 QueryPlan::PatternPlan Graph::Cursor::describe() && {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    AdaptiveDescribeScope tail_describe;
+    TB_ADAPTIVE_TAIL_INC(describe_calls);
+#endif
     QueryPlan::PatternPlan plan;
     while (next_bucket()) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        TB_ADAPTIVE_TAIL_INC(describe_buckets);
+#endif
         auto& chunks = reversed ? plan.os_chunks : plan.so_chunks;
         chunks += block_end - block_index;
     }
@@ -283,6 +302,9 @@ QueryPlan::PatternPlan Graph::Cursor::describe() && {
 }
 
 void Graph::Cursor::range(const Block& block) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    TB_ADAPTIVE_TAIL_INC(range_calls);
+#endif
     row = 0;
     end = block.size;
     if (key_filter == 0) return;
@@ -331,11 +353,17 @@ bool Graph::Cursor::next_bucket() {
 #ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
     Id subject_degree = 0, object_degree = 0;
     if (merge_postings) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        TB_ADAPTIVE_TAIL_INC(merge_bucket_calls);
+#endif
         // Every rank is in the exact ascending predicate order of Iterator.
         // No inferred selectivity, extra graph index, or candidate pruning
         // beyond the exact set intersection. Preserve the baseline order.
         const auto advance_other = [&] {
             merge_other_predicate = merge_other_iterator.next(*other);
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+            TB_ADAPTIVE_TAIL_INC(merge_other_pulls);
+#endif
             if (merge_other_predicate) ++merge_other_rank;
         };
         if (!merge_other_started) {
@@ -345,9 +373,15 @@ bool Graph::Cursor::next_bucket() {
         while (merge_other_predicate &&
                (predicate = posting_iterator.next(*candidates)) != 0) {
             const auto rank = merge_candidate_rank++;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+            TB_ADAPTIVE_TAIL_INC(merge_candidate_nonzero);
+#endif
             while (merge_other_predicate && merge_other_predicate < predicate)
                 advance_other();
             if (merge_other_predicate == predicate) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                TB_ADAPTIVE_TAIL_INC(merge_matches);
+#endif
                 const auto degree_at = [](const Posting& posting, std::size_t item) {
                     return posting.bits.empty() ? posting.entries.at(item).second :
                                                   posting.counts.at(item);
@@ -364,6 +398,9 @@ bool Graph::Cursor::next_bucket() {
 #endif
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+            TB_ADAPTIVE_TAIL_INC(fallback_candidate_nonzero);
+#endif
             if (other == nullptr || other->degree(predicate) != 0) {
                 selected = &graph_->buckets_.find(predicate)->second;
                 break;
@@ -375,6 +412,9 @@ bool Graph::Cursor::next_bucket() {
         ++bucket;
     }
     if (selected == nullptr) return false;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    TB_ADAPTIVE_TAIL_INC(selected_buckets);
+#endif
 #ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
     if (merge_postings)
         reversed = object_degree < subject_degree;

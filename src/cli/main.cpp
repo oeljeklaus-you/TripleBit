@@ -8,6 +8,9 @@
 #include "checkpoint_diagnostic_json.hpp"
 #include "export_file.hpp"
 #include "worker_deadline.hpp"
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+#include "../common/adaptive_tail_trace.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -1877,6 +1880,9 @@ ProtocolResult protocol_query(const View& store, const triplebit::Query& query,
         }
         write(query.returns_graph() ? " .\n" : "\n");
     }, threads, stop);
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    if (auto* trace = triplebit::detail::adaptive_tail_trace) trace->capture(profile);
+#endif
     if (ask) write(profile.output_rows ? "{\"head\":{},\"boolean\":true}\n" : "{\"head\":{},\"boolean\":false}\n");
     const auto& a = profile.algebra;
     const auto spill = a.sort_spill_bytes + a.group_spill_bytes + a.aggregate_distinct_spill_bytes +
@@ -1941,6 +1947,11 @@ void memory_session(int argc, char** argv) {
     std::cout << "READY volatile-v1 " << epoch.str() << " " << limits.rlim_cur << '\n' << std::flush;
     if (!std::cout) throw std::runtime_error("memory-session startup response failed");
     std::uint64_t version = 0;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    using Tail = triplebit::detail::AdaptiveTailTrace;
+    std::optional<Tail> last_tail;
+    std::uint64_t tail_sequence = 0;
+#endif
     for (;;) {
         // Do not allocate an unbounded std::getline header.
         std::array<char, 64> header{};
@@ -1955,7 +1966,11 @@ void memory_session(int argc, char** argv) {
             if (length == header.size()) throw std::runtime_error("memory-session header too long");
             header[length++] = static_cast<char>(ch);
         }
-        if (length < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'))
+        if (length < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+            && header[0] != 'T'
+#endif
+            ))
             throw std::runtime_error("invalid memory-session frame");
         const auto size = number_option(std::string_view(header.data() + 2, length - 2), mib,
                                         "invalid memory-session request size");
@@ -1963,6 +1978,31 @@ void memory_session(int argc, char** argv) {
         std::string body(size, '\0');
         if (!std::cin.read(body.data(), static_cast<std::streamsize>(body.size())))
             throw std::runtime_error("truncated memory-session body");
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        // T is a diagnostic-build-only, one-shot receipt for the prior
+        // successful Q. The original Q response is byte-for-byte unchanged.
+        if (header[0] == 'T') {
+            if (size != 0 || !last_tail) {
+                last_tail.reset();
+                constexpr std::string_view error = "no successful previous Q trace or nonempty T body";
+                std::cout << "ERR " << version << " REQUEST " << error.size() << '\n' << error << std::flush;
+            } else {
+                std::ostringstream receipt;
+                last_tail->json(receipt);
+                const auto report = receipt.str();
+                if (report.size() > 16384) throw std::length_error("adaptive trace receipt limit");
+                std::cout << "OK " << version << " application/json " << report.size() << '\n' << report << std::flush;
+                last_tail.reset();
+            }
+            if (!std::cout) throw std::runtime_error("memory-session trace response failed");
+            continue;
+        }
+        last_tail.reset();
+        Tail tail;
+        const bool tracing = header[0] == 'Q';
+        triplebit::detail::AdaptiveTailScope tail_scope(tracing ? &tail : nullptr);
+        if (tracing) tail.mark(Tail::Mark::InputRead);
+#endif
         std::string output;
         const char* media = "application/json";
         try {
@@ -1970,19 +2010,37 @@ void memory_session(int argc, char** argv) {
             std::stop_token prepared_stop;
             const auto until = std::chrono::steady_clock::now() + timeout;
             if (header[0] == 'Q') {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                tail.mark(Tail::Mark::BeforeArm);
+#endif
                 deadline.run(timeout, [&](std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                    tail.mark(Tail::Mark::ActionEnter);
+#endif
                     prepared_stop = stop;
                     const auto query = triplebit::parse_query(request);
                     if (!memory_query_allowed(query))
                         throw std::invalid_argument("memory-session supports default-graph SELECT and ASK");
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                    tail.mark(Tail::Mark::Parsed);
+#endif
                     const auto result = protocol_query(current, query, 1, stop, [&](std::string_view part) {
                         if (part.size() > 16 * mib - output.size())
                             throw std::length_error("memory-session result exceeds 16 MiB");
                         output.append(part);
                     });
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                    tail.mark(Tail::Mark::QueryDone);
+#endif
                     if (result.spill) throw std::logic_error("unexpected volatile query spill");
                     media = result.media;
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                    tail.mark(Tail::Mark::ActionExit);
+#endif
                 });
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                tail.mark(Tail::Mark::DeadlineReturned);
+#endif
                 if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
                     throw std::runtime_error("query timed out");
             } else {
@@ -2020,8 +2078,20 @@ void memory_session(int argc, char** argv) {
             if (!std::cout) throw std::runtime_error("memory-session response failed");
             continue;
         }
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        if (tracing) tail.mark(Tail::Mark::BeforeFlush);
+#endif
         std::cout << "OK " << version << ' ' << media << ' ' << output.size() << '\n' << output << std::flush;
         if (!std::cout) throw std::runtime_error("memory-session response failed");
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        if (tracing) {
+            tail.mark(Tail::Mark::AfterFlush);
+            if (tail_sequence == std::numeric_limits<std::uint64_t>::max())
+                throw std::length_error("adaptive trace sequence exhausted");
+            tail.sequence = ++tail_sequence; tail.version = version; tail.output_bytes = output.size();
+            last_tail = tail;
+        }
+#endif
     }
 #endif
 }

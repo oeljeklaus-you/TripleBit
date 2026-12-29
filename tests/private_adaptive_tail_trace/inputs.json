@@ -1,0 +1,99 @@
+{
+  "base_product_tree": "3034fff96ed32385f1569e31522e70837fb7611a",
+  "branch": "validation/adaptive-tail-trace-20261229",
+  "changes": [
+    ".github/workflows/adaptive-tail-trace-validation.yml",
+    "src/cli/main.cpp",
+    "src/common/adaptive_tail_trace.hpp",
+    "src/storage/scan.cpp",
+    "src/storage/storage.cpp",
+    "tests/private_adaptive_tail_trace/functional.py",
+    "tests/private_adaptive_tail_trace/inputs.json",
+    "tests/private_adaptive_tail_trace/product.patch",
+    "tests/private_adaptive_tail_trace/qualify_next.py",
+    "tests/private_adaptive_tail_trace/runtime-skip-fixture.cpp",
+    "tests/private_adaptive_tail_trace/runtime-skip-guarded.cpp",
+    "tests/private_adaptive_tail_trace/trace-receipt-model.py"
+  ],
+  "files": {
+    "src/cli/main.cpp": {
+      "blob": "a05d19119ff9382bf5b0be0609b580d2628b7bb9",
+      "mode": "100644",
+      "sha256": "040a360d07342526f24cae796c3ce5fd4af5aad01d9e57792a1be2603464bb43",
+      "size": 303952
+    },
+    "src/common/adaptive_tail_trace.hpp": {
+      "blob": "0b5ccf692593f7125122b524e4b3bd594d7c1173",
+      "mode": "100644",
+      "sha256": "2f744d78608f6503414cb92bd3b1c491e3136b9906eb76df5094c1e51b37c92f",
+      "size": 7098
+    },
+    "src/storage/scan.cpp": {
+      "blob": "d75b8a234adc8583fc84dd5f0a870ca16d0341d4",
+      "mode": "100644",
+      "sha256": "d5ea1e3291250dfe31726e60d161e2d3160b11ea279df48a8b9ef3fa820f3fe0",
+      "size": 22995
+    },
+    "src/storage/storage.cpp": {
+      "blob": "762ae0e4b26ffcd868723018dd149acf7841703f",
+      "mode": "100644",
+      "sha256": "eab8beee9ebbc7ec0e529c5967cd95d824774a396b0368a1f4e94cbf320fab26",
+      "size": 32194
+    },
+    "tests/private_adaptive_tail_trace/functional.py": {
+      "blob": "3036d84f4fcfc0814898451c75a07ba559d64955",
+      "mode": "100644",
+      "sha256": "a525695f10449454344c7576491c821258f0dff37ae3bf095c4b084ed64fc7c6",
+      "size": 6197
+    },
+    "tests/private_adaptive_tail_trace/product.patch": {
+      "blob": "4fa987c53035d213198936f53306d8da6026b807",
+      "mode": "100644",
+      "sha256": "772106e956d95915ebb2738a20e98c555e1253b13acacb8c080c5f0377f40c4e",
+      "size": 20103
+    },
+    "tests/private_adaptive_tail_trace/qualify_next.py": {
+      "blob": "5deb329f1ec875783a4f2f2ed53e3e475f6390a8",
+      "mode": "100644",
+      "sha256": "22678b0d09ad4cccaed451a6f104ad480705da4efe0ec8fbc72bde88fdac88ff",
+      "size": 17825
+    },
+    "tests/private_adaptive_tail_trace/runtime-skip-fixture.cpp": {
+      "blob": "fe3abb43e64eeff6603e25179329c3fc6dbec61d",
+      "mode": "100644",
+      "sha256": "fe9c8c6697ccdbd9627657a0a22c8eb5960411fcd447e3ca1b5327954fd285f3",
+      "size": 5418
+    },
+    "tests/private_adaptive_tail_trace/runtime-skip-guarded.cpp": {
+      "blob": "dcc60a89bc4dc7b4887b8eab29b871294263bb00",
+      "mode": "100644",
+      "sha256": "9e3b549b8fc8f5004234261377b33dbefbf9037e7ce2eaba523b0a570a896cda",
+      "size": 7304
+    },
+    "tests/private_adaptive_tail_trace/trace-receipt-model.py": {
+      "blob": "a638f2ab26ec48ac1b29347509571c84c5cbed37",
+      "mode": "100644",
+      "sha256": "08ef00f8dd2e74e0c596ab7514cb91ee6c42e716c4f74412be29a21ad38e4c80",
+      "size": 8388
+    }
+  },
+  "lane": "discriminator",
+  "parent": "4de1067b9bde6be06c2651b47a8ec9d391c06d2a",
+  "parent_tree": "0f3b5b42941dbf54bf77c505572e0cfae521c496",
+  "prior_files": {
+    "tests/private_adaptive_posting/adaptive.patch": "d65902a6d7fa4a6bb814105ef396e7ded54f17175cdc5ad22bce28ec0b1ac681",
+    "tests/private_adaptive_posting/adaptive_protocol.py": "8b327431a7f041699c2989eee63a31af2e231a4308bb5bd01e1b4032a5cb0134",
+    "tests/private_adaptive_posting/protocol.py": "497ac8f333f797294cedb187f8a703b4b7063e9ffc29e468315b87102f10acd4",
+    "tests/private_adaptive_posting/qualify.py": "be89161bd4f9aa3f1284879b18deaae51406aabb3c17de462ea7a7266b95b46d",
+    "tests/private_adaptive_posting/strict_friend_guard.py": "9b76c2ecf72e30fce9bc8c39f301f775c759a30b99530c3f4e5235d07f4a314f"
+  },
+  "product_leaves": 1489,
+  "product_paths": [
+    "src/cli/main.cpp",
+    "src/common/adaptive_tail_trace.hpp",
+    "src/storage/scan.cpp",
+    "src/storage/storage.cpp"
+  ],
+  "product_tree": "223a6ab0946f9bf1aee2e767fa67c661ef0dd175",
+  "workflow": ".github/workflows/adaptive-tail-trace-validation.yml"
+}

@@ -2,6 +2,9 @@
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+#include "../common/adaptive_tail_trace.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -465,17 +468,26 @@ void Graph::Posting::seal() {
 }
 
 Id Graph::Posting::degree(Id predicate) const {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    TB_ADAPTIVE_TAIL_INC(degree_calls);
+#endif
     if (bits.empty()) {
         const auto entry = std::lower_bound(entries.begin(), entries.end(), predicate,
             [](const auto& item, Id id) { return item.first < id; });
         return entry == entries.end() || entry->first != predicate ? 0 : entry->second;
     }
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    TB_ADAPTIVE_TAIL_INC(degree_compressed_calls);
+#endif
     const std::uint64_t target = predicate / 7U;
     const auto bit = predicate % 7U;
     if (target < first_group) return 0;
     auto group = first_group;
     std::size_t rank = 0;
     for (const unsigned byte : bits) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+        TB_ADAPTIVE_TAIL_INC(degree_code_bytes);
+#endif
         if (byte < 0x80U) {
             if (target == group) {
                 const auto mask = 1U << bit;
@@ -497,6 +509,9 @@ Id Graph::Posting::degree(Id predicate) const {
 }
 
 Id Graph::Posting::Iterator::next(const Posting& posting) {
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+    TB_ADAPTIVE_TAIL_INC(iterator_calls);
+#endif
     if (posting.bits.empty()) {
         return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
     }
@@ -512,6 +527,9 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
             literal = 0x7fU;
         } else if (byte < posting.bits.size()) {
             const auto code = posting.bits[byte++];
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+            TB_ADAPTIVE_TAIL_INC(iterator_code_bytes);
+#endif
             if (code < 0x80U) {
                 literal = code;
                 ++group;

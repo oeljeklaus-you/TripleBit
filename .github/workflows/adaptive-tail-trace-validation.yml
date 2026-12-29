@@ -1,0 +1,29 @@
+name: Adaptive private validation (adaptive-tail-trace)
+on:
+  push:
+    branches:
+      - validation/adaptive-tail-trace-20261229
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact branch-only source, native correctness and strict sanitizer qualification
+        run: |
+          set -euo pipefail
+          python3 -B tests/private_adaptive_tail_trace/qualify_next.py --lane discriminator --input-sha cb6699716972605c98468a5f54120818eac61d7e77ce7d168d3979a42c75db48 --output "$RUNNER_TEMP/triplebit-adaptive-tail-trace"
+      - name: Upload independently qualified exact functional artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-adaptive-tail-trace-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-adaptive-tail-trace
+          if-no-files-found: error
+          retention-days: 1

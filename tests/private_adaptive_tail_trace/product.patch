@@ -1,0 +1,458 @@
+--- /dev/null
++++ b/src/common/adaptive_tail_trace.hpp
+@@ -0,0 +1,136 @@
++#pragma once
++
++// Private single-calling-thread path/service discriminator; not a product API.
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++#ifndef __linux__
++#error TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE is a Linux-only diagnostic
++#endif
++#include <array>
++#include <cstdint>
++#include <ctime>
++#include <limits>
++#include <ostream>
++#include <triplebit.hpp>
++
++namespace triplebit::detail {
++#define TB_TAIL_WORK_FIELDS(X) \
++    X(cursor_resets) X(merge_admitted) X(merge_bucket_calls) \
++    X(merge_candidate_nonzero) X(merge_other_pulls) X(merge_matches) \
++    X(fallback_candidate_nonzero) X(selected_buckets) X(range_calls) \
++    X(cursor_emitted) X(describe_calls) X(describe_buckets) \
++    X(degree_calls) X(degree_compressed_calls) X(degree_code_bytes) \
++    X(iterator_calls) X(iterator_code_bytes)
++
++struct AdaptiveTailTrace {
++    enum class Mark : std::size_t {
++        InputRead, BeforeArm, ActionEnter, Parsed, QueryDone, ActionExit,
++        DeadlineReturned, BeforeFlush, AfterFlush, Count
++    };
++    struct Stamp { std::uint64_t wall = 0, cpu = 0; bool wall_valid = false, cpu_valid = false; };
++    struct Work {
++#define TB_FIELD(field) std::uint64_t field = 0;
++        TB_TAIL_WORK_FIELDS(TB_FIELD)
++#undef TB_FIELD
++    };
++    std::array<Stamp, static_cast<std::size_t>(Mark::Count)> stamps{};
++    Work non_describe, describe;
++    bool describing = false;
++    std::uint64_t sequence = 0, version = 0, output_bytes = 0;
++    std::uint64_t planned_strategy = 0, actual_strategy = 0, workers = 0,
++        plan_patterns = 0, runtime_patterns = 0, solutions = 0, output_rows = 0,
++        estimated_rows = 0, plan_so_chunks = 0, plan_os_chunks = 0,
++        probe_opens = 0, probe_rows = 0, probe_chunks = 0, probe_decoded_bytes = 0,
++        column_batches = 0, column_input_rows = 0, column_selected_rows = 0,
++        profile_elapsed_ns = 0, profile_planning_ns = 0, profile_scan_ns = 0,
++        profile_project_ns = 0, profile_output_ns = 0, profile_other_ns = 0;
++
++    static bool clock_value(clockid_t kind, std::uint64_t& v) noexcept {
++        timespec ts{};
++        if (::clock_gettime(kind, &ts) != 0 || ts.tv_sec < 0 ||
++            ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000) return false;
++        const auto sec = static_cast<std::uint64_t>(ts.tv_sec);
++        if (sec > std::numeric_limits<std::uint64_t>::max() / 1000000000ULL - 1) return false;
++        v = sec * 1000000000ULL + static_cast<std::uint64_t>(ts.tv_nsec);
++        return true;
++    }
++    void mark(Mark phase) noexcept {
++        auto& stamp = stamps[static_cast<std::size_t>(phase)];
++        stamp.wall_valid = clock_value(CLOCK_MONOTONIC, stamp.wall);
++        stamp.cpu_valid = clock_value(CLOCK_THREAD_CPUTIME_ID, stamp.cpu);
++    }
++    Work& work() noexcept { return describing ? describe : non_describe; }
++    void capture(const QueryProfile& p) noexcept {
++        planned_strategy = static_cast<std::uint64_t>(p.plan.strategy);
++        actual_strategy = static_cast<std::uint64_t>(p.actual_strategy);
++        workers = p.workers; plan_patterns = p.plan.patterns.size();
++        runtime_patterns = p.patterns.size(); solutions = p.solutions; output_rows = p.output_rows;
++        if (!p.plan.patterns.empty()) {
++            const auto& x = p.plan.patterns.front();
++            estimated_rows = x.estimated_rows; plan_so_chunks = x.so_chunks; plan_os_chunks = x.os_chunks;
++        }
++        if (!p.patterns.empty()) {
++            const auto& x = p.patterns.front().probe;
++            probe_opens = x.opens; probe_rows = x.rows; probe_chunks = x.chunks; probe_decoded_bytes = x.decoded_bytes;
++        }
++        column_batches = p.column_batches; column_input_rows = p.column_input_rows; column_selected_rows = p.column_selected_rows;
++        profile_elapsed_ns = p.timing.elapsed_ns;
++        const auto phase = [&](QueryProfile::Phase f) { return p.timing.phase_ns[static_cast<std::size_t>(f)]; };
++        profile_planning_ns = phase(QueryProfile::Phase::Planning); profile_scan_ns = phase(QueryProfile::Phase::Scan);
++        profile_project_ns = phase(QueryProfile::Phase::Project); profile_output_ns = phase(QueryProfile::Phase::Output);
++        profile_other_ns = phase(QueryProfile::Phase::Other);
++    }
++    static void write_work(std::ostream& os, const Work& work) {
++        bool first = true; os << '{';
++#define TB_WRITE(field) do { if (!first) os << ','; first = false; os << "\"" #field "\":" << work.field; } while (false);
++        TB_TAIL_WORK_FIELDS(TB_WRITE)
++#undef TB_WRITE
++        os << '}';
++    }
++    void json(std::ostream& os) const {
++        os << "{\"kind\":\"adaptive-tail-trace-v1\",\"sequence\":" << sequence
++           << ",\"version\":" << version << ",\"output_bytes\":" << output_bytes
++           << ",\"marks\":[";
++        bool first = true;
++        for (const auto& s : stamps) {
++            if (!first) os << ',';
++            first = false;
++            os << "{\"wall_valid\":" << (s.wall_valid ? 1 : 0) << ",\"cpu_valid\":" << (s.cpu_valid ? 1 : 0)
++               << ",\"wall_ns\":" << s.wall << ",\"calling_thread_cpu_ns\":" << s.cpu << '}';
++        }
++        os << "],\"non_describe\":"; write_work(os, non_describe);
++        os << ",\"describe\":"; write_work(os, describe);
++        os << ",\"profile\":{";
++#define TB_PROFILE(field) os << "\"" #field "\":" << field << ',';
++        TB_PROFILE(planned_strategy) TB_PROFILE(actual_strategy) TB_PROFILE(workers) TB_PROFILE(plan_patterns)
++        TB_PROFILE(runtime_patterns) TB_PROFILE(solutions) TB_PROFILE(output_rows) TB_PROFILE(estimated_rows)
++        TB_PROFILE(plan_so_chunks) TB_PROFILE(plan_os_chunks) TB_PROFILE(probe_opens) TB_PROFILE(probe_rows)
++        TB_PROFILE(probe_chunks) TB_PROFILE(probe_decoded_bytes) TB_PROFILE(column_batches)
++        TB_PROFILE(column_input_rows) TB_PROFILE(column_selected_rows) TB_PROFILE(profile_elapsed_ns)
++        TB_PROFILE(profile_planning_ns) TB_PROFILE(profile_scan_ns) TB_PROFILE(profile_project_ns) TB_PROFILE(profile_output_ns)
++#undef TB_PROFILE
++        os << "\"profile_other_ns\":" << profile_other_ns << "}}\n";
++    }
++};
++#undef TB_TAIL_WORK_FIELDS
++
++inline thread_local AdaptiveTailTrace* adaptive_tail_trace = nullptr;
++struct AdaptiveTailScope {
++    AdaptiveTailTrace* previous;
++    explicit AdaptiveTailScope(AdaptiveTailTrace* current) noexcept : previous(adaptive_tail_trace) {
++        adaptive_tail_trace = current;
++    }
++    ~AdaptiveTailScope() { adaptive_tail_trace = previous; }
++    AdaptiveTailScope(const AdaptiveTailScope&) = delete;
++    AdaptiveTailScope& operator=(const AdaptiveTailScope&) = delete;
++};
++struct AdaptiveDescribeScope {
++    AdaptiveTailTrace* trace = adaptive_tail_trace;
++    bool previous = trace ? trace->describing : false;
++    AdaptiveDescribeScope() noexcept { if (trace) trace->describing = true; }
++    ~AdaptiveDescribeScope() { if (trace) trace->describing = previous; }
++    AdaptiveDescribeScope(const AdaptiveDescribeScope&) = delete;
++    AdaptiveDescribeScope& operator=(const AdaptiveDescribeScope&) = delete;
++};
++}
++#define TB_ADAPTIVE_TAIL_INC(field) do { if (auto* t = ::triplebit::detail::adaptive_tail_trace) ++t->work().field; } while (false)
++#endif
+--- a/src/storage/scan.cpp
++++ b/src/storage/scan.cpp
+@@ -1,6 +1,9 @@
+ #include "disk.hpp"
+ #include "recovery_test.hpp"
+ #include "ordered_probe_test.hpp"
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++#include "../common/adaptive_tail_trace.hpp"
++#endif
+ 
+ #include <algorithm>
+ #include <bit>
+@@ -92,6 +95,9 @@
+     stats_ = stats;
+     degrees_ = degrees;
+     if (stats_) ++stats_->opens;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    TB_ADAPTIVE_TAIL_INC(cursor_resets);
++#endif
+     filter = terms;
+     object_order = prefer_object;
+     if (graph.disk_) {
+@@ -149,6 +155,9 @@
+         const auto small = candidates->size(), large = other->size();
+         merge_postings = small >= 32 && other->bits.size() >= 32 &&
+                          (large - 1) / small < 4;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        if (merge_postings) TB_ADAPTIVE_TAIL_INC(merge_admitted);
++#endif
+ #endif
+     }
+ }
+@@ -179,6 +188,9 @@
+                 }
+             }
+             if (stats_) ++stats_->rows;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++            TB_ADAPTIVE_TAIL_INC(cursor_emitted);
++#endif
+             return true;
+         }
+         if (block_index < block_end) {
+@@ -274,8 +286,15 @@
+ }
+ 
+ QueryPlan::PatternPlan Graph::Cursor::describe() && {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    AdaptiveDescribeScope tail_describe;
++    TB_ADAPTIVE_TAIL_INC(describe_calls);
++#endif
+     QueryPlan::PatternPlan plan;
+     while (next_bucket()) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        TB_ADAPTIVE_TAIL_INC(describe_buckets);
++#endif
+         auto& chunks = reversed ? plan.os_chunks : plan.so_chunks;
+         chunks += block_end - block_index;
+     }
+@@ -283,6 +302,9 @@
+ }
+ 
+ void Graph::Cursor::range(const Block& block) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    TB_ADAPTIVE_TAIL_INC(range_calls);
++#endif
+     row = 0;
+     end = block.size;
+     if (key_filter == 0) return;
+@@ -331,11 +353,17 @@
+ #ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
+     Id subject_degree = 0, object_degree = 0;
+     if (merge_postings) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        TB_ADAPTIVE_TAIL_INC(merge_bucket_calls);
++#endif
+         // Every rank is in the exact ascending predicate order of Iterator.
+         // No inferred selectivity, extra graph index, or candidate pruning
+         // beyond the exact set intersection. Preserve the baseline order.
+         const auto advance_other = [&] {
+             merge_other_predicate = merge_other_iterator.next(*other);
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++            TB_ADAPTIVE_TAIL_INC(merge_other_pulls);
++#endif
+             if (merge_other_predicate) ++merge_other_rank;
+         };
+         if (!merge_other_started) {
+@@ -345,9 +373,15 @@
+         while (merge_other_predicate &&
+                (predicate = posting_iterator.next(*candidates)) != 0) {
+             const auto rank = merge_candidate_rank++;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++            TB_ADAPTIVE_TAIL_INC(merge_candidate_nonzero);
++#endif
+             while (merge_other_predicate && merge_other_predicate < predicate)
+                 advance_other();
+             if (merge_other_predicate == predicate) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                TB_ADAPTIVE_TAIL_INC(merge_matches);
++#endif
+                 const auto degree_at = [](const Posting& posting, std::size_t item) {
+                     return posting.bits.empty() ? posting.entries.at(item).second :
+                                                   posting.counts.at(item);
+@@ -364,6 +398,9 @@
+ #endif
+     if (candidates != nullptr) {
+         while ((predicate = posting_iterator.next(*candidates)) != 0) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++            TB_ADAPTIVE_TAIL_INC(fallback_candidate_nonzero);
++#endif
+             if (other == nullptr || other->degree(predicate) != 0) {
+                 selected = &graph_->buckets_.find(predicate)->second;
+                 break;
+@@ -375,6 +412,9 @@
+         ++bucket;
+     }
+     if (selected == nullptr) return false;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    TB_ADAPTIVE_TAIL_INC(selected_buckets);
++#endif
+ #ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE
+     if (merge_postings)
+         reversed = object_degree < subject_degree;
+--- a/src/storage/storage.cpp
++++ b/src/storage/storage.cpp
+@@ -2,6 +2,9 @@
+ #include "recovery_test.hpp"
+ #include "rdf/rdf_value.hpp"
+ #include "sparql/syntax.hpp"
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++#include "../common/adaptive_tail_trace.hpp"
++#endif
+ 
+ #include <algorithm>
+ #include <bit>
+@@ -465,17 +468,26 @@
+ }
+ 
+ Id Graph::Posting::degree(Id predicate) const {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    TB_ADAPTIVE_TAIL_INC(degree_calls);
++#endif
+     if (bits.empty()) {
+         const auto entry = std::lower_bound(entries.begin(), entries.end(), predicate,
+             [](const auto& item, Id id) { return item.first < id; });
+         return entry == entries.end() || entry->first != predicate ? 0 : entry->second;
+     }
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    TB_ADAPTIVE_TAIL_INC(degree_compressed_calls);
++#endif
+     const std::uint64_t target = predicate / 7U;
+     const auto bit = predicate % 7U;
+     if (target < first_group) return 0;
+     auto group = first_group;
+     std::size_t rank = 0;
+     for (const unsigned byte : bits) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        TB_ADAPTIVE_TAIL_INC(degree_code_bytes);
++#endif
+         if (byte < 0x80U) {
+             if (target == group) {
+                 const auto mask = 1U << bit;
+@@ -497,6 +509,9 @@
+ }
+ 
+ Id Graph::Posting::Iterator::next(const Posting& posting) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    TB_ADAPTIVE_TAIL_INC(iterator_calls);
++#endif
+     if (posting.bits.empty()) {
+         return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
+     }
+@@ -512,6 +527,9 @@
+             literal = 0x7fU;
+         } else if (byte < posting.bits.size()) {
+             const auto code = posting.bits[byte++];
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++            TB_ADAPTIVE_TAIL_INC(iterator_code_bytes);
++#endif
+             if (code < 0x80U) {
+                 literal = code;
+                 ++group;
+--- a/src/cli/main.cpp
++++ b/src/cli/main.cpp
+@@ -8,6 +8,9 @@
+ #include "checkpoint_diagnostic_json.hpp"
+ #include "export_file.hpp"
+ #include "worker_deadline.hpp"
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++#include "../common/adaptive_tail_trace.hpp"
++#endif
+ 
+ #include <algorithm>
+ #include <array>
+@@ -1877,6 +1880,9 @@
+         }
+         write(query.returns_graph() ? " .\n" : "\n");
+     }, threads, stop);
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    if (auto* trace = triplebit::detail::adaptive_tail_trace) trace->capture(profile);
++#endif
+     if (ask) write(profile.output_rows ? "{\"head\":{},\"boolean\":true}\n" : "{\"head\":{},\"boolean\":false}\n");
+     const auto& a = profile.algebra;
+     const auto spill = a.sort_spill_bytes + a.group_spill_bytes + a.aggregate_distinct_spill_bytes +
+@@ -1941,6 +1947,11 @@
+     std::cout << "READY volatile-v1 " << epoch.str() << " " << limits.rlim_cur << '\n' << std::flush;
+     if (!std::cout) throw std::runtime_error("memory-session startup response failed");
+     std::uint64_t version = 0;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++    using Tail = triplebit::detail::AdaptiveTailTrace;
++    std::optional<Tail> last_tail;
++    std::uint64_t tail_sequence = 0;
++#endif
+     for (;;) {
+         // Do not allocate an unbounded std::getline header.
+         std::array<char, 64> header{};
+@@ -1955,7 +1966,11 @@
+             if (length == header.size()) throw std::runtime_error("memory-session header too long");
+             header[length++] = static_cast<char>(ch);
+         }
+-        if (length < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'))
++        if (length < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++            && header[0] != 'T'
++#endif
++            ))
+             throw std::runtime_error("invalid memory-session frame");
+         const auto size = number_option(std::string_view(header.data() + 2, length - 2), mib,
+                                         "invalid memory-session request size");
+@@ -1963,6 +1978,31 @@
+         std::string body(size, '\0');
+         if (!std::cin.read(body.data(), static_cast<std::streamsize>(body.size())))
+             throw std::runtime_error("truncated memory-session body");
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        // T is a diagnostic-build-only, one-shot receipt for the prior
++        // successful Q. The original Q response is byte-for-byte unchanged.
++        if (header[0] == 'T') {
++            if (size != 0 || !last_tail) {
++                last_tail.reset();
++                constexpr std::string_view error = "no successful previous Q trace or nonempty T body";
++                std::cout << "ERR " << version << " REQUEST " << error.size() << '\n' << error << std::flush;
++            } else {
++                std::ostringstream receipt;
++                last_tail->json(receipt);
++                const auto report = receipt.str();
++                if (report.size() > 16384) throw std::length_error("adaptive trace receipt limit");
++                std::cout << "OK " << version << " application/json " << report.size() << '\n' << report << std::flush;
++                last_tail.reset();
++            }
++            if (!std::cout) throw std::runtime_error("memory-session trace response failed");
++            continue;
++        }
++        last_tail.reset();
++        Tail tail;
++        const bool tracing = header[0] == 'Q';
++        triplebit::detail::AdaptiveTailScope tail_scope(tracing ? &tail : nullptr);
++        if (tracing) tail.mark(Tail::Mark::InputRead);
++#endif
+         std::string output;
+         const char* media = "application/json";
+         try {
+@@ -1970,19 +2010,37 @@
+             std::stop_token prepared_stop;
+             const auto until = std::chrono::steady_clock::now() + timeout;
+             if (header[0] == 'Q') {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                tail.mark(Tail::Mark::BeforeArm);
++#endif
+                 deadline.run(timeout, [&](std::stop_token stop) {
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                    tail.mark(Tail::Mark::ActionEnter);
++#endif
+                     prepared_stop = stop;
+                     const auto query = triplebit::parse_query(request);
+                     if (!memory_query_allowed(query))
+                         throw std::invalid_argument("memory-session supports default-graph SELECT and ASK");
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                    tail.mark(Tail::Mark::Parsed);
++#endif
+                     const auto result = protocol_query(current, query, 1, stop, [&](std::string_view part) {
+                         if (part.size() > 16 * mib - output.size())
+                             throw std::length_error("memory-session result exceeds 16 MiB");
+                         output.append(part);
+                     });
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                    tail.mark(Tail::Mark::QueryDone);
++#endif
+                     if (result.spill) throw std::logic_error("unexpected volatile query spill");
+                     media = result.media;
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                    tail.mark(Tail::Mark::ActionExit);
++#endif
+                 });
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++                tail.mark(Tail::Mark::DeadlineReturned);
++#endif
+                 if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
+                     throw std::runtime_error("query timed out");
+             } else {
+@@ -2020,8 +2078,20 @@
+             if (!std::cout) throw std::runtime_error("memory-session response failed");
+             continue;
+         }
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        if (tracing) tail.mark(Tail::Mark::BeforeFlush);
++#endif
+         std::cout << "OK " << version << ' ' << media << ' ' << output.size() << '\n' << output << std::flush;
+         if (!std::cout) throw std::runtime_error("memory-session response failed");
++#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
++        if (tracing) {
++            tail.mark(Tail::Mark::AfterFlush);
++            if (tail_sequence == std::numeric_limits<std::uint64_t>::max())
++                throw std::length_error("adaptive trace sequence exhausted");
++            tail.sequence = ++tail_sequence; tail.version = version; tail.output_bytes = output.size();
++            last_tail = tail;
++        }
++#endif
+     }
+ #endif
+ }
