@@ -1,4 +1,4 @@
-// W0 fixed four graph lanes, identical work in all arms; private build-only.
+// W0+S3 fixed four graph lanes, 128 measured edits per lane; full retained fixture; private build-only.
 #include "storage/memory_graph_set.hpp"
 #include <openssl/sha.h>
 #include <array>
@@ -15,6 +15,15 @@ using Set=triplebit::experimental::MemoryGraphSet;
 using Clock=std::chrono::steady_clock;
 using Token=Set::Version;
 constexpr unsigned lanes=4, rows=8192, seeds=16, warm=16, timed=256;
+// Keep fixture and Event capacity exactly as the full control; execute only this prefix.
+constexpr unsigned measured=128;
+static_assert(measured<timed);
+constexpr const char* short_final[4]={
+  "0f98c90a722982a847c0f1a09fd684d9a44f9957873174e50c81d8db21e29bb7",
+  "f3138e86fa7f0ba5ab3e20f90488f604145692b5ead1ffc018e5b79da86c11fc",
+  "22e419012619ee5ccf0d384a469dbac248587910f17b26496a064376c03e07ea",
+  "af5d3e4b3d778dc73985de8baa4846d8f04855d1ff4860d35be39e520d45c8c4"
+};
 constexpr const char* expected[4][4]={
 {"ee89c4345e19609c042518ba8ae3754e6de5cb7fc9f558a8ccd8896c80cf1c04","9dee754febfc2bef080ad787dce9862b712a15506287377e17ea5af4169cda04","ee51d138cefffc4e0ef007ae85c43a6bdb055b654a603195e90740167a56db62","8c872894793c88967bb1722d6db6f20b1389173a593bd91de653075379b5b73c"},
 {"421939b21323262523864489d919d9baa21a9e26c91f920963b8302f9caf90a4","5246ed1ec3ef927cabf8180e06e5d0c8c7715f4a1d291798758944fe48127156","a8b343fdfc64ec5ffbf0cd0f250f279f0ccabc960dcce2999525a7bedf6d5e34","a8595785b89c1569794a9c57be1a2d347cec749ff3563384e229a6d28f314882"},
@@ -62,7 +71,7 @@ void bag(Set& s,unsigned l,Token t,unsigned phase){
     need(emitted==rows&&actual.size()==rows,"full bag size");
     std::string joined;
     for(auto& r:actual){if(!joined.empty())joined+='\n';joined+=r[0]+'\t'+r[1]+'\t'+r[2];}
-    need(digest(joined)==expected[l][phase],"RDF bag mismatch");
+    need(digest(joined)==(phase==2?short_final[l]:expected[l][phase]),"RDF bag mismatch");
   }need(s.version(l)==t,"read changed revision");
 }
 void receipt(const Set::Commit& r,Token t,unsigned delta,unsigned del){
@@ -107,7 +116,7 @@ int run(unsigned n){
       }
       {std::lock_guard lk(g.m);++g.warmed;g.cv.notify_all();}
       if(!g.await(2))return;
-      for(unsigned j=0;j<timed&&!g.failed.load();++j)for(unsigned l=w;l<lanes&&!g.failed.load();l+=n){
+      for(unsigned j=0;j<measured&&!g.failed.load();++j)for(unsigned l=w;l<lanes&&!g.failed.load();l+=n){
         auto& e=events[l][j]; e.issued=true;
         unsigned a=active.fetch_add(1)+1;auto p=peak.load();while(a>p&&!peak.compare_exchange_weak(p,a)){}
         auto begin=Clock::now();
@@ -139,18 +148,18 @@ int run(unsigned n){
   for(auto& t:th)t.join();
   unsigned issued=0,returned=0,valid=0;
   for(unsigned l=0;l<lanes;++l)for(auto& e:events[l]){issued+=e.issued;returned+=e.returned;valid+=e.valid;}
-  std::cout<<"ACCOUNT "<<n<<" "<<lanes*timed<<" "<<issued<<" "<<returned<<" "<<valid<<" "<<peak.load()<<"\n";
-  if(g.failed.load()||issued!=1024||returned!=1024||valid!=1024){
+  std::cout<<"ACCOUNT "<<n<<" "<<lanes*measured<<" "<<issued<<" "<<returned<<" "<<valid<<" "<<peak.load()<<"\n";
+  if(g.failed.load()||issued!=lanes*measured||returned!=lanes*measured||valid!=lanes*measured){
     for(unsigned w=0;w<5;++w)if(auto error=g.errors[w].load())std::cout<<"ERROR "<<w<<" "<<error<<"\n";
     return 2;
   }
   auto end=ends[0];for(unsigned w=1;w<n;++w)end=std::max(end,ends[w]);
   need(active.load()==0&&end>g.start,"invalid timed interval");
   for(unsigned l=0;l<lanes;++l){
-    need(tok[l].generation.revision==288,"final revision");bag(s,l,tok[l],2);
+    need(tok[l].generation.revision==seeds+warm+measured,"final revision");bag(s,l,tok[l],2);
     std::cout<<"LANE "<<l;for(auto v:tok[l].generation.epoch)std::cout<<" "<<v;
-    std::cout<<" "<<tok[l].generation.revision<<" "<<expected[l][2]<<"\n";
-    for(unsigned j=0;j<timed;++j){auto& e=events[l][j];need(e.valid&&e.elapsed>0&&e.revision==33+j,"ordered receipt");std::cout<<"EVENT "<<l<<" "<<j<<" "<<e.revision<<" "<<e.elapsed<<"\n";}
+    std::cout<<" "<<tok[l].generation.revision<<" "<<short_final[l]<<"\n";
+    for(unsigned j=0;j<measured;++j){auto& e=events[l][j];need(e.valid&&e.elapsed>0&&e.revision==33+j,"ordered receipt");std::cout<<"EVENT "<<l<<" "<<j<<" "<<e.revision<<" "<<e.elapsed<<"\n";}
   }
   std::cout<<"PASS "<<ns(end-g.start)<<"\n";return 0;
 }

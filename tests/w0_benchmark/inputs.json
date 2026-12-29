@@ -190,24 +190,42 @@
       "size": 4278
     },
     "tests/w0_benchmark/proof.py": {
-      "blob": "ce2588834790e233f42ad968269b8bc164891203",
-      "sha256": "c10741accbb89b3f273a4b0c6efc150988341b250e7f83546c62cfb840fd1c2c",
-      "size": 21561
+      "blob": "98686f8309c0ed53584d69c06c207f614e973db4",
+      "sha256": "29bfbe843dfd2ed2c9d3e8abb2e615c9e50ac80b83cc9e4dfc95f4658e754bc7",
+      "size": 24486
     },
     "tests/w0_benchmark/writer.cpp": {
-      "blob": "465a6c2d4058c2e1f36e368e593f4c2d013b976b",
-      "sha256": "be957b8d577314e1dcb7da2dce019b86425f1bff47515bd393a1ebb3cf154a65",
-      "size": 8782
+      "blob": "3864fd8ce8859a65a1833e7189c60632f638c9cb",
+      "sha256": "ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec",
+      "size": 9365
     }
   },
   "m1_base": "c659ad79740804313959d580304361ee31010796",
   "m1_base_tree": "e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a",
-  "parent": "ac9dbb4140525bbd7e50972cd3349577878e1458",
-  "parent_tree": "1163600d5b005c2ade9a73f59a64c28fc970f78d",
+  "original_core_sha256": "0e677422636ae198e3abe67167996e25cda79229e49cb45cf62aa7346d53da66",
+  "original_parent": "ac9dbb4140525bbd7e50972cd3349577878e1458",
+  "original_parent_tree": "1163600d5b005c2ade9a73f59a64c28fc970f78d",
+  "original_writer": {
+    "blob": "465a6c2d4058c2e1f36e368e593f4c2d013b976b",
+    "sha256": "be957b8d577314e1dcb7da2dce019b86425f1bff47515bd393a1ebb3cf154a65",
+    "size": 8782
+  },
+  "parent": "09dfcfd4510c265a139ec587827ae282507d2bc7",
+  "parent_tree": "6ce770ccd605b6db453943575a71ad7e38b4c3b1",
   "product_combination_tree": "7e206c9383dc355915aa0c39b08903b0b7cc7591",
+  "retained_timed_requests_per_lane": 256,
   "s3_commit": "b8ddc81585c3192c654962ce5ad6ae70fe18848c",
   "s3_tree": "84f18a6185266731af20301b6801e848dd02b326",
+  "short_final_rdf_sha256": [
+    "0f98c90a722982a847c0f1a09fd684d9a44f9957873174e50c81d8db21e29bb7",
+    "f3138e86fa7f0ba5ab3e20f90488f604145692b5ead1ffc018e5b79da86c11fc",
+    "22e419012619ee5ccf0d384a469dbac248587910f17b26496a064376c03e07ea",
+    "af5d3e4b3d778dc73985de8baa4846d8f04855d1ff4860d35be39e520d45c8c4"
+  ],
   "source_combination_tree": "9e480e2255320007cc21818be9d1080cc24220c4",
+  "timed_updates": 512,
+  "timed_updates_per_lane": 128,
   "w0_product": "1d730b1a5c44a2802ef7362557faf750bbd68248",
-  "w0_product_tree": "b903385a6c3f1c22bbc34d9df0be09ff6a9e6e65"
+  "w0_product_tree": "b903385a6c3f1c22bbc34d9df0be09ff6a9e6e65",
+  "warm_updates": 64
 }

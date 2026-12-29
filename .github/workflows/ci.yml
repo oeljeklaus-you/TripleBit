@@ -20,10 +20,12 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
-      - name: Qualify W0+S3 fixed-total-quota benchmark build only
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-s3-benchmark-20261229'
+      - name: Qualify W0+S3 short512 fixed-total-quota benchmark build only
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-s3-short512-20261229'
         run: |
           set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin 09dfcfd4510c265a139ec587827ae282507d2bc7
+          test "$(git rev-parse FETCH_HEAD)" = 09dfcfd4510c265a139ec587827ae282507d2bc7
           timeout 45s git fetch --no-tags --depth=1 origin ac9dbb4140525bbd7e50972cd3349577878e1458
           test "$(git rev-parse FETCH_HEAD)" = ac9dbb4140525bbd7e50972cd3349577878e1458
           timeout 45s git fetch --no-tags --depth=1 origin b8ddc81585c3192c654962ce5ad6ae70fe18848c
@@ -36,7 +38,7 @@ jobs:
           checkpoint="$RUNNER_TEMP/triplebit-w0-before.json"
           proof=(python3 -B tests/w0_benchmark/proof.py
                  --input-manifest tests/w0_benchmark/inputs.json
-                 --manifest-sha256 d1e09b57b3980f80aadec0bca28949f3f90b642afe9302d12bb2de732f5a24c1
+                 --manifest-sha256 cc9135ebc5eaf177196bd35037c1cb777c296890c864782f42e4219e57aa4f4e
                  --checkpoint "$checkpoint" --output "$out")
           "${proof[@]}" --phase before
           cmake -S . -B build -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=ON
@@ -45,11 +47,11 @@ jobs:
           cmake -S . -B build -DTRIPLEBIT_W0_CONCURRENT_BENCHMARK=OFF
           "${proof[@]}" --phase after
           (cd "$out"; sha256sum -c SHA256SUMS)
-      - name: Upload W0+S3 fixed-total-quota build-only artifact
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-s3-benchmark-20261229'
+      - name: Upload W0+S3 short512 fixed-total-quota build-only artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-s3-short512-20261229'
         uses: actions/upload-artifact@v4
         with:
-          name: triplebit-w0-s3-concurrent-benchmark-${{ github.sha }}
+          name: triplebit-w0-s3-short512-concurrent-benchmark-${{ github.sha }}
           path: ${{ runner.temp }}/triplebit-w0-concurrent/
           retention-days: 1
           if-no-files-found: error

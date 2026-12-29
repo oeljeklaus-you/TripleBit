@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build provenance for exact W0+S3 fixed graph benchmark validation artifact.
+"""Build provenance for exact W0+S3 short512 fixed graph benchmark validation artifact.
 No benchmark execution. A closed proof failure prevents artifact upload.
 """
 import argparse
@@ -14,10 +14,16 @@ import subprocess
 
 TARGET = 'triplebit_w0_concurrent_benchmark'
 SOURCE = 'tests/w0_benchmark/writer.cpp'
-PARENT = 'ac9dbb4140525bbd7e50972cd3349577878e1458'
+PARENT = '09dfcfd4510c265a139ec587827ae282507d2bc7'
+ORIGINAL_PARENT = 'ac9dbb4140525bbd7e50972cd3349577878e1458'
+ORIGINAL_PARENT_TREE = '1163600d5b005c2ade9a73f59a64c28fc970f78d'
+SHORT_PATHS = {'.github/workflows/ci.yml','tests/w0_benchmark/writer.cpp','tests/w0_benchmark/proof.py','tests/w0_benchmark/inputs.json'}
+ORIGINAL_CORE_SHA = '0e677422636ae198e3abe67167996e25cda79229e49cb45cf62aa7346d53da66'
+ORIGINAL_WRITER = {'blob': '465a6c2d4058c2e1f36e368e593f4c2d013b976b', 'sha256': 'be957b8d577314e1dcb7da2dce019b86425f1bff47515bd393a1ebb3cf154a65', 'size': 8782}
+SHORT_FINAL = ['0f98c90a722982a847c0f1a09fd684d9a44f9957873174e50c81d8db21e29bb7', 'f3138e86fa7f0ba5ab3e20f90488f604145692b5ead1ffc018e5b79da86c11fc', '22e419012619ee5ccf0d384a469dbac248587910f17b26496a064376c03e07ea', 'af5d3e4b3d778dc73985de8baa4846d8f04855d1ff4860d35be39e520d45c8c4']
 W0_BASE = 'c659ad79740804313959d580304361ee31010796'
-BRANCH = 'refs/heads/validation/w0-s3-benchmark-20261229'
-PARENT_TREE = '1163600d5b005c2ade9a73f59a64c28fc970f78d'
+BRANCH = 'refs/heads/validation/w0-s3-short512-20261229'
+PARENT_TREE = '6ce770ccd605b6db453943575a71ad7e38b4c3b1'
 W0_PRODUCT = '1d730b1a5c44a2802ef7362557faf750bbd68248'
 W0_PRODUCT_TREE = 'b903385a6c3f1c22bbc34d9df0be09ff6a9e6e65'
 S3 = 'b8ddc81585c3192c654962ce5ad6ae70fe18848c'
@@ -88,7 +94,7 @@ def tree_hash(entries):
 
 def combination_proof(parent, exact, s3):
     # These are complete mode/blob leaf maps from actual immutable commits.
-    need(len(parent)==1494 and tree_hash(parent)==PARENT_TREE,'wrong full W0 benchmark ancestor tree')
+    need(len(parent)==1494 and tree_hash(parent)==ORIGINAL_PARENT_TREE,'wrong full W0 benchmark ancestor tree')
     need(len(exact)==1494,'combined head leaf count')
     need(len(s3)==1488 and tree_hash(s3)==S3_TREE,'wrong exact S3 full tree')
     need({n for n in set(parent)|set(exact) if parent.get(n)!=exact.get(n)}==S3_PATHS|PROOF_PATHS,
@@ -119,15 +125,19 @@ def source_proof(manifest_path, expected_sha):
     headers = command('git', 'cat-file', '-p', 'HEAD').split('\n\n', 1)[0].splitlines()
     need([line.split()[1] for line in headers if line.startswith('parent ')] == [PARENT], 'wrong sole parent')
     need(command('git','rev-parse',PARENT+'^{tree}')==PARENT_TREE and
+         command('git','rev-parse',ORIGINAL_PARENT+'^{tree}')==ORIGINAL_PARENT_TREE and
          command('git','rev-parse',S3+'^{tree}')==S3_TREE,'wrong fetched ancestor tree')
     s3_headers=command('git','cat-file','-p',S3).split('\n\n',1)[0].splitlines()
     need([l.split()[1] for l in s3_headers if l.startswith('parent ')]==[W0_BASE],'unexpected S3 parent')
     tree=command('git','rev-parse','HEAD^{tree}')
-    parent=read_tree(PARENT);exact=read_tree(head);s3=read_tree(S3)
-    need(tree_hash(exact)==tree,'head tree hash mismatch')
-    combination_proof(parent,exact,s3)
+    parent=read_tree(PARENT);exact=read_tree(head);s3=read_tree(S3);original=read_tree(ORIGINAL_PARENT)
+    need(tree_hash(parent)==PARENT_TREE and len(parent)==1494 and tree_hash(exact)==tree and len(exact)==1494,'head/parent tree hash mismatch')
+    combination_proof(original,parent,s3)
+    need({n for n in set(parent)|set(exact) if parent.get(n)!=exact.get(n)}==SHORT_PATHS and
+         all(parent[n]['mode']==exact[n]['mode']=='100644' for n in SHORT_PATHS),'benchmark-only changed tree')
+    need(parent[SOURCE]['blob']==ORIGINAL_WRITER['blob'],'wrong original writer')
     changed=set(command('git','diff','--name-only','--no-renames',PARENT,head).splitlines())
-    need(changed==S3_PATHS|PROOF_PATHS,'unexpected candidate path')
+    need(changed==SHORT_PATHS,'unexpected candidate path')
     need(command('git','status','--porcelain','--untracked-files=no')=='','tracked source changed')
     need(sha(manifest_path)==expected_sha,'input manifest SHA differs')
     m=json.loads(manifest_path.read_text())
@@ -136,7 +146,11 @@ def source_proof(manifest_path, expected_sha):
          m['w0_product']==W0_PRODUCT and m['w0_product_tree']==W0_PRODUCT_TREE and
          m['s3_commit']==S3 and m['s3_tree']==S3_TREE and m['source_combination_tree']==SOURCE_COMBINATION_TREE and
          m['product_combination_tree']==PRODUCT_COMBINATION_TREE and
-         m['baseline_configuration']==BASELINE_CONFIGURATION,'wrong source or baseline configuration manifest')
+         m['baseline_configuration']==BASELINE_CONFIGURATION and m['original_parent']==ORIGINAL_PARENT and
+         m['original_parent_tree']==ORIGINAL_PARENT_TREE and m['original_core_sha256']==ORIGINAL_CORE_SHA and
+         m['original_writer']==ORIGINAL_WRITER and m['short_final_rdf_sha256']==SHORT_FINAL and
+         m['timed_updates']==512 and m['timed_updates_per_lane']==128 and m['retained_timed_requests_per_lane']==256 and
+         m['warm_updates']==64,'wrong source or short512 scope manifest')
     fixture=Path(os.environ['RUNNER_TEMP'])/'w0-fixture'/'fixture.json'
     need(sha(fixture)=='4987a4f8a4d0453d38872ea2f105d2a18e8f9917ec4267ea771085f279a15cfb','fixture SHA differs')
     fixture_data=json.loads(fixture.read_text())
@@ -146,6 +160,13 @@ def source_proof(manifest_path, expected_sha):
         for digest in [data['initial_rdf_sha256'],data['warm_rdf_sha256'],data['final_rdf_sha256'],combined]:
             need(writer_source.count('"'+digest+'"')==1,'writer fixture pin differs')
         need(data['all_changed_input_bytes']==498160,'fixture byte count')
+        targets={e['target'] for e in data['edits'][:144]}
+        need(len(targets)==144,'distinct short prefix edits')
+        h=hashlib.sha256()
+        for row in range(8192):
+            if row:h.update(b'\n')
+            h.update(f'<urn:w0:l{lane}:s{row:05d}>\t<urn:w0:l{lane}:p00>\t<urn:w0:l{lane}:o{row+int(row in targets):05d}>'.encode())
+        need(h.hexdigest()==SHORT_FINAL[int(lane)] and writer_source.count('"'+h.hexdigest()+'"')==1,'independent short final bag')
     need(m['core_sources']==CORE and len(CORE)==21 and len(set(CORE))==21,'wrong exact core source set')
     required=set(CORE)|{'CMakeLists.txt','include/triplebit.hpp','src/cli/main.cpp','src/sparql/syntax.hpp',
        'src/storage/memory_generation.hpp','src/storage/memory_graph_set.hpp','src/storage/memory_session.hpp',
@@ -255,6 +276,7 @@ def main():
     root,m,head,tree=source_proof(a.input_manifest.resolve(strict=True),a.manifest_sha256)
     build=(root/'build').resolve(strict=True);need(build.is_relative_to(root),'build outside workspace')
     state=fingerprint(build,m)
+    need(state['files']['libtriplebit_core.a']['sha256']==ORIGINAL_CORE_SHA,'core bytes drift from exact prior W0+S3 artifact')
     if a.phase=='before':
         need(not a.checkpoint.exists() and not a.output.exists(),'checkpoint/output already exists')
         a.checkpoint.write_text(json.dumps({'head':head,'tree':tree,'manifest_sha256':a.manifest_sha256,'state':state},sort_keys=True,indent=2)+'\n');return
@@ -274,19 +296,22 @@ def main():
         a.output.mkdir();artifact=a.output/TARGET;shutil.copyfile(binary,artifact);artifact.chmod(0o700)
         need(sha(artifact)==sha(binary),'artifact copy differs')
         core=state['files']['libtriplebit_core.a']
-        proof={'kind':'w0-fixed-four-graph-concurrent-benchmark-v1','source':head,'tree':tree,'parent':PARENT,'m1_base':W0_BASE,'input_manifest_sha256':a.manifest_sha256,
+        proof={'kind':'w0-fixed-four-graph-short512-benchmark-v1','source':head,'tree':tree,'parent':PARENT,'m1_base':W0_BASE,'input_manifest_sha256':a.manifest_sha256,
             'w0_product':W0_PRODUCT,'w0_product_tree':W0_PRODUCT_TREE,'s3_commit':S3,'s3_tree':S3_TREE,
             'source_combination_tree':SOURCE_COMBINATION_TREE,'product_combination_tree':PRODUCT_COMBINATION_TREE,
             's3_paths':{n:m['files'][n] for n in sorted(S3_PATHS)},'baseline_configuration':BASELINE_CONFIGURATION,
             'benchmark_source':m['files'][SOURCE], 'fixture_generator_source':m['files']['tests/w0_benchmark/generate_fixture.py'],
             'm1_header':m['files']['src/storage/memory_generation.hpp'],'m1_test':m['files']['tests/memory_generation.cpp'],
-            'graph_set_header':m['files']['src/storage/memory_graph_set.hpp'],'graph_set_test':m['files']['tests/memory_graph_set.cpp'],'fixture_sha256':'4987a4f8a4d0453d38872ea2f105d2a18e8f9917ec4267ea771085f279a15cfb','workers':[1,2,4],'graph_lanes':4,'rows_per_lane':8192,'retention_cap_per_lane':2,'timed_updates':1024,
+            'graph_set_header':m['files']['src/storage/memory_graph_set.hpp'],'graph_set_test':m['files']['tests/memory_graph_set.cpp'],'fixture_sha256':'4987a4f8a4d0453d38872ea2f105d2a18e8f9917ec4267ea771085f279a15cfb','workers':[1,2,4],'graph_lanes':4,'rows_per_lane':8192,'retention_cap_per_lane':2,'timed_updates':512,
+            'timed_updates_per_lane':128,'retained_timed_requests_per_lane':256,'warm_updates':64,
+            'original_parent':ORIGINAL_PARENT,'original_parent_tree':ORIGINAL_PARENT_TREE,
+            'original_core_sha256':ORIGINAL_CORE_SHA,'original_writer':ORIGINAL_WRITER,'short_final_rdf_sha256':SHORT_FINAL,
             'configuration':state['configuration'],'core_sha256':core['sha256'],'core_size':core['size'],'core_archive_members':state['archive_members'],
             'unchanged_core_cli_objects_and_flags':True,'compile_proof':compile_proof,'common_core_link_count':link_count,'link_inputs_match_except_target_object_output_and_dependency_output':True,
             'verified_after_option_restore':False,'benchmark_executed':False,'files':{TARGET:{'sha256':sha(artifact),'size':size}}}
         (a.output/'manifest.json').write_text(json.dumps(proof,sort_keys=True,indent=2)+'\n');return
     proof_path=a.output/'manifest.json';proof=json.loads(proof_path.read_text())
-    need(proof['source']==head and proof['tree']==tree and proof['input_manifest_sha256']==a.manifest_sha256 and not proof['benchmark_executed'] and not proof['verified_after_option_restore'] and proof['s3_commit']==S3 and proof['s3_tree']==S3_TREE and proof['source_combination_tree']==SOURCE_COMBINATION_TREE and proof['product_combination_tree']==PRODUCT_COMBINATION_TREE and proof['baseline_configuration']==BASELINE_CONFIGURATION,'artifact proof identity')
+    need(proof['source']==head and proof['tree']==tree and proof['input_manifest_sha256']==a.manifest_sha256 and not proof['benchmark_executed'] and not proof['verified_after_option_restore'] and proof['s3_commit']==S3 and proof['s3_tree']==S3_TREE and proof['source_combination_tree']==SOURCE_COMBINATION_TREE and proof['product_combination_tree']==PRODUCT_COMBINATION_TREE and proof['baseline_configuration']==BASELINE_CONFIGURATION and proof['original_core_sha256']==ORIGINAL_CORE_SHA and proof['core_sha256']==ORIGINAL_CORE_SHA and proof['short_final_rdf_sha256']==SHORT_FINAL and proof['timed_updates']==512 and proof['timed_updates_per_lane']==128 and proof['retained_timed_requests_per_lane']==256 and proof['warm_updates']==64,'artifact proof identity')
     artifact=a.output/TARGET;need(sha(artifact)==proof['files'][TARGET]['sha256'] and artifact.stat().st_size==proof['files'][TARGET]['size'],'artifact changed during option restore')
     cache=(build/'CMakeCache.txt').read_text().splitlines();need('TRIPLEBIT_W0_CONCURRENT_BENCHMARK:BOOL=OFF' in cache,'benchmark option not restored OFF')
     proof['verified_after_option_restore']=True;proof_path.write_text(json.dumps(proof,sort_keys=True,indent=2)+'\n')
