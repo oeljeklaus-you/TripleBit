@@ -1200,7 +1200,24 @@ QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& quer
     // joins choose and execute their actual pair/JoinState independently of
     // the explanation seed. Retain plans for explicit diagnostics, complex
     // algebra, graph results and eager/parallel execution.
-    const bool omit_plan = runtime_only && graph->on_disk() && !query.patterns.empty() &&
+    const bool omit_plan =
+#ifdef TRIPLEBIT_EXPERIMENTAL_RUNTIME_SKIP_EAGER_DESCRIBE
+        // A plain serial one-pattern bound-endpoint variable-predicate SELECT
+        // chooses SerialScan independently of the explanatory plan. The transport
+        // consumes actual rows/metrics, not a second complete Cursor::describe().
+        // Keep every explicit profile/explain and other runtime shape unchanged.
+        (runtime_only && !graph->on_disk() && workers == 1 && !algorithm && !operator_details &&
+         query.form == Query::Form::Select && query.patterns.size() == 1 &&
+         !query.distinct && !query.limit && query.offset == 0 && !query.group &&
+         !query.has_dataset_clause() && query.order.empty() && query.aggregates.empty() &&
+         query.group_by.empty() && query.group_expressions.empty() && query.having.empty() &&
+         !query.trailing_values && query.select_expressions.empty() &&
+         query.construct_template.empty() && query.describe_iris.empty() &&
+         query.projection.size() == 1 && !query.patterns.front().subject.variable &&
+         query.patterns.front().predicate.variable && !query.patterns.front().object.variable &&
+         query.projection.front() == query.patterns.front().predicate.text) ||
+#endif
+        runtime_only && graph->on_disk() && !query.patterns.empty() &&
         !query.returns_graph() && !query.group && !query.has_dataset_clause() && query.order.empty() &&
         query.aggregates.empty() && query.group_by.empty() && query.group_expressions.empty() &&
         query.having.empty() && !query.trailing_values && query.select_expressions.empty() &&

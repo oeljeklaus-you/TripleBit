@@ -1,0 +1,68 @@
+{
+  "base_product_tree": "3034fff96ed32385f1569e31522e70837fb7611a",
+  "branch": "validation/adaptive-runtime-skip-describe-20261229",
+  "changes": [
+    ".github/workflows/adaptive-runtime-skip-validation.yml",
+    "src/query/execution.cpp",
+    "tests/private_adaptive_runtime_skip/functional.py",
+    "tests/private_adaptive_runtime_skip/inputs.json",
+    "tests/private_adaptive_runtime_skip/product.patch",
+    "tests/private_adaptive_runtime_skip/qualify_next.py",
+    "tests/private_adaptive_runtime_skip/runtime-skip-fixture.cpp",
+    "tests/private_adaptive_runtime_skip/runtime-skip-guarded.cpp"
+  ],
+  "files": {
+    "src/query/execution.cpp": {
+      "blob": "7188ece5d461eaeaf4ea8c26f4fd416b2dbdfa62",
+      "mode": "100644",
+      "sha256": "e2452ea688412ee343bc08964ba70c89d4a81b6e91a4a03cc9dfa7bf31e39bfa",
+      "size": 64965
+    },
+    "tests/private_adaptive_runtime_skip/functional.py": {
+      "blob": "3036d84f4fcfc0814898451c75a07ba559d64955",
+      "mode": "100644",
+      "sha256": "a525695f10449454344c7576491c821258f0dff37ae3bf095c4b084ed64fc7c6",
+      "size": 6197
+    },
+    "tests/private_adaptive_runtime_skip/product.patch": {
+      "blob": "a50ffa39d403387003a643ddc9f5d12457b1a4ee",
+      "mode": "100644",
+      "sha256": "416f219492bb5b2b11ed747f8259f4380d5e58dec750479d4096afddaa05b836",
+      "size": 2043
+    },
+    "tests/private_adaptive_runtime_skip/qualify_next.py": {
+      "blob": "5deb329f1ec875783a4f2f2ed53e3e475f6390a8",
+      "mode": "100644",
+      "sha256": "22678b0d09ad4cccaed451a6f104ad480705da4efe0ec8fbc72bde88fdac88ff",
+      "size": 17825
+    },
+    "tests/private_adaptive_runtime_skip/runtime-skip-fixture.cpp": {
+      "blob": "fe3abb43e64eeff6603e25179329c3fc6dbec61d",
+      "mode": "100644",
+      "sha256": "fe9c8c6697ccdbd9627657a0a22c8eb5960411fcd447e3ca1b5327954fd285f3",
+      "size": 5418
+    },
+    "tests/private_adaptive_runtime_skip/runtime-skip-guarded.cpp": {
+      "blob": "dcc60a89bc4dc7b4887b8eab29b871294263bb00",
+      "mode": "100644",
+      "sha256": "9e3b549b8fc8f5004234261377b33dbefbf9037e7ce2eaba523b0a570a896cda",
+      "size": 7304
+    }
+  },
+  "lane": "mitigation",
+  "parent": "4de1067b9bde6be06c2651b47a8ec9d391c06d2a",
+  "parent_tree": "0f3b5b42941dbf54bf77c505572e0cfae521c496",
+  "prior_files": {
+    "tests/private_adaptive_posting/adaptive.patch": "d65902a6d7fa4a6bb814105ef396e7ded54f17175cdc5ad22bce28ec0b1ac681",
+    "tests/private_adaptive_posting/adaptive_protocol.py": "8b327431a7f041699c2989eee63a31af2e231a4308bb5bd01e1b4032a5cb0134",
+    "tests/private_adaptive_posting/protocol.py": "497ac8f333f797294cedb187f8a703b4b7063e9ffc29e468315b87102f10acd4",
+    "tests/private_adaptive_posting/qualify.py": "be89161bd4f9aa3f1284879b18deaae51406aabb3c17de462ea7a7266b95b46d",
+    "tests/private_adaptive_posting/strict_friend_guard.py": "9b76c2ecf72e30fce9bc8c39f301f775c759a30b99530c3f4e5235d07f4a314f"
+  },
+  "product_leaves": 1488,
+  "product_paths": [
+    "src/query/execution.cpp"
+  ],
+  "product_tree": "27cf9e31c2cd6017abe0abf0a4bf60a44a3c4e0f",
+  "workflow": ".github/workflows/adaptive-runtime-skip-validation.yml"
+}
