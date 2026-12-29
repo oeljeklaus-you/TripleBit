@@ -1973,7 +1973,11 @@ void memory_session(int argc, char** argv) {
             ))
             throw std::runtime_error("invalid memory-session frame");
         const auto size = number_option(std::string_view(header.data() + 2, length - 2), mib,
-                                        "invalid memory-session request size");
+                                        "invalid memory-session request size"
+#ifdef TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE
+                                        , header[0] == 'T'
+#endif
+                                        );
         // A body allocation failure is fatal: framing cannot safely continue.
         std::string body(size, '\0');
         if (!std::cin.read(body.data(), static_cast<std::streamsize>(body.size())))

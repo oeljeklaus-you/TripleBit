@@ -1,5 +1,5 @@
 """Bounded synthetic native functionality for exact adaptive tail branch. Not a timing test."""
-import argparse,collections,hashlib,importlib.util,json,pathlib,sys,tempfile
+import argparse,collections,hashlib,importlib.util,json,pathlib,sys,tempfile,subprocess,os,re
 sys.dont_write_bytecode=True
 HERE=pathlib.Path(__file__).resolve().parent
 PRIOR=HERE.parent/'private_adaptive_posting'
@@ -30,6 +30,17 @@ def main():
     receipts=[];q_hashes=[];seed_receipts=[];neg=0
     with tempfile.TemporaryDirectory(prefix='adaptive-tail-functional-') as d:
         root=pathlib.Path(d)
+        need(trace,'this repair is trace-only')
+        fatal_zero=[]
+        for kind in ('Q','U'):
+            cwd=root/('fatal-zero-'+kind);cwd.mkdir()
+            proc=subprocess.run([str(binary),'memory-session','--address-space-mib','128','--timeout-ms','5000'],
+                input=(kind+' 0\n').encode(),capture_output=True,timeout=8,cwd=cwd,env={**os.environ,'TMPDIR':str(cwd)})
+            need(proc.returncode!=0 and re.fullmatch(rb'READY volatile-v1 [0-9a-f]{32} 134217728\n',proc.stdout)
+                and b'invalid memory-session request size' in proc.stderr and not list(cwd.iterdir()),
+                'Q/U zero-size frame must remain fatal even in trace build')
+            cwd.rmdir()
+            fatal_zero.append({'kind':kind,'fatal':True,'request_size_diagnostic':True})
         with Session(binary,root/'session') as s:
             def bad_t(body=''):
                 nonlocal neg
@@ -76,7 +87,7 @@ def main():
     if trace:need(len(receipts)==2 and neg==8,'exact T receipt/refusal inventory')
     out={'lane':a.lane,'mode':a.mode,'normalized':{'graph_rows':3158,'seed_receipts':seed_receipts,'version':25,'query':q,
         'result_bag_sha256':rdf_digest(expected.elements()),'full_rdf_sha256':rdf_digest(rows),'projected_q_sha256':q_hashes,'projected_rows':256,
-        'projected_bytes':3587,'trace_refusals':neg,'trace_profile_probe':receipts[0]['verified']['profile_probe'] if receipts else None},
+        'projected_bytes':3587,'fatal_zero_frames':fatal_zero,'trace_refusals':neg,'trace_profile_probe':receipts[0]['verified']['profile_probe'] if receipts else None},
         'trace_receipts':receipts,'performance_benchmark_executed':False}
     with a.output.open('x') as f:json.dump(out,f,sort_keys=True,indent=2);f.write('\n')
     print('PASS exact bounded seeded RDF/SELECT functionality, private T receipts if enabled; no timing claim',flush=True)

@@ -14,12 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Exact branch-only source, native correctness and strict sanitizer qualification
         run: |
           set -euo pipefail
-          python3 -B tests/private_adaptive_tail_trace/qualify_next.py --lane discriminator --input-sha cb6699716972605c98468a5f54120818eac61d7e77ce7d168d3979a42c75db48 --output "$RUNNER_TEMP/triplebit-adaptive-tail-trace"
+          python3 -B tests/private_adaptive_tail_trace/qualify_next.py --lane discriminator --input-sha fc1dffc6d19a2f10705f0cd481b3e0d9a9848daeffa0ec288456b2b454e2aa3f --output "$RUNNER_TEMP/triplebit-adaptive-tail-trace"
       - name: Upload independently qualified exact functional artifacts
         uses: actions/upload-artifact@v4
         with:

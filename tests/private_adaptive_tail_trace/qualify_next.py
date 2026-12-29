@@ -6,13 +6,15 @@ PRIOR=ROOT/'tests/private_adaptive_posting'
 MIB=1024*1024
 PARENT='4de1067b9bde6be06c2651b47a8ec9d391c06d2a'
 PARENT_TREE='0f3b5b42941dbf54bf77c505572e0cfae521c496'
+FAILED='f579039fc8f611b18a38ff6948aa013d63c18e65'
+FAILED_TREE='545fa65c1d4343d024abfe6d8b9fdb2bc156e84f'
 C659='c659ad79740804313959d580304361ee31010796'
 BASE_TREE='e5b4f93474c3ae36ff1c90fa969428acd4b6fa9a'
 ADAPT_TREE='3034fff96ed32385f1569e31522e70837fb7611a'
 ADAPT='TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_MERGE'
 TRACE='TRIPLEBIT_PRIVATE_ADAPTIVE_TAIL_TRACE'
 SKIP='TRIPLEBIT_EXPERIMENTAL_RUNTIME_SKIP_EAGER_DESCRIBE'
-MODES={'discriminator':('validation/adaptive-tail-trace-20261229','223a6ab0946f9bf1aee2e767fa67c661ef0dd175',1489,TRACE,ADAPT,'adaptive-tail-trace'),
+MODES={'discriminator':('validation/adaptive-tail-trace-20261229','4675866b7da762e21e168cc9d5c7aa54821c90cd',1489,TRACE,ADAPT,'adaptive-tail-trace'),
        'mitigation':('validation/adaptive-runtime-skip-describe-20261229','27cf9e31c2cd6017abe0abf0a4bf60a44a3c4e0f',1488,ADAPT,SKIP,'adaptive-runtime-skip')}
 def need(ok,msg):
     if not ok:raise RuntimeError(msg)
@@ -30,14 +32,18 @@ def main():
     head=checked(['git','rev-parse','HEAD']).decode().strip()
     need(head==os.environ.get('GITHUB_SHA'),'checkout does not match event')
     parent=checked(['git','rev-list','--parents','-n','1','HEAD']).decode().split()
-    need(parent==[head,PARENT],'wrong sole parent')
-    for rev,t in [(PARENT,PARENT_TREE),(C659,BASE_TREE)]:
+    need(lane=='discriminator' and parent==[head,FAILED],'wrong immediate failed trace parent')
+    need(checked(['git','rev-list','--parents','-n','1',FAILED]).decode().split()==[FAILED,PARENT],'failed trace ancestor mismatch')
+    for rev,t in [(FAILED,FAILED_TREE),(PARENT,PARENT_TREE),(C659,BASE_TREE)]:
         need(checked(['git','rev-parse',rev+'^{tree}']).decode().strip()==t,'pinned base tree')
     tree=checked(['git','rev-parse','HEAD^{tree}']).decode().strip()
     need(not checked(['git','status','--porcelain','--untracked-files=no']),'dirty tracked sources')
     mf=HERE/'inputs.json';need(sha(mf)==args.input_sha,'exact input manifest')
     pin=json.loads(mf.read_text());need(pin['lane']==lane and pin['parent']==PARENT and pin['parent_tree']==PARENT_TREE and pin['base_product_tree']==ADAPT_TREE and pin['product_tree']==product_tree and pin['product_leaves']==leaf_count and pin['branch']==branch,'exact manifest identity')
     need(set(pin['changes'])==set(checked(['git','diff','--name-only',PARENT,head]).decode().splitlines()),'exact changed path set')
+    need(pin['forward_parent']==FAILED and pin['forward_parent_tree']==FAILED_TREE and
+         set(pin['forward_changes'])==set(checked(['git','diff','--name-only',FAILED,head]).decode().splitlines()),
+         'exact forward T0 correction paths')
     need(set(pin['files'])|{(HERE/'inputs.json').relative_to(ROOT).as_posix(),pin['workflow']}==set(pin['changes']),'manifest pin coverage')
     for n,x in pin['files'].items():
         p=ROOT/n;need(p.is_file() and not p.is_symlink() and p.stat().st_size==x['size'] and sha(p)==x['sha256'] and obj(p)==x['blob'],'changed path identity '+n)
@@ -105,6 +111,7 @@ def main():
             code=strip_private((candidate/n).read_text(),TRACE)
             if n.endswith('main.cpp'):
                 code=code.replace("header[0] != 'Q' && header[0] != 'U'\n            ))","header[0] != 'Q' && header[0] != 'U'))")
+                code=code.replace('"invalid memory-session request size"\n                                        );','"invalid memory-session request size");')
             need(code==(adaptive/n).read_text(),'trace OFF source drift '+n)
     print('PASS exact default-OFF lexical source equivalence',flush=True)
     # All source/diagnostic flags are exact per TU. Normalize only the one
@@ -209,7 +216,7 @@ def main():
         files[dest.name]={'sha256':sha(dest),'size':dest.stat().st_size}
         rp=output/(label+'-functional-receipt.json');rp.write_text(json.dumps(raw_results[label],sort_keys=True,indent=2)+'\n')
         files[rp.name]={'sha256':sha(rp),'size':rp.stat().st_size}
-    proof={'kind':name+'-v1','source':head,'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'base_product_tree':ADAPT_TREE,'candidate_product_tree':product_tree,'inputs_sha256':args.input_sha,
+    proof={'kind':name+'-v1','source':head,'tree':tree,'parent':FAILED,'parent_tree':FAILED_TREE,'validated_ancestor':PARENT,'validated_ancestor_tree':PARENT_TREE,'base_product_tree':ADAPT_TREE,'candidate_product_tree':product_tree,'inputs_sha256':args.input_sha,
            'fixed_macro':fixed+'=1','toggled_macro':toggle,'same_candidate_source':True,'exact_normalized_compile_and_link_pair':True,
            'configured_product_tus':27,'configured_fixture_tus':28,'built_core_tus':21,
            'compiler':gproof,'sanitizer_compiler':cproof,'release_off_core':ap,'release_on_core':bp,'san_off_core':sap,'san_on_core':sbp,

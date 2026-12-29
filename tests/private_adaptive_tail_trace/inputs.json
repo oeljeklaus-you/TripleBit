@@ -17,10 +17,10 @@
   ],
   "files": {
     "src/cli/main.cpp": {
-      "blob": "a05d19119ff9382bf5b0be0609b580d2628b7bb9",
+      "blob": "b8140e862e7273d67d64f515e4a8415a7f9d7113",
       "mode": "100644",
-      "sha256": "040a360d07342526f24cae796c3ce5fd4af5aad01d9e57792a1be2603464bb43",
-      "size": 303952
+      "sha256": "bd496e73eae5cfb4fa112246deb66d4ade7f7b75d42cfbcfaed20b1f1dc605ec",
+      "size": 304104
     },
     "src/common/adaptive_tail_trace.hpp": {
       "blob": "0b5ccf692593f7125122b524e4b3bd594d7c1173",
@@ -41,22 +41,22 @@
       "size": 32194
     },
     "tests/private_adaptive_tail_trace/functional.py": {
-      "blob": "3036d84f4fcfc0814898451c75a07ba559d64955",
+      "blob": "6c1be2d73e9f06c718161d5d3c383fbd5bd98d53",
       "mode": "100644",
-      "sha256": "a525695f10449454344c7576491c821258f0dff37ae3bf095c4b084ed64fc7c6",
-      "size": 6197
+      "sha256": "40ccf0a20af69843b7231d6203a6126473eb064b89084a15813ec8031ae05cc8",
+      "size": 7041
     },
     "tests/private_adaptive_tail_trace/product.patch": {
-      "blob": "4fa987c53035d213198936f53306d8da6026b807",
+      "blob": "0ea2800ed553975ec1c231bbae95763735cb38ba",
       "mode": "100644",
-      "sha256": "772106e956d95915ebb2738a20e98c555e1253b13acacb8c080c5f0377f40c4e",
-      "size": 20103
+      "sha256": "0e7ca8a8939af5c320ca1259e80b39fff97433458da9950dd8961eab1cc141b1",
+      "size": 20398
     },
     "tests/private_adaptive_tail_trace/qualify_next.py": {
-      "blob": "5deb329f1ec875783a4f2f2ed53e3e475f6390a8",
+      "blob": "158667e0105f42d91159d6ee68dd427a12ca1ce8",
       "mode": "100644",
-      "sha256": "22678b0d09ad4cccaed451a6f104ad480705da4efe0ec8fbc72bde88fdac88ff",
-      "size": 17825
+      "sha256": "e5db119cc6ef945578f682553321ec1c154be14f8d59147905ec33606caee401",
+      "size": 18604
     },
     "tests/private_adaptive_tail_trace/runtime-skip-fixture.cpp": {
       "blob": "fe3abb43e64eeff6603e25179329c3fc6dbec61d",
@@ -77,6 +77,16 @@
       "size": 8388
     }
   },
+  "forward_changes": [
+    ".github/workflows/adaptive-tail-trace-validation.yml",
+    "src/cli/main.cpp",
+    "tests/private_adaptive_tail_trace/functional.py",
+    "tests/private_adaptive_tail_trace/inputs.json",
+    "tests/private_adaptive_tail_trace/product.patch",
+    "tests/private_adaptive_tail_trace/qualify_next.py"
+  ],
+  "forward_parent": "f579039fc8f611b18a38ff6948aa013d63c18e65",
+  "forward_parent_tree": "545fa65c1d4343d024abfe6d8b9fdb2bc156e84f",
   "lane": "discriminator",
   "parent": "4de1067b9bde6be06c2651b47a8ec9d391c06d2a",
   "parent_tree": "0f3b5b42941dbf54bf77c505572e0cfae521c496",
@@ -94,6 +104,6 @@
     "src/storage/scan.cpp",
     "src/storage/storage.cpp"
   ],
-  "product_tree": "223a6ab0946f9bf1aee2e767fa67c661ef0dd175",
+  "product_tree": "4675866b7da762e21e168cc9d5c7aa54821c90cd",
   "workflow": ".github/workflows/adaptive-tail-trace-validation.yml"
 }
