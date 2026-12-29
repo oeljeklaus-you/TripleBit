@@ -1,0 +1,84 @@
+--- a/include/triplebit.hpp
++++ b/include/triplebit.hpp
+@@ -19,7 +19,7 @@
+ 
+ namespace triplebit {
+ 
+-namespace detail { class Graph; }
++namespace detail { class Graph; struct FrozenDictionaryTestAccess; }
+ 
+ using Id = std::uint32_t;
+ using Pair = std::pair<Id, Id>;
+@@ -346,6 +346,7 @@
+     friend class Dataset;
+     friend class experimental::MemoryAdjacency;
+     friend class experimental::MemorySession;
++    friend struct detail::FrozenDictionaryTestAccess;
+     friend class DatasetStore;
+     explicit Store(std::shared_ptr<const detail::Graph> graph);
+ 
+--- a/src/storage/graph.hpp
++++ b/src/storage/graph.hpp
+@@ -99,6 +99,11 @@
+ 
+ private:
+     friend struct Snapshot;
++    friend struct FrozenDictionaryTestAccess;
++    // Test-only logical work counts. No bytes/latency claims and no
++    // hooks in the ordinary candidate or any timed artifact.
++    inline static thread_local std::array<std::uint64_t, 7> frozen_test_work_{};
++    inline static thread_local void (*frozen_test_fault_)(unsigned) = nullptr;
+     friend struct SwarDecodeTestAccess;
+     friend class triplebit::Store::Transaction;
+     friend class triplebit::experimental::MemorySession;
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -8479,10 +8479,14 @@
+     if (base.frozen_dictionary_) {
+         next->frozen_dictionary_ = base.frozen_dictionary_;
+         next->dictionary_.clear();
++        detail::Graph::frozen_test_work_[2] += base.frozen_dictionary_->terms.size();
++        detail::Graph::frozen_test_work_[3] += base.frozen_dictionary_->ids.size();
+     } else {
+ #endif
+         next->dictionary_ = base.dictionary_;
+         next->ids_ = base.ids_;
++        detail::Graph::frozen_test_work_[0] += base.dictionary_.size();
++        detail::Graph::frozen_test_work_[1] += base.ids_.size();
+ #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+     }
+ #endif
+@@ -8523,6 +8527,7 @@
+     constexpr std::size_t frozen_minimum_slots = 16384;
+     if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
+         next->freeze_inline_dictionary();
++    if (detail::Graph::frozen_test_fault_) detail::Graph::frozen_test_fault_(3);
+     check();
+ #endif
+     return {Store(std::move(next)), result};
+--- a/src/storage/storage.cpp
++++ b/src/storage/storage.cpp
+@@ -323,10 +323,12 @@
+     // Move existing containers without reconstructing, renumbering or
+     // duplicating lexical entries. Allocate only the owner first; until
+     // it is installed the creating stage remains private.
++    if (frozen_test_fault_) frozen_test_fault_(2);
+     auto owner = std::make_shared<FrozenDictionary>();
+     owner->terms.swap(dictionary_);
+     owner->ids.swap(ids_);
+     frozen_dictionary_ = std::move(owner);
++    ++frozen_test_work_[6];
+ }
+ 
+ void Graph::materialize_inline_dictionary() {
+@@ -334,7 +336,10 @@
+     // Complete both allocating copies before mutating the private graph.
+     // On failure the old immutable owner and both inline fields stay intact.
+     auto terms = frozen_dictionary_->terms;
++    if (frozen_test_fault_) frozen_test_fault_(1);
+     auto index = frozen_dictionary_->ids;
++    frozen_test_work_[4] += terms.size();
++    frozen_test_work_[5] += index.size();
+     dictionary_.swap(terms);
+     ids_.swap(index);
+     frozen_dictionary_.reset();

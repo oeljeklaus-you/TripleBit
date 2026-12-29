@@ -1,0 +1,81 @@
+name: Frozen dictionary independent qualification
+
+on:
+  push:
+    branches: [validation/w0-frozen-dictionary-20261229]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  INPUT_SHA: bef9916176af7d4e3acd6ceeec91cc36ab863736673565129e714c19d6b42466
+
+jobs:
+  product-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Qualify exact product ON without friend overlay
+        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task product-on
+  correctness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source and control model
+        run: |
+          python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task source
+          python3 -B tests/private_frozen_dictionary/model_test.py
+      - name: Test OFF and ON with private friend overlay and cross-mode durable roundtrip
+        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task functional
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test exact frozen ON friend fixture with ASan UBSan LSan
+        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task sanitizer
+  pair-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/w0-frozen-dictionary-20261229'
+    needs: [product-on, correctness, sanitizer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build and prove exact OFF ON short512 pair only (no execution)
+        run: python3 -B tests/private_frozen_dictionary/qualify.py --manifest-sha256 "$INPUT_SHA" --task pair
+      - name: Upload OFF build-only binary and proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-dictionary-short512-off-${{ github.sha }}
+          path: ${{ runner.temp }}/frozen-dictionary-pair/off/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload ON build-only binary and proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-dictionary-short512-on-${{ github.sha }}
+          path: ${{ runner.temp }}/frozen-dictionary-pair/on/
+          retention-days: 1
+          if-no-files-found: error

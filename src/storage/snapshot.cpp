@@ -984,7 +984,7 @@ struct Snapshot {
             const auto id = new_identity();
             const auto marker = "tb" + std::to_string(id.high) + "-" + std::to_string(id.low) + "_";
             const auto prefix = "_:" + marker;
-            if (std::none_of(graph.dictionary_.begin(), graph.dictionary_.end(),
+            if (std::none_of(graph.dictionary_view().begin(), graph.dictionary_view().end(),
                              [&](const auto& term) { return term.starts_with(prefix); })) return marker;
         }
     }
@@ -1010,7 +1010,7 @@ struct Snapshot {
 
     static void verify_dataset_blanks(const Graph& graph, const DatasetBlanks& blanks, std::stop_token stop) {
         if (blanks.escape.empty()) return;
-        for (const auto& term : graph.dictionary_) {
+        for (const auto& term : graph.dictionary_view()) {
             check_read_stop(stop);
             verify_physical_blank(blanks, term);
         }
@@ -2345,7 +2345,7 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     using Disk = Graph::Disk;
     using Record = Disk::Record;
     write_snapshot_header(out, identity.high, identity.low, identity.version,
-                          static_cast<Id>(graph.dictionary_.size() - 1), static_cast<Id>(graph.buckets_.size()));
+                          static_cast<Id>(graph.dictionary_view().size() - 1), static_cast<Id>(graph.buckets_.size()));
     const auto prefix_of = [](std::string_view term) {
         if (term.front() != '<') return std::string_view{};
         const auto slash = term.rfind('/');
@@ -2354,8 +2354,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     };
     std::unordered_map<std::string_view, Id> prefix_ids;
     std::vector<std::string_view> prefixes;
-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
-        const auto prefix = prefix_of(graph.dictionary_[i]);
+    for (std::size_t i = 1; i < graph.dictionary_view().size(); ++i) {
+        const auto prefix = prefix_of(graph.dictionary_view()[i]);
         if (!prefix.empty() &&
             prefix_ids.try_emplace(prefix, static_cast<Id>(prefixes.size() + 1)).second) {
             prefixes.push_back(prefix);
@@ -2369,8 +2369,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         out.bytes(prefix.data(), prefix.size());
     }
     std::vector<Record> terms;
-    for (std::size_t i = 1; i < graph.dictionary_.size(); ++i) {
-        const std::string_view term = graph.dictionary_[i];
+    for (std::size_t i = 1; i < graph.dictionary_view().size(); ++i) {
+        const std::string_view term = graph.dictionary_view()[i];
         const auto prefix = prefix_of(term);
         const auto prefix_id = prefix.empty() ? 0 : prefix_ids.at(prefix);
         const auto suffix = term.substr(prefix.size());
@@ -2410,7 +2410,7 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
     const auto base_end = out.position();
     std::vector<Id> lexical(terms.size());
     std::iota(lexical.begin(), lexical.end(), Id{1});
-    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_[a] < graph.dictionary_[b]; });
+    std::sort(lexical.begin(), lexical.end(), [&](Id a, Id b) { return graph.dictionary_view()[a] < graph.dictionary_view()[b]; });
     std::sort(outgoing.begin(), outgoing.end());
     std::sort(incoming.begin(), incoming.end());
     std::array<std::uint64_t, 2 + 2 * Disk::TableCount> footer{base_end, graph.size()};
@@ -8473,8 +8473,19 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     const auto& base = *current.graph_;
     auto next = std::make_shared<detail::Graph>();
     next->visible_blanks_ = base.visible_blanks_;
-    next->dictionary_ = base.dictionary_;
-    next->ids_ = base.ids_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    // The owner is immutable and lives as long as any Store/reader pin
+    // or private next stage retains it. Stage never changes a shared term.
+    if (base.frozen_dictionary_) {
+        next->frozen_dictionary_ = base.frozen_dictionary_;
+        next->dictionary_.clear();
+    } else {
+#endif
+        next->dictionary_ = base.dictionary_;
+        next->ids_ = base.ids_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    }
+#endif
     next->buckets_ = base.buckets_;
     next->triple_count_ = base.triple_count_;
     next->canonical_terms_ = base.canonical_terms_;
@@ -8505,6 +8516,15 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     prepare(next->incoming_, base.incoming_);
     next->rebuild_postings();
     check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    // Experimental fixed threshold (includes reserved ID 0), not an
+    // asserted optimum. W0's 16,386-slot dictionary crosses it on the
+    // final successful seed. Small volatile graphs remain inline.
+    constexpr std::size_t frozen_minimum_slots = 16384;
+    if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
+        next->freeze_inline_dictionary();
+    check();
+#endif
     return {Store(std::move(next)), result};
 }
 

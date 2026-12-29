@@ -1,0 +1,159 @@
+{
+  "base_files": {
+    "CMakeLists.txt": {
+      "blob": "a4f39904d18b6440218ca878c61f675043ad375c",
+      "mode": "100644",
+      "sha256": "aa0f262f684d3a4b1c7a7507f5f9868930d160101839397d640b4e3970e1fb21",
+      "size": 29199
+    },
+    "src/storage/graph.hpp": {
+      "blob": "efa20f720a499d0e51de7b06c899f048e8e0358f",
+      "mode": "100644",
+      "sha256": "5b9225321dd2f11df2a78d8b87a6888d78e46c69a92a72ea19814ae20266ca5a",
+      "size": 12302
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "86c282cf2ab6c5ba02bad561a8de7d562d6c5db5",
+      "mode": "100644",
+      "sha256": "df6ee82d58f7b410dd7e27cb5c59f9b3487c621ed27c36a91152e63433412b7f",
+      "size": 477057
+    },
+    "src/storage/storage.cpp": {
+      "blob": "d76331eb1796d8db3d8cf352ac0dc0931b0bea9e",
+      "mode": "100644",
+      "sha256": "216e577a17a2616bbcae5b514bd3967b1c40d56401d3b27c4ded59d4b7884212",
+      "size": 33464
+    }
+  },
+  "base_tree": "05b8a6bf2f61db42254b8cb7415eeef635c61b64",
+  "changes": [
+    ".github/workflows/frozen-dictionary-validation.yml",
+    "src/storage/graph.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/storage.cpp",
+    "tests/private_frozen_dictionary/frozen_dictionary.cpp",
+    "tests/private_frozen_dictionary/generate_fixture.py",
+    "tests/private_frozen_dictionary/inputs.json",
+    "tests/private_frozen_dictionary/memory_graph_set.hpp",
+    "tests/private_frozen_dictionary/model_test.py",
+    "tests/private_frozen_dictionary/qualify.py",
+    "tests/private_frozen_dictionary/test-overlay.patch",
+    "tests/private_frozen_dictionary/w0_writer.cpp"
+  ],
+  "files": {
+    "src/storage/graph.hpp": {
+      "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
+      "mode": "100644",
+      "sha256": "e1981eb99f20e87b9a089b1669f173fa28057255a74449da3fbd8f0e79990616",
+      "size": 13289
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "92df5793a3311e74819485cc889c22a998ca4395",
+      "mode": "100644",
+      "sha256": "4713c5dce0cd589e91f0a1a921dd8d3a7ca1c20d9068376ac01a7c90b9136082",
+      "size": 478004
+    },
+    "src/storage/storage.cpp": {
+      "blob": "d949ca15b969c2498322f0cdb91cb1d8d35a626b",
+      "mode": "100644",
+      "sha256": "d210278ea55ffb715e8742b7071087e80579a707a9719609ec39f8f008d81ff2",
+      "size": 35304
+    },
+    "tests/private_frozen_dictionary/frozen_dictionary.cpp": {
+      "blob": "6b53ba1bd91caa9c02cb3178323732a28a62f8bd",
+      "mode": "100644",
+      "sha256": "7ddfe46cd34986dcf79a9456da354f196fe859bccfe545be978b64d4469c473b",
+      "size": 16442
+    },
+    "tests/private_frozen_dictionary/generate_fixture.py": {
+      "blob": "50712c3f5307a1ac0482432f4576d676bd5c74b1",
+      "mode": "100644",
+      "sha256": "ecf686f2f4399b571dbe3427af19f3d116d7993c403f67cd1d5d10a0ac0dd1d1",
+      "size": 4278
+    },
+    "tests/private_frozen_dictionary/memory_graph_set.hpp": {
+      "blob": "2f2450e6465396af4b8515e5ac05edf7ee5c12cd",
+      "mode": "100644",
+      "sha256": "00e8d8c2c75c3ad5e2f3cfb4ae6447084f99609bd892e8849c86904a480bffed",
+      "size": 5659
+    },
+    "tests/private_frozen_dictionary/model_test.py": {
+      "blob": "5954c564ceebe1fa125eaf1079ee655637dd157c",
+      "mode": "100644",
+      "sha256": "17b2e9e8a6329e9de14f7e369335fa6b74d0d321252eda45d59066a99ae170c5",
+      "size": 3312
+    },
+    "tests/private_frozen_dictionary/qualify.py": {
+      "blob": "39cda48bebc1991182b33fa1179cdf18d7ce8b02",
+      "mode": "100644",
+      "sha256": "0ffe33e6621510ee9a4f860bbc3f8dfe8f4984820ce190b05bd201b37b2f5e9f",
+      "size": 21687
+    },
+    "tests/private_frozen_dictionary/test-overlay.patch": {
+      "blob": "a0c26630b373c098b744f7a2cf31c0b90d4c4f2f",
+      "mode": "100644",
+      "sha256": "73bfc55b67f000be7b9aef74786fc7a4d80c44b4ac32c9c2f3f7c7c0d1a2e566",
+      "size": 3308
+    },
+    "tests/private_frozen_dictionary/w0_writer.cpp": {
+      "blob": "3864fd8ce8859a65a1833e7189c60632f638c9cb",
+      "mode": "100644",
+      "sha256": "ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec",
+      "size": 9365
+    }
+  },
+  "pair_fragment": "\n# Private ephemeral W0 short512 build only; never installed/run in hosted CI.\nif(NOT CMAKE_SYSTEM_NAME STREQUAL \"Linux\")\n    message(FATAL_ERROR \"Private W0 pair requires Linux\")\nendif()\nadd_executable(triplebit_w0_concurrent_benchmark EXCLUDE_FROM_ALL tests/w0_benchmark/writer.cpp)\ntarget_include_directories(triplebit_w0_concurrent_benchmark PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/src\")\ntarget_link_libraries(triplebit_w0_concurrent_benchmark PRIVATE triplebit_core OpenSSL::Crypto)\n",
+  "pair_source_tree": "07a3866ca2862d9ae10a44c6f90355ff2d8bea8e",
+  "parent": "1c937500c0a47107cddea98dbf7bafb86a2f3a6b",
+  "product_files": {
+    "src/storage/graph.hpp": {
+      "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
+      "mode": "100644",
+      "sha256": "e1981eb99f20e87b9a089b1669f173fa28057255a74449da3fbd8f0e79990616",
+      "size": 13289
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "92df5793a3311e74819485cc889c22a998ca4395",
+      "mode": "100644",
+      "sha256": "4713c5dce0cd589e91f0a1a921dd8d3a7ca1c20d9068376ac01a7c90b9136082",
+      "size": 478004
+    },
+    "src/storage/storage.cpp": {
+      "blob": "d949ca15b969c2498322f0cdb91cb1d8d35a626b",
+      "mode": "100644",
+      "sha256": "d210278ea55ffb715e8742b7071087e80579a707a9719609ec39f8f008d81ff2",
+      "size": 35304
+    }
+  },
+  "product_tree": "363e798a916b328c53b4e8d3e8c2282c876233ca",
+  "test_fragment": "\n# Private ephemeral qualifier only; no installed/default CMake target.\nadd_executable(triplebit_private_frozen_dictionary_test EXCLUDE_FROM_ALL tests/frozen_dictionary_private.cpp)\ntarget_include_directories(triplebit_private_frozen_dictionary_test PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/src\")\ntarget_link_libraries(triplebit_private_frozen_dictionary_test PRIVATE triplebit_core)\n",
+  "test_overlay_files": {
+    "include/triplebit.hpp": {
+      "blob": "d221d0b68329ae8fc338d5a020d977ae274b62b4",
+      "mode": "100644",
+      "sha256": "18a45ec5dede26f4bb0bbf10bb0e8a76418cab444b906b8ad938e20a45144cd0",
+      "size": 94113
+    },
+    "src/storage/graph.hpp": {
+      "blob": "380a08ad43a5110c6250a1c3315d9ccbe8add4af",
+      "mode": "100644",
+      "sha256": "2ec39f19dd9de2da338b37b808d4d493fb6bfbd5c64ef14665f856665aba127a",
+      "size": 13626
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "09d8c2ac642158ee8d6fec20a06f405f6addc831",
+      "mode": "100644",
+      "sha256": "4a0691ac84e39be2226463eede4224afcfe905b47d0f969daad3a6a5b27e5a72",
+      "size": 478392
+    },
+    "src/storage/storage.cpp": {
+      "blob": "ce5dc539beda623148fc58bccc7fb480c3557b85",
+      "mode": "100644",
+      "sha256": "de8c7b62085a70ee1fefec6d5c025758024e1c04e8365f15a20b81c5b7910e51",
+      "size": 35518
+    }
+  },
+  "test_overlay_tree": "117c6287e7b355495af0460b54efa8262128c51a",
+  "test_source_tree": "cb61ecd7b3429597b184514573d3328bb37a2e10",
+  "validation_leaves": 1498
+}
