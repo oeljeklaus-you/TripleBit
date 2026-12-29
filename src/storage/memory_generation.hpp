@@ -1,6 +1,9 @@
 #pragma once
 
 #include "memory_session.hpp"
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+#include "w0_warm_diagnostic.hpp"
+#endif
 
 #include <atomic>
 #include <limits>
@@ -166,6 +169,9 @@ private:
     template<class BeforePublish>
     Commit update_impl(std::string_view request, Version expected, std::stop_token stop,
                        BeforePublish before_publish) {
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+        warm_diag::mark(warm_diag::Phase::OwnerAdmission);
+#endif
         check(stop);
         std::unique_lock lock(writer_, std::try_to_lock);
         if (!lock.owns_lock()) throw Busy("memory writer admission full");
@@ -189,6 +195,9 @@ private:
         if (retained + 2 > limits_.generations || slot == history_.size())
             throw Busy("memory retained generation limit reached");
 
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+        warm_diag::mark(warm_diag::Phase::OwnerStream);
+#endif
         std::istringstream in{std::string(request)};
         auto staged = MemorySession::stage(old->store, in, stop);
         if (staged.store.size() > limits_.graph_triples)
@@ -201,8 +210,14 @@ private:
             throw std::length_error("memory generation version exhausted");
         auto version = old->version;
         ++version.revision;
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+        warm_diag::mark(warm_diag::Phase::GenerationAllocate);
+#endif
         auto next = std::make_shared<const Generation>(Generation{std::move(staged.store), version});
         const Commit result{old->version, version, staged.changes};
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+        warm_diag::mark(warm_diag::Phase::BeforePublish);
+#endif
         before_publish(); // No-op in normal calls. Private deterministic test seam.
         check(stop);
         // Cancellation is admitted at the final check, not after commit.
@@ -210,6 +225,9 @@ private:
         history_[slot] = old;
         committed_input_bytes_ += request.size();
         current_.store(std::move(next), std::memory_order_release);
+#if defined(TRIPLEBIT_PRIVATE_W0_WARM_DIAG) && TRIPLEBIT_PRIVATE_W0_WARM_DIAG
+        warm_diag::mark(warm_diag::Phase::Published);
+#endif
         return result;
     }
     // These are logical admission limits, not a heap/RSS accounting promise.
