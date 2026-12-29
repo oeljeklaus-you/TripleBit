@@ -1,0 +1,106 @@
+name: Frozen dictionary exact integration opt-in correctness
+
+on:
+  push:
+    branches: [validation/w0-frozen-dictionary-integration-optin-20261229]
+
+permissions:
+  contents: read
+
+jobs:
+  optin:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      SOURCE: 564dede5fee9e39ae5d0c7368f20f3fbf2fc424b
+      SOURCE_TREE: a02ae8cacb8cd6967c2454a66bd517ecd2cc98b8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 564dede5fee9e39ae5d0c7368f20f3fbf2fc424b
+          persist-credentials: false
+      - name: Build exact integration source with opt-in enabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          cmake -S . -B "$RUNNER_TEMP/frozen-optin" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_CXX_FLAGS:STRING="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"
+          python3 - "$RUNNER_TEMP/frozen-optin/compile_commands.json" <<'PY'
+          import json,sys,shlex,pathlib
+          commands=json.load(open(sys.argv[1]))
+          required={"src/storage/storage.cpp","src/storage/snapshot.cpp","tests/frozen_dictionary.cpp"}
+          seen=set()
+          for row in commands:
+              p=pathlib.Path(row["file"])
+              if p.suffix not in {".cpp",".cc",".cxx",".C"}:
+                  continue
+              args=row.get("arguments") or shlex.split(row["command"])
+              defs=[a for a in args if a.startswith("-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY")]
+              assert defs==["-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"],(p,defs)
+              for name in required:
+                  if p.as_posix().endswith("/"+name):
+                      seen.add(name)
+          assert seen==required,seen
+          print("Exact opt-in definition on all C++ compile commands, including both product TUs and new integration test")
+          PY
+          cmake --build "$RUNNER_TEMP/frozen-optin" --parallel 4
+      - name: Run full applicable opt-in CTest suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir "$RUNNER_TEMP/frozen-optin" -N | grep -E 'Test +#[0-9]+: frozen_dictionary_generations$'
+          ctest --test-dir "$RUNNER_TEMP/frozen-optin" --output-on-failure
+          test "$(git diff HEAD --name-only)" = ""
+  optin-sanitizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 564dede5fee9e39ae5d0c7368f20f3fbf2fc424b
+          persist-credentials: false
+      - name: Build exact opt-in integration regression with strict ASan UBSan LSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "564dede5fee9e39ae5d0c7368f20f3fbf2fc424b"
+          test "$(git rev-parse HEAD^{tree})" = "a02ae8cacb8cd6967c2454a66bd517ecd2cc98b8"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          cmake -S . -B "$RUNNER_TEMP/frozen-san" -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER=clang++ -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_CXX_FLAGS:STRING="-O1 -g0 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS_DEBUG:STRING=""
+          python3 - "$RUNNER_TEMP/frozen-san/compile_commands.json" <<'PY'
+          import json,sys,shlex,pathlib
+          commands=json.load(open(sys.argv[1]))
+          required={"src/storage/storage.cpp","src/storage/snapshot.cpp","tests/frozen_dictionary.cpp"}
+          seen=set()
+          for row in commands:
+              p=pathlib.Path(row["file"])
+              if p.suffix not in {".cpp",".cc",".cxx",".C"}:
+                  continue
+              args=row.get("arguments") or shlex.split(row["command"])
+              defs=[a for a in args if a.startswith("-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY")]
+              assert defs==["-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"],(p,defs)
+              assert "-fsanitize=address,undefined" in args,(p,args)
+              for name in required:
+                  if p.as_posix().endswith("/"+name):
+                      seen.add(name)
+          assert seen==required,seen
+          print("Exact opt-in sanitizer compile definitions verified")
+          PY
+          cmake --build "$RUNNER_TEMP/frozen-san" --parallel 2 --target triplebit_frozen_dictionary_test
+          ctest --test-dir "$RUNNER_TEMP/frozen-san" -N -R '^frozen_dictionary_generations$' | grep -E 'Test +#[0-9]+: frozen_dictionary_generations$'
+          ctest --test-dir "$RUNNER_TEMP/frozen-san" -R '^frozen_dictionary_generations$' --output-on-failure
+          test "$(git diff HEAD --name-only)" = ""
