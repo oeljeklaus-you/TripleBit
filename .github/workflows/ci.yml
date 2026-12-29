@@ -20,6 +20,24 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Independently qualify S3 edit copy
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s3-edit-copy-20261229'
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          timeout 45s git fetch --no-tags --depth=1 origin c659ad79740804313959d580304361ee31010796
+          test "$(git rev-parse FETCH_HEAD)" = c659ad79740804313959d580304361ee31010796
+          python3 -B tests/private_edit_copy/qualify.py \
+            --input-sha fb0c887e4dfd360ee19c8f74553b14d66cb46d9dad9340bbc645a1ae20cf972a \
+            --output "$RUNNER_TEMP/triplebit-s3-edit-copy"
+      - name: Upload verified S3 private comparison artifact
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/validation/s3-edit-copy-20261229'
+        uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-s3-edit-copy-${{ github.sha }}
+          path: ${{ runner.temp }}/triplebit-s3-edit-copy
+          if-no-files-found: error
+          retention-days: 1
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py
