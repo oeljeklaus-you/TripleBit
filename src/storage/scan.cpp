@@ -188,6 +188,7 @@ bool Graph::Cursor::next(Triple& triple) {
             ++block_index;
             if (stats_) ++stats_->chunks;
             range(block);
+#if !defined(TRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE) || !TRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE
             // The exact both-bound range has already verified its only row;
             // every other range still needs its original sequential offset.
             if (row < end && (key_filter == 0 || value_filter == 0)) {
@@ -198,6 +199,7 @@ bool Graph::Cursor::next(Triple& triple) {
                 }
                 if (stats_) stats_->decoded_bytes += offset - start;
             }
+#endif
             continue;
         }
         if (!next_bucket()) return disk && next_overlay(triple);
@@ -274,6 +276,73 @@ QueryPlan::PatternPlan Graph::Cursor::describe() && {
     return plan;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE) && TRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE
+void Graph::Cursor::range(const Block& block) {
+    row = 0;
+    end = block.size;
+    // The first row is at its restart anchor. A lower seek replaces this
+    // with its exact pre-decode byte position; next() does not replay it.
+    if (end != 0) offset = block.restarts.front();
+    if (key_filter == 0) return;
+
+    struct SeekResult {
+        std::size_t row, byte;
+        std::optional<Pair> decoded;
+    };
+    // Same restart-anchor partition and exact finishing scan as stock.
+    // Capture the first not-before pair and the byte position just before
+    // it. If the result is the unscanned next anchor, its restart position
+    // is exact; if it is last, no result or position is consumed.
+    const auto seek = [&](std::size_t first, std::size_t last, auto before) -> SeekResult {
+        if (first == last) return {first, 0, {}};
+        constexpr auto interval = Block::restart_interval;
+        const auto first_anchor = (first + interval - 1) / interval;
+        const auto last_anchor = (last + interval - 1) / interval;
+        const auto anchor = partition_point(first_anchor, last_anchor, [&](auto i) {
+            return before(block.at(i * interval, stats_));
+        });
+        const auto finish = std::min(last, anchor * interval);
+        auto i = anchor == 0 ? first : std::max(first, (anchor - 1) * interval);
+        // If finish is strictly below last it is aligned to a restart.
+        const auto boundary = [&](std::size_t at) -> SeekResult {
+            return {at, at < last ? block.restarts[at / interval] : std::size_t{0}, {}};
+        };
+        if (i == finish) return boundary(finish);
+        const auto start = block.restarts[i / interval];
+        std::size_t position = start;
+        for (std::size_t skip = 0; skip < i % interval; ++skip) block.decode(position);
+        for (; i < finish; ++i) {
+            const auto byte = position;
+            const auto pair = block.decode(position);
+            if (!before(pair)) {
+                if (stats_) stats_->decoded_bytes += position - start;
+                return {i, byte, pair};
+            }
+        }
+        if (stats_) stats_->decoded_bytes += position - start;
+        return boundary(i);
+    };
+    if (value_filter != 0) {
+        const Pair target{key_filter, value_filter};
+        const auto lower = seek(row, end, [&](Pair pair) { return pair < target; });
+        row = lower.row;
+        // A sequential lower seek already decoded the exact candidate.
+        // At an unscanned anchor retain the original block.at verification.
+        end = row < end && (lower.decoded ? *lower.decoded : block.at(row, stats_)) == target
+            ? row + 1 : row;
+        return;
+    }
+    if (block.min_key < key_filter) {
+        const auto lower = seek(row, end, [&](Pair pair) { return pair.first < key_filter; });
+        row = lower.row;
+        offset = lower.byte;
+    }
+    if (block.max_key > key_filter) {
+        end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; }).row;
+    }
+}
+
+#else
 void Graph::Cursor::range(const Block& block) {
     row = 0;
     end = block.size;
@@ -316,6 +385,8 @@ void Graph::Cursor::range(const Block& block) {
         end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; });
     }
 }
+
+#endif
 
 bool Graph::Cursor::next_bucket() {
     if (graph_->disk_) return next_disk_bucket();

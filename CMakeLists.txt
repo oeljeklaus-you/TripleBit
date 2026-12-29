@@ -421,3 +421,11 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+if(BUILD_TESTING)
+    add_executable(triplebit_range_offset_reuse_test tests/range_offset_reuse.cpp)
+    target_include_directories(triplebit_range_offset_reuse_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_range_offset_reuse_test PRIVATE triplebit_core)
+    add_test(NAME range_offset_reuse COMMAND triplebit_range_offset_reuse_test)
+    set_tests_properties(range_offset_reuse PROPERTIES TIMEOUT 90)
+endif()

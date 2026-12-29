@@ -1,0 +1,99 @@
+name: Private range offset qualification
+on:
+  push:
+    branches:
+      - 'validation/range-offset-reuse-1c937500'
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm exact candidate source and compare macro arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          pins = {
+            'src/storage/scan.cpp': '2517d2cad064d479c6dd9d02bdad383a0e48b03ffca4baf2cf4401aad4638594',
+            'tests/range_offset_reuse.cpp': '378661733619c1800de534f6396e26b2773ead80a058e7630f938fda76421c64',
+            'tests/compare_range_offset_reuse.py': 'fd725e1672780f5fb01ebb046788fd841f4a8aadf3d78fdf3b4412eb03096ee0',
+          }
+          for path, digest in pins.items():
+              assert hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest, path
+          PY
+          git rev-parse HEAD HEAD^{tree}
+          cmake -S . -B q-off -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS=
+          cmake -S . -B q-on -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS=-DTRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE
+          cmake --build q-off --parallel 2 --target triplebit_range_offset_reuse_test triplebit_exact_pair_replay_test triplebit_checked_cursor_interior_test triplebit_tests
+          cmake --build q-on --parallel 2
+          python3 - <<'PY'
+          import json, pathlib, shlex
+          def normalized(directory):
+              result={}
+              for x in json.loads(pathlib.Path(directory,'compile_commands.json').read_text()):
+                  if x['file'].endswith('/src/storage/scan.cpp'):
+                      args=x.get('arguments') or shlex.split(x['command'])
+                      assert x['file'] not in result
+                      result[x['file']]=args
+              assert len(result)==1,directory
+              return result
+          a=normalized('q-off');b=normalized('q-on')
+          assert a.keys()==b.keys()
+          x=next(iter(a.values()));y=next(iter(b.values()))
+          assert '-DTRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE' not in x
+          assert y.count('-DTRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE')==1
+          y.remove('-DTRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE')
+          def norm(xs):
+              return [z.replace('q-off','q-arm').replace('q-on','q-arm') for z in xs]
+          assert norm(x)==norm(y),(x,y)
+          print('same source and scan compile flags except the declared macro')
+          PY
+          ctest --test-dir q-off --output-on-failure -R '^(range_offset_reuse|exact_pair_replay|checked_cursor_interior|engine)$'
+          ctest --test-dir q-on --output-on-failure
+          python3 - <<'PY'
+          import pathlib, subprocess, hashlib
+          for d in ('q-off','q-on'):
+              p=pathlib.Path(d,'triplebit_range_offset_reuse_test')
+              b=subprocess.check_output([str(p)],timeout=90)
+              pathlib.Path(d+'.metrics').write_bytes(b)
+              print(d,'executable sha256',hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
+          python3 tests/compare_range_offset_reuse.py q-off.metrics q-on.metrics
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: range-offset-counters-${{ matrix.os }}
+          path: |
+            q-off.metrics
+            q-on.metrics
+          retention-days: 7
+  candidate-sanitizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Full native sanitizer tests and range fixture
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_PRIVATE_RANGE_OFFSET_REUSE'
+          make test CXX=clang++ CXXFLAGS="$flags"
+          make -f Makefile -f tests/range_offset_qualification.mk build/triplebit_range_offset_reuse_test CXX=clang++ CXXFLAGS="$flags"
+          timeout 90 build/triplebit_range_offset_reuse_test > q-sanitizer.metrics
+          tail -n 1 q-sanitizer.metrics | grep -Fx 'PASS range-offset-fixture'
