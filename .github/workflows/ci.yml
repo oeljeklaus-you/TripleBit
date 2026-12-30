@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/pfr-ordinary-mac-off-compensation-20261230]
   pull_request:
 
 jobs:
