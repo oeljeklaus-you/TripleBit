@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -69,7 +70,31 @@ std::uint64_t fingerprint(const Graph& graph,const Series& series) {
     }
     return h;
 }
-std::size_t sample_total=0;
+constexpr std::size_t sampled_per_class=4096;
+struct LongSpec {std::string_view name;std::size_t stride;};
+constexpr std::array<LongSpec,20> long_plan{{
+    {"SO_near_hit",103},
+    {"SO_near_miss",125},
+    {"SO_far_hit",101},
+    {"SO_far_miss",123},
+    {"SO_high_fanout",41},
+    {"SO_same_key_no_anchor",3},
+    {"SO_tiny_small_bucket",217},
+    {"SO_short",171},
+    {"SO_both_bound",119},
+    {"SO_full_scan",3},
+    {"OS_near_hit",101},
+    {"OS_near_miss",125},
+    {"OS_far_hit",103},
+    {"OS_far_miss",125},
+    {"OS_high_fanout",41},
+    {"OS_same_key_no_anchor",3},
+    {"OS_tiny_small_bucket",221},
+    {"OS_short",175},
+    {"OS_both_bound",117},
+    {"OS_full_scan",3},
+ }};
+std::size_t sample_total=0,call_total=0,class_index=0;
 void run(const Graph& graph,const Series& series) {
     require(!series.probes.empty(),"empty series");
     Graph::Cursor cursor;
@@ -77,10 +102,13 @@ void run(const Graph& graph,const Series& series) {
     for(const auto& probe:series.probes){maximum=std::max(maximum,probe.expected.size());cycle_rows+=probe.expected.size();}
     std::vector<Triple> actual;actual.reserve(maximum);
     const auto n=series.probes.size();
-    // Fixed count based on declared class, not policy or observed time.
-    const std::size_t samples = series.name.ends_with("same_key_no_anchor")||series.name.ends_with("full_scan") ? 1024 :
-        series.name.ends_with("high_fanout") ? 2048 : 4096;
-    require(samples%n==0 && samples<=4096,"bounded sample cycle");
+    // Fixed odd stride from minimum duration of all four prior guarded arms,
+    // target >=130ms at that observed rate. No runtime adaptation or policy-based tuning.
+    require(class_index<long_plan.size()&&series.name==long_plan[class_index].name,"fixed class order");
+    const auto stride=long_plan[class_index++].stride;
+    const std::size_t samples=sampled_per_class,calls=samples*stride;
+    // Probe counts are powers of two; odd strides visit all probe indices uniformly.
+    require(stride%2==1&&std::gcd(stride,n)==1&&samples%n==0&&calls<=2000000,"fixed bounded round-robin samples");
     const auto capacity=actual.capacity();
     for(unsigned warm=0;warm<4;++warm)for(const auto& probe:series.probes){
         actual.clear();execute(cursor,graph,probe,actual);check_exact(actual,probe);
@@ -88,24 +116,29 @@ void run(const Graph& graph,const Series& series) {
     }
     const auto hash=fingerprint(graph,series);
     std::vector<std::uint64_t> times;times.reserve(samples);
-    for(std::size_t i=0;i<samples;++i){
+    std::uint64_t all_ns=0;
+    for(std::size_t i=0;i<calls;++i){
         const auto& probe=series.probes[i%n];
         actual.clear();const auto begin=Clock::now();
         execute(cursor,graph,probe,actual);
         const auto end=Clock::now();
-        // Every measured result is compared exactly outside the measured clock.
+        // Check EVERY exact bag, including unsampled calls, outside measured clock.
         check_exact(actual,probe);
         require(actual.capacity()==capacity,"measured result capacity changed");
         const auto ns=ns_between(begin,end);
         require(ns>0&&ns<10000000000ULL,"sample bound");
-        times.push_back(ns);
+        require(all_ns<180000000000ULL-ns,"bounded total all-call ns");
+        all_ns+=ns;
+        if(i%stride==0)times.push_back(ns); // deterministic uniform round-robin across every probe
     }
-    // One compact raw timing row per class. Independent receipt parser
-    // verifies count/order, cycle cardinality and lexical bag fingerprint.
-    std::cout<<"CLASS "<<series.name<<" "<<n<<" "<<cycle_rows<<" "<<hash<<" "<<4*n<<" "<<samples<<"\nNS";
+    require(times.size()==samples,"exact deterministic raw sample count");
+    // Raw per-query sampled latency; all-call time and exact call count separately.
+    std::cout<<"CLASS "<<series.name<<" "<<n<<" "<<cycle_rows<<" "<<hash<<" "<<4*n
+             <<" "<<calls<<" "<<samples<<" "<<stride<<" "<<all_ns<<"\nNS";
     for(auto ns:times)std::cout<<" "<<ns;
     std::cout<<"\n";
-    sample_total+=samples;
+    sample_total+=samples;call_total+=calls;
+
 }
 void fixture(bool os) {
     const std::string ns=os?"OS":"SO";
@@ -176,10 +209,10 @@ int main(){
     if(!prework_barrier())return 125;
     try {
         const auto start=Clock::now();
-        std::cout<<"RRK V2\n";
+        std::cout<<"RRK LONG V1\n";
         fixture(false);fixture(true);
         const auto wall=ns_between(start,Clock::now());
-        require(sample_total==65536&&wall>0&&wall<180000000000ULL,"complete bounded receipt");
-        std::cout<<"DONE 20 "<<sample_total<<" "<<wall<<"\n";
+        require(class_index==20&&sample_total==81920&&call_total==8273920&&wall>0&&wall<180000000000ULL,"complete bounded receipt");
+        std::cout<<"DONE 20 "<<call_total<<" "<<sample_total<<" "<<wall<<"\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

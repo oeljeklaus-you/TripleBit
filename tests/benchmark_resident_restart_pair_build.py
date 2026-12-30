@@ -20,12 +20,15 @@ CORE = (
 HELPER="tests/benchmark_resident_restart_pair.cpp"
 TARGET="triplebit_resident_restart_pair_bench"
 FEATURE="-DTRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY=1"
-BASE="de36ea3952c2e198734668026806f48b78225c71"
-BASE_TREE="799ab84ff01257076ff7902f31cc663bf439e1ba"
-FILES={"CMakeLists.txt","tests/benchmark_resident_restart_pair.cpp",
-       "tests/benchmark_resident_restart_pair_build.py",
-       "tests/benchmark_resident_restart_pair_receipts.py",
-       ".github/workflows/rrk-pair-compile.yml"}
+BASE="d71f82d705720eded58c236db26f8db6398c768f"
+BASE_TREE="df7494df3e7d6bc009803a255b5164da7d0b3a83"
+FILES={".github/workflows/ci.yml",".github/workflows/rrk-long-pair-compile.yml",
+       "tests/benchmark_resident_restart_pair.cpp","tests/benchmark_resident_restart_pair_build.py",
+       "tests/benchmark_resident_restart_pair_receipts.py"}
+PREVIOUS={
+    "off": {"core_map_sha256": "96a93176a7a6cda94f95154c2eb673744df2a322656ec13b7fb361ebf8153ff1", "archive_sha256":"e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde", "compiler_sha256":"1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769"},
+    "on": {"core_map_sha256": "41ff8d635ff1253eefb0e6a3a76e48b93ecaa1f7f3658fa3f2f29b922e22f9e5", "archive_sha256":"63a6501fde320091d9f8fe7616ad3e216fe5888642857001fa72677db6d16903", "compiler_sha256":"1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769"},
+ }
 
 def need(condition,message):
     if not condition: raise RuntimeError(message)
@@ -48,8 +51,17 @@ def prove_source(src):
                       "src/storage/storage.cpp":"a894df667cf88e299971c057291ba658968e88f2",
                       "tests/resident_restart_key.cpp":"57c8f4ad0cb9045ef6670264e99a71a134f10d4f"}.items():
         need(git(src,"rev-parse","HEAD:"+path)==blob,"exact qualified product/fixture path")
+    prior_helper=run("git","show","HEAD^:"+HELPER,cwd=src)
+    new_helper=(src/HELPER).read_bytes()
+    start=b"void fixture(bool os)";end=b"int main()"
+    need(prior_helper[prior_helper.index(start):prior_helper.index(end)]==new_helper[new_helper.index(start):new_helper.index(end)],"exact unchanged fixture and probe shapes")
+    first=b"bool prework_barrier() noexcept"
+    final=b"using triplebit::Id;"
+    need(prior_helper[prior_helper.index(first):prior_helper.index(final)]==new_helper[new_helper.index(first):new_helper.index(final)],"exact unchanged first-main G plus actual EOF barrier")
     old=run("git","show","HEAD^:CMakeLists.txt",cwd=src)
-    need((src/"CMakeLists.txt").read_bytes().startswith(old),"CMake append only")
+    need((src/"CMakeLists.txt").read_bytes()==old,"exact unchanged CMake helper target and product flags")
+    ci=run("git","show","HEAD^:.github/workflows/ci.yml",cwd=src)
+    need((src/".github/workflows/ci.yml").read_bytes()==ci.replace(b"  push:\n",b"  push:\n    branches-ignore: [validation/rrk-long-pair-compile-20261230]\n",1),"only exact branch ignore on stock CI")
     return {"head":head,"parent":BASE,"parent_tree":BASE_TREE,"tree":git(src,"rev-parse","HEAD^{tree}"),
             "changed_files":{n:filehash(src/n) for n in sorted(FILES)}}
 
@@ -96,13 +108,17 @@ def capture(src,build,out,mode):
     need(len(header)==4,"exact ELF static metadata")
     needed=re.findall(r"Shared library: \[([^\]]+)\]",run("readelf","-d",str(binary)).decode())
     need(all(re.fullmatch(r"[A-Za-z0-9_.+-]+",x) for x in needed),"bounded dynamic dependency names")
-    proof={"kind":"resident-restart-key-exact-pair-build-only-v2","mode":mode,"source":source,
+    proof={"kind":"resident-restart-key-long-exact-pair-build-only-v1","mode":mode,"source":source,
         "compiler_version":run(str(compiler),"--version").decode().splitlines()[0],"compiler_sha256":filehash(compiler),
         "compile_controls":controls,"link_controls":[x.replace(str(src),"<SOURCE>").replace(str(build),"<BUILD>") for x in link],
         "core_object_sha256":object_hashes,"helper_object_sha256":filehash(helper_obj),
         "archive_sha256":filehash(core),"binary_sha256":filehash(binary),"binary_bytes":binary.stat().st_size,
         "needed_libraries":needed,"elf_header":header,"feature_sources":feature_seen,
         "runtime_executed":False}
+    previous=PREVIOUS[mode]
+    need(sha(canonical(object_hashes).encode())==previous["core_map_sha256"] and proof["archive_sha256"]==previous["archive_sha256"] and proof["compiler_sha256"]==previous["compiler_sha256"],
+         "same exact original qualified product core objects/archive/compiler per mode")
+    proof["previous_core_exact"]=True
     dest=out/mode;dest.mkdir(parents=True,exist_ok=False)
     shutil.copyfile(binary,dest/TARGET)
     os.chmod(dest/TARGET,0o755)
@@ -116,10 +132,10 @@ def capture(src,build,out,mode):
         need(set(proof["core_object_sha256"])==set(off["core_object_sha256"])==set(CORE),"core object set")
         need({k for k in CORE if proof["core_object_sha256"][k]!=off["core_object_sha256"][k]}=={"src/storage/scan.cpp","src/storage/storage.cpp"},"only expected two storage core objects differ")
         need(proof["binary_sha256"]!=off["binary_sha256"],"binary feature difference")
-        (out/"pair.json").write_text(canonical({"kind":"resident-restart-key-exact-pair-build-only-v2",
+        (out/"pair.json").write_text(canonical({"kind":"resident-restart-key-long-exact-pair-build-only-v1",
          "source":source,"off_manifest_sha256":filehash(out/"off/manifest.json"),
          "on_manifest_sha256":filehash(out/"on/manifest.json"),"differing_core_objects":["src/storage/scan.cpp","src/storage/storage.cpp"],
-         "runtime_executed":False})+"\n")
+         "previous_core_exact":True,"runtime_executed":False})+"\n")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("src",type=pathlib.Path);p.add_argument("build",type=pathlib.Path)

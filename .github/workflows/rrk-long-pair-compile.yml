@@ -1,0 +1,58 @@
+name: RRK long exact paired binary compilation only
+on:
+  push:
+    branches:
+      - 'validation/rrk-long-pair-compile-20261230'
+permissions:
+  contents: read
+concurrency:
+  group: rrk-long-pair-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compiler-only:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/rrk-long-pair-compile-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source branch before compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/validation/rrk-long-pair-compile-20261230"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA d71f82d705720eded58c236db26f8db6398c768f"
+          test "$(git rev-parse HEAD^^{tree})" = df7494df3e7d6bc009803a255b5164da7d0b3a83
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/rrk-long-pair-compile.yml tests/benchmark_resident_restart_pair.cpp tests/benchmark_resident_restart_pair_build.py tests/benchmark_resident_restart_pair_receipts.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+      - name: Compile exact paired Release binaries without execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C
+          out="$RUNNER_TEMP/rrk-long-pair"
+          test ! -e "$out"
+          for policy in off on; do
+            build="$RUNNER_TEMP/rrk-long-build-$policy"
+            test ! -e "$build"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER=/usr/bin/c++ -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_CXX_FLAGS= -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DTRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY="${policy^^}"
+            cmake --build "$build" --parallel 2 --target triplebit_resident_restart_pair_bench
+            python3 -B tests/benchmark_resident_restart_pair_build.py "$PWD" "$build" "$out" "$policy"
+          done
+          python3 -B tests/benchmark_resident_restart_pair_receipts.py > "$out/receipt-oracle.json"
+          echo 'Compiler-only; neither binary executed, no correctness or performance claim' > "$out/state.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: rrk-long-compiler-only-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/rrk-long-pair/
+          retention-days: 7
+          if-no-files-found: error
