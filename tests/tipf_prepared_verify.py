@@ -1,8 +1,10 @@
 """Exact PREPARED-only focused evidence; stock owner failure deliberately NOT RETESTED, no timing."""
 from pathlib import Path
 import argparse, hashlib, json, shlex, subprocess, xml.etree.ElementTree as ET
-BASE='884b6cc010249e6d67b4db581f20511d664e3978'
-TREE='ffc8ef0739587c8dff9ccf9fab5e10022314f98d'
+BASE='e0d7de83da07f77442fe357f0cfed74c6d7d7c44'
+TREE='a3f86dfd5caf15a86f10083ae93a42590f22eddd'
+REFERENCE='884b6cc010249e6d67b4db581f20511d664e3978'
+REFERENCE_TREE='ffc8ef0739587c8dff9ccf9fab5e10022314f98d'
 CORE='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
 BASE_TESTS=set('audit_rollover avg_error_http avg_error_semantics blank_namespace_verify catalog_identity_verify checked_cursor_interior checkpoint_buffered_wal checkpoint_spill_order command_surface dataset_create_atomic disk_term_pages eager_factorized_star embedded_graph_write_admission engine exact_pair_replay explain_sdk frozen_dictionary_generations guarded_recorded_limit guarded_write_process iri_percent_lexical live_wal_verify local_recovery_report_json lubm_scale_correctness managed_contention managed_http_fixed_load managed_http_maintenance_recovery managed_http_mixed_workload managed_http_transport_accounting managed_http_wal_matched_load managed_join_degree_cache managed_recovery_rounds managed_vacuum_prepare managed_wal_selectivity managed_write_admission memory_generation_owner memory_http_worker_test memory_metrics_test memory_named_graph_test memory_predicate_subset_test memory_session_generations memory_session_protocol memory_version_switch_test overlay_estimates partial_group_counts personalized_rank personalized_rank_cli personalized_rank_http post_publish_fsync receipt_archive receipt_cold_vacuum receipt_identity_verify receipt_page receipt_policy receipt_rotation recorded_append_http recorded_append_sdk recorded_storage_reserve recorded_write_phases recorded_write_phases_collision recorded_write_phases_paged runtime_multibgp_reference sequence_zero_length_domain static_backup_verify static_copy_verify static_verify sum_error_http sum_error_semantics supply_chain_demo supply_chain_query_only swar_decode_default swar_decode_scalar update_preview_limit vacuum_verify worker_deadline'.split())
 TESTS={'tipf_reference_exact','memory_session_generations','frozen_dictionary_generations'}
@@ -18,13 +20,20 @@ def source(pins):
  require(cmd('git','rev-parse','HEAD^')==BASE,'sole parent')
  require(cmd('git','show','-s','--format=%P','HEAD')==BASE,'exact sole parent')
  require(cmd('git','rev-parse','HEAD^^{tree}')==TREE,'base tree')
+ require(cmd('git','show','-s','--format=%P','HEAD^')==REFERENCE,'exact reference grandparent')
+ require(cmd('git','rev-parse','HEAD^^^{tree}')==REFERENCE_TREE,'reference tree')
  subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
  changed=set(cmd('git','diff','--name-only','--no-renames','HEAD^','HEAD').splitlines())
- require(changed==set(pins)|{'.github/workflows/tipf-prepared-focused.yml','tests/tipf_prepared_verify.py'},'exact diff paths')
+ require(changed=={'src/storage/snapshot.cpp','.github/workflows/ci.yml','.github/workflows/tipf-prepared-focused.yml','tests/tipf_prepared_verify.py'},'exact correction diff paths')
  for p,h in pins.items():require(blob(Path(p).read_bytes())==h,'product blob '+p)
- raw=subprocess.check_output(['git','show','HEAD^:.github/workflows/ci.yml']);old=b'branches-ignore: [validation/tipf-reference-focused-20261231]';new=b'branches-ignore: [validation/tipf-reference-focused-20261231, validation/tipf-prepared-focused-20261231]'
+ raw=subprocess.check_output(['git','show','HEAD^:.github/workflows/ci.yml']);old=b'branches-ignore: [validation/tipf-reference-focused-20261231, validation/tipf-prepared-focused-20261231]';new=b'branches-ignore: [validation/tipf-reference-focused-20261231, validation/tipf-prepared-focused-20261231, validation/tipf-prepared-workspace-fix-20261231]'
  require(raw.count(old)==1 and raw.replace(old,new,1)==Path('.github/workflows/ci.yml').read_bytes(),'stock branch exclusion only')
- # Independent exact PREPARED-OFF inverse against actual reference parent.
+ # Correction is exactly one existing literal in the newly split lexical scope.
+ old_snapshot=subprocess.check_output(['git','show','HEAD^:src/storage/snapshot.cpp'])
+ before=b'    const auto& base = *current.graph_;\n    if (pair_scope) check();\n#endif\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA\n'
+ after=before.replace(b'    if (pair_scope)',b'    constexpr std::size_t workspace = 4 * 1024 * 1024;\n    if (pair_scope)',1)
+ require(old_snapshot.count(before)==1 and old_snapshot.replace(before,after,1)==Path('src/storage/snapshot.cpp').read_bytes(),'one-line workspace correction')
+ # Independent exact PREPARED-OFF inverse against actual reference grandparent.
  def project(s):
   out=[];stack=[];active=True
   for ln in s.splitlines(keepends=True):
@@ -44,9 +53,9 @@ def source(pins):
    elif active:out.append(ln)
   require(not stack,'source projection stack');return ''.join(out).encode()
  for p in ('src/storage/snapshot.cpp','src/storage/memory_session.hpp','tests/tipf_reference.cpp'):
-  require(project(Path(p).read_text())==subprocess.check_output(['git','show','HEAD^:'+p]),'PREPARED OFF exact inverse '+p)
+  require(project(Path(p).read_text())==subprocess.check_output(['git','show','HEAD^^:'+p]),'PREPARED OFF exact inverse '+p)
  addition=b'        option(TRIPLEBIT_BUILD_TIPF_PREPARED "Factor immutable parsed request before TIPF private stage" OFF)\n        if(TRIPLEBIT_BUILD_TIPF_PREPARED)\n            add_compile_definitions(TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED=1)\n        endif()\n'
- cmake=Path('CMakeLists.txt').read_bytes();require(cmake.count(addition)==1 and cmake.replace(addition,b'',1)==subprocess.check_output(['git','show','HEAD^:CMakeLists.txt']),'CMake PREPARED OFF exact inverse')
+ cmake=Path('CMakeLists.txt').read_bytes();require(cmake.count(addition)==1 and cmake.replace(addition,b'',1)==subprocess.check_output(['git','show','HEAD^^:CMakeLists.txt']),'CMake PREPARED OFF exact inverse')
 
 def args(row):return row.get('arguments') or shlex.split(row['command'])
 def abi(mode,compiler,out):

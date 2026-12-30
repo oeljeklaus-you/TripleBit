@@ -8588,6 +8588,7 @@ experimental::MemorySession::Draft experimental::MemorySession::stage_prepared(
     const auto pair_scope = std::exchange(prepared.scope_, std::nullopt);
     prepared.base_.reset();
     const auto& base = *current.graph_;
+    constexpr std::size_t workspace = 4 * 1024 * 1024;
     if (pair_scope) check();
 #endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA

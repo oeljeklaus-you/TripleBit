@@ -1,7 +1,7 @@
-name: TIPF immutable PREPARED factoring scoped correctness and reference OFF identity
+name: TIPF immutable PREPARED factoring scoped workspace correction
 on:
   push:
-    branches: [validation/tipf-prepared-focused-20261231]
+    branches: [validation/tipf-prepared-workspace-fix-20261231]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   focused:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/tipf-prepared-focused-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/tipf-prepared-workspace-fix-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact reference-only source and first-attempt scope
         shell: bash
@@ -32,10 +32,10 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$(git rev-parse HEAD:tests/tipf_prepared_verify.py)" = d5c8e34ef790610fd0477d839e1a64a13c305de1
-          python3 -B tests/tipf_prepared_verify.py source --pins '{"CMakeLists.txt":"23c017c436e63777d3527b3abd39c064abd39a37","src/storage/memory_session.hpp":"e785678ed06e75fb3f57c8574a3d5b06e33c2485","src/storage/snapshot.cpp":"b6f1fff4a4a24feaeee00e2a48d7ec33953187b3","tests/tipf_reference.cpp":"9aca7863224b540fb1bea443edf7711f6742bce6",".github/workflows/ci.yml":"7c65821e540b020bc61f9a5ae2896376570982e9"}'
+          test "$(git rev-parse HEAD:tests/tipf_prepared_verify.py)" = 3c37d6ebab965ec282bb92bb1be6bfcaaf5d2338
+          python3 -B tests/tipf_prepared_verify.py source --pins '{"CMakeLists.txt":"23c017c436e63777d3527b3abd39c064abd39a37","src/storage/memory_session.hpp":"e785678ed06e75fb3f57c8574a3d5b06e33c2485","src/storage/snapshot.cpp":"23ddc991158a2d01d0c99930f6f081d3ac341e2f","tests/tipf_reference.cpp":"9aca7863224b540fb1bea443edf7711f6742bce6",".github/workflows/ci.yml":"869bc78505e13023eec933ae945e85fc27013af8"}'
           mkdir evidence
-          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} HEAD^^ HEAD^^^{tree} > evidence/source.txt
           printf '%s\n' 'Stock memory_generation_owner: NOT_RETESTED; prior run 52814169675 remains HOLD (Resource temporarily unavailable under imposed AS). Scoped PREPARED reference only.' > evidence/scope.txt
       - name: Build actual exact uniform private switch stack
         shell: bash
@@ -126,63 +126,6 @@ jobs:
         if: always()
         with:
           name: tipf-prepared-${{ matrix.mode }}-${{ github.sha }}
-          path: evidence/
-          if-no-files-found: warn
-          retention-days: 7
-  reference-off-objects:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/tipf-prepared-focused-20261231' && github.run_attempt == 1
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Exact source and same-path reference versus PREPARED OFF compile only
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$(git rev-parse HEAD:tests/tipf_prepared_verify.py)" = d5c8e34ef790610fd0477d839e1a64a13c305de1
-          python3 -B tests/tipf_prepared_verify.py source --pins '{"CMakeLists.txt":"23c017c436e63777d3527b3abd39c064abd39a37","src/storage/memory_session.hpp":"e785678ed06e75fb3f57c8574a3d5b06e33c2485","src/storage/snapshot.cpp":"b6f1fff4a4a24feaeee00e2a48d7ec33953187b3","tests/tipf_reference.cpp":"9aca7863224b540fb1bea443edf7711f6742bce6",".github/workflows/ci.yml":"7c65821e540b020bc61f9a5ae2896376570982e9"}'
-          mkdir evidence
-          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
-          printf '%s\n' 'Stock memory_generation_owner: NOT_RETESTED; prior run 52814169675 remains HOLD (Resource temporarily unavailable under imposed AS). Scoped PREPARED reference only.' > evidence/scope.txt
-          scratch="$(mktemp -d "$RUNNER_TEMP/tipf-off.XXXXXX")"
-          src="$scratch/source"; build="$scratch/build"
-          compiler="$(readlink -f /usr/bin/c++)"; ar="$(readlink -f /usr/bin/ar)"; ranlib="$(readlink -f /usr/bin/ranlib)"
-          sha256sum "$compiler" "$ar" "$ranlib" > evidence/tools.sha256
-          "$compiler" --version > evidence/compiler.version
-          for mode in old candidate; do
-            ref=884b6cc010249e6d67b4db581f20511d664e3978
-            if [[ "$mode" == candidate ]]; then ref="$GITHUB_SHA"; fi
-            mkdir "$src"
-            git archive "$ref" | tar -xf - -C "$src"
-            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_TIPF_REFERENCE=ON -DTRIPLEBIT_BUILD_TIPF_PREPARED=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"
-            cp "$build/compile_commands.json" "evidence/$mode.compile_commands.json"
-            set +e
-            cmake --build "$build" --parallel 2 --verbose --target triplebit_core 2>&1 | tee "evidence/$mode.build.txt"
-            statuses=("${PIPESTATUS[@]}")
-            set -e
-            printf '%s\n' "${statuses[@]}" > "evidence/$mode.build-pipe-status.txt"
-            linkfile="$build/CMakeFiles/triplebit_core.dir/link.txt"
-            if [[ -f "$linkfile" ]]; then cp "$linkfile" "evidence/$mode.link.txt"; fi
-            test "${#statuses[@]}" = 2
-            test "${statuses[0]}" = 0
-            test "${statuses[1]}" = 0
-            python3 -B tests/tipf_prepared_verify.py objects "$src" "$build" "$PWD/evidence/$mode.json" "$compiler" "$ar" "$ranlib"
-            rm -rf -- "$src" "$build"
-          done
-          cmp evidence/old.json evidence/candidate.json
-          cmp evidence/old.compile_commands.json evidence/candidate.compile_commands.json
-          sha256sum -c evidence/tools.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: tipf-prepared-reference-off-${{ github.sha }}
           path: evidence/
           if-no-files-found: warn
           retention-days: 7
