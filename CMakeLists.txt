@@ -447,3 +447,10 @@ if(BUILD_TESTING)
     add_test(NAME domain_degree_generation_exact COMMAND triplebit_degree_generation_test)
     set_tests_properties(domain_degree_generation_exact PROPERTIES TIMEOUT 180)
 endif()
+
+# Validation-only synthetic timing helper. Build workflow never executes it.
+option(TRIPLEBIT_BUILD_DEGREE_B1_TIMING "Build synthetic standalone degree timing helper" OFF)
+if(TRIPLEBIT_BUILD_DEGREE_B1_TIMING)
+    add_executable(triplebit_domain_degree_timing tests/domain_degree_timing.cpp)
+    target_link_libraries(triplebit_domain_degree_timing PRIVATE triplebit_core)
+endif()
