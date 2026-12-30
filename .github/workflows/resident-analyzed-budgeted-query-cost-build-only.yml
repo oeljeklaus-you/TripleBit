@@ -1,0 +1,41 @@
+name: Resident analyzed stats query-cost compiler only
+on:
+  push:
+    branches: [validation/resident-analyzed-budgeted-query-cost-class-wall-build-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: resident-analyzed-budgeted-query-cost-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-class-wall-build-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and fixed independent pure model; compile only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = e3746567dbf75f645d3adcc84350ae9a680279ac
+          test "$(git rev-parse HEAD^^{tree})" = 6a9bfe4b552370852c1594266dab9326b38742d3
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' cdb5b48297dcc9be8353f38137e32fb6d2e5603bacc56a55244a20f00a8db92d tests/resident_analyzed_budgeted_query_cost.cpp | sha256sum -c -
+          printf '%s  %s\n' ae7604a39ae696123447439d129018703e7ca6d8d96db5a89bc93707d9edc8ce tests/resident_analyzed_budgeted_query_cost_validate.py | sha256sum -c -
+          printf '%s  %s\n' 7a697558665dc67c205471a100b5c55196b7cd9075a4719afcefac8ef5cef209 tests/resident_analyzed_budgeted_query_cost_build.py | sha256sum -c -
+          python3 -B tests/resident_analyzed_budgeted_query_cost_validate.py
+          python3 -B tests/resident_analyzed_budgeted_query_cost_build.py --selftest
+          python3 -B tests/resident_analyzed_budgeted_query_cost_build.py
+          (cd "$RUNNER_TEMP/resident-analyzed-budgeted-query-cost-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: resident-analyzed-budgeted-query-cost-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/resident-analyzed-budgeted-query-cost-build-only/
+          retention-days: 7
+          if-no-files-found: error
