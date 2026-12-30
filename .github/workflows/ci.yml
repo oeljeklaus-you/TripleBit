@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore:
       - validation/spip-singleton-first-20261230
+      - validation/spip-singleton-default-kernel-exit-abba-20261230
   pull_request:
 
 jobs:

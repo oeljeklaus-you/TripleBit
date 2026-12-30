@@ -1,0 +1,103 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-spip-singleton-default-kernel-exit-abba-v1",
+  "files": {
+    "arm_runner.py": "2a9a5683c4f8af48492a5aa9ec988ef21338cef936825283af4e7701c8602a2d",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "compare.py": "1bdcb30f60c5f7d84374f6c0fed97852bcb0e4d028a9f05e03cb87ed32536a4f",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "ca84656a072a407340887027e9902a3c0129211a3f1d06989f1ce650fb20e3c2",
+    "prepare_approval.py": "29e0e4fd6ee4cf399d2fc06846da3b512ccb0e8b8300f086cd2368338b620c11",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "spip-build-manifest.json": "3fdf492c8041547f114c8eede30fbc989bd898cc72ca07d8a216688676739126",
+    "spip-build-pins.json": "afd3dba4886a2c374195112465054748c67e332a94578e6182acc18a6e5c63ec",
+    "spip_adapter.py": "e33eca84591c7e1d8a4f71672351edeba6cea1169d0dcbb359673620bb1a497c",
+    "spip_admission.py": "301eb1b4c913e17342674bc92bb40b624318d395b13b8ed038eb4258a9ac430a",
+    "spip_kernel_exit_observer.py": "65e4a729c24bc457fefb65b3897d72ade8269ebd674cb9afc617374ff69b8ccd",
+    "spip_observe.py": "3300c687c3b5ef97a5b302675169d17d51ef5770a830fe091c1fb0ac8efabe36",
+    "spip_provider.py": "be79592870296270e578f6a2f08e321d8ebd16485e04be43a36f97a849ba1803",
+    "spip_timing_receipts.py": "5d9deb9cf86cd8058f60332646df0d4fa76d191de429fd86b3dc8e581661d9cd",
+    "spip_trace_prework_guard.py": "251c0d9900dada4ad8ed94ece538a29c5cbe76ab4e5487bdb961d88dc0292a16",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "full_commit": "572306286aa336d1313de15556472e6342c84535",
+  "full_tree": "72c0602c0e88c0ff1f4fc561db21d0317048a509",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "spip-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "mac_commit": "b178e7e58970eda80cbae6b19ab890f5b471cf78",
+  "mac_tree": "8fd9ff2e810debd215c4193120a6714b42599394",
+  "no_merge_or_release": true,
+  "pair_commit": "fc95caf20f08acb4875bebe639ded0d8ae042b46",
+  "pair_pins_sha256": "afd3dba4886a2c374195112465054748c67e332a94578e6182acc18a6e5c63ec",
+  "pair_tree": "f3b47c0403c407c887f747c3ae4ddccab401e699",
+  "performance_decision": {
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_stage_rate_ratio_at_least": [
+      19,
+      20
+    ],
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      6,
+      5
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_stage_rate_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      0,
+      1,
+      2
+    ],
+    "strict_adoption_p99_ratio_above_for_review": [
+      21,
+      20
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "251c0d9900dada4ad8ed94ece538a29c5cbe76ab4e5487bdb961d88dc0292a16",
+  "product_oracle_sha256": "65e4a729c24bc457fefb65b3897d72ade8269ebd674cb9afc617374ff69b8ccd",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "SPIP one synthetic serial in-memory MemorySession stage ABBA, DEFAULT stack 7 fixed classes 3584 exact changed stages per arm, no owner/durable/HTTP/multiwriter/universal throughput claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "462ab9ff9cf87afeda3a8955e57f4d238b823c1a",
+  "source_tree": "7eccbadafbd8d632392c8796454b9ee93534b8cb",
+  "synthetic_only": true
+}
