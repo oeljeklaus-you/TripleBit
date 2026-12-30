@@ -1,0 +1,145 @@
+name: UMPC retained resident fixed ABC000 bounded kernel-exit groups
+on:
+  push:
+    branches: [validation/umpc-resident-kernel-exit-group-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-umpc-resident-kernel-exit-group-20261231
+  cancel-in-progress: false
+jobs:
+  umpc-resident-kernel-exit-group:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/umpc-resident-kernel-exit-group-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default]
+        group: ['0', '1', '2', '3', '4', '5']
+    env:
+      UMPC_STACK: ${{ matrix.stack }}
+      UMPC_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=136b17db4bb68d695b0d943265c09a6c7239a1fa
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 1e9623ae5295c7e7f3939e67b8e69dacf6003aff
+          CODE=.github/benchmarks/umpc-resident-kernel-exit-group
+          printf '%s  %s\n' d7140363592da0c78b232cc7a917fda88f484ca095354a3bb9ecfa767839baa6 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 05411f5b65ec3bdbf2cffebfdc98b49c54d684bf18f0b5491c23ba22e21b6982 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual UMPC Release and preserved SAN correctness, exact retained compiler pair and prior benign proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$UMPC_STACK" = default
+          [[ "$UMPC_GROUP" =~ ^[0-5]$ ]]
+          META="$RUNNER_TEMP/umpc-provider"
+          BENIGN_META="$RUNNER_TEMP/umpc-benign-provider"
+          BENCH="$RUNNER_TEMP/umpc-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/umpc-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/umpc-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/umpc-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/umpc-resident-kernel-exit-group
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52844631894" "$META/correct-run.json"
+          fetch "$API/actions/runs/52844631894/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52851003573" "$META/build-run.json"
+          fetch "$API/actions/runs/52851003573/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/a8c91f5a1272e487c29e0ce4149ab8cd12449ae9" "$META/source-commit.json"
+          fetch "$API/git/commits/136b17db4bb68d695b0d943265c09a6c7239a1fa" "$META/build-commit.json"
+          fetch "$API/actions/runs/52851003573/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52840473634" "$META/prior-full-run.json"
+          fetch "$API/actions/runs/52840473634/jobs?per_page=100" "$META/prior-full-jobs.json"
+          pair_id=18282557323
+          fetch "$API/actions/artifacts/$pair_id/zip" "$ZIP_PAIR"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          unset GH_TOKEN
+          (set -C; python3 -B "$CODE/umpc_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$UMPC_STACK" --group "$UMPC_GROUP" > "$BENCH/umpc-provider-sha.txt")
+          chmod 0400 "$BENCH/umpc-provider-sha.txt" "$BENCH/umpc-provider.json" "$BENCH/umpc-group.json"
+          (set -C; python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json")
+          chmod 0400 "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-umpc-resident-kernel-exit-group:local --file .github/benchmarks/umpc-resident-kernel-exit-group/Dockerfile .github/benchmarks/umpc-resident-kernel-exit-group
+          IMAGE_ID="$(docker image inspect triplebit-umpc-resident-kernel-exit-group:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'UMPC_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded selected UMPC group
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/umpc-resident-kernel-exit-group/live_expiry.py --stage batch > "$RUNNER_TEMP/umpc-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/umpc-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/umpc-resident-kernel-exit-group,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/umpc-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$UMPC_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact UMPC group receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: umpc-resident-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/umpc-benign-provider/verification.json
+            ${{ runner.temp }}/umpc-bounded/expiry-*.json
+            ${{ runner.temp }}/umpc-bounded/umpc-provider-sha.txt
+            ${{ runner.temp }}/umpc-bounded/umpc-provider.json
+            ${{ runner.temp }}/umpc-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/umpc-bounded/umpc-group.json
+            ${{ runner.temp }}/umpc-bounded/prework-probe-proof/
+            ${{ runner.temp }}/umpc-bounded/prework-probe-run1/
+            ${{ runner.temp }}/umpc-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/umpc-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/umpc-bounded/umpc-batch-proof/
+            ${{ runner.temp }}/umpc-bounded/umpc-batch-return.json
+            ${{ runner.temp }}/umpc-bounded/umpc-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
