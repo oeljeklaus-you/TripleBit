@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/sprc-iterator-abi-focused-20261230, validation/sprc-iterator-abi-full-20261230]
+    branches-ignore: [validation/sprc-iterator-abi-focused-20261230, validation/sprc-iterator-abi-full-20261230, validation/sprc-adaptive-directory-focused-20261230]
   pull_request:
 
 jobs:

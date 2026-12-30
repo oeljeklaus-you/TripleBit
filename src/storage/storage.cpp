@@ -10,6 +10,9 @@
 #include <cstring>
 #endif
 #include <iterator>
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+#include <new>
+#endif
 #include <limits>
 #include <stdexcept>
 
@@ -679,7 +682,98 @@ const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
     return entry == postings.end() ? nullptr : &entry->second;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+namespace {
+constexpr std::size_t adaptive_stride = 64;
+constexpr std::size_t adaptive_minimum_codes = 256;
+constexpr std::size_t adaptive_reserved_footer = 4;
+using AdaptiveEntry = std::pair<Id, Id>;
+using AdaptiveDirectory = std::vector<AdaptiveEntry>;
+
+// The original compression budget is a logical byte budget; additionally
+// require all published raw+directory capacities to fit it. Actual allocator
+// overhead and the transient sparse source vector are not claimed bounded by
+// this optional index budget.
+AdaptiveDirectory make_adaptive_directory(const std::vector<std::uint8_t>& encoded,
+        std::uint64_t first, std::size_t cardinality, std::size_t budget, bool fail_optional) {
+    constexpr auto max_id = std::numeric_limits<Id>::max();
+    if (encoded.size() < adaptive_minimum_codes || encoded.size() > max_id ||
+        cardinality > max_id || encoded.capacity() >= budget) return {};
+    const auto records = 1 + (encoded.size() - 1) / adaptive_stride;
+    const auto spare = budget - encoded.capacity();
+    if (spare <= adaptive_reserved_footer ||
+        records > (spare - adaptive_reserved_footer - 1) / sizeof(AdaptiveEntry)) return {};
+    AdaptiveDirectory directory;
+    if (records > directory.max_size()) return {};
+    try {
+        if (fail_optional) throw std::bad_alloc{};
+        directory.reserve(records);
+    } catch (const std::bad_alloc&) {
+        // Only this optional allocation can fail back to baseline compression.
+        return {};
+    }
+    if (directory.capacity() > (spare - adaptive_reserved_footer - 1) / sizeof(AdaptiveEntry))
+        return {};
+    std::uint64_t group = first, rank = 0;
+    for (std::size_t i = 0; i < encoded.size(); ++i) {
+        if (i % adaptive_stride == 0) {
+            if (group > std::uint64_t{max_id}/7U || rank > cardinality ||
+                (!directory.empty() && (group <= directory.back().first || rank < directory.back().second)))
+                throw std::logic_error("invalid adaptive posting checkpoint");
+            directory.emplace_back(static_cast<Id>(group), static_cast<Id>(rank));
+        }
+        const auto code = static_cast<unsigned>(encoded[i]);
+        const auto groups = code < 0x80U ? 1U : code & 0x3fU;
+        const auto delta = code < 0x80U ? static_cast<unsigned>(std::popcount(code)) :
+            (code & 0x40U) ? groups * 7U : 0U;
+        if (code == 0 || groups == 0 || rank > cardinality || delta > cardinality-rank ||
+            group > std::uint64_t{max_id}/7U + 1 || groups > std::uint64_t{max_id}/7U + 1-group)
+            throw std::logic_error("invalid adaptive posting code or rank");
+        rank += delta;
+        group += groups;
+    }
+    if (directory.size() != records || directory.front() != AdaptiveEntry{static_cast<Id>(first),0} ||
+        rank != cardinality) throw std::logic_error("incomplete adaptive posting directory");
+    return directory;
+}
+
+// Late only; original early range decoder below remains the baseline source.
+Id adaptive_suffix_degree(const std::vector<std::uint8_t>& bits, const std::vector<Id>& counts,
+        std::size_t off, std::uint64_t group, std::size_t rank,
+        std::uint64_t target, unsigned bit) {
+    for (; off < bits.size(); ++off) {
+        const unsigned byte = bits[off];
+        if (byte < 0x80U) {
+            if (target == group) {
+                const auto mask = 1U << bit;
+                return (byte & mask) == 0 ? 0 : counts[rank + std::popcount(byte & (mask - 1))];
+            }
+            rank += std::popcount(byte);
+            ++group;
+        } else {
+            const auto run = byte & 0x3fU;
+            const auto set = (byte & 0x40U) != 0;
+            if (target < group + run)
+                return set ? counts[rank + (target-group)*7 + bit] : 0;
+            if (set) rank += run * 7;
+            group += run;
+        }
+    }
+    return 0;
+}
+}  // namespace
+#ifdef TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT
+thread_local bool Graph::Posting::fail_directory_allocation = false;
+#endif
+#endif
+
 void Graph::Posting::seal() {
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+    // A compressed posting may own checkpoints in entries: always idempotent.
+    if (!bits.empty()) return;
+    if (entries.size() > std::numeric_limits<std::size_t>::max() / sizeof(Id))
+        throw std::length_error("posting compression budget overflow");
+#endif
     if (entries.size() < 8) return;
 
     // A literal encodes one 7-bit group. A fill encodes 1–63 repeated
@@ -722,8 +816,20 @@ void Graph::Posting::seal() {
 #ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
     if (append_rank_checkpoints(encoded, start, entries.size(), budget)) first_group |= posting_rank_tag;
 #endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+    const bool fail_optional =
+#ifdef TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT
+        fail_directory_allocation;
+#else
+        false;
+#endif
+    auto directory = make_adaptive_directory(encoded, start, entries.size(), budget, fail_optional);
+    bits = std::move(encoded);
+    entries.swap(directory);
+#else
     bits = std::move(encoded);
     std::vector<std::pair<Id, Id>>{}.swap(entries);
+#endif
 }
 
 Id Graph::Posting::degree(Id predicate) const {
@@ -757,6 +863,20 @@ Id Graph::Posting::degree(Id predicate) const {
         const unsigned byte = bits[offset];
 #else
     if (target < first_group) return 0;
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+    // A group span >=64 is necessary, not sufficient: fills can advance
+    // many groups in one code. Use the exact second checkpoint as well.
+    if (target-first_group >= adaptive_stride && !entries.empty() && target >= entries[1].first) {
+        const auto after = std::upper_bound(entries.begin()+1, entries.end(), target,
+            [](std::uint64_t value, const AdaptiveEntry& checkpoint) { return value < checkpoint.first; });
+        const auto checkpoint = after-1;
+        const auto record = static_cast<std::size_t>(checkpoint-entries.begin());
+        // Construction proves record*stride < bits.size(); no unchecked
+        // index from external or persisted bytes is used here.
+        return adaptive_suffix_degree(bits, counts, record*adaptive_stride,
+            checkpoint->first, checkpoint->second, target, bit);
+    }
+#endif
     auto group = first_group;
     std::size_t rank = 0;
     for (const unsigned byte : bits) {
