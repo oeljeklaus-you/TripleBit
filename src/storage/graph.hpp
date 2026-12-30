@@ -100,6 +100,7 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+    friend struct PostingRankTestAccess;
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;
@@ -162,6 +163,10 @@ private:
         struct Iterator {
             Id next(const Posting& posting);
             std::size_t byte = 0, entry = 0;
+#ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
+            // Query-local only; no increase to Posting or sparse endpoints.
+            std::size_t stream_end = 0;
+#endif
             std::uint64_t group = 0, ones_end = 0;
             unsigned literal = 0;
         };

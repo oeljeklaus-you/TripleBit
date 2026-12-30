@@ -70,6 +70,67 @@ std::uint64_t read_id(const std::vector<std::uint8_t>& bytes, std::size_t& offse
     return value;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
+// An opt-in, in-memory derived trailer: the compressed code stream is
+// unchanged; checkpoint code offsets are implicit multiples of the stride.
+// The tag occupies an unused bit of first_group (Id is at most 32 bits).
+constexpr std::uint64_t posting_rank_tag = std::uint64_t{1} << 63;
+constexpr std::size_t posting_rank_stride = 64;
+constexpr std::size_t posting_rank_min_stream = 256;
+constexpr std::size_t posting_rank_record_bytes = 8;
+constexpr std::size_t posting_rank_footer_bytes = 4;
+static_assert(std::numeric_limits<Id>::digits <= 32);
+
+void posting_append_u32(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+std::uint32_t posting_read_u32(const std::vector<std::uint8_t>& bytes, std::size_t offset) {
+    std::uint32_t value = 0;
+    for (unsigned i = 0; i < 4; ++i) value |= std::uint32_t{bytes[offset+i]} << (8*i);
+    return value;
+}
+std::size_t posting_stream_end(const std::vector<std::uint8_t>& bytes, std::uint64_t tagged_group) {
+    return (tagged_group & posting_rank_tag) ?
+        posting_read_u32(bytes, bytes.size() - posting_rank_footer_bytes) : bytes.size();
+}
+
+bool append_rank_checkpoints(std::vector<std::uint8_t>& encoded, std::uint64_t first,
+                             std::size_t entry_count, std::size_t budget) {
+    const auto end = encoded.size();
+    if (end < posting_rank_min_stream || end > std::numeric_limits<std::uint32_t>::max() ||
+        entry_count > std::numeric_limits<std::uint32_t>::max()) return false;
+    const auto records = (end - 1) / posting_rank_stride + 1;
+    const auto extra = records * posting_rank_record_bytes + posting_rank_footer_bytes;
+    // Do not violate the existing sparse-vs-compressed size admission.
+    if (extra >= budget - end) return false;
+    // Reserve once; short postings allocate exactly as before.
+    encoded.reserve(end + extra);
+    std::uint64_t group = first;
+    std::size_t rank = 0;
+    for (std::size_t i = 0; i < end; ++i) {
+        if (i % posting_rank_stride == 0) {
+            if (group > std::numeric_limits<std::uint32_t>::max() ||
+                rank > std::numeric_limits<std::uint32_t>::max())
+                throw std::logic_error("posting rank checkpoint overflow");
+            posting_append_u32(encoded, static_cast<std::uint32_t>(group));
+            posting_append_u32(encoded, static_cast<std::uint32_t>(rank));
+        }
+        const unsigned code = encoded[i];
+        if (code < 0x80U) { rank += std::popcount(code); ++group; }
+        else {
+            const auto run = code & 0x3fU;
+            if (code & 0x40U) rank += run * 7;
+            group += run;
+        }
+    }
+    if (rank != entry_count || encoded.size() != end + extra - posting_rank_footer_bytes)
+        throw std::logic_error("posting rank checkpoint invariant");
+    posting_append_u32(encoded, static_cast<std::uint32_t>(end));
+    return true;
+}
+#endif
+
 }  // namespace
 
 bool Graph::Block::word_decoder_enabled() noexcept {
@@ -658,6 +719,9 @@ void Graph::Posting::seal() {
     counts.reserve(entries.size());
     for (const auto& [predicate, count] : entries) counts.push_back(count);
     first_group = start;
+#ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
+    if (append_rank_checkpoints(encoded, start, entries.size(), budget)) first_group |= posting_rank_tag;
+#endif
     bits = std::move(encoded);
     std::vector<std::pair<Id, Id>>{}.swap(entries);
 }
@@ -670,10 +734,33 @@ Id Graph::Posting::degree(Id predicate) const {
     }
     const std::uint64_t target = predicate / 7U;
     const auto bit = predicate % 7U;
+#ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
+    auto group = first_group & ~posting_rank_tag;
+    if (target < group) return 0;
+    std::size_t rank = 0, offset = 0;
+    const auto end = posting_stream_end(bits, first_group);
+    if (first_group & posting_rank_tag) {
+        const auto records = (end - 1) / posting_rank_stride + 1;
+        std::size_t lo = 0, hi = records;
+        while (lo < hi) {
+            const auto mid = lo + (hi - lo) / 2;
+            const auto checkpoint = posting_read_u32(bits, end + mid * posting_rank_record_bytes);
+            if (checkpoint <= target) lo = mid + 1;
+            else hi = mid;
+        }
+        const auto record = lo - 1; // first checkpoint <= target
+        offset = record * posting_rank_stride;
+        group = posting_read_u32(bits, end + record * posting_rank_record_bytes);
+        rank = posting_read_u32(bits, end + record * posting_rank_record_bytes + 4);
+    }
+    for (; offset < end; ++offset) {
+        const unsigned byte = bits[offset];
+#else
     if (target < first_group) return 0;
     auto group = first_group;
     std::size_t rank = 0;
     for (const unsigned byte : bits) {
+#endif
         if (byte < 0x80U) {
             if (target == group) {
                 const auto mask = 1U << bit;
@@ -698,7 +785,14 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
     if (posting.bits.empty()) {
         return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
+    if (byte == 0) {
+        group = posting.first_group & ~posting_rank_tag;
+        stream_end = posting_stream_end(posting.bits, posting.first_group);
+    }
+#else
     if (byte == 0) group = posting.first_group;
+#endif
     for (;;) {
         if (literal != 0) {
             const auto bit = std::countr_zero(literal);
@@ -708,7 +802,11 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
         if (group < ones_end) {
             ++group;
             literal = 0x7fU;
+#ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
+        } else if (byte < stream_end) {
+#else
         } else if (byte < posting.bits.size()) {
+#endif
             const auto code = posting.bits[byte++];
             if (code < 0x80U) {
                 literal = code;

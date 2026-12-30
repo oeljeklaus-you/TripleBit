@@ -1,0 +1,107 @@
+name: SPRC posting rank isolated correctness
+on:
+  push:
+    branches:
+      - 'validation/sprc-posting-rank-20261230'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sprc-posting-rank-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  exact-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/sprc-posting-rank-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: release-off
+            enabled: 'OFF'
+            build_type: Release
+            sanitizer: false
+          - lane: release-on
+            enabled: 'ON'
+            build_type: Release
+            sanitizer: false
+          - lane: sanitizer-on
+            enabled: 'ON'
+            build_type: Debug
+            sanitizer: true
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact parent and scope witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/validation/sprc-posting-rank-20261230"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$(git show -s --format=%P HEAD | wc -w)" = 1
+          git diff --check HEAD^ HEAD
+          mkdir -p evidence
+          git rev-parse HEAD HEAD^ | tee evidence/source.txt
+          git diff --name-only HEAD^ HEAD | tee evidence/changed.txt
+          diff -u <(printf '%s\n' .github/workflows/posting-rank-correctness.yml CMakeLists.txt src/storage/graph.hpp src/storage/storage.cpp tests/posting_rank.cpp | sort) <(sort evidence/changed.txt)
+          sha256sum CMakeLists.txt src/storage/{graph.hpp,storage.cpp} tests/posting_rank.cpp .github/workflows/posting-rank-correctness.yml | tee evidence/sha256.txt
+      - name: Configure and build the focused native targets
+        shell: bash
+        env:
+          ENABLED: ${{ matrix.enabled }}
+          BUILD_TYPE: ${{ matrix.build_type }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          flags=""
+          linker=""
+          if [[ "$ENABLED" == ON ]]; then
+            flags="-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1"
+          fi
+          if [[ "$SANITIZER" == true ]]; then
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"
+          fi
+          # Iterator layout is different under the macro. Global flags keep
+          # every translation unit and the alternate scalar storage in sync.
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          python3 - <<'PY'
+          import json,os
+          commands=json.load(open("build/compile_commands.json"))
+          enabled=os.environ["ENABLED"]=="ON"
+          token="-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1"
+          assert commands and all((token in item["command"])==enabled for item in commands)
+          assert any("storage.cpp" in item["file"] and "TRIPLEBIT_FORCE_SCALAR_ID_DECODE=1" in item["command"] for item in commands)
+          print("Uniform feature flag:", enabled, "compile entries:",len(commands))
+          PY
+          grep '^CMAKE_CXX_FLAGS:STRING=' build/CMakeCache.txt | tee evidence/policy.txt
+          cmake --build build --parallel 2 --target triplebit_posting_rank_test triplebit_posting_rank_scalar_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test
+      - name: Gate exact correctness, full validation and linked scalar mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          python3 - <<'PY'
+          import json
+          expected = {"posting_rank_exact","posting_rank_exact_scalar","swar_decode_default","swar_decode_scalar","checked_cursor_interior","exact_pair_replay","eager_factorized_star"}
+          present={t["name"] for t in json.load(open("evidence/ctest-inventory.json"))["tests"]}
+          assert expected <= present, sorted(expected-present)
+          PY
+          ctest --test-dir build --output-on-failure -V -R '^(posting_rank_exact|posting_rank_exact_scalar|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star)$' | tee evidence/ctest.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sprc-posting-rank-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14
