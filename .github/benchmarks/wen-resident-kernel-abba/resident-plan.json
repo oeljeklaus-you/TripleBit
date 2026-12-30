@@ -1,0 +1,124 @@
+{
+  "kind": "wen-resident-reviewed-kernel-exit-v1",
+  "scope": "WEN resident-only matched read query ABBA, default/max separate; no Mac waiver, no automatic merge/default",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "job_bundles": {
+    "stack-default": 0,
+    "stack-max": 1
+  },
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "allocator": "single-arena",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "explicit_root_review": true,
+  "samples_per_bundle": 333824,
+  "classes": 16,
+  "wire_bound_per_bundle": 1045749,
+  "decision": {
+    "target_qps_gain_pct": 5,
+    "target_p95_reduction_pct": 5,
+    "max_adverse_p50_pct": 5,
+    "max_adverse_p95_pct": 5,
+    "max_adverse_p99_pct": 5,
+    "max_adverse_qps_loss_pct": 5,
+    "max_adverse_wall_qps_loss_pct": 5,
+    "max_adverse_aggregate_rss_pct": 5,
+    "minimum_api_ns_each_class_each_arm": 100000000,
+    "minimum_direct_wall_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true
+  },
+  "pair_pins_sha256": "46dab5969a1766f1ee8951af51d8227a168c193f0a2935ccd9fda158b0ef6191",
+  "static_proof_sha256": "60d00aa9fadaa2bddf830aa6531dcf45b4474610672d6adc1b0e46740a854099",
+  "source_jobs_sha256": "3d62af0a7c2af1581f6fe37c07555d78857b59e95ab413dd2d4a63e45d378eb3",
+  "parser_sha256": "84faf251eb67a072465689a21a404227e760d0d0e35bf5765664d33965ec72d2",
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "product_guard_sha256": "e8903ca9cc027e81e10ed0c0df454d50ed7f08f743fe7b1863acb6e4ac875742",
+  "product_oracle_sha256": "d5b844480e70150b0bb5cc8922f0d40c5ae3790f8dbf226be8efe13106a37368",
+  "controller_model_sha256": "0938cbeeaf7483065b7e9228be2dc246473ce605dd102e4822b37c761b9eb4c5",
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "runs": {
+    "focused": {
+      "run": 52806052769,
+      "workflow": 474690087,
+      "path": ".github/workflows/bgp-envelope-noop-witness-qualification.yml",
+      "head": "28d44e0e09e5238be24b7d15028dd2464df0d0bf",
+      "branch": "validation/bgp-envelope-noop-witness-linux-first-20261231",
+      "parent": "6a994b143cfe6d3ba4202a80f26aed5c783f16ab",
+      "tree": "1d43bf964330906647221c0de928fa3dd7c5170f",
+      "conclusion": "success"
+    },
+    "full": {
+      "run": 52808218124,
+      "workflow": 474703884,
+      "path": ".github/workflows/bgp-envelope-noop-witness-full-linux.yml",
+      "head": "a7d8faea1a6b0c88116356b75adf4b994edf188d",
+      "branch": "validation/bgp-envelope-noop-witness-full-linux-20261231",
+      "parent": "28d44e0e09e5238be24b7d15028dd2464df0d0bf",
+      "tree": "c1f9ee8c5931a3a93fc140256e0ec99740c6d3cb",
+      "conclusion": "success"
+    },
+    "oldoff": {
+      "run": 52808218112,
+      "workflow": 474703883,
+      "path": ".github/workflows/bgp-envelope-noop-witness-old-off-linux.yml",
+      "head": "a7d8faea1a6b0c88116356b75adf4b994edf188d",
+      "branch": "validation/bgp-envelope-noop-witness-full-linux-20261231",
+      "parent": "28d44e0e09e5238be24b7d15028dd2464df0d0bf",
+      "tree": "c1f9ee8c5931a3a93fc140256e0ec99740c6d3cb",
+      "conclusion": "success"
+    },
+    "build": {
+      "run": 52812789735,
+      "workflow": 474731291,
+      "path": ".github/workflows/bgp-envelope-noop-witness-timing-build.yml",
+      "head": "7885f098895956275b858f1ff2ff9da626e06243",
+      "branch": "validation/bgp-envelope-noop-witness-timing-build-20261231",
+      "parent": "a7d8faea1a6b0c88116356b75adf4b994edf188d",
+      "tree": "ef7b9be3f3a480963e3d9ea842e9e84a6bea80d3",
+      "conclusion": "success"
+    },
+    "kernel": {
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "conclusion": "success",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "run": 52681428756,
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "workflow": 473896720
+    }
+  },
+  "fast_width_bytes": 3,
+  "fast_max_ns": 16777215,
+  "overflow_policy": "whole-arm-HOLD-no-saturate-drop-trim",
+  "target_classes": [
+    "tiny"
+  ],
+  "earliest_artifact_expiry": {
+    "artifact_id": 18205206873,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "live_expiry_sha256": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077"
+}
