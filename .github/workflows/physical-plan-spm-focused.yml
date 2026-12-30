@@ -1,0 +1,143 @@
+name: Single-peak merge on exact physical plan union focused correctness
+on:
+  push:
+    branches: [validation/physical-plan-spm-focused-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: physical-plan-spm-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-plan-spm-focused-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - spm: '0'
+            diag: '0'
+            san: '0'
+          - spm: '1'
+            diag: '0'
+            san: '0'
+          - spm: '0'
+            diag: '1'
+            san: '0'
+          - spm: '1'
+            diag: '1'
+            san: '0'
+          - spm: '1'
+            diag: '0'
+            san: '1'
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, SPM OFF projection and three prior inverse proofs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:tests/physical_plan_spm_verify.py)" = 444601e056e584a5e9efbc2f4d48f4e6d48f7073
+          test "$(git rev-parse HEAD:tests/spm_expected.json)" = a944653cd94d1d87ab0dd4e67c61dbfb7caed031
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_expected.json)" = 65ad8209449472ab0eda5f262ed84a6613c4cd83
+          python3 -B tests/physical_plan_spm_verify.py source --spm ${{ matrix.spm }} --bits 111 --spm-expected-sha256 00ab9dc759cc0f178ccf4770b78b311e4967e92504d8710de2306df914679791 --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+      - name: Exact nohook or independent diagnostic switch state correctness
+        shell: bash
+        env:
+          BITS: "111"
+          SPM: ${{ matrix.spm }}
+          DIAG: ${{ matrix.diag }}
+          SAN: ${{ matrix.san }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$BITS" = 111
+          [[ "$SPM" =~ ^[01]$ ]]
+          [[ "$DIAG" =~ ^[01]$ && "$SAN" =~ ^[01]$ ]]
+          compiler=/usr/bin/c++
+          if [[ "$SAN" == 1 ]]; then compiler=/usr/bin/clang++; fi
+          test -x "$compiler"
+          mkdir evidence
+          resolved="$(readlink -f "$compiler")"
+          test -x "$resolved"
+          printf '%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          sha256sum "$resolved" > evidence/compiler.resolved.sha256
+          test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+          "$compiler" --version | tee evidence/compiler.version
+          git rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^{tree} > evidence/source.txt
+          flags=; linker=; typ=Release; a=OFF; spm=OFF
+          if [[ "$SPM" == 1 ]]; then spm=ON; fi
+          if [[ "${BITS:0:1}" == 1 ]]; then a=ON; fi
+          if [[ "${BITS:1:1}" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1"; fi
+          if [[ "${BITS:2:1}" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"; fi
+          if [[ "$DIAG" == 1 ]]; then
+            flags="$flags -DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS=1"
+          fi
+          if [[ "$SAN" == 1 ]]; then
+            test "$BITS" = 111 && test "$DIAG" = 0 && test "$SPM" = 1
+            test "$compiler" = /usr/bin/clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"; typ=Debug
+          fi
+          cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$typ" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR="$a" -DTRIPLEBIT_EXPERIMENTAL_SINGLE_PEAK_MERGE="$spm" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          python3 -B tests/physical_plan_spm_verify.py abi --bits "$BITS" --spm "$SPM" --spm-expected-sha256 00ab9dc759cc0f178ccf4770b78b311e4967e92504d8710de2306df914679791 --diag "$DIAG" --san "$SAN" --compiler "$compiler" --out evidence --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          # The C++ driver spelling is part of the sanitizer qualification:
+          # resolving to clang instead would change C++ link semantics.
+          if [[ "$SAN" == 1 ]]; then
+            python3 - "$compiler" <<'PY_LINKS'
+          import json,shlex,sys
+          from pathlib import Path
+          driver=sys.argv[1]
+          assert driver=='/usr/bin/clang++'
+          names='single_peak_merge_test physical_ordered_pair_test physical_basic_root_test aggregate_producer_test tests checked_cursor_interior_test exact_pair_replay_test eager_factorized_star_test'.split()
+          links={}
+          for name in names:
+              p=Path('build/CMakeFiles')/('triplebit_'+name+'.dir')/'link.txt'
+              a=shlex.split(p.read_text())
+              assert a[0]==driver and '-fsanitize=address,undefined' in a and '-fno-omit-frame-pointer' in a
+              assert all(x=='-fsanitize=address,undefined' for x in a if x.startswith('-fsanitize='))
+              assert not any(x.startswith('-fno-sanitize=') for x in a)
+              links[name]=a
+          assert len(links)==8
+          Path('evidence/driver-links.json').write_text(json.dumps(links,sort_keys=True)+'\n')
+          print('SPM_SAN_LINK_DRIVER_EXACT literal clang++ eight named recipes')
+          PY_LINKS
+          fi
+          cmake --build build --parallel 2 --target triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_single_peak_merge_test
+          regex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|single_peak_merge)$'
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          # Record raw native failure before the unchanged fail-closed gates.
+          set +e
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipeline-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then
+            cp build/Testing/Temporary/LastTest.log evidence/last-test.log
+          fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          test -f evidence/last-test.log
+          python3 -B tests/physical_plan_spm_verify.py receipt --bits "$BITS" --spm "$SPM" --spm-expected-sha256 00ab9dc759cc0f178ccf4770b78b311e4967e92504d8710de2306df914679791 --diag "$DIAG" --san "$SAN" --out evidence --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          sha256sum -c evidence/compiler.sha256
+          sha256sum -c evidence/compiler.resolved.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-spm-focused-${{ matrix.spm }}-diag${{ matrix.diag }}-san${{ matrix.san }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,151 @@
+{
+  "cases": {
+    "balanced": {
+      "analyzed": 1,
+      "hash": 3221228897411568851,
+      "off": 6,
+      "on": 6,
+      "rows": 3072
+    },
+    "both": {
+      "analyzed": 1,
+      "hash": 14695981039346656037,
+      "off": 4,
+      "on": 4,
+      "rows": 0
+    },
+    "cap-boundary": {
+      "analyzed": 1,
+      "hash": 14695981039346656037,
+      "off": 4,
+      "on": 6,
+      "rows": 0
+    },
+    "cap-equal": {
+      "analyzed": 1,
+      "hash": 15884103106661441905,
+      "off": 6,
+      "on": 6,
+      "rows": 3072
+    },
+    "disjoint": {
+      "analyzed": 1,
+      "hash": 14695981039346656037,
+      "off": 4,
+      "on": 6,
+      "rows": 0
+    },
+    "disk": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 4,
+      "rows": 3072
+    },
+    "no-stats": {
+      "analyzed": 0,
+      "hash": 8006758776657721577,
+      "off": 6,
+      "on": 6,
+      "rows": 3072
+    },
+    "old-pin": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "orient00": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "orient01": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "orient10": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "orient11": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "reverse00": {
+      "analyzed": 1,
+      "hash": 14869164884633238699,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "reverse01": {
+      "analyzed": 1,
+      "hash": 14869164884633238699,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "reverse10": {
+      "analyzed": 1,
+      "hash": 14869164884633238699,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "reverse11": {
+      "analyzed": 1,
+      "hash": 14869164884633238699,
+      "off": 4,
+      "on": 6,
+      "rows": 3072
+    },
+    "stale": {
+      "analyzed": 0,
+      "hash": 8006758776657721577,
+      "off": 6,
+      "on": 6,
+      "rows": 3072
+    },
+    "tiny": {
+      "analyzed": 1,
+      "hash": 1207013362952359935,
+      "off": 4,
+      "on": 4,
+      "rows": 2056
+    },
+    "worker2": {
+      "analyzed": 1,
+      "hash": 8006758776657721577,
+      "off": 4,
+      "on": 4,
+      "rows": 3072
+    }
+  },
+  "old_union_cmake": "4ed103327a8d58b4f8acdda5a210b4a36ca25925",
+  "old_union_execution": "2e2961bc2cfc3ab51eebf3bec8c707eafbc2a6da",
+  "product_pins": {
+    "CMakeLists.txt": "e0bee450e9773a2d397a9e6ebe534d8beb6a18ae",
+    "src/query/aggregate_producer_test.hpp": "c30acf33d95eaaf2ae54719081b4b8aeb1046c92",
+    "src/query/algebra.cpp": "ff211b2f0a289254dc98c41dee3e9cae16811607",
+    "src/query/basic_root_test.hpp": "e00a6feacf80ed23b3528b4e7068875f607cdd01",
+    "src/query/execution.cpp": "6dbbba33a90db3afa15d052b40250df15e392cf7",
+    "src/storage/ordered_probe_test.hpp": "78b0c38cf7880285c7399dedd9b90d36165b81de",
+    "tests/aggregate_producer.cpp": "f25bc08934772c092a45e71c36ecdc3e6e9be5b1",
+    "tests/physical_basic_root.cpp": "05f3275d8c5cede74c948507c263c93908d701c0",
+    "tests/physical_ordered_pair.cpp": "c69f6a2b5153e4612001d8d956d002c43a39390f",
+    "tests/single_peak_merge.cpp": "4744c0344935ef7be67fb37238908d3695b81c27"
+  }
+}
