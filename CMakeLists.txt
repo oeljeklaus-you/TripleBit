@@ -442,3 +442,8 @@ if(BUILD_TESTING)
         set_tests_properties(posting_rank_exact_scalar PROPERTIES TIMEOUT 90)
     endif()
 endif()
+
+# Private no-hook timing helper only, never built by ordinary targets/CTest.
+add_executable(triplebit_sprc_read_bench EXCLUDE_FROM_ALL tests/benchmark_sprc_read.cpp)
+target_include_directories(triplebit_sprc_read_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(triplebit_sprc_read_bench PRIVATE triplebit_core)
