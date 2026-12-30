@@ -5,7 +5,7 @@ struct Work {
     std::uint64_t attempted=0, admitted=0, completed=0, fallback=0;
     std::uint64_t sample_rows=0, scan_rows=0, degree_probes=0, group_probes=0;
     std::uint64_t support_membership=0, max_support_ids=0, emitted=0;
-    std::uint64_t shape_reject=0, sample_reject=0, cap_reject=0, wide_reject=0;
+    std::uint64_t shape_reject=0, sample_reject=0, cap_reject=0, wide_reject=0, driver_bound_reject=0;
 };
 #ifdef TRIPLEBIT_REE_WORK_COUNTERS
 inline thread_local Work counters;

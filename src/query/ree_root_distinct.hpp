@@ -81,6 +81,15 @@ inline bool try_ree_root_distinct(const Graph& graph,const Query& q,
         std::sort(child[n].begin(),child[n].begin()+child_count[n],[&](unsigned x,unsigned y){
             return edges[x].rows!=edges[y].rows?edges[x].rows<edges[y].rows:x<y;
         });
+    // Distinct supported parents are a subset of the minimum driver's
+    // relation. Its exact row count is a conservative upper bound on
+    // support cardinality; avoid a late expensive cap fallback. Large
+    // highly duplicated drivers intentionally remain ordinary.
+    for(unsigned n=0;n<nc;++n){
+        check();
+        if(child_count[n]&&edges[child[n][0]].rows>support_cap)
+            return reject(&Work::driver_bound_reject);
+    }
     std::uint64_t reads=0,probes=0;
     bool wide=false;
     const auto degree=[&](unsigned n,const Edge&e,Id id,std::uint64_t& value){

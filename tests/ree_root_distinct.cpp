@@ -60,7 +60,7 @@ struct Brute {
         }
     }
 };
-enum class Expected {Fast,Shape,Sample,Cap,Wide,Untouched};
+enum class Expected {Fast,Shape,Sample,Cap,Wide,Bound,Untouched};
 void counters(const char* label,Expected expected,const Answers& want,std::uint64_t bag){
 #if defined(TRIPLEBIT_PRIVATE_REE_ROOT_DISTINCT) && defined(TRIPLEBIT_REE_WORK_COUNTERS)
     const auto w=diag::read();
@@ -73,10 +73,11 @@ void counters(const char* label,Expected expected,const Answers& want,std::uint6
             case Expected::Sample:need(w.sample_reject==1&&!w.admitted,"sample fallback");break;
             case Expected::Cap:need(w.cap_reject==1,"cap fallback");break;
             case Expected::Wide:need(w.wide_reject==1,"wide posting fallback");break;
+            case Expected::Bound:need(w.driver_bound_reject==1&&!w.admitted&&!w.sample_rows&&!w.scan_rows&&!w.degree_probes&&!w.group_probes&&!w.support_membership&&!w.max_support_ids,"exact early driver-bound fallback with zero scan/probe/support allocation work");break;
             default:break;
         }
     }
-    std::cout<<"REE case="<<label<<" bag="<<bag<<" roots="<<want.size()<<" admitted="<<w.admitted<<" completed="<<w.completed<<" sample="<<w.sample_rows<<" scans="<<w.scan_rows<<" degrees="<<w.degree_probes<<" groups="<<w.group_probes<<" membership="<<w.support_membership<<" peak="<<w.max_support_ids<<" fallback="<<w.fallback<<"\n";
+    std::cout<<"REE case="<<label<<" bag="<<bag<<" roots="<<want.size()<<" admitted="<<w.admitted<<" completed="<<w.completed<<" sample="<<w.sample_rows<<" scans="<<w.scan_rows<<" degrees="<<w.degree_probes<<" groups="<<w.group_probes<<" membership="<<w.support_membership<<" peak="<<w.max_support_ids<<" fallback="<<w.fallback<<" bound="<<w.driver_bound_reject<<"\n";
 #else
     (void)expected;const auto w=diag::read();need(!w.attempted&&!w.completed&&!w.emitted,"OFF exact");
     std::cout<<"REE off case="<<label<<" bag="<<bag<<" roots="<<want.size()<<"\n";
@@ -128,7 +129,7 @@ void fallback(){
     auto rdf=fixture();auto s=build(rdf);auto q=direct(star());
     auto low=fixture(16,1);exact("low-fanout",low,build(low),q,Expected::Sample);
     auto wide=fixture(16,4,true);exact("wide-WAH-posting",wide,build(wide),q,Expected::Wide);
-    auto cap=fixture(4097,4);exact("support-cap",cap,build(cap),q,Expected::Cap);
+    auto cap=fixture(4097,4);exact("support-cap",cap,build(cap),q,Expected::Bound);
     exact("parallel-repeated-edge",rdf,s,direct({edge("root",0,"a"),edge("root",0,"a")}),Expected::Shape);
     exact("root-leaf",rdf,s,direct({edge("root",0,"a"),edge("a",0,"b")}),Expected::Shape);
     exact("missing-predicate",rdf,s,direct({star()[0],edge("root",99,"b")}),Expected::Shape);
@@ -162,6 +163,36 @@ struct Temp {
     Temp(){for(unsigned i=0;i<256;++i){auto p=std::filesystem::temp_directory_path()/("triplebit-ree-test-"+std::to_string(i));if(std::filesystem::create_directory(p)){path=p;return;}}throw std::runtime_error("temp dir");}
     ~Temp(){std::error_code ec;std::filesystem::remove_all(path,ec);}
 };
+void driver_bound(){
+    auto q=direct(star());
+    // Exactly distinct root keys: low fanout keeps ordinary for <=4096,
+    // but the candidate rejects >4096 before even the root sample.
+    for(unsigned n:{4095u,4096u,4097u}){
+        auto rdf=fixture(n,1);
+        exact(n==4095?"distinct-driver-4095":n==4096?"distinct-driver-4096":"distinct-driver-4097",
+              rdf,build(rdf),q,n>4096?Expected::Bound:Expected::Sample);
+    }
+    auto under=fixture(1023,4);
+    for(unsigned k=0;k<3;++k){
+        under.insert({term("h",1023),pred(0),term("a",k)});
+        under.insert({term("b",k),pred(1),term("h",1023)});
+    }
+    exact("branching-driver-4095",under,build(under),q,Expected::Fast);
+    auto boundary=fixture(1024,4);
+    exact("branching-driver-4096",boundary,build(boundary),q,Expected::Fast);
+    boundary.insert({term("h",0),pred(0),term("a",4)});
+    boundary.insert({term("b",4),pred(1),term("h",0)});
+    exact("duplicated-driver-4097",boundary,build(boundary),q,Expected::Bound);
+    // Only the actual minimum driver is used for the bound. A large
+    // non-driver peer does not itself consume root support capacity.
+    auto unequal=fixture();
+    for(unsigned k=0;k<4097-64;++k)unequal.insert({term("peer",k),pred(1),term("h",k%16)});
+    exact("large-nondriver-peer",unequal,build(unequal),q,Expected::Fast);
+    auto internal=fixture();
+    for(unsigned k=0;k<4;++k)internal.insert({term("a",k),pred(2),term("child",k)});
+    for(unsigned k=0;k<4093;++k)internal.insert({term("unrelated",k),pred(2),term("child",0)});
+    exact("internal-driver-4097",internal,build(internal),direct({star()[0],star()[1],edge("a",2,"c")}),Expected::Bound);
+}
 void lifetime(){
     auto rdf=fixture();const auto old=build(rdf);auto q=direct(star());
     std::istringstream in("DELETE DATA { <urn:ree:h0> <urn:ree:p0> <urn:ree:a0> . }");
@@ -178,7 +209,14 @@ void lifetime(){
     auto frozen=triplebit::experimental::MemorySession::stage(initial,add,{});
     need(frozen.changes.inserted==1&&!frozen.changes.deleted,"single predicate changed stage");
     one.insert({term("h",0),pred(0),term("x",4)});
-    exact("frozen-eligible-single-predicate",one,frozen.store,direct({edge("root",0,"a"),edge("root",0,"b")}),Expected::Fast);
+    auto frozen_query=direct({edge("root",0,"a"),edge("root",0,"b")});
+    exact("frozen-eligible-driver-4097",one,frozen.store,frozen_query,Expected::Bound);
+    std::istringstream remove("DELETE DATA { <urn:ree:h0> <urn:ree:p0> <urn:ree:x4> . }");
+    auto small=triplebit::experimental::MemorySession::stage(frozen.store,remove,{});
+    need(small.changes.deleted==1&&!small.changes.inserted,"exact 4096 changed generation");
+    auto retained=one;one.erase({term("h",0),pred(0),term("x",4)});
+    exact("frozen-eligible-driver-4096",one,small.store,frozen_query,Expected::Fast);
+    exact("frozen-old-generation-4097",retained,frozen.store,frozen_query,Expected::Bound);
     Temp tmp;auto path=tmp.path/"graph.tb";old.save(path);const auto disk=Store::open_disk(path,2*1024*1024);
     exact("disk-ordinary",rdf,disk,q,Expected::Untouched);
     std::stop_source cancelled;cancelled.request_stop();unsigned emitted=0;bool stopped=false;
@@ -188,4 +226,4 @@ void lifetime(){
     try{old.select_parallel(q,[&](const Store::Row&){++emitted;mid.request_stop();},1,mid.get_token());}catch(const std::runtime_error&e){stopped=std::string(e.what())=="query cancelled";}
     need(stopped&&emitted==1,"cancelled after exactly one callback");
 }
-int main(){try{positive();fallback();lifetime();std::cout<<"PASS REE lexical brute bag-to-set, scope, cap, exact profiles and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{positive();fallback();driver_bound();lifetime();std::cout<<"PASS REE lexical brute bag-to-set, scope, cap, exact profiles and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}
