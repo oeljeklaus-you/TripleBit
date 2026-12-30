@@ -108,7 +108,15 @@ $(MEMORY_GENERATION_TARGET): $(OBJECTS) $(MEMORY_GENERATION_TEST)
 -include $(MEMORY_GENERATION_TEST:.o=.d)
 endif
 
-test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(BUILD)/triplebit_swar_decode_test $(BUILD)/triplebit_swar_decode_scalar_test $(MEMORY_GENERATION_TARGET) $(FROZEN_DICTIONARY_TARGET)
+PFR_ORACLE_OBJECT = $(BUILD)/tests/private_pfr/oracle.o
+PFR_ORACLE_TARGET = $(BUILD)/triplebit_private_pfr_oracle
+$(PFR_ORACLE_OBJECT): CPPFLAGS += -Isrc
+$(PFR_ORACLE_TARGET): $(OBJECTS) $(PFR_ORACLE_OBJECT)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+-include $(PFR_ORACLE_OBJECT:.o=.d)
+
+test: $(PFR_ORACLE_TARGET) $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission $(BUILD)/triplebit_personalized_rank_test $(BUILD)/triplebit_checked_cursor_interior_test $(BUILD)/triplebit_exact_pair_replay_test $(BUILD)/triplebit_eager_factorized_star_test $(BUILD)/triplebit_swar_decode_test $(BUILD)/triplebit_swar_decode_scalar_test $(MEMORY_GENERATION_TARGET) $(FROZEN_DICTIONARY_TARGET)
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 $(PFR_ORACLE_TARGET)
 	$(FROZEN_DICTIONARY_TARGET)
 	$(BUILD)/triplebit_receipt_page_test
 	$(BUILD)/triplebit_vacuum_prepare
