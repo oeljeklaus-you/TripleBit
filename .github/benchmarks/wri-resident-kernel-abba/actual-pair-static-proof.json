@@ -1,0 +1,112 @@
+{
+  "default": {
+    "artifact": 18274696337,
+    "zip_sha256": "5eecb3f78c029b14d23511e3f59a9867249f5b7d58d32e008ebf63d1810556c8",
+    "zip_size": 2514812,
+    "source": "47727a798fecad417c74685e8335f5ca0da0ccee",
+    "tree": "5295bd860d71d3a4aa14d83de7b72cf4f704b699",
+    "native_workload_executed": false,
+    "performance_benchmark_executed": false,
+    "old_off_exact": true,
+    "changed_core_objects": [
+      "src/query/algebra.cpp",
+      "src/query/execution.cpp",
+      "src/query/explore.cpp",
+      "src/storage/scan.cpp",
+      "src/storage/snapshot.cpp"
+    ],
+    "graph_header_dependent": [
+      "src/query/algebra.cpp",
+      "src/query/execution.cpp",
+      "src/query/explore.cpp",
+      "src/query/parallel/parallel_scan.cpp",
+      "src/storage/scan.cpp",
+      "src/storage/snapshot.cpp",
+      "src/storage/storage.cpp"
+    ],
+    "helper_sha256": "4cf104f9ae5d97b8272b078029160681ba0547e442b77b1138f567a283125c06",
+    "old_off_archive_sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde",
+    "on_archive_sha256": "17b39c0b6d8fae879d12f292f0616ef66e1fec2fb2d7344264249d7dda57ca46",
+    "direct_fd_symbols": [
+      "read",
+      "write"
+    ],
+    "binaries": {
+      "off": {
+        "sha256": "805f2508d0659e233d2baf7336eda0d84c43ff0feb952545988ad35d120efdbb",
+        "bytes": 2837656,
+        "elf": {
+          "rpath": false,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "sections": 34,
+          "dynamic_symbols": 308
+        }
+      },
+      "on": {
+        "sha256": "01cecaaec05da322ae98869c1c13d7d65e610aecf5cd6e08ee8889b8bb46fe11",
+        "bytes": 2842176,
+        "elf": {
+          "rpath": false,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "sections": 34,
+          "dynamic_symbols": 308
+        }
+      }
+    }
+  },
+  "max": {
+    "artifact": 18272189578,
+    "zip_sha256": "731702ae971ee735f5c6f181d204c6ab8f455a71defb708023dd3f271f71ec55",
+    "zip_size": 2548304,
+    "source": "47727a798fecad417c74685e8335f5ca0da0ccee",
+    "tree": "5295bd860d71d3a4aa14d83de7b72cf4f704b699",
+    "native_workload_executed": false,
+    "performance_benchmark_executed": false,
+    "old_off_exact": true,
+    "changed_core_objects": [
+      "src/query/algebra.cpp",
+      "src/query/execution.cpp",
+      "src/query/explore.cpp",
+      "src/storage/scan.cpp",
+      "src/storage/snapshot.cpp"
+    ],
+    "graph_header_dependent": [
+      "src/query/algebra.cpp",
+      "src/query/execution.cpp",
+      "src/query/explore.cpp",
+      "src/query/parallel/parallel_scan.cpp",
+      "src/storage/scan.cpp",
+      "src/storage/snapshot.cpp",
+      "src/storage/storage.cpp"
+    ],
+    "helper_sha256": "4cf104f9ae5d97b8272b078029160681ba0547e442b77b1138f567a283125c06",
+    "old_off_archive_sha256": "ea2ccafd00668742c5159d0fd02840cd7e8e393e84196f044fbed8476b80812b",
+    "on_archive_sha256": "d76db7260697631656314424b53cdedcfc02ce83863dc221d6b3ee6791251003",
+    "direct_fd_symbols": [
+      "read",
+      "write"
+    ],
+    "binaries": {
+      "off": {
+        "sha256": "b9dcb0d8490dbb835c8e59d57afa1f0697c2e132afb1a73b9cea612158f97dc9",
+        "bytes": 2873360,
+        "elf": {
+          "rpath": false,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "sections": 34,
+          "dynamic_symbols": 308
+        }
+      },
+      "on": {
+        "sha256": "d0b526e0c41312e6845397962661b684605df51c7d79e10e22084ef45ad83d2f",
+        "bytes": 2877736,
+        "elf": {
+          "rpath": false,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "sections": 34,
+          "dynamic_symbols": 308
+        }
+      }
+    }
+  }
+}

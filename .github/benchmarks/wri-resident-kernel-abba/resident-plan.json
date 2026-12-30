@@ -1,0 +1,534 @@
+{
+  "kind": "wri-resident-reviewed-kernel-exit-v1",
+  "scope": "WRI resident-only matched read query ABBA, default/max and five bundles separate; no Mac waiver, no automatic merge/default",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "job_bundles": {
+    "stack-default-bundle-0": 0,
+    "stack-default-bundle-1": 1,
+    "stack-default-bundle-2": 2,
+    "stack-default-bundle-3": 3,
+    "stack-default-bundle-4": 4,
+    "stack-max-bundle-0": 5,
+    "stack-max-bundle-1": 6,
+    "stack-max-bundle-2": 7,
+    "stack-max-bundle-3": 8,
+    "stack-max-bundle-4": 9
+  },
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "allocator": "single-arena",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "explicit_root_review": true,
+  "samples_per_bundle": [
+    32768,
+    147456,
+    172032,
+    172032,
+    172032
+  ],
+  "classes": 17,
+  "wire_bound_per_bundle": [
+    262733,
+    884973,
+    1032517,
+    1032605,
+    1032429
+  ],
+  "decision": {
+    "target_qps_gain_pct": 5,
+    "target_p95_reduction_pct": 5,
+    "max_adverse_p50_pct": 5,
+    "max_adverse_p95_pct": 5,
+    "max_adverse_p99_pct": 5,
+    "max_adverse_qps_loss_pct": 5,
+    "max_adverse_wall_qps_loss_pct": 5,
+    "max_adverse_aggregate_rss_pct": 5,
+    "minimum_api_ns_each_class_each_arm": 100000000,
+    "minimum_direct_wall_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true
+  },
+  "pair_pins_sha256": "8be6c58b56fa67821f38935fb9d7876fcb23f66d40a994fb243dac7cd1ad8603",
+  "static_proof_sha256": "e07c73232f802cc67102f695f04ebe700876e045b44b056ed7f44eef99f9ed0d",
+  "source_jobs_sha256": "a8e1fc060fd948bb49c1304c31af294310d0c0f483067a3c538ad4c7e621b454",
+  "parser_sha256": "6e526b72eb3b43a7feeb0b46eb6ffb01d7e3edc5f6450c99ac8f485c74db7f42",
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "product_guard_sha256": "518e82a8cddfce59b2fc72356863019570e168c256e1856e37062b3f2a644564",
+  "product_oracle_sha256": "39e5c64cf154c6d25aee0b87330d6a108b99fde0c16508d6d7d59a2557e04db9",
+  "controller_model_sha256": "fdf62e3af94b991f7634566bbcaba0f309e5f2057fcbe6f6e9cb009750085fc2",
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "runs": {
+    "focused": {
+      "run": 52823658285,
+      "workflow": 474779220,
+      "path": ".github/workflows/wah-run-intersection-focused.yml",
+      "head": "43dc76a39e76bfdbe719c328535b1e6a421638a8",
+      "branch": "validation/wah-run-intersection-linux-receipt-newline-20261231",
+      "parent": "4ae95e0f2f8958089c4ca58866db6d3cfcd54fa7",
+      "tree": "5cae7d971cfac1e7d5e3d33b24e2354ff7662255",
+      "conclusion": "success"
+    },
+    "full": {
+      "run": 52825807173,
+      "workflow": 474807227,
+      "path": ".github/workflows/wri-full-linux.yml",
+      "head": "4057ec065605a1ba5e14d3895acfc254b022f8fb",
+      "branch": "validation/wah-run-intersection-full-linux-20261231",
+      "parent": "43dc76a39e76bfdbe719c328535b1e6a421638a8",
+      "tree": "ce526c28024b36522277cb971938ada77efa130f",
+      "conclusion": "success"
+    },
+    "oldoff": {
+      "run": 52825807573,
+      "workflow": 474807229,
+      "path": ".github/workflows/wri-old-off-linux.yml",
+      "head": "4057ec065605a1ba5e14d3895acfc254b022f8fb",
+      "branch": "validation/wah-run-intersection-full-linux-20261231",
+      "parent": "43dc76a39e76bfdbe719c328535b1e6a421638a8",
+      "tree": "ce526c28024b36522277cb971938ada77efa130f",
+      "conclusion": "success"
+    },
+    "build": {
+      "run": 52831005107,
+      "workflow": 474839050,
+      "path": ".github/workflows/wri-resident-timing-build.yml",
+      "head": "47727a798fecad417c74685e8335f5ca0da0ccee",
+      "branch": "validation/wri-resident-matched-compile-20261231",
+      "parent": "4057ec065605a1ba5e14d3895acfc254b022f8fb",
+      "tree": "5295bd860d71d3a4aa14d83de7b72cf4f704b699",
+      "conclusion": "success"
+    },
+    "kernel": {
+      "run": 52681428756,
+      "workflow": 473896720,
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "conclusion": "success"
+    }
+  },
+  "overflow_policy": "whole-arm-HOLD-no-saturate-drop-trim",
+  "target_classes": [
+    "dense-mixed",
+    "dense-all",
+    "partial",
+    "common-false",
+    "alternating-disjoint",
+    "long-zero-disjoint",
+    "separated-disjoint",
+    "late-limit"
+  ],
+  "earliest_artifact_expiry": {
+    "artifact_id": 18205206873,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "live_expiry_sha256": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+  "width_by_bundle": [
+    4,
+    3,
+    3,
+    3,
+    3
+  ],
+  "maximum_ns_by_bundle": [
+    4294967295,
+    16777215,
+    16777215,
+    16777215,
+    16777215
+  ],
+  "fixture_spec": {
+    "classes": [
+      {
+        "id": 0,
+        "name": "dense-mixed",
+        "rows": 1855,
+        "hash": "13689032431920421598",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 1,
+        "name": "dense-all",
+        "rows": 2041,
+        "hash": "17504611236712704532",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 2,
+        "name": "partial",
+        "rows": 500,
+        "hash": "14845993272135400691",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 1000,
+        "object_predicates": 1000,
+        "common_predicates": 500,
+        "wah_code_bytes": [
+          5,
+          4
+        ]
+      },
+      {
+        "id": 3,
+        "name": "common-false",
+        "rows": 0,
+        "hash": "14695981039346656037",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 4,
+        "name": "onebound-so",
+        "rows": 2721,
+        "hash": "15498747187061980702",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 5,
+        "name": "onebound-os",
+        "rows": 2722,
+        "hash": "12477872113257251381",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 6,
+        "name": "alternating-disjoint",
+        "rows": 0,
+        "hash": "14695981039346656037",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 1000,
+        "object_predicates": 1000,
+        "common_predicates": 0,
+        "wah_code_bytes": [
+          286,
+          286
+        ]
+      },
+      {
+        "id": 7,
+        "name": "long-zero-disjoint",
+        "rows": 0,
+        "hash": "14695981039346656037",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 1000,
+        "object_predicates": 1000,
+        "common_predicates": 0,
+        "wah_code_bytes": [
+          14,
+          13
+        ]
+      },
+      {
+        "id": 8,
+        "name": "separated-disjoint",
+        "rows": 0,
+        "hash": "14695981039346656037",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 1000,
+        "object_predicates": 1000,
+        "common_predicates": 0,
+        "wah_code_bytes": [
+          4,
+          5
+        ]
+      },
+      {
+        "id": 9,
+        "name": "early-limit",
+        "rows": 1,
+        "hash": "14792189718265319928",
+        "target": false,
+        "planned_wri_admit": true,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 10,
+        "name": "late-limit",
+        "rows": 1,
+        "hash": "9903780693480757026",
+        "target": true,
+        "planned_wri_admit": true,
+        "subject_predicates": 2041,
+        "object_predicates": 2041,
+        "common_predicates": 2041,
+        "wah_code_bytes": [
+          6,
+          6
+        ]
+      },
+      {
+        "id": 11,
+        "name": "tiny",
+        "rows": 8,
+        "hash": "8371060086763951077",
+        "target": false,
+        "planned_wri_admit": true,
+        "subject_predicates": 8,
+        "object_predicates": 8,
+        "common_predicates": 8,
+        "wah_code_bytes": [
+          2,
+          2
+        ]
+      },
+      {
+        "id": 12,
+        "name": "sparse-gap",
+        "rows": 16,
+        "hash": "1388564062421895373",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 16,
+        "object_predicates": 16,
+        "common_predicates": 16,
+        "wah_code_bytes": [
+          46,
+          46
+        ]
+      },
+      {
+        "id": 13,
+        "name": "raw",
+        "rows": 8,
+        "hash": "3211519940444237674",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 8,
+        "object_predicates": 8,
+        "common_predicates": 8,
+        "wah_code_bytes": [
+          null,
+          null
+        ]
+      },
+      {
+        "id": 14,
+        "name": "skew",
+        "rows": 8,
+        "hash": "8371060086763951077",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 8,
+        "object_predicates": 7161,
+        "common_predicates": 8,
+        "wah_code_bytes": [
+          2,
+          19
+        ]
+      },
+      {
+        "id": 15,
+        "name": "fixed-predicate",
+        "rows": 1,
+        "hash": "11311196160253229958",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 8,
+        "object_predicates": 8,
+        "common_predicates": 8,
+        "wah_code_bytes": [
+          2,
+          2
+        ]
+      },
+      {
+        "id": 16,
+        "name": "tiny-onebound",
+        "rows": 8,
+        "hash": "8371060086763951077",
+        "target": false,
+        "planned_wri_admit": false,
+        "subject_predicates": 8,
+        "object_predicates": 8,
+        "common_predicates": 8,
+        "wah_code_bytes": [
+          2,
+          2
+        ]
+      }
+    ],
+    "bundles": [
+      {
+        "id": 0,
+        "width": 4,
+        "samples": 32768,
+        "wire_with_marker": 262733,
+        "cases": [
+          [
+            0,
+            4096
+          ],
+          [
+            1,
+            4096
+          ],
+          [
+            2,
+            8192
+          ],
+          [
+            3,
+            8192
+          ],
+          [
+            4,
+            4096
+          ],
+          [
+            5,
+            4096
+          ]
+        ]
+      },
+      {
+        "id": 1,
+        "width": 3,
+        "samples": 147456,
+        "wire_with_marker": 884973,
+        "cases": [
+          [
+            6,
+            32768
+          ],
+          [
+            7,
+            114688
+          ]
+        ]
+      },
+      {
+        "id": 2,
+        "width": 3,
+        "samples": 172032,
+        "wire_with_marker": 1032517,
+        "cases": [
+          [
+            8,
+            81920
+          ],
+          [
+            9,
+            81920
+          ],
+          [
+            10,
+            8192
+          ]
+        ]
+      },
+      {
+        "id": 3,
+        "width": 3,
+        "samples": 172032,
+        "wire_with_marker": 1032605,
+        "cases": [
+          [
+            11,
+            57344
+          ],
+          [
+            12,
+            24576
+          ],
+          [
+            13,
+            49152
+          ],
+          [
+            14,
+            40960
+          ]
+        ]
+      },
+      {
+        "id": 4,
+        "width": 3,
+        "samples": 172032,
+        "wire_with_marker": 1032429,
+        "cases": [
+          [
+            15,
+            114688
+          ],
+          [
+            16,
+            57344
+          ]
+        ]
+      }
+    ]
+  },
+  "prepare_benign_input_sha256": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+  "expiry_chain_revision": "seven-host-probe-five-arm-validated-final-v2"
+}
