@@ -1,0 +1,89 @@
+name: Physical plan triple switch exact focused correctness
+on:
+  push:
+    branches: [validation/physical-plan-v1a-v1b-v1c1-focused-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: physical-plan-triple-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-plan-v1a-v1b-v1c1-focused-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        bits: ['000','001','010','011','100','101','110','111']
+        diag: ['0','1']
+        san: ['0']
+        include:
+          - bits: '111'
+            diag: '0'
+            san: '1'
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, three inverse proofs and candidate pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_verify.py)" = 5182978cdf31697191f7835e80107a91c5bd1ab2
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_expected.json)" = 65ad8209449472ab0eda5f262ed84a6613c4cd83
+          python3 -B tests/physical_plan_combined_verify.py source --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+      - name: Exact nohook or independent diagnostic switch state correctness
+        shell: bash
+        env:
+          BITS: ${{ matrix.bits }}
+          DIAG: ${{ matrix.diag }}
+          SAN: ${{ matrix.san }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$BITS" =~ ^[01]{3}$ ]]
+          [[ "$DIAG" =~ ^[01]$ && "$SAN" =~ ^[01]$ ]]
+          compiler="$(readlink -f /usr/bin/c++)"
+          test -x "$compiler"
+          mkdir evidence
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          git rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^{tree} > evidence/source.txt
+          flags=; linker=; typ=Release; a=OFF
+          if [[ "${BITS:0:1}" == 1 ]]; then a=ON; fi
+          if [[ "${BITS:1:1}" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1"; fi
+          if [[ "${BITS:2:1}" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"; fi
+          if [[ "$DIAG" == 1 ]]; then
+            flags="$flags -DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS=1"
+          fi
+          if [[ "$SAN" == 1 ]]; then
+            test "$BITS" = 111 && test "$DIAG" = 0
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"; typ=Debug
+          fi
+          cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$typ" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR="$a" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          python3 -B tests/physical_plan_combined_verify.py abi --bits "$BITS" --diag "$DIAG" --san "$SAN" --compiler "$compiler" --out evidence --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          cmake --build build --parallel 2 --target triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test
+          regex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star)$'
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" | tee evidence/ctest.txt
+          cp build/Testing/Temporary/LastTest.log evidence/last-test.log
+          python3 -B tests/physical_plan_combined_verify.py receipt --bits "$BITS" --diag "$DIAG" --san "$SAN" --out evidence --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-triple-focused-${{ matrix.bits }}-diag${{ matrix.diag }}-san${{ matrix.san }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
