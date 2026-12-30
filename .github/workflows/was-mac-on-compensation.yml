@@ -1,0 +1,460 @@
+name: WAS exact ordinary ON Mac compensation
+on:
+  push:
+    branches: [validation/was-ordinary-mac-on-compensation-20261230]
+permissions:
+  contents: read
+jobs:
+  mac-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-ordinary-mac-on-compensation-20261230' && github.run_attempt == 1
+    runs-on: macos-latest
+    env:
+      WAS_EXACT_SOURCE: 1bdd50257e4159baccd71c967355591f6fbfa3f9
+      JENA_ARCHIVE: apache-jena-5.4.0.tar.gz
+      JENA_SHA512: 0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 1bdd50257e4159baccd71c967355591f6fbfa3f9
+          fetch-depth: 2
+      - name: Verify original immutable WAS ON cancelled Mac source
+        run: |
+          test "$(git rev-parse HEAD)" = "1bdd50257e4159baccd71c967355591f6fbfa3f9"
+          test "$(git rev-parse HEAD^{tree})" = "741011f67f5adda7a399fe8b011dabcacefd090f"
+          test "$(git rev-parse HEAD^)" = "c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git hash-object .github/workflows/ci.yml)" = "6aeceb5843f92bd3278a29bc0c5699bbcb8a1687"
+          test "$(git hash-object CMakeLists.txt)" = "249ef5f934c3ddf440d3dbe6480ce7d4853e2349"
+          test "$(git hash-object Makefile)" = "808c6085ced93273bf33e6c36345c5391951d1dd"
+          test "$(git hash-object src/storage/graph.hpp)" = "7236c29becfe43c6b5fc9b4bf57994e05ac51728"
+          test "$(git hash-object src/storage/scan.cpp)" = "024d023dad259846a424045f2771984139ffa0d6"
+          test "$(git hash-object tests/private_was/oracle.cpp)" = "574e07ff74fc93c88fe7aeeea0d76121b143157f"
+          test "$(git hash-object tests/private_was/ordinary_check.py)" = "58151c51134a63ee630008f50a1c2ca2d08c04ab"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "WAS_MAC_COMPENSATION ON source=1bdd50257e4159baccd71c967355591f6fbfa3f9 tree=741011f67f5adda7a399fe8b011dabcacefd090f original_run=52721399522 original_cancelled_job=163167847461"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - run: python3 -B tests/private_was/ordinary_check.py on pre
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 -B tests/private_was/ordinary_check.py on post
+      - name: Check private pilot input preflight in normal and optimized Python
+        run: |
+          python3 -B tests/pilot_input_test.py
+          python3 -B -O tests/pilot_input_test.py
+          python3 -B tests/pilot_run_test.py
+          python3 -B -O tests/pilot_run_test.py
+      - name: Smoke-test managed maintenance resource probe
+        if: runner.os == 'Linux'
+        run: |
+          python3 tests/p0_managed_maintenance_resources.py build/triplebit --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+          python3 tests/p0_maintenance_restricted_procfs.py build/triplebit
+      - name: Rehearse managed backup and restore with an installed CLI
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"
+          cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-ops/share/triplebit/licenses/UNICODE-LICENSE.txt"
+          echo "Standard source install carries the exact Unicode data notice"
+          python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+          python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+      - uses: actions/setup-java@v4
+        id: rdf4j-java
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: tests/rdf4j-pom.xml
+      - name: Exercise release dependency cache validation
+        if: runner.os == 'Linux'
+        run: python3 tests/release_java_dependency_cache.py
+      - name: Restore pinned v0.13.0 Java runtime
+        if: runner.os == 'Linux'
+        id: release-v0130-java-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-v0130-jackson
+          key: ${{ runner.os }}-released-v0130-jackson-${{ hashFiles('tests/release-v0130-jackson.sha256') }}
+      - name: Prepare and verify pinned v0.13.0 Java runtime
+        if: runner.os == 'Linux'
+        run: bash tests/prepare_release_v0130_java_deps.sh "$RUNNER_TEMP/triplebit-v0130-jackson"
+      - name: Save verified v0.13.0 Java runtime
+        if: runner.os == 'Linux' && steps.release-v0130-java-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-v0130-jackson
+          key: ${{ steps.release-v0130-java-cache.outputs.cache-primary-key }}
+      - name: Rehearse upgrade from the released v0.13.0 CLI and client SDKs
+        if: runner.os == 'Linux'
+        run: |
+          old="$RUNNER_TEMP/triplebit-v0130"
+          mkdir -p "$old"
+          asset=TripleBit-0.13.0-linux-x86_64.tar.gz
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$asset" -o "$old/$asset"
+          (cd "$old"; echo "cbc7023e883431e90c926d22ff35f2a31b850005882d5991cf5b975547aa20b1  $asset" | sha256sum -c -)
+          tar -xzf "$old/$asset" -C "$old" manifest.json bin/triplebit
+          python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source"] == "81879f045b1be8be6e19e3afdcdc39c49adda829" and m["version"] == "0.13.0"' "$old/manifest.json"
+          wheel=triplebit_http-0.13.0-py3-none-any.whl
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$wheel" -o "$old/$wheel"
+          (cd "$old"; echo "788df14fc3e117d1d49322f453373416f61903fe0ebb46f28488f9df2238241f  $wheel" | sha256sum -c -)
+          python3 -m venv "$old/python"
+          "$old/python/bin/python" -m pip install --no-index --no-deps "$old/$wheel"
+          jar=triplebit-client-0.13.0.jar
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$jar" -o "$old/$jar"
+          (cd "$old"; echo "c2e2651ab3f70ab0f32e1d666a8ace75649c311f1e92f95845b73d8478815d6f  $jar" | sha256sum -c -)
+          deps="$RUNNER_TEMP/triplebit-v0130-jackson"
+          (cd "$deps"; sha256sum --check "$GITHUB_WORKSPACE/tests/release-v0130-jackson.sha256")
+          python3 tests/candidate_upgrade_rollback.py --released "$old/bin/triplebit" \
+            --candidate "$RUNNER_TEMP/triplebit-ops/bin/triplebit" --check-v0130-expanded-quota \
+            --released-python "$old/python/bin/python" --released-java "$old/$jar" \
+            --released-java-deps "$deps"
+      - name: Verify opt-in resident source install and disk-only restart
+        run: |
+          opt_in="$RUNNER_TEMP/triplebit-resident"
+          cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=ON -DBUILD_TESTING=OFF
+          cmake --build build --parallel --target triplebit memory_worker
+          cmake --install build --prefix "$opt_in"
+          cmp src/rdf/UNICODE-LICENSE.txt "$opt_in/share/triplebit/licenses/UNICODE-LICENSE.txt"
+          echo "Resident source install carries the exact Unicode data notice"
+          PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/installed_worker_test.py \
+            "$RUNNER_TEMP/triplebit-ops" "$opt_in"
+          cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DBUILD_TESTING=ON
+      - name: Rehearse v0.4.0 upgrade into an opt-in resident install
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/triplebit-v040-resident"
+          current="$RUNNER_TEMP/triplebit-resident"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.4.0"
+          old_source=a8c58fecfbc577b6f47c4b9b48dc3770b3a8211e
+          mkdir -p "$baseline"
+          wheel=triplebit_http-0.4.0-py3-none-any.whl
+          curl -fsSL --retry 3 "$release/$wheel" -o "$baseline/$wheel"
+          printf '%s  %s\n' 2f5083af1596212264520987dd64a95031d0d152b3acb7e1e755befaf6dea823 "$baseline/$wheel" | shasum -a 256 -c -
+          python3 -m venv "$baseline/env"
+          "$baseline/env/bin/python" -m pip install --no-index --no-deps "$baseline/$wheel"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            archive=TripleBit-0.4.0-linux-x86_64.tar.gz
+            curl -fsSL --retry 3 "$release/$archive" -o "$baseline/$archive"
+            printf '%s  %s\n' 46a86a4023b8723886e00ba8c05e7149d4235f88393b339ae3190958b0e7291e "$baseline/$archive" | shasum -a 256 -c -
+            tar -xOf "$baseline/$archive" bin/triplebit > "$baseline/triplebit"
+            chmod 700 "$baseline/triplebit"
+            old_cli="$baseline/triplebit"
+          else
+            # v0.4.0 has no macOS native archive. Build from its exact source.
+            git fetch --no-tags --depth=1 origin "$old_source"
+            test "$(git rev-parse FETCH_HEAD)" = "$old_source"
+            mkdir -p "$baseline/source"
+            git archive "$old_source" | tar -xf - -C "$baseline/source"
+            cmake -S "$baseline/source" -B "$baseline/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+            cmake --build "$baseline/build" --parallel 4
+            cmake --install "$baseline/build" --prefix "$baseline/native"
+            old_cli="$baseline/native/bin/triplebit"
+          fi
+          PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/resident_upgrade_test.py \
+            "$old_cli" "$baseline/env/bin/python" "$current/bin/triplebit" "$current/libexec/triplebit/memory_worker"
+      - name: Verify the clean operator install from source
+        run: |
+          base="$RUNNER_TEMP/triplebit-clean-install"
+          mkdir -p "$base/wheels"
+          python3 -m venv "$base/build-tools"
+          "$base/build-tools/bin/python" -m pip install setuptools==75.8.0 wheel==0.45.1
+          "$base/build-tools/bin/python" -m pip wheel --no-deps --no-build-isolation --no-index \
+            --wheel-dir "$base/wheels" "$GITHUB_WORKSPACE/python"
+          python3 -m venv "$base/service"
+          wheel=$(printf '%s\n' "$base"/wheels/triplebit_http-*.whl)
+          "$base/service/bin/python" -m pip install --no-index --no-deps "$wheel"
+          cd "$base"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_operator_workflow.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" "$wheel" "$WAS_EXACT_SOURCE"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" 64
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" 64 --bounded
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_mixed_crash_soak.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" --smoke
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_mixed_crash_soak.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" --smoke --multi-graph
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_fenced_write_recovery.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_cold_receipts.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_wal_maintenance.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+      - run: python3 tests/lubm.py build/triplebit
+      - run: python3 tests/http_service.py build/triplebit
+      - name: Verify same-shipment pair and OPTIONAL against an independent SQL oracle
+        run: PYTHONPATH=python python3 -B tests/shipment_pair_semantics.py build/triplebit
+      - run: python3 tests/recorded_write_races.py build/triplebit
+      - run: python3 tests/managed_default_read_cache.py build/triplebit
+      - run: python3 tests/python_shortest_path.py build/triplebit
+      - run: python3 tests/dataset_cli.py build/triplebit
+      - run: python3 tests/offline_batch_verify.py
+      - run: python3 tests/offline_batch_receive.py build/triplebit
+      - run: python3 tests/offline_batch_build.py build/triplebit
+      - run: python3 tests/offline_source_record.py build/triplebit
+      - run: python3 tests/offline_replay_resume.py build/triplebit
+      - run: python3 tests/offline_catch_up.py build/triplebit
+      - run: python3 tests/offline_read_handoff.py build/triplebit
+      - run: python3 tests/bounded_result_export.py build/triplebit
+      - name: Check version-pinned local bulk TSV export
+        if: runner.os == 'Linux'
+        run: python3 tests/bulk_tsv_export.py build/triplebit
+      - name: Verify the Python SDK version-pinned bulk TSV export
+        if: runner.os == 'Linux'
+        run: python3 tests/python_bulk_export.py --binary build/triplebit
+      - name: Check managed RDF export formats and workspace
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            python3 tests/bounded_dataset_export.py build/triplebit
+          else
+            python3 tests/bounded_dataset_export.py build/triplebit --formats-only
+          fi
+      - name: Round-trip Turtle, N-Quads and TriG
+        run: |
+          python3 -m venv "$RUNNER_TEMP/triplebit-rdf"
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" -m pip install './python[rdf]'
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/rdf_formats.py build/triplebit
+          PYTHONPATH=python "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/http_service.py build/triplebit
+      - name: Exercise the installed graph workbench in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          python="$RUNNER_TEMP/triplebit-rdf/bin/python"
+          "$python" -m pip install 'playwright==1.61.0'
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          "$python" tests/workbench_browser.py build/triplebit --chromium "$chrome"
+          resident="$RUNNER_TEMP/triplebit-resident"
+          "$python" experiments/memory/local_pilot.py "$resident/bin/triplebit" \
+            "$resident/libexec/triplebit/memory_worker" --chromium "$chrome"
+      - run: python3 tests/benchmark_http.py build/triplebit --rounds 10
+      - run: python3 tests/optimizer.py build/triplebit
+      - run: python3 tests/benchmark_joins.py build/triplebit --repeats 2
+      - name: Compare concurrent query workers and bounded readers
+        run: |
+          cmake --build build --target triplebit_parallel_bench
+          python3 tests/benchmark_parallel.py build/triplebit build/triplebit_parallel_bench --rows 32768 --rounds 2
+      - name: Check vector recall against exact cosine search
+        run: |
+          cmake --build build --target triplebit_vector_bench
+          build/triplebit_vector_bench
+          cmake --build build --target triplebit_retrieval_bench
+          build/triplebit_retrieval_bench
+      - name: Fetch pinned W3C SPARQL fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: w3c/rdf-tests
+          ref: c68f23406f98e880073304552177a43836735e63
+          path: build/w3c-rdf-tests
+          sparse-checkout: |
+            sparql/sparql11/syntax-query
+            sparql/sparql11/csv-tsv-res
+            sparql/sparql11/json-res
+            sparql/sparql11/graph-store-protocol
+            sparql/sparql11/protocol
+            sparql/sparql11/syntax-update-1
+            sparql/sparql11/syntax-update-2
+            sparql/sparql11/clear
+            sparql/sparql11/basic-update
+            sparql/sparql11/delete
+            sparql/sparql11/update-silent
+            sparql/sparql11/delete-where
+            sparql/sparql11/delete-data
+            sparql/sparql11/delete-insert
+            sparql/sparql11/move
+            sparql/sparql11/copy
+            sparql/sparql11/add
+            sparql/sparql11/drop
+            sparql/sparql11/bind
+            sparql/sparql11/functions
+            sparql/sparql11/aggregates
+            sparql/sparql11/construct
+            sparql/sparql11/cast
+            sparql/sparql11/project-expression
+            sparql/sparql11/grouping
+            sparql/sparql11/property-path
+            sparql/sparql11/bindings
+            sparql/sparql10/reduced
+            sparql/sparql11/subquery
+            sparql/sparql11/exists
+            sparql/sparql11/negation
+          persist-credentials: false
+      - name: Check pinned W3C result formats through CLI and HTTP
+        run: |
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_result_formats.py build/triplebit build/w3c-rdf-tests/sparql/sparql11
+      - name: Check pinned W3C indirect Graph Store request sequences
+        run: |
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_graph_store.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/graph-store-protocol/manifest-indirect.ttl
+      - name: Check pinned W3C direct Graph Store request sequences
+        run: |
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_graph_store.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/graph-store-protocol/manifest-direct.ttl --direct
+      - name: Check pinned W3C SPARQL Protocol request sequences
+        run: |
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_sparql_protocol.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/protocol/manifest.ttl
+      - run: python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11
+      - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
+      - name: Verify real filesystem ENOSPC recovery in an isolated volume
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: sh tests/run_enospc.sh --github-hosted build/triplebit
+      - name: Verify late disk exhaustion after syncing transaction components
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: sh tests/run_late_enospc.sh --github-hosted build/triplebit_late_enospc
+      - name: Verify installed HTTP ENOSPC and receipt recovery
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: |
+          base="$RUNNER_TEMP/triplebit-clean-install"
+          sh tests/run_http_enospc.sh --github-hosted \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/python" "$base/service/bin/triplebit-serve"
+      - name: Verify checkpoint overlapping reads and writes
+        if: runner.os == 'Linux'
+        run: |
+          python3 tests/l3_checkpoint_concurrency.py build/triplebit --fixture-rows 50000 --output "$RUNNER_TEMP/l3-concurrent-smoke.json"
+      - name: Verify bounded disk queries above the memory budget
+        if: runner.os == 'Linux'
+        run: python3 tests/benchmark_disk.py build/triplebit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compile the strict TypeScript SDK fixture
+        run: |
+          tsc_dir=$(mktemp -d "$RUNNER_TEMP/triplebit-typescript.XXXXXX")
+          trap 'rm -rf "$tsc_dir"' EXIT
+          curl -fsSL --retry 3 --max-time 30 https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz -o "$tsc_dir/tsc.tgz"
+          node -e '
+            const {readFileSync} = require("node:fs");
+            const {createHash} = require("node:crypto");
+            const integrity = createHash("sha512").update(readFileSync(process.argv[1])).digest("base64");
+            if (integrity !== "jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==") {
+              throw new Error("TypeScript compiler archive digest mismatch");
+            }
+          ' "$tsc_dir/tsc.tgz"
+          tar -xzf "$tsc_dir/tsc.tgz" -C "$tsc_dir" package/lib package/bin/tsc package/package.json
+          node "$tsc_dir/package/bin/tsc" --noEmit --strict --exactOptionalPropertyTypes \
+            --noUncheckedIndexedAccess --target ES2022 --module NodeNext tests/javascript_types.mts
+          echo "TypeScript SDK declarations pass the strict NodeNext fixture"
+      - name: Verify the Node.js reader against a real managed dataset
+        run: PYTHONPATH=python python3 tests/javascript_sdk.py build/triplebit
+      - name: Verify the unmodified RDF4J Java client
+        if: runner.os == 'Linux'
+        env:
+          RDF4J_MAVEN_CACHE_HIT: ${{ steps.rdf4j-java.outputs.cache-hit }}
+        run: |
+          # Resolve from the pinned cache offline, but still run the real client.
+          if [ "$RDF4J_MAVEN_CACHE_HIT" = true ]; then
+            echo "Resolving pinned RDF4J dependencies from the Maven cache (offline)"
+            set -- --offline
+          else
+            echo "Resolving pinned RDF4J dependencies from Maven Central"
+            set --
+          fi
+          # Keep this coordinate aligned with rdf4j-pom.xml; avoid repository prefix metadata.
+          mvn -q "$@" -f tests/rdf4j-pom.xml \
+            org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+            -Dmdep.outputFile="$RUNNER_TEMP/rdf4j.classpath"
+          PYTHONPATH=python python3 tests/rdf4j_client.py build/triplebit "$RUNNER_TEMP/rdf4j.classpath"
+      - name: Cache the pinned Apache Jena distribution
+        if: runner.os == 'Linux'
+        id: jena-dist
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-jena-archives/${{ env.JENA_ARCHIVE }}
+          key: triplebit-jena-${{ runner.os }}-${{ env.JENA_SHA512 }}
+      - name: Verify and unpack the pinned Apache Jena distribution
+        if: runner.os == 'Linux'
+        env:
+          JENA_CACHE_HIT: ${{ steps.jena-dist.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/triplebit-jena-archives"
+          mkdir -p "$dir"
+          test ! -L "$dir"
+          archive="$dir/$JENA_ARCHIVE"
+          if [ "$JENA_CACHE_HIT" = true ]; then
+            echo "Checking the cached Apache Jena archive (offline)"
+            candidate="$archive"
+          else
+            echo "Downloading the pinned Jena archive from the Apache archive"
+            candidate=$(mktemp "$dir/.jena.XXXXXXXX")
+            trap 'rm -f -- "$candidate"' EXIT
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+              --retry-max-time 90 --connect-timeout 12 --max-time 60 \
+              "https://archive.apache.org/dist/jena/binaries/$JENA_ARCHIVE" -o "$candidate"
+          fi
+          test -f "$candidate"
+          test ! -L "$candidate"
+          printf '%s  %s\n' "$JENA_SHA512" "$candidate" | sha512sum -c -
+          if [ "$candidate" != "$archive" ]; then
+            mv -fT -- "$candidate" "$archive"
+          fi
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "Pinned Apache Jena archive verified and unpacked"
+      - name: Compare LUBM and RDF semantics with Jena TDB2
+        if: runner.os == 'Linux'
+        run: |
+          python3 tests/lubm.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          python3 tests/lubm_scale.py build/triplebit build/lubm_scale --smoke --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          python3 tests/rdf_semantics.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          python3 tests/w3c_updates.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11 --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
+          suite=build/w3c-rdf-tests/sparql/sparql11/bindings
+          "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/data-modifiers.ttl" > "$RUNNER_TEMP/data-modifiers.nt"
+          python3 tests/w3c_modifiers.py build/triplebit "$suite" "$RUNNER_TEMP/data-modifiers.nt"
+          python3 tests/w3c_query_results.py build/triplebit "$suite/../../sparql10/reduced" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
+          for group in subquery exists negation bind cast functions aggregates construct bindings project-expression grouping property-path; do
+            python3 tests/w3c_query_results.py build/triplebit "$suite/../$group" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
+          done
+      - name: Cache the exact pinned W3C SHACL fixture subset
+        if: runner.os == 'Linux'
+        id: shacl-fixtures
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-shacl-fixtures
+          key: triplebit-shacl-bbd8296379a019802b014ccf8d8597089bf8354d-${{ hashFiles('tests/w3c-shacl-fixtures.json') }}
+      - name: Check out pinned W3C SHACL fixture source on cache miss
+        if: runner.os == 'Linux' && steps.shacl-fixtures.outputs.cache-hit != 'true'
+        timeout-minutes: 5
+        uses: actions/checkout@v4
+        with:
+          repository: w3c/data-shapes
+          ref: bbd8296379a019802b014ccf8d8597089bf8354d
+          path: build/w3c-data-shapes
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            data-shapes-test-suite/tests/core/property
+            data-shapes-test-suite/tests/core/node
+            data-shapes-test-suite/tests/core/path
+      - name: Prepare and verify all pinned SHACL fixtures
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          SHACL_CACHE_HIT: ${{ steps.shacl-fixtures.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          python3 tests/test_prepare_shacl_fixtures.py
+          fixtures="$RUNNER_TEMP/triplebit-shacl-fixtures"
+          if [ "$SHACL_CACHE_HIT" = true ]; then
+            python3 tests/prepare_shacl_fixtures.py "$fixtures"
+          else
+            python3 tests/prepare_shacl_fixtures.py "$fixtures" --checkout build/w3c-data-shapes
+          fi
+      - name: Compare pinned W3C SHACL fixtures with Apache Jena
+        if: runner.os == 'Linux'
+        run: |
+          fixtures="$RUNNER_TEMP/triplebit-shacl-fixtures"
+          python3 tests/shacl_w3c_fixtures.py build/triplebit "$fixtures/property" --required-values --string-lengths --languages --patterns --closed-shapes "$fixtures/node" --numeric-ranges --property-pairs "$fixtures/node" --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
+      - name: Compare pinned W3C SHACL path reports with Apache Jena
+        if: runner.os == 'Linux'
+        run: |
+          fixtures="$RUNNER_TEMP/triplebit-shacl-fixtures/path"
+          python3 tests/shacl_w3c_paths.py build/triplebit "$fixtures" --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
+      - name: Compare managed CLI and HTTP formats with Jena TDB2
+        if: runner.os == 'Linux'
+        run: |
+          PYTHONPATH=python "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/jena_http_formats.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+
+      - name: Check skewed predicate binding fixture with Apache Jena
+        if: runner.os == 'Linux'
+        run: |
+          python3 tests/benchmark_predicate_binding.py build/triplebit \
+            --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin" \
+            --subjects 256 --samples 1 > "$RUNNER_TEMP/predicate-binding-smoke.json"
+          echo "Skewed predicate joins preserve exact bag multiplicity in Jena, eager and disk reads"
