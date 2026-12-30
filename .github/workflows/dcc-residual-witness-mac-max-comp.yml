@@ -1,0 +1,96 @@
+name: DCC residual witness missing Mac max no-hook qualification
+on:
+  push:
+    branches: [validation/dcc-residual-witness-mac-max-comp-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-residual-witness-mac-max-comp-20261230' && github.run_attempt == 1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        residual: ['off', 'on']
+        stack: ['max']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact held DCC Residual Witness qualified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 5dbdee09aa4b6a6e41290214a4c156887b599fd1"
+          test "$(git rev-parse HEAD^^{tree})" = 9e6840c0ae62a3d95ebe767f9c198f6bc61499e7
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dcc-residual-witness-mac-max-comp.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 83b0de938e4079e6db76f74b28ffd8a11b8e84a2
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = de159f1371ea213ee689efb41e6eedb267a4c473
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = ffc752b67c499c37697d31b974d63b89bf092aa3
+          test "$(git rev-parse HEAD:src/storage/domain_chunk_test.hpp)" = 58878d60abb5d6516a0726a16148f28ac42510d0
+          test -z "$(git status --porcelain)"
+      - name: Build exact default/max optional stack, no-hook Residual Witness variant
+        shell: bash
+        env:
+          RESIDUAL: ${{ matrix.residual }}
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags=""
+          if [[ "$RESIDUAL" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS=1"; fi
+          if [[ "$STACK" != default ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"; fi
+          if [[ "$STACK" == endpoint || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
+          if [[ "$STACK" == b1 || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          compiler=c++
+          build_type=Release
+          b="$RUNNER_TEMP/dcc-qualification"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          assert rows
+          wanted={
+            '-DTRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS=1':os.environ['RESIDUAL']=='on',
+            '-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1':False,
+            '-DTRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64=1':False,
+            '-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1':False,
+            '-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1':os.environ['STACK']!='default',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1':os.environ['STACK'] in ('endpoint','max'),
+            '-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1':os.environ['STACK'] in ('b1','max'),
+          }
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          for r in rows:
+              p=os.path.realpath(r['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=r.get('arguments') or shlex.split(r['command'])
+              for flag,on in wanted.items():
+                  pre=flag.split('=')[0]
+                  matches=[x for x in argv if x==pre or x.startswith(pre+'=') or x=='-U'+pre[2:] or x.startswith('-U'+pre[2:]+'=')]
+                  assert matches==([flag] if on else []),(p,flag,matches)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK' in x for x in argv),p
+              assert not any('WORK_COUNTERS' in x or '-fsanitize=' in x for x in argv),p
+          required={'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','src/storage/snapshot.cpp','tests/domain_chunk.cpp','tests/frozen_dictionary.cpp','tests/checked_cursor_interior.cpp','tests/exact_pair_replay.cpp'}
+          if sys.platform.startswith('linux'):required.add('tests/memory_generation.cpp')
+          assert required<=seen,required-seen
+          PY
+          grep -E '^set\(CMAKE_CXX_COMPILER_ID "AppleClang"\)$' "$b"/CMakeFiles/*/CMakeCXXCompiler.cmake
+          grep -E '^set\(CMAKE_CXX_COMPILER_VERSION "21\.0\.0\.21000101"\)$' "$b"/CMakeFiles/*/CMakeCXXCompiler.cmake
+          cmake --build "$b" --parallel 2
+      - name: Run full no-hook CTest with exact required optional regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-qualification"
+          ctest --test-dir "$b" --show-only=json-v1 | python3 -c 'import json,sys; names=[x["name"] for x in json.load(sys.stdin)["tests"]]; expected=["audit_rollover","avg_error_http","avg_error_semantics","blank_namespace_verify","catalog_identity_verify","checked_cursor_interior","checkpoint_buffered_wal","checkpoint_spill_order","command_surface","dataset_create_atomic","disk_term_pages","domain_chunk_exact","eager_factorized_star","embedded_graph_write_admission","engine","exact_pair_replay","frozen_dictionary_generations","iri_percent_lexical","live_wal_verify","local_recovery_report_json","lubm_scale_correctness","managed_contention","managed_http_fixed_load","managed_http_maintenance_recovery","managed_http_mixed_workload","managed_http_transport_accounting","managed_http_wal_matched_load","managed_join_degree_cache","managed_recovery_rounds","managed_vacuum_prepare","managed_wal_selectivity","managed_write_admission","memory_http_worker_test","memory_metrics_test","memory_named_graph_test","memory_predicate_subset_test","memory_version_switch_test","overlay_estimates","partial_group_counts","personalized_rank","personalized_rank_cli","personalized_rank_http","receipt_archive","receipt_cold_vacuum","receipt_identity_verify","receipt_page","receipt_policy","receipt_rotation","recorded_storage_reserve","recorded_write_phases","recorded_write_phases_collision","recorded_write_phases_paged","runtime_multibgp_reference","sequence_zero_length_domain","static_backup_verify","static_copy_verify","static_verify","sum_error_http","sum_error_semantics","supply_chain_demo","supply_chain_query_only","swar_decode_default","swar_decode_scalar","vacuum_verify","worker_deadline"]; assert sys.platform=="darwin" and sorted(names)==expected,(len(names),sorted(set(expected)-set(names)),sorted(set(names)-set(expected)))'
+          ctest --test-dir "$b" --no-tests=error --output-on-failure
