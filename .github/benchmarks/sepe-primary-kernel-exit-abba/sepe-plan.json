@@ -1,0 +1,115 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-sepe-primary-kernel-exit-abba-v1",
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "f152668062a7997f0371096d6a51e68d795b191e7cf4b43db0b47f6eff1eff89",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "26c756ca5f1f59c76a7948e616841ba00a5a3f0dc09bad688b924468eb57da58",
+    "prepare_approval.py": "8e54d61733da25bb8e7d9447634f41c2e4f447291fec1037fda1d35efe1e1fe2",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "sepe-build-manifest.json": "97b3aca63397b73fbf316ed3281e2047a89a7e4fee687f4e83e275871bc0a8d7",
+    "sepe-build-pins.json": "393d76183df34e80d1d5b773e6c2b2d7e70bd9995cb754bdc42ca5f920ca54c6",
+    "sepe_adapter.py": "e70943f2b49b59b845de235d9b19ed73c73a8ad54814c03bb772bdbe4f1116d9",
+    "sepe_admission.py": "7386f778e287534af736fce2ee6e1ab58cb54e6921c4316758f0becd658274d6",
+    "sepe_kernel_exit_observer.py": "88e0324f43fa0bfc676aa22b17da04195613ae05249ef4a8675493688ba2aea8",
+    "sepe_observe.py": "05639f61f4b901f5afbaef035e9b2e5c55dfc438e48fb79a01c65aa905ff43f7",
+    "sepe_primary_explain_receipts.py": "00fff1e8f975f26ab5a025f5b032981f366979d19caccada7f7466b7556ec9ab",
+    "sepe_provider.py": "3051dafa90c1c064b53db4b09b602c22c25461a43fd31e2a5f0fe955b8f91ba5",
+    "sepe_trace_prework_guard.py": "f4f2b6fbcdfc6d8f1118410e132db2970e27fdd2c123e38cfb1e77107b073c8f",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "full_commit": "f05a7924e8261b19b29b2aeda3fa4a644e5a3912",
+  "full_tree": "0f7f3a3a23758e9c4eb38fe708069888dd50b05b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "sepe-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "pair_commit": "311c8ea988ab67a0698ba0c20184da3e2ba61947",
+  "pair_pins_sha256": "393d76183df34e80d1d5b773e6c2b2d7e70bd9995cb754bdc42ca5f920ca54c6",
+  "pair_tree": "ff4a4f018b8bb64d85845801bfc919b334941177",
+  "performance_decision": {
+    "all_both_pairs_p50_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_qps_ratio_at_least": [
+      19,
+      20
+    ],
+    "all_both_pairs_rss_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_wall_qps_ratio_at_least": [
+      19,
+      20
+    ],
+    "min_direct_wall_ns_each_class_each_arm": 100000000,
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      21,
+      20
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_qps_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      0
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "f4f2b6fbcdfc6d8f1118410e132db2970e27fdd2c123e38cfb1e77107b073c8f",
+  "product_oracle_sha256": "88e0324f43fa0bfc676aa22b17da04195613ae05249ef4a8675493688ba2aea8",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "SEPE genuine resident public Explain single-worker ABBA, 4 fixed classes 131072 exact plans per arm canonical-uleb128-v1, no query throughput or durable/HTTP claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "07b06f2fbe04fdfd7df2a26c374b2cd1849ba990",
+  "source_tree": "5f74369c4fdc25555d1e97f463cf52fd5959bc3f",
+  "synthetic_only": true
+}

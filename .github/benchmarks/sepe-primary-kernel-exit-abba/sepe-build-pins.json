@@ -1,0 +1,48 @@
+{
+  "artifact": 18269120659,
+  "independent_proof_sha256": "4644ee59503a488f4e5c4d1b4d024a2f24fa3a706507f8306c6a03ab388ef080",
+  "job": 163494048842,
+  "members": {
+    "SHA256SUMS": {
+      "sha256": "865ff6a2922c11ebc2498be6f31bc3b7c3d7784f9c30299f1716e9634495ccac",
+      "size": 491
+    },
+    "helper-nm.txt": {
+      "sha256": "3e1479dcdb5167c52dd154076f0cf10e8123982d0349daa424285fccc6c78976",
+      "size": 5427
+    },
+    "helper.d": {
+      "sha256": "327d9e846d4459463d1b5bcee0d73b5092c52963fdcacdabe2b5636a09d9db4a",
+      "size": 14011
+    },
+    "helper.o": {
+      "sha256": "95399427211461ad47e1e24c1ead0e22a1febda4574539dbdfdb57e3c8363bfb",
+      "size": 113632
+    },
+    "manifest.json": {
+      "sha256": "97b3aca63397b73fbf316ed3281e2047a89a7e4fee687f4e83e275871bc0a8d7",
+      "size": 145833
+    },
+    "sepe-primary-explain-off": {
+      "sha256": "6e7841a4f5199472a462e6b7be269d81351deb3ac8ce71b59aa9e291bb72a030",
+      "size": 2817944
+    },
+    "sepe-primary-explain-on": {
+      "sha256": "bfac0d60695526d9cb52c0547269a723ff7f821281f6c1ecb89d9e2db93a7318",
+      "size": 2822152
+    }
+  },
+  "modes": {
+    "OFF": {
+      "sha256": "6e7841a4f5199472a462e6b7be269d81351deb3ac8ce71b59aa9e291bb72a030",
+      "size": 2817944
+    },
+    "ON": {
+      "sha256": "bfac0d60695526d9cb52c0547269a723ff7f821281f6c1ecb89d9e2db93a7318",
+      "size": 2822152
+    }
+  },
+  "run": 52817350409,
+  "zip_sha256": "045600d86a56a254a2e3538852d018919befc02cf21c3d8bc29a0c63d62aa47f",
+  "zip_size": 2338055
+}

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/sepe-genuine-resident-explain-pair-build-only-20261231]
+    branches-ignore: [validation/sepe-genuine-resident-explain-pair-build-only-20261231, validation/sepe-primary-kernel-exit-abba-20261231]
   pull_request:
 
 jobs:
