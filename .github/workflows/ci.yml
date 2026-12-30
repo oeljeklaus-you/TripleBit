@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/sprc-adaptive-b1-current-main-focused-20261230]
+    branches-ignore: [validation/sprc-adaptive-b1-current-main-focused-20261230, validation/sprc-adaptive-b1-current-main-full-20261230]
   pull_request:
 
 jobs:
