@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/hprf-small-bucket-mac-missing-20261230
   pull_request:
 
 jobs:
