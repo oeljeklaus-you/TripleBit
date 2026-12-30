@@ -21,6 +21,25 @@
 #include <unordered_set>
 
 namespace triplebit {
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+namespace detail {
+struct PreparedResidentCostedPair {
+    std::size_t first, second, slot;
+    long double rows, cost;
+    bool prefer_index;
+};
+struct PreparedResidentBGP {
+    std::weak_ptr<const Graph> owner;
+    std::vector<JoinPattern> patterns;
+    std::vector<std::size_t> projection;
+    std::size_t slot_count = 0;
+    std::optional<PreparedResidentCostedPair> pair;
+    std::optional<std::size_t> hub;
+    QueryPlan::Strategy strategy = QueryPlan::Strategy::Empty;
+    std::size_t workers = 0;
+};
+}  // namespace detail
+#endif
 namespace {
 
 using detail::Graph;
@@ -45,11 +64,15 @@ std::uint64_t estimate(const Graph& storage, Triple values) {
 
 constexpr std::size_t merge_buffer_rows = 4096;
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+using CostedPair = detail::PreparedResidentCostedPair;
+#else
 struct CostedPair {
     std::size_t first, second, slot;
     long double rows, cost;
     bool prefer_index;
 };
+#endif
 
 // Remove the two most frequent keys before interpolating the remaining join.
 // Exact opposite-side degrees are available in memory and on checkpointed disk
@@ -707,7 +730,13 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+                   bool operator_details = false,
+                   const detail::PreparedResidentBGP* prepared = nullptr,
+                   detail::PreparedResidentBGP* capture = nullptr) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -724,7 +753,13 @@ void execute_query(const Graph& storage, const Query& query,
     ProfileClock clock(profile);
     auto planning = clock.measure(Phase::Planning);
     QueryMemory memory(query_memory(storage, query));
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+    detail::PreparedResidentBGP compiled;
+    if (!prepared) {
+    auto& patterns = compiled.patterns;
+#else
     std::vector<Pattern> patterns;
+#endif
     patterns.reserve(query.patterns.size());
     std::unordered_map<std::string_view, std::size_t> slots;
     detail::ConstantLookup lookups;
@@ -751,7 +786,11 @@ void execute_query(const Graph& storage, const Query& query,
         patterns.push_back(pattern);
     }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+    auto& projection = compiled.projection;
+#else
     std::vector<std::size_t> projection;
+#endif
     for (const auto& name : query.projection) {
         const auto found = slots.find(name);
         if (found == slots.end()) throw std::invalid_argument("unbound projected variable ?" + name);
@@ -807,14 +846,44 @@ void execute_query(const Graph& storage, const Query& query,
             }
         }
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+    compiled.slot_count = slots.size();
+    compiled.pair = pair;
+    compiled.hub = hub;
+    compiled.strategy = strategy;
+    compiled.workers = selected_workers;
+    }
+    if (capture) {
+        if (prepared) throw std::logic_error("cannot capture an existing prepared plan");
+        check_cancelled(cancellation);
+        *capture = std::move(compiled);
+        return;
+    }
+    const auto& state = prepared ? *prepared : compiled;
+    const auto& patterns = state.patterns;
+    const auto& projection = state.projection;
+    const auto& pair = state.pair;
+    const auto& hub = state.hub;
+    const auto slot_count = state.slot_count;
+    using Strategy = QueryPlan::Strategy;
+    const bool existence_only = query.form == Query::Form::Ask;
+    const auto window = detail::row_window(query);
+    auto strategy = state.strategy;
+    auto selected_workers = state.workers;
+#endif
     const auto seed = [&] {
         if (pair) return Candidate{pair->first, constants(patterns[pair->first])};
         if (strategy == Strategy::Empty || strategy == Strategy::Identity ||
             (!plan && (storage.on_disk() || workers < 2 || patterns.size() < 2))) {
             return Candidate{patterns.size()};
         }
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+        return choose_pattern(storage, patterns, std::vector<bool>(patterns.size()),
+                              std::vector<Id>(slot_count), nullptr);
+#else
         return choose_pattern(storage, patterns, std::vector<bool>(patterns.size()),
                               std::vector<Id>(slots.size()), nullptr);
+#endif
     }();
     const auto serial_strategy = strategy == Strategy::ParallelScan ? Strategy::SerialScan : strategy;
     const auto row_bytes = std::max<std::size_t>(1, projection.size()) * sizeof(Id);
@@ -970,13 +1039,21 @@ void execute_query(const Graph& storage, const Query& query,
         const auto capacity = join_buffer_bytes / (row_bytes * (2 * reservation.size() + 1));
         const auto target = existence_only ? 1 : std::min<std::uint64_t>(128, window.value_or(128));
         const auto batch_rows = std::min<std::size_t>(capacity, target);
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+        join_parallel(storage, patterns, slot_count, seed, projection, batch_rows,
+#else
         join_parallel(storage, patterns, slots.size(), seed, projection, batch_rows,
+#endif
                       reservation, profile, output_ids, cancellation);
         return;
     }
 
     Domains domains;
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+    JoinState join(storage, patterns, slot_count, domains, profile ? &profile->patterns : nullptr);
+#else
     JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr);
+#endif
     std::vector<Id> serial_ids(projection.size());
     const auto output = [&] {
         for (std::size_t i = 0; i < projection.size(); ++i) serial_ids[i] = join.bindings[projection[i]];
@@ -1007,7 +1084,11 @@ void execute_query(const Graph& storage, const Query& query,
     if (runtime_strategy != Strategy::MergeJoin) {
         if (runtime_strategy == Strategy::SemiJoin) {
             auto work = clock.measure(Phase::Reduction);
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+            if (!reduce_domains(storage, patterns, slot_count, domains, profile, cancellation)) return;
+#else
             if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
+#endif
         }
         auto work = clock.measure(patterns.size() == 1 ? Phase::Scan : Phase::Join);
         join.run(output, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt);
@@ -1165,6 +1246,67 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     check_cancelled(cancellation);
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+Store::PreparedSelect Store::prepare_resident_select(const Query& query, std::stop_token stop) const {
+    check_cancelled(stop);
+    const auto graph = graph_;
+    const auto unsupported = [&] {
+        throw std::invalid_argument("prepared SELECT requires an analyzed resident basic graph pattern");
+    };
+    if (!graph || graph->on_disk() || graph->has_dataset_blanks() || !graph->has_statistics() ||
+        query.form != Query::Form::Select || query.distinct || query.limit || query.offset ||
+        query.group || query.has_dataset_clause() || !query.order.empty() || !query.aggregates.empty() ||
+        !query.group_by.empty() || !query.group_expressions.empty() || !query.having.empty() ||
+        query.trailing_values || !query.select_expressions.empty() || !query.construct_template.empty() ||
+        !query.describe_iris.empty() || query.patterns.size() < 2 || query.patterns.size() > 32 ||
+        query.projection.size() > 96) unsupported();
+    for (std::size_t i = 0; i < query.patterns.size(); ++i) {
+        check_cancelled(stop);
+        const auto& p = query.patterns[i];
+        if (!p.subject.variable || p.predicate.variable || !p.object.variable ||
+            p.subject.text == p.object.text) unsupported();
+        for (std::size_t j = 0; j < i; ++j)
+            if (p.predicate.text == query.patterns[j].predicate.text) unsupported();
+    }
+    auto prepared = std::make_shared<detail::PreparedResidentBGP>();
+    // Capture the ordinary exact planner before any worker reservation or runtime
+    // state. No duplicated strategy/estimate logic and no Query alias retained.
+    execute_query(*graph, query, {}, 1, nullptr, nullptr, stop, {}, false, nullptr, prepared.get());
+    for (std::size_t i = 0; i < prepared->patterns.size(); ++i) {
+        const auto predicate = prepared->patterns[i][1].constant;
+        if (!predicate) continue;
+        for (std::size_t j = 0; j < i; ++j)
+            if (predicate == prepared->patterns[j][1].constant) unsupported();
+    }
+    // Bound the actual owned payload, not allocator overhead or control block.
+    constexpr std::size_t max_payload = 4096;
+    static_assert(sizeof(detail::PreparedResidentBGP) <= max_payload);
+    auto remaining = max_payload - sizeof(detail::PreparedResidentBGP);
+    if (prepared->patterns.capacity() > remaining / sizeof(Pattern)) unsupported();
+    remaining -= prepared->patterns.capacity() * sizeof(Pattern);
+    if (prepared->projection.capacity() > remaining / sizeof(std::size_t)) unsupported();
+    prepared->owner = graph;  // Weak identity, no strong retention of old data.
+    check_cancelled(stop);
+    return PreparedSelect(std::move(prepared));
+}
+
+void Store::select_prepared(const PreparedSelect& prepared, const std::function<void(const Row&)>& emit,
+                            std::stop_token stop) const {
+    check_cancelled(stop);
+    const auto graph = graph_;
+    const auto plan = prepared.plan_;
+    if (!graph || graph->on_disk() || !plan || plan->owner.owner_before(graph) ||
+        graph.owner_before(plan->owner) || plan->owner.lock().get() != graph.get())
+        throw std::invalid_argument("prepared SELECT belongs to a different graph generation");
+    // All prepared queries are full natural SELECT bags, so this owns no query
+    // source or lexical terms. Runtime state is newly allocated per call.
+    const Query query{};
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  1, nullptr, nullptr, stop, {}, false, plan.get());
+    check_cancelled(stop);
+}
+
+#endif
 bool Store::ask(const Query& query) const {
     return ask_parallel(query, 1);
 }

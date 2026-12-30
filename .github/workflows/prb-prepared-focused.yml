@@ -1,0 +1,223 @@
+name: PRB prepared resident BGP focused correctness and old OFF object identity
+on:
+  push:
+    branches: [validation/prb-prepared-resident-focused-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: prb-prepared-resident-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/prb-prepared-resident-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, max, san]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and first-attempt scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD:tests/prb_focused_verify.py)" = 0336d089174d7178f714e465f3ca2b01b17f87e9
+          python3 -B tests/prb_focused_verify.py source
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          printf '%s\n' 'Scoped native correctness only; no full suite, no timing. Four-read witness separate; any thread creation/resource failure is failure, not qualification.' > evidence/scope.txt
+      - name: Exact uniform ABI and scoped actual build
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|on|max|san)$ ]]
+          flags=; typ=Release; link=; focused=OFF
+          compiler="$(readlink -f /usr/bin/c++)"
+          if [[ "$MODE" != off ]]; then
+            flags='-DTRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP=1'
+            focused=ON
+          fi
+          if [[ "$MODE" == max || "$MODE" == san ]]; then
+            flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"
+          fi
+          if [[ "$MODE" == san ]]; then
+            compiler=/usr/bin/clang++
+            test -x "$compiler"
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+            sha256sum "$resolved" > evidence/compiler.resolved.sha256
+            test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            typ=Debug; link=-fsanitize=address,undefined
+          fi
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF "-DTRIPLEBIT_BUILD_PRB_TESTS=$focused" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link"
+          cp build/compile_commands.json evidence/
+          python3 -B tests/prb_focused_verify.py abi "$MODE" "$compiler" evidence
+          targets=(triplebit triplebit_checked_cursor_interior_test triplebit_eager_factorized_star_test triplebit_memory_session_test triplebit_frozen_dictionary_test)
+          if [[ "$MODE" != san ]]; then
+            targets+=(triplebit_tests triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+          fi
+          if [[ "$MODE" != off ]]; then targets+=(triplebit_prb_test); fi
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            linkfile="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$linkfile" ]]; then cp "$linkfile" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          if [[ "$MODE" == san ]]; then
+            python3 - "$compiler" <<'PY'
+          import json,shlex,sys
+          from pathlib import Path
+          names=Path('evidence/targets.txt').read_text().splitlines()
+          assert names==['triplebit','triplebit_checked_cursor_interior_test','triplebit_eager_factorized_star_test','triplebit_memory_session_test','triplebit_frozen_dictionary_test','triplebit_prb_test']
+          result={}
+          for name in names:
+              a=shlex.split((Path('evidence/links')/(name+'.txt')).read_text())
+              if a[0]!=sys.argv[1] or '-fsanitize=address,undefined' not in a:raise RuntimeError('literal clang++ sanitizer link mismatch')
+              result[name]=a
+          Path('evidence/driver-links.json').write_text(json.dumps(result,sort_keys=True)+'\n')
+          PY
+          fi
+      - name: Existing controls and PRB serial exact correctness (no timing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/serial"; mkdir "$out"
+          regex='engine|runtime_multibgp_reference|checked_cursor_interior|eager_factorized_star|swar_decode_default|swar_decode_scalar|memory_session_generations|frozen_dictionary_generations'
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then
+            regex='runtime_multibgp_reference|checked_cursor_interior|eager_factorized_star|memory_session_generations|frozen_dictionary_generations'
+            caps=() # ASan shadow cannot use finite RLIMIT_AS; explicit separate scope.
+          fi
+          if [[ "$MODE" != off ]]; then regex="$regex|prepared_resident_bgp_serial"; fi
+          ctest --test-dir build --show-only=json-v1 > "$out/ctest-inventory.json"
+          "${caps[@]}" /bin/cat /proc/self/limits > "$out/actual-process-limits.txt"
+          for f in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$f ]]; then printf '%s=' "$f"; cat "/sys/fs/cgroup/$f"; else printf '%s=unavailable\n' "$f"; fi
+          done > "$out/observed-cgroup.txt"
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' "$out/actual-process-limits.txt"; fi
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o "$out/resource.txt" "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" --parallel 1 -R "^($regex)$" 2>&1 | tee "$out/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$out/ctest-pipe-status.txt"
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log "$out/last-test.log"; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/prb_focused_verify.py receipt "$MODE" serial "$out"
+          sha256sum -c evidence/compiler.sha256
+          if [[ "$MODE" == san ]]; then sha256sum -c evidence/compiler.resolved.sha256; fi
+      - name: Separate exact four-reader overlap correctness (no timing)
+        if: matrix.mode != 'off'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/four"; mkdir "$out"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then caps=(); fi
+          ctest --test-dir build --show-only=json-v1 > "$out/ctest-inventory.json"
+          "${caps[@]}" /bin/cat /proc/self/limits > "$out/actual-process-limits.txt"
+          for f in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$f ]]; then printf '%s=' "$f"; cat "/sys/fs/cgroup/$f"; else printf '%s=unavailable\n' "$f"; fi
+          done > "$out/observed-cgroup.txt"
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' "$out/actual-process-limits.txt"; fi
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o "$out/resource.txt" "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" --parallel 1 -R '^prepared_resident_bgp_four_read$' 2>&1 | tee "$out/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$out/ctest-pipe-status.txt"
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log "$out/last-test.log"; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/prb_focused_verify.py receipt "$MODE" four "$out"
+          sha256sum -c evidence/compiler.sha256
+          if [[ "$MODE" == san ]]; then sha256sum -c evidence/compiler.resolved.sha256; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: prb-focused-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  old-off-identity:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/prb-prepared-resident-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact old versus PRB OFF same-path core build only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD:tests/prb_focused_verify.py)" = 0336d089174d7178f714e465f3ca2b01b17f87e9
+          python3 -B tests/prb_focused_verify.py source
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          scratch="$(mktemp -d "$RUNNER_TEMP/prb-off.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(readlink -f /usr/bin/c++)"; ar="$(readlink -f /usr/bin/ar)"; ranlib="$(readlink -f /usr/bin/ranlib)"
+          sha256sum "$compiler" "$ar" "$ranlib" > evidence/tools.sha256
+          "$compiler" --version > evidence/compiler.version
+          for mode in old candidate; do
+            ref=c488ccf8c06819e51d739878225f368909c0ad56
+            if [[ "$mode" == candidate ]]; then ref="$GITHUB_SHA"; fi
+            mkdir "$src"
+            git archive "$ref" | tar -xf - -C "$src"
+            # Do not pass the new CMake option to the old source; the
+            # candidate's default OFF must produce exactly the old recipes.
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_AR=$ar" "-DCMAKE_RANLIB=$ranlib"
+            cp "$build/compile_commands.json" "evidence/$mode.compile_commands.json"
+            set +e
+            cmake --build "$build" --parallel 2 --verbose --target triplebit_core 2>&1 | tee "evidence/$mode.build.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "evidence/$mode.build-pipe-status.txt"
+            linkfile="$build/CMakeFiles/triplebit_core.dir/link.txt"
+            if [[ -f "$linkfile" ]]; then cp "$linkfile" "evidence/$mode.link.txt"; fi
+            test "${#statuses[@]}" = 2
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 -B tests/prb_focused_verify.py objects "$src" "$build" "$PWD/evidence/$mode.json" "$compiler" "$ar" "$ranlib"
+            rm -rf -- "$src" "$build"
+          done
+          cmp evidence/old.json evidence/candidate.json
+          cmp evidence/old.compile_commands.json evidence/candidate.compile_commands.json
+          sha256sum -c evidence/tools.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: prb-old-off-identity-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7

@@ -21,6 +21,9 @@ namespace triplebit {
 
 namespace detail { class Graph; }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+namespace detail { struct PreparedResidentBGP; }
+#endif
 using Id = std::uint32_t;
 using Pair = std::pair<Id, Id>;
 
@@ -326,6 +329,27 @@ public:
     static constexpr std::size_t max_query_workers = 64;
     void select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers, std::stop_token cancellation = {}) const;
+#ifdef TRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP
+    // Experimental caller-owned immutable plan for a natural, single-worker
+    // analyzed resident SELECT BGP. No cached graph owner or execution state.
+    class PreparedSelect {
+    public:
+        PreparedSelect(const PreparedSelect&) = default;
+        PreparedSelect(PreparedSelect&&) noexcept = default;
+        PreparedSelect& operator=(const PreparedSelect&) = default;
+        PreparedSelect& operator=(PreparedSelect&&) noexcept = default;
+    private:
+        explicit PreparedSelect(std::shared_ptr<const detail::PreparedResidentBGP> plan)
+            : plan_(std::move(plan)) {}
+        std::shared_ptr<const detail::PreparedResidentBGP> plan_;
+        friend class Store;
+    };
+    PreparedSelect prepare_resident_select(const Query& query, std::stop_token stop = {}) const;
+    // Reject a different graph generation, even with identical bytes or IDs.
+    // The caller must prepare again for that generation; no silent stale reuse.
+    void select_prepared(const PreparedSelect& prepared, const std::function<void(const Row&)>& emit,
+                         std::stop_token stop = {}) const;
+#endif
     bool ask(const Query& query) const;
     bool ask_parallel(const Query& query, std::size_t workers, std::stop_token cancellation = {}) const;
     QueryPlan explain(const Query& query, std::size_t workers = 1) const;
