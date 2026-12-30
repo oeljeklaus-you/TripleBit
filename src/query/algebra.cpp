@@ -12,6 +12,7 @@
 #include "sparql/iri_reference.hpp"
 #include "storage/recovery_test.hpp"
 #include "constant_lookup.hpp"
+#include "aggregate_producer_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -2619,12 +2620,35 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     (spec.expression.term.text == s.text || spec.expression.term.text == o.text)));
         });
     }();
+#if defined(TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER) || defined(TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS)
+    // These payloads were prepared by the original admission functions.
+    // Resolve the physical producer once, with the original precedence.
+    using Producer = AggregateProducerKind;
+    const auto ordinary_or_count = count_scan
+        ? (count_scan->metadata ? Producer::CountMetadata : Producer::CountChunks)
+        : Producer::Ordinary;
+    const auto non_id_producer = star_count ? Producer::FactorizedStar : ordinary_or_count;
+    const auto intended_producer = id_group_candidate ? Producer::BoundedIdGroupAttempt : non_id_producer;
+#ifdef TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS
+    observe_aggregate_producer(AggregateProducerStage::Selected, intended_producer);
+#endif
+#endif
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = count_scan ? count_scan->workers : 1;
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        switch (intended_producer) {
+            case Producer::CountMetadata: plan->operators.emplace_back("eager-index-count"); break;
+            case Producer::CountChunks: plan->operators.emplace_back("count-id-scan"); break;
+            case Producer::FactorizedStar: plan->operators.emplace_back("factorized-star-count"); break;
+            case Producer::BoundedIdGroupAttempt: plan->operators.emplace_back("bounded-group-id-count"); break;
+            default: break;
+        }
+#else
         if (count_scan) plan->operators.emplace_back(count_scan->metadata ? "eager-index-count" : "count-id-scan");
         if (star_count) plan->operators.emplace_back("factorized-star-count");
         if (id_group_candidate) plan->operators.emplace_back("bounded-group-id-count");
+#endif
         if (!skip_solutions) {
             if (const auto probe = filter_probe(source.graph, root))
                 plan->operators.emplace_back("filter-index-probe ?" + std::string(probe->variable));
@@ -3104,12 +3128,25 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         // exceed its allowance, discard the trial before producing any rows
         // and replay the original spillable grouping path. No result is
         // emitted until the complete scan and key materialization succeed.
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        const bool try_id_group = intended_producer == Producer::BoundedIdGroupAttempt;
+        Budget id_group_memory(try_id_group ? std::min<std::size_t>(limit / 8, 64 * 1024) : 0,
+                               nullptr, &memory);
+#else
         Budget id_group_memory(id_group_candidate ? std::min<std::size_t>(limit / 8, 64 * 1024) : 0,
                                nullptr, &memory);
+#endif
         std::pmr::map<Text, std::uint64_t> id_groups(&id_group_memory);
         std::uint64_t id_rows = 0;
         bool id_group_complete = false;
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        if (try_id_group) {
+#else
         if (id_group_candidate) {
+#endif
+#ifdef TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS
+            observe_aggregate_producer(AggregateProducerStage::Trial, Producer::BoundedIdGroupAttempt);
+#endif
             auto work = clock.measure(Phase::Group);
             try {
                 const auto& [s, p, o] = root.steps.front().pattern;
@@ -3137,9 +3174,30 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 id_group_complete = true;
             } catch (const BudgetExceeded&) {
                 id_groups.clear();
+#ifdef TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS
+                observe_aggregate_producer(AggregateProducerStage::PreOutputFallback, Producer::BoundedIdGroupAttempt);
+#endif
             }
         }
+#if defined(TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER) || defined(TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS)
+        // The only adaptive transition is the existing bounded-table
+        // pre-output trial. No new plan or estimate; no replay after emit.
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        const auto actual_producer = try_id_group
+#else
+        const auto actual_producer = id_group_candidate
+#endif
+            ? (id_group_complete ? Producer::BoundedIdGroup : non_id_producer)
+            : intended_producer;
+#ifdef TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS
+        observe_aggregate_producer(AggregateProducerStage::Actual, actual_producer);
+#endif
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        if (actual_producer == Producer::BoundedIdGroup) {
+#else
         if (id_group_complete) {
+#endif
             if (stats) {
                 stats->aggregate_input_rows = id_rows;
                 stats->aggregate_groups = id_groups.size();
@@ -3159,7 +3217,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     return;
                 }
             }
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        } else if (actual_producer == Producer::FactorizedStar) {
+#else
         } else if (star_count) {
+#endif
             auto work = clock.measure(Phase::Aggregate);
             const auto count = run_factorized_star_count(graph, *star_count, stats ? &stats->scans : nullptr, stop);
             if (stats) {
@@ -3176,7 +3238,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 finish_graph();
                 return;
             }
+#ifdef TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER
+        } else if (actual_producer == Producer::CountMetadata || actual_producer == Producer::CountChunks) {
+#else
         } else if (count_scan) {
+#endif
             auto work = clock.measure(Phase::Aggregate);
             const auto result = run_count_scan(graph, *count_scan, profile, stop);
             if (stats) {

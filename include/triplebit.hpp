@@ -273,6 +273,14 @@ public:
     Store();
 
     static Store build(std::istream& triples);
+    // Opt-in eager build with exact planner statistics on the new immutable graph.
+    // max_predicates is a positive logical record cap (not a process-memory cap);
+    // the stored statistics vector's capacity must also fit it. Ordinary build
+    // does not collect statistics. Cancellation is checked before/after the
+    // ordinary build and while collecting statistics; the initial build itself
+    // is not interruptible. No Store is returned on error; input may be consumed.
+    static Store build_analyzed(std::istream& triples, std::size_t max_predicates,
+                                std::stop_token stop = {});
     static std::uint64_t build_snapshot(std::istream& triples, const std::filesystem::path& path,
                                         std::size_t memory_budget = 0);
     static Store open(const std::filesystem::path& path);

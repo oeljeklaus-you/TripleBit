@@ -22,6 +22,8 @@ public:
     class ScanChunk;
 
     static Graph build(std::istream& triples);
+    static Graph build_analyzed(std::istream& triples, std::size_t max_predicates,
+                                std::stop_token stop);
     std::uint64_t size() const { return triple_count_; }
     Id lookup(std::string_view term) const;
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
