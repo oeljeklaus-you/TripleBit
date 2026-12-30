@@ -1,0 +1,49 @@
+{
+  "actual_full_complete": true,
+  "focused_head": "3c1c02652fe14f5c49665e30985d15d63897b876",
+  "focused_proof_sha256": "e1aaa90d24a2ad118ba46548229df86f55507d8c4fa607e970597f42e6c78ac1",
+  "focused_run": 52811481564,
+  "full_artifacts": {
+    "b1-pair": {
+      "bytes": 158171,
+      "conclusion": "success",
+      "id": 18266498314,
+      "job": 163482684879,
+      "sha256": "3f5d32becb14e8788812d4122549be032b2349865e282148d845fb6d731c5ce1"
+    },
+    "default-pair": {
+      "bytes": 152257,
+      "conclusion": "success",
+      "id": 18267721930,
+      "job": 163482685193,
+      "sha256": "2498b70ddfb47c0a1858e56d4ac7df3ca640fb61c19ac6f30f28ed408024b7f9"
+    },
+    "sanitize": {
+      "bytes": 51522,
+      "conclusion": "success",
+      "id": 18268361746,
+      "job": 163482684480,
+      "sha256": "e64eaca7c1f16373c3d9580f9e98fcb63a18dc604571a5255072e9321507e4ee"
+    }
+  },
+  "full_compact_proof_sha256": "bc3e471b332a2e6ad0363dffc1485f3fda5090c8f4e5bc841b368fa588414fd4",
+  "full_raw_proof_sha256": "1727bbaf3563958b6d2100847912daec920e420b72daa26c1c7c0064f1288db1",
+  "full_run": 52814005320,
+  "head": "79fcdaf0d570196528aacc75b2ba0e2a6175104e",
+  "kind": "genuine-analyzed-spm-full-gate-v1",
+  "oldoff_archive_sha256": "3d9c3313a8f68b5e2602761044a7dddadf35a668fc0a0adcea1ab163340ce4b5",
+  "oldoff_artifact": {
+    "bytes": 9137,
+    "id": 18266202937,
+    "job": 163482684729,
+    "sha256": "ce0231ed4846d5cb7c1509d3bd8bf210e61f4507eb165eef16131b5a0beb5c8e"
+  },
+  "oldoff_proof_sha256": "1cf21d5e040fa1b0044ec1a04cd3e81d0c0c6146a8e2d82ce4eb35f79a7088ed",
+  "oldoff_run": 52814005168,
+  "release_named": 320,
+  "scope": "actual complete full native Linux correctness plus compile-only old analyzed ABC OFF identity; no performance claim",
+  "scoped_sanitizer_named": 15,
+  "stock_commands": 36,
+  "stock_named": 15,
+  "tree": "5761591d2c32164bf6063d81ebb3f6ee61e06906"
+}
