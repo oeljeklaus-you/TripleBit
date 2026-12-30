@@ -451,3 +451,8 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Private benchmark only. Never run as part of ordinary builds or CTest.
+add_executable(triplebit_resident_restart_pair_bench EXCLUDE_FROM_ALL tests/benchmark_resident_restart_pair.cpp)
+target_include_directories(triplebit_resident_restart_pair_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(triplebit_resident_restart_pair_bench PRIVATE triplebit_core)
