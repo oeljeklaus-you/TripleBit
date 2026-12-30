@@ -1,0 +1,96 @@
+name: Bounded P1 Linux benchmark
+on:
+  push:
+    branches: [validation/linux-ci-p1-bounded-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-linux-ci-p1-bounded-20261230
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify exact previous CI and fetch already-built pinned artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BENCH_ROOT="$RUNNER_TEMP/p1-bounded"
+          test ! -e "$BENCH_ROOT"
+          mkdir -m 700 "$BENCH_ROOT"
+          mkdir -m 700 "$BENCH_ROOT/p1-artifacts"
+          mkdir -m 700 "$BENCH_ROOT/p1-artifacts/off" "$BENCH_ROOT/p1-artifacts/on"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/artifacts/18145868579/zip" "$BENCH_ROOT/p1-artifacts/off/artifact.zip"
+          fetch "$API/actions/artifacts/18145997215/zip" "$BENCH_ROOT/p1-artifacts/on/artifact.zip"
+          printf '%s  %s\n' f6ac6aa4696bfd366960a9204836048cd4717b9b5848e476fde86f6ce31b5332 "$BENCH_ROOT/p1-artifacts/off/artifact.zip" | sha256sum --check
+          printf '%s  %s\n' 116d0830974d2de3e2f5880093bbce95d6d2bb2630a6f5b2ee5b8b6ff962b1fd "$BENCH_ROOT/p1-artifacts/on/artifact.zip" | sha256sum --check
+          test "$(stat -c %s "$BENCH_ROOT/p1-artifacts/off/artifact.zip")" = 2940639
+          test "$(stat -c %s "$BENCH_ROOT/p1-artifacts/on/artifact.zip")" = 2949217
+          mkdir -m 700 "$BENCH_ROOT/provider-readback"
+          fetch "$API/actions/runs/52520107947" "$BENCH_ROOT/provider-readback/ordinary-run.json"
+          fetch "$API/actions/runs/52520107947/jobs?per_page=100" "$BENCH_ROOT/provider-readback/ordinary-jobs.json"
+          fetch "$API/actions/runs/52520107950" "$BENCH_ROOT/provider-readback/dedicated-run.json"
+          fetch "$API/actions/runs/52520107950/jobs?per_page=100" "$BENCH_ROOT/provider-readback/dedicated-jobs.json"
+          fetch "$API/actions/runs/52520107950/artifacts?per_page=100" "$BENCH_ROOT/provider-readback/dedicated-artifacts.json"
+          python3 -B .github/benchmarks/p1-linux/verify_provider.py .github/benchmarks/p1-linux/p1-provider.json "$BENCH_ROOT/provider-readback"
+          unset GH_TOKEN
+          git fetch --no-tags --depth=1 origin 1c937500c0a47107cddea98dbf7bafb86a2f3a6b 9dfe055ae2db635b867db5486682832396f606ec e1eb44d4a9df05af3882a1a103f7188e8d06052c
+          python3 -B .github/benchmarks/p1-linux/prepare_sources.py --checkout "$GITHUB_WORKSPACE" --workspace "$BENCH_ROOT" --lane p1
+      - name: Prepare pinned nonprivileged Debian 13 test image (no product build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull python:3.13-slim-trixie
+          BASE="$(docker image inspect python:3.13-slim-trixie --format '{{index .RepoDigests 0}}')"
+          [[ "$BASE" =~ ^(docker\.io/library/)?python@sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-p1-bounded:local \
+            --file .github/benchmarks/p1-linux/Dockerfile .github/benchmarks/p1-linux
+          IMAGE_ID="$(docker image inspect triplebit-p1-bounded:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'P1_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-run gate-only qualification and exact P1 ABBA benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/p1-linux,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/p1-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$P1_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact gate and benchmark result evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p1-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/p1-bounded/gate-probe-proof/
+            ${{ runner.temp }}/p1-bounded/gate-probe-run1/
+            ${{ runner.temp }}/p1-bounded/gate-probe-observed.json
+            ${{ runner.temp }}/p1-bounded/gate-probe-return.json
+            ${{ runner.temp }}/p1-bounded/p1-batch-return.json
+            ${{ runner.temp }}/p1-bounded/p1-batch-proof/
+            ${{ runner.temp }}/p1-bounded/p1-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
