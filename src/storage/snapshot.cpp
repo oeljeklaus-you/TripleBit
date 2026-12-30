@@ -1806,10 +1806,10 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
         for (const auto id : ids) {
             const auto& posting = postings.at(id);
             Graph::Posting::Iterator cursor;
-            while (const auto predicate = cursor.next(posting)) {
+            while (const auto predicate = graph.posting_next(cursor, posting)) {
                 check_batch(row);
                 const auto entry = scan_record(table, row++);
-                if (entry[0] != id || entry[1] != predicate || entry[2] != posting.degree(predicate)) {
+                if (entry[0] != id || entry[1] != predicate || entry[2] != graph.posting_degree(posting, predicate)) {
                     invalid("disk posting differs from snapshot");
                 }
             }

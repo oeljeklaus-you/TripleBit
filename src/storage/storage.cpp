@@ -301,6 +301,9 @@ void Graph::normalize_terms() {
     buckets_.clear();
     outgoing_.clear();
     incoming_.clear();
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    predicate_ranks_.reset();
+#endif
     triple_count_ = 0;
     for (auto& [predicate, rows] : groups) {
         std::sort(rows.begin(), rows.end());
@@ -486,6 +489,9 @@ void Graph::rebuild_postings() {
 #endif
     outgoing_.clear();
     incoming_.clear();
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    predicate_ranks_.reset();
+#endif
     for (const auto& [predicate, bucket] : buckets_) {
         const auto build = [&](const Direction& direction, Postings& postings) {
             Id previous = 0;
@@ -520,6 +526,10 @@ void Graph::register_bucket(Id predicate, Bucket bucket) {
 
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
 void Graph::freeze_inline_endpoints() {
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    // P1 admits only one predicate and uncompressed sparse postings.
+    if (predicate_ranks_) return;
+#endif
     if (frozen_endpoints_ || !canonical_terms_ || on_disk() || has_dataset_blanks() ||
         buckets_.size() != 1 || triple_count_ < 4096 || triple_count_ > 65536 ||
         outgoing_.size() + incoming_.size() < 4096) return;
@@ -533,6 +543,9 @@ bool Graph::stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id 
     // Called only after the unchanged DATA parser and original private
     // bucket mutations have reported an exact one-delete/one-insert receipt.
     // No publication or queries against this private Graph have occurred.
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    if (predicate_ranks_ || base.predicate_ranks_) return false;
+#endif
     if (!base.frozen_endpoints_ || !canonical_terms_ || on_disk() || has_dataset_blanks() ||
         buckets_.size() != 1 || buckets_.begin()->first != predicate ||
         triple_count_ != base.triple_count_ || removed == inserted) return false;
@@ -662,6 +675,111 @@ void Graph::Posting::seal() {
     std::vector<std::pair<Id, Id>>{}.swap(entries);
 }
 
+
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+namespace {
+// Count-only and actual emission share the identical sink. Replacing the
+// last byte when coalescing a fill is the only mutable output operation.
+struct PostingEncoding {
+    std::uint64_t first;
+    std::size_t bytes;
+};
+template<bool Materialize, class Emit>
+std::optional<PostingEncoding> rank_encoding(const std::vector<std::pair<Id, Id>>& entries,
+                                              const std::vector<Id>* ranks, Emit emit) {
+    if (entries.size() < 8 || entries.size() > std::numeric_limits<std::size_t>::max() / sizeof(Id))
+        return std::nullopt;
+    const auto id_at = [&](std::size_t i) -> Id {
+        const auto raw = entries[i].first;
+        if (!ranks) return raw;
+        const auto it = std::lower_bound(ranks->begin(), ranks->end(), raw);
+        if (it == ranks->end() || *it != raw) throw std::logic_error("predicate rank missing");
+        return static_cast<Id>(it - ranks->begin() + 1);
+    };
+    std::size_t size = 0;
+    unsigned last = 0;
+    const auto append = [&](unsigned code) {
+        emit(size++, static_cast<std::uint8_t>(code));
+        last = code;
+    };
+    const auto append_fill = [&](unsigned marker, std::uint64_t length) {
+        if (size && (last & 0xc0U) == marker && length) {
+            const auto extra = std::min<std::uint64_t>(length, 63 - (last & 0x3fU));
+            last += static_cast<unsigned>(extra);
+            emit(size - 1, static_cast<std::uint8_t>(last));
+            length -= extra;
+        }
+        if constexpr (Materialize) {
+            while (length) {
+                const auto run = std::min<std::uint64_t>(length, 63);
+                append(marker | static_cast<unsigned>(run));
+                length -= run;
+            }
+        } else if (length) {
+            // Same count and final code without iterating each zero/one fill.
+            size += static_cast<std::size_t>((length + 62) / 63);
+            last = marker | static_cast<unsigned>((length - 1) % 63 + 1);
+        }
+    };
+    const auto start = id_at(0) / 7U;
+    std::uint64_t group = start;
+    const auto budget = entries.size() * sizeof(Id);
+    std::size_t i = 0;
+    auto id = id_at(0);
+    while (i < entries.size()) {
+        const auto next = id / 7U;
+        const auto gap = next - group;
+        if (gap / 63 >= budget - size) return std::nullopt;
+        append_fill(0x80U, gap);
+        unsigned literal = 0;
+        do {
+            literal |= 1U << (id % 7U);
+            if (++i < entries.size()) id = id_at(i);
+        } while (i < entries.size() && id / 7U == next);
+        if (literal == 0x7fU) append_fill(0xc0U, 1);
+        else append(literal);
+        if (size >= budget) return std::nullopt;
+        group = std::uint64_t{next} + 1;
+    }
+    return PostingEncoding{start, size};
+}
+constexpr auto count_only = [](std::size_t, std::uint8_t) {};
+}
+std::size_t Graph::Posting::plan_rank(const std::vector<Id>& ranks) {
+    if (entries.size() < 8) return 0;
+    if (!bits.empty() || first_group != 0) throw std::logic_error("invalid rank planning phase");
+    const auto raw = rank_encoding<false>(entries, nullptr, count_only);
+    const auto dense = rank_encoding<false>(entries, &ranks, count_only);
+    if (!dense) return 0;
+    // Both compressed representations have the same count vector; when
+    // raw stays sparse, its additional Id per entry is the byte budget.
+    const auto raw_bytes = raw ? raw->bytes : entries.size() * sizeof(Id);
+    if (dense->bytes >= raw_bytes) return 0;
+    // Private plan only; ranked() is false until bits are installed.
+    first_group = rank_bit | dense->bytes;
+    return raw_bytes - dense->bytes;
+}
+bool Graph::Posting::seal_ranked(const std::vector<Id>& ranks) {
+    if ((first_group & rank_bit) == 0) return false;
+    if (!bits.empty() || entries.empty()) throw std::logic_error("invalid rank sealing phase");
+    const auto expected = static_cast<std::size_t>(first_group & ~rank_bit);
+    std::vector<std::uint8_t> encoded;
+    encoded.reserve(expected);
+    const auto dense = rank_encoding<true>(entries, &ranks, [&](std::size_t index, std::uint8_t code) {
+        if (index == encoded.size()) encoded.push_back(code);
+        else encoded[index] = code;
+    });
+    if (!dense || dense->bytes != expected || dense->bytes != encoded.size())
+        throw std::logic_error("predicate rank encoding mismatch");
+    counts.reserve(entries.size());
+    for (const auto& entry : entries) counts.push_back(entry.second);
+    first_group = dense->first | rank_bit;
+    bits = std::move(encoded);
+    std::vector<std::pair<Id, Id>>{}.swap(entries);
+    return true;
+}
+#endif
+
 Id Graph::Posting::degree(Id predicate) const {
     if (bits.empty()) {
         const auto entry = std::lower_bound(entries.begin(), entries.end(), predicate,
@@ -670,8 +788,13 @@ Id Graph::Posting::degree(Id predicate) const {
     }
     const std::uint64_t target = predicate / 7U;
     const auto bit = predicate % 7U;
-    if (target < first_group) return 0;
-    auto group = first_group;
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    const auto start_group = first_group & ~rank_bit;
+#else
+    const auto start_group = first_group;
+#endif
+    if (target < start_group) return 0;
+    auto group = start_group;
     std::size_t rank = 0;
     for (const unsigned byte : bits) {
         if (byte < 0x80U) {
@@ -698,11 +821,27 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
     if (posting.bits.empty()) {
         return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
     }
-    if (byte == 0) group = posting.first_group;
+    if (byte == 0) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+        group = posting.first_group & ~Posting::rank_bit;
+#else
+        group = posting.first_group;
+#endif
+    }
     for (;;) {
         if (literal != 0) {
             const auto bit = std::countr_zero(literal);
             literal &= literal - 1;
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+            if (posting.ranked()) {
+                if (group == 0 || group - 1 > std::numeric_limits<Id>::max() / 7U)
+                    throw std::logic_error("predicate rank group overflow");
+                const auto rank = (group - 1) * 7 + bit;
+                if (rank == 0 || rank > std::numeric_limits<Id>::max())
+                    throw std::logic_error("invalid predicate rank ordinal");
+                return static_cast<Id>(rank);
+            }
+#endif
             return static_cast<Id>((group - 1) * 7 + bit);
         }
         if (group < ones_end) {
@@ -728,8 +867,58 @@ void Graph::seal_indexes() {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    // Graph-wide structural preflight. Small/contiguous predicate domains
+    // bypass all rank allocation and all posting cost estimation.
+    if (predicate_ranks_) throw std::logic_error("must rebuild ranked postings privately");
+    constexpr std::size_t rank_minimum_predicates = 64;
+    constexpr std::size_t payload_margin = 4096;
+    const auto predicates = buckets_.size();
+    if (!disk_ && predicates >= rank_minimum_predicates &&
+        predicates <= std::numeric_limits<Id>::max() &&
+        predicates <= (std::numeric_limits<std::size_t>::max() - payload_margin - 64) / sizeof(Id) &&
+        std::uint64_t{buckets_.rbegin()->first} - buckets_.begin()->first + 1 >=
+            std::uint64_t{predicates} * 4) {
+        // No map allocation for low-degree-only postings or when their
+        // maximum possible byte savings do not cover the shared map.
+        const auto threshold = predicates * sizeof(Id) + 64 + payload_margin;
+        std::size_t possible = 0;
+        const auto add_capped = [&](std::size_t& value, std::size_t n) {
+            value += std::min(n, threshold - value);
+        };
+        for (auto* index : {&outgoing_, &incoming_})
+            for (const auto& [key, posting] : *index)
+                if (posting.entries.size() >= 8)
+                    add_capped(possible, posting.entries.size() > threshold / sizeof(Id) ?
+                                    threshold : posting.entries.size() * sizeof(Id));
+        if (possible == threshold) {
+            auto ranks = std::make_shared<std::vector<Id>>();
+            ranks->reserve(predicates);
+            for (const auto& [predicate, bucket] : buckets_) ranks->push_back(predicate);
+            std::size_t saving = 0;
+            // Count-only preflight; the chosen stream length uses the
+            // still-private first_group, with no extra buffer or allocation.
+            // Payload estimate, not RSS; qualify build/write cost separately.
+            for (auto* index : {&outgoing_, &incoming_})
+                for (auto& [key, posting] : *index)
+                    add_capped(saving, posting.plan_rank(*ranks));
+            if (saving == threshold) predicate_ranks_ = std::move(ranks);
+        }
+    }
+#endif
     for (auto* index : {&outgoing_, &incoming_}) {
-        for (auto& [key, posting] : *index) posting.seal();
+        for (auto& [key, posting] : *index) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+            if (predicate_ranks_ && posting.seal_ranked(*predicate_ranks_)) continue;
+            // An unadmitted graph must discard all private choice markers,
+            // leaving exactly the baseline raw/sparse sealing path.
+            if ((posting.first_group & Posting::rank_bit) != 0) {
+                if (!posting.bits.empty()) throw std::logic_error("unexpected published rank posting");
+                posting.first_group = 0;
+            }
+#endif
+            posting.seal();
+        }
     }
 }
 
@@ -806,7 +995,7 @@ std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
     if (subject || object) {
         const auto* entry = subject ? posting(outgoing_, subject) : posting(incoming_, object);
         if (!entry) return 0;
-        return predicate ? entry->degree(predicate) : entry->total;
+        return predicate ? posting_degree(*entry, predicate) : entry->total;
     }
     if (!predicate) return triple_count_;
     const auto entry = buckets_.find(predicate);
@@ -840,7 +1029,7 @@ std::vector<std::pair<Id, std::uint64_t>> Graph::eager_predicate_counts(
         // as Iterator::next, so compressed postings need just one pass.
         Posting::Iterator iterator;
         std::size_t index = 0;
-        for (Id predicate = iterator.next(*entries); predicate; predicate = iterator.next(*entries), ++index) {
+        for (Id predicate = posting_next(iterator, *entries); predicate; predicate = posting_next(iterator, *entries), ++index) {
             check();
             const auto rows = entries->bits.empty() ? entries->entries.at(index).second : entries->counts.at(index);
             if (rows) result.emplace_back(predicate, rows);
@@ -917,7 +1106,7 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
     const auto bound = [&](const Postings& index, Id id) -> std::uint64_t {
         const auto* entries = posting(index, id);
         if (entries == nullptr) return 0;
-        return predicate != 0 ? entries->degree(predicate) : entries->total;
+        return predicate != 0 ? posting_degree(*entries, predicate) : entries->total;
     };
     if (subject != 0) count = std::min(count, bound(outgoing_, subject));
     if (object != 0) count = std::min(count, bound(incoming_, object));

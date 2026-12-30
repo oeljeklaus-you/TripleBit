@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/dpr-dense-rank-focused-20261230]
   pull_request:
 
 jobs:

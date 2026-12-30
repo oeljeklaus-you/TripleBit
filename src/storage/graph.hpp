@@ -8,6 +8,11 @@
 #include <triplebit.hpp>
 
 #include <array>
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#endif
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
@@ -100,6 +105,9 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    friend struct DprTestAccess;
+#endif
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;
@@ -173,10 +181,57 @@ private:
         std::vector<Id> counts;
 
         void seal();
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+        // Id is uint32; the high bit of this uint64 group is never a raw
+        // or compact group index. No per-posting field or count relocation.
+        static constexpr std::uint64_t rank_bit = std::uint64_t{1} << 63;
+        bool ranked() const noexcept { return !bits.empty() && (first_group & rank_bit) != 0; }
+        // Private build-only plan records exact stream length in first_group;
+        // no additional per-Posting object, allocation or chosen list.
+        std::size_t plan_rank(const std::vector<Id>& ranks);
+        bool seal_ranked(const std::vector<Id>& ranks);
+#endif
         std::size_t size() const { return bits.empty() ? entries.size() : counts.size(); }
         Id degree(Id predicate) const;
     };
     using Postings = std::unordered_map<Id, Posting>;
+    Id posting_degree(const Posting& entry, Id predicate) const {
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+        if (entry.ranked()) {
+            // A marked posting always belongs to this immutable graph map.
+            if (!predicate_ranks_ || predicate_ranks_->empty() ||
+                predicate_ranks_->size() > std::numeric_limits<Id>::max())
+                throw std::logic_error("invalid predicate rank owner");
+            if (!predicate) return 0;
+            const auto& ranks = *predicate_ranks_;
+            const auto it = std::lower_bound(ranks.begin(), ranks.end(), predicate);
+            if (it == ranks.end() || *it != predicate) return 0;
+            const auto rank = static_cast<std::uint64_t>(it - ranks.begin()) + 1;
+            if (rank == 0 || rank > std::numeric_limits<Id>::max())
+                throw std::logic_error("predicate rank overflow");
+            return entry.degree(static_cast<Id>(rank));
+        }
+#endif
+        return entry.degree(predicate);
+    }
+    Id posting_next(Posting::Iterator& iterator, const Posting& entry) const {
+        const auto id = iterator.next(entry);
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+        if (entry.ranked()) {
+            if (!predicate_ranks_ || predicate_ranks_->empty() ||
+                predicate_ranks_->size() > std::numeric_limits<Id>::max())
+                throw std::logic_error("invalid predicate rank owner");
+            // Zero is the iterator's real end sentinel, never an encoded
+            // predicate ordinal. The iterator validates the raw ordinal.
+            if (!id) return 0;
+            if (id > predicate_ranks_->size()) throw std::logic_error("predicate rank out of range");
+            const Id raw = (*predicate_ranks_)[id - 1];
+            if (!raw) throw std::logic_error("invalid zero predicate ID");
+            return raw;
+        }
+#endif
+        return id;
+    }
 
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
@@ -223,6 +278,11 @@ private:
 #endif
     Buckets buckets_;
     Postings outgoing_, incoming_;
+#ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
+    // Shared only by exact graph copies; a private rebuild creates its own
+    // map from the current sorted bucket IDs. Never serialize these ranks.
+    std::shared_ptr<const std::vector<Id>> predicate_ranks_;
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Only published standalone volatile generations may own frozen
     // postings. The root never changes, even when uniquely referenced.

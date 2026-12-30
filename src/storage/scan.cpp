@@ -321,8 +321,8 @@ bool Graph::Cursor::next_bucket() {
     if (graph_->disk_) return next_disk_bucket();
     const Bucket* selected = nullptr;
     if (candidates != nullptr) {
-        while ((predicate = posting_iterator.next(*candidates)) != 0) {
-            if (other == nullptr || other->degree(predicate) != 0) {
+        while ((predicate = graph_->posting_next(posting_iterator, *candidates)) != 0) {
+            if (other == nullptr || graph_->posting_degree(*other, predicate) != 0) {
                 selected = &graph_->buckets_.find(predicate)->second;
                 break;
             }
@@ -335,7 +335,7 @@ bool Graph::Cursor::next_bucket() {
     if (selected == nullptr) return false;
     reversed = subjects == nullptr && objects == nullptr ? object_order :
                objects != nullptr &&
-               (subjects == nullptr || objects->degree(predicate) < subjects->degree(predicate));
+               (subjects == nullptr || graph_->posting_degree(*objects, predicate) < graph_->posting_degree(*subjects, predicate));
     key_filter = reversed ? filter[2] : filter[0];
     value_filter = reversed ? filter[0] : filter[2];
     direction = reversed ? &selected->os : &selected->so;

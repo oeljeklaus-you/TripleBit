@@ -62,6 +62,11 @@ if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER OR (BUILD_TESTING AND Python3_Interpreter_F
 endif()
 
 if(BUILD_TESTING)
+    add_executable(triplebit_dense_predicate_rank_test tests/dense_predicate_rank.cpp)
+    target_include_directories(triplebit_dense_predicate_rank_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_dense_predicate_rank_test PRIVATE triplebit_core)
+    add_test(NAME dense_predicate_rank_exact COMMAND triplebit_dense_predicate_rank_test)
+    set_tests_properties(dense_predicate_rank_exact PROPERTIES TIMEOUT 90)
     add_executable(triplebit_worker_deadline_test tests/worker_deadline.cpp)
     target_include_directories(triplebit_worker_deadline_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(triplebit_worker_deadline_test PRIVATE cxx_std_20)
