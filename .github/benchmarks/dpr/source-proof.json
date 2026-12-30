@@ -1,0 +1,348 @@
+{
+  "actual_completed_artifacts": [
+    {
+      "actual_payload": {},
+      "id": 18223165618,
+      "independent_model_match": false,
+      "job": 163112426434,
+      "mode": "off",
+      "tests": 65,
+      "zip_sha256": "ce2e8730663c762bb6e481fd6564c05f22ad79a49d54611c2c9b114bd0f08f11"
+    },
+    {
+      "actual_payload": {
+        "contiguous": {
+          "coded": 33929,
+          "entries": 8384,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 131,
+          "ranked": 0,
+          "raw": 33929
+        },
+        "dense": {
+          "coded": 66179,
+          "entries": 12352,
+          "estimate_overhead": 64,
+          "map": 256,
+          "postings": 4225,
+          "ranked": 129,
+          "raw": 82175
+        },
+        "low-benefit": {
+          "coded": 40811,
+          "entries": 5440,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4117,
+          "ranked": 0,
+          "raw": 40811
+        },
+        "small": {
+          "coded": 7151,
+          "entries": 1032,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 577,
+          "ranked": 0,
+          "raw": 7151
+        },
+        "sparse": {
+          "coded": 32768,
+          "entries": 4096,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4096,
+          "ranked": 0,
+          "raw": 32768
+        }
+      },
+      "id": 18222605030,
+      "independent_model_match": true,
+      "job": 163112426504,
+      "mode": "sanitize",
+      "tests": 10,
+      "zip_sha256": "ec3d3e7681fa5b02ba7c82a6f4cf6d70e66e9e911c9c6e27fdba0af929e74e62"
+    },
+    {
+      "actual_payload": {},
+      "id": 18222455835,
+      "independent_model_match": false,
+      "job": 163112426538,
+      "mode": "off",
+      "tests": 75,
+      "zip_sha256": "317d4857b484af9483bf9245f2a8937343da897fa33be396b0caf3f7b9a8cc2e"
+    },
+    {
+      "actual_payload": {
+        "contiguous": {
+          "coded": 33929,
+          "entries": 8384,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 131,
+          "ranked": 0,
+          "raw": 33929
+        },
+        "dense": {
+          "coded": 66179,
+          "entries": 12352,
+          "estimate_overhead": 64,
+          "map": 256,
+          "postings": 4225,
+          "ranked": 129,
+          "raw": 82175
+        },
+        "low-benefit": {
+          "coded": 40811,
+          "entries": 5440,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4117,
+          "ranked": 0,
+          "raw": 40811
+        },
+        "small": {
+          "coded": 7151,
+          "entries": 1032,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 577,
+          "ranked": 0,
+          "raw": 7151
+        },
+        "sparse": {
+          "coded": 32768,
+          "entries": 4096,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4096,
+          "ranked": 0,
+          "raw": 32768
+        }
+      },
+      "id": 18221997021,
+      "independent_model_match": true,
+      "job": 163112426160,
+      "mode": "on",
+      "tests": 75,
+      "zip_sha256": "df5035fe1ac73fbc43f6f082e298630596fd2a3cbd772c7b5769d6c71b55d1c4"
+    },
+    {
+      "actual_payload": {
+        "contiguous": {
+          "coded": 33929,
+          "entries": 8384,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 131,
+          "ranked": 0,
+          "raw": 33929
+        },
+        "dense": {
+          "coded": 66179,
+          "entries": 12352,
+          "estimate_overhead": 64,
+          "map": 256,
+          "postings": 4225,
+          "ranked": 129,
+          "raw": 82175
+        },
+        "low-benefit": {
+          "coded": 40811,
+          "entries": 5440,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4117,
+          "ranked": 0,
+          "raw": 40811
+        },
+        "small": {
+          "coded": 7151,
+          "entries": 1032,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 577,
+          "ranked": 0,
+          "raw": 7151
+        },
+        "sparse": {
+          "coded": 32768,
+          "entries": 4096,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4096,
+          "ranked": 0,
+          "raw": 32768
+        }
+      },
+      "id": 18220394881,
+      "independent_model_match": true,
+      "job": 163112426564,
+      "mode": "max",
+      "tests": 75,
+      "zip_sha256": "c1544eb9428d285b8c33530769b5272a4c22e7aea97b1078c57bd2768be9474b"
+    },
+    {
+      "actual_payload": {
+        "contiguous": {
+          "coded": 33929,
+          "entries": 8384,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 131,
+          "ranked": 0,
+          "raw": 33929
+        },
+        "dense": {
+          "coded": 66179,
+          "entries": 12352,
+          "estimate_overhead": 64,
+          "map": 256,
+          "postings": 4225,
+          "ranked": 129,
+          "raw": 82175
+        },
+        "low-benefit": {
+          "coded": 40811,
+          "entries": 5440,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4117,
+          "ranked": 0,
+          "raw": 40811
+        },
+        "small": {
+          "coded": 7151,
+          "entries": 1032,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 577,
+          "ranked": 0,
+          "raw": 7151
+        },
+        "sparse": {
+          "coded": 32768,
+          "entries": 4096,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4096,
+          "ranked": 0,
+          "raw": 32768
+        }
+      },
+      "id": 18223866176,
+      "independent_model_match": true,
+      "job": 163112426409,
+      "mode": "on",
+      "tests": 65,
+      "zip_sha256": "c4f66fb16aac75e8ec634c260fc11061c898ef5beb5edfa094a4b7150589ac89"
+    },
+    {
+      "actual_payload": {
+        "contiguous": {
+          "coded": 33929,
+          "entries": 8384,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 131,
+          "ranked": 0,
+          "raw": 33929
+        },
+        "dense": {
+          "coded": 66179,
+          "entries": 12352,
+          "estimate_overhead": 64,
+          "map": 256,
+          "postings": 4225,
+          "ranked": 129,
+          "raw": 82175
+        },
+        "low-benefit": {
+          "coded": 40811,
+          "entries": 5440,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4117,
+          "ranked": 0,
+          "raw": 40811
+        },
+        "small": {
+          "coded": 7151,
+          "entries": 1032,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 577,
+          "ranked": 0,
+          "raw": 7151
+        },
+        "sparse": {
+          "coded": 32768,
+          "entries": 4096,
+          "estimate_overhead": 0,
+          "map": 0,
+          "postings": 4096,
+          "ranked": 0,
+          "raw": 32768
+        }
+      },
+      "id": 18223736361,
+      "independent_model_match": true,
+      "job": 163112426455,
+      "mode": "max",
+      "tests": 65,
+      "zip_sha256": "1c1bae46c2ea59c8bffe3d2b9b9fad050d23f954508e28180e0d12bdd72b0cac"
+    }
+  ],
+  "head": "dfbc2d311126456afccbeeff2a611e6903b84c8d",
+  "independent_model": {
+    "contiguous": {
+      "coded": 33929,
+      "entries": 8384,
+      "estimate_overhead": 0,
+      "map": 0,
+      "postings": 131,
+      "ranked": 0,
+      "raw": 33929
+    },
+    "dense": {
+      "coded": 66179,
+      "entries": 12352,
+      "estimate_overhead": 64,
+      "map": 256,
+      "postings": 4225,
+      "ranked": 129,
+      "raw": 82175
+    },
+    "low-benefit": {
+      "coded": 40811,
+      "entries": 5440,
+      "estimate_overhead": 0,
+      "map": 0,
+      "postings": 4117,
+      "ranked": 0,
+      "raw": 40811
+    },
+    "small": {
+      "coded": 7151,
+      "entries": 1032,
+      "estimate_overhead": 0,
+      "map": 0,
+      "postings": 577,
+      "ranked": 0,
+      "raw": 7151
+    },
+    "sparse": {
+      "coded": 32768,
+      "entries": 4096,
+      "estimate_overhead": 0,
+      "map": 0,
+      "postings": 4096,
+      "ranked": 0,
+      "raw": 32768
+    }
+  },
+  "run": 52704758634,
+  "scope": "actual logical vector-size bytes, raw baseline reconstructed from actual IDs in native and independent lexical-ID/codec model; no RSS or latency; full portable qualification all7",
+  "tree": "17faf1115d64f0b5ca074e0e8dd10d58443786cc"
+}

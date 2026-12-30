@@ -1,0 +1,478 @@
+{
+  "full": {
+    "run": 52704758634,
+    "workflow": 474037523,
+    "path": ".github/workflows/dpr-dense-rank-full.yml",
+    "head": "dfbc2d311126456afccbeeff2a611e6903b84c8d",
+    "branch": "validation/dpr-dense-rank-full-20261230",
+    "jobs": [
+      {
+        "id": 163112426160,
+        "name": "correctness (linux-on, ubuntu-24.04, on)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163112426409,
+        "name": "correctness (mac-on, macos-latest, on)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163112426434,
+        "name": "correctness (mac-off, macos-latest, off)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163112426455,
+        "name": "correctness (mac-max, macos-latest, max)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163112426504,
+        "name": "correctness (linux-max-asan-ubsan, ubuntu-24.04, sanitize)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163112426538,
+        "name": "correctness (linux-off, ubuntu-24.04, off)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163112426564,
+        "name": "correctness (linux-max, ubuntu-24.04, max)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Build full ordinary tests with uniform ABI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full inventory and native DPR logical vector payload receipts",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 18223866176,
+        "name": "dpr-dense-rank-full-mac-on-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:c4f66fb16aac75e8ec634c260fc11061c898ef5beb5edfa094a4b7150589ac89",
+        "size": 45056
+      },
+      {
+        "id": 18223736361,
+        "name": "dpr-dense-rank-full-mac-max-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:1c1bae46c2ea59c8bffe3d2b9b9fad050d23f954508e28180e0d12bdd72b0cac",
+        "size": 45057
+      },
+      {
+        "id": 18223165618,
+        "name": "dpr-dense-rank-full-mac-off-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:ce2e8730663c762bb6e481fd6564c05f22ad79a49d54611c2c9b114bd0f08f11",
+        "size": 44328
+      },
+      {
+        "id": 18222605030,
+        "name": "dpr-dense-rank-full-linux-max-asan-ubsan-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:ec3d3e7681fa5b02ba7c82a6f4cf6d70e66e9e911c9c6e27fdba0af929e74e62",
+        "size": 13326
+      },
+      {
+        "id": 18222455835,
+        "name": "dpr-dense-rank-full-linux-off-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:317d4857b484af9483bf9245f2a8937343da897fa33be396b0caf3f7b9a8cc2e",
+        "size": 46653
+      },
+      {
+        "id": 18221997021,
+        "name": "dpr-dense-rank-full-linux-on-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:df5035fe1ac73fbc43f6f082e298630596fd2a3cbd772c7b5769d6c71b55d1c4",
+        "size": 47252
+      },
+      {
+        "id": 18220394881,
+        "name": "dpr-dense-rank-full-linux-max-dfbc2d311126456afccbeeff2a611e6903b84c8d",
+        "digest": "sha256:c1544eb9428d285b8c33530769b5272a4c22e7aea97b1078c57bd2768be9474b",
+        "size": 47104
+      }
+    ]
+  },
+  "build": {
+    "run": 52714642691,
+    "workflow": 474081964,
+    "path": ".github/workflows/dpr-matched-pair.yml",
+    "head": "45f3f380f90f156af6e54a17f1c089c9fd9027e0",
+    "branch": "validation/dpr-matched-topologyfix-20261230",
+    "jobs": [
+      {
+        "id": 163145085203,
+        "name": "build-pair",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact qualified source and fixed static oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile exact OFF and ON pair without launching either executable",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  }
+}

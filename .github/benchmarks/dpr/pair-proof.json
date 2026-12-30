@@ -1,0 +1,299 @@
+{
+  "archive_proof_scope": "actual CI ar extracted-member SHA attestation crosschecked against actual CI object hashes; raw archive/object bytes were not in artifact",
+  "archiver": {
+    "resolved": "/usr/bin/x86_64-linux-gnu-ar",
+    "sha256": "b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac",
+    "version": "GNU ar (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) any later version.\nThis program has absolutely no warranty.\n"
+  },
+  "artifact_id": 18224704543,
+  "compiler": {
+    "configured": "/usr/bin/g++",
+    "resolved": "/usr/bin/x86_64-linux-gnu-g++-13",
+    "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769",
+    "version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+  },
+  "different_core_objects": [
+    "src/query/algebra.cpp.o",
+    "src/query/execution.cpp.o",
+    "src/query/explore.cpp.o",
+    "src/query/parallel/parallel_scan.cpp.o",
+    "src/storage/scan.cpp.o",
+    "src/storage/snapshot.cpp.o",
+    "src/storage/storage.cpp.o"
+  ],
+  "exact_core_dependency_sets_equal": true,
+  "expiry": "2027-01-01T08:47:50Z",
+  "job_id": 163145085203,
+  "manifest": {
+    "archiver": {
+      "resolved": "/usr/bin/x86_64-linux-gnu-ar",
+      "sha256": "b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac",
+      "version": "GNU ar (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) any later version.\nThis program has absolutely no warranty.\n"
+    },
+    "compiler": {
+      "configured": "/usr/bin/g++",
+      "resolved": "/usr/bin/x86_64-linux-gnu-g++-13",
+      "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769",
+      "version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+    },
+    "different_core_objects": [
+      "src/query/algebra.cpp.o",
+      "src/query/execution.cpp.o",
+      "src/query/explore.cpp.o",
+      "src/query/parallel/parallel_scan.cpp.o",
+      "src/storage/scan.cpp.o",
+      "src/storage/snapshot.cpp.o",
+      "src/storage/storage.cpp.o"
+    ],
+    "expected_core_sources": [
+      "src/retrieval/hybrid.cpp",
+      "src/retrieval/text.cpp",
+      "src/retrieval/vector.cpp",
+      "src/rdf/regex.cpp",
+      "src/rdf/digest.cpp",
+      "src/rdf/rdf_value.cpp",
+      "src/rdf/shacl.cpp",
+      "src/sparql/syntax.cpp",
+      "src/sparql/sparql_update.cpp",
+      "src/query/algebra.cpp",
+      "src/query/execution.cpp",
+      "src/query/explore.cpp",
+      "src/query/parallel/parallel_scan.cpp",
+      "src/query/parallel/query_workers.cpp",
+      "src/storage/storage.cpp",
+      "src/storage/wal_changes.cpp",
+      "src/storage/wal_dictionary.cpp",
+      "src/storage/scan.cpp",
+      "src/storage/snapshot.cpp",
+      "src/storage/dataset_backup.cpp",
+      "src/storage/dataset_vacuum.cpp"
+    ],
+    "helper_source_sha256": "47030661c2972ff8eb334fa5e4fe680bdc449ca6af4cf9a07d91e66f3c28b41f",
+    "job": "build-pair",
+    "kind": "dpr-matched-exact-nohook-pair-build-v1",
+    "macro_off": [],
+    "macro_on": [
+      "-DTRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK=1"
+    ],
+    "model_result_sha256": "7ff26d39e985767fcc7dfaea38739027f0f6c042b0df7a593d3b1e8c6e2b7985",
+    "model_source_sha256": "eb83a70d261a43718910d0a04a38e57b3687eaa1e83d4c95dbe4d77015eb02b4",
+    "native_executions": 0,
+    "pair": {
+      "off": {
+        "archive_member_count": 21,
+        "archive_members_sha256": "0b220c60e45dd6a8f5f0f6dd79f60816ab1c066a09029a90be729cc1a5b7e4d3",
+        "binary": {
+          "bytes": 2837080,
+          "file": "dpr-matched-off",
+          "sha256": "e73ef5b95d33ef743d021f84184e3940b5b0d328046ea2890272b298e5e2eb2d"
+        },
+        "compile_tokens_sha256": "92ff29be3764acfd3a695a87790c380959da44532addcae404fa62bbae488ae9",
+        "compiled_entries": 28,
+        "core_archive_sha256": "53a620d1783f0fd7e2bef4d168754b1ad1dcbe5041f4307a5c63876d5c25f04d",
+        "core_objects": {
+          "src/query/algebra.cpp.o": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234",
+          "src/query/execution.cpp.o": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b",
+          "src/query/explore.cpp.o": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a",
+          "src/query/parallel/parallel_scan.cpp.o": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411",
+          "src/query/parallel/query_workers.cpp.o": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "src/rdf/digest.cpp.o": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "src/rdf/rdf_value.cpp.o": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "src/rdf/regex.cpp.o": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "src/rdf/shacl.cpp.o": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "src/retrieval/hybrid.cpp.o": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "src/retrieval/text.cpp.o": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "src/retrieval/vector.cpp.o": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "src/sparql/sparql_update.cpp.o": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "src/sparql/syntax.cpp.o": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "src/storage/dataset_backup.cpp.o": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "src/storage/dataset_vacuum.cpp.o": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "src/storage/scan.cpp.o": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6",
+          "src/storage/snapshot.cpp.o": "267ac288f9c6c68e83fbd5634eafcc56c9814dc30885c7d09ffc22ebdb969a03",
+          "src/storage/storage.cpp.o": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3",
+          "src/storage/wal_changes.cpp.o": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "src/storage/wal_dictionary.cpp.o": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+        },
+        "core_repo_dependency_sets_sha256": "8322efdee0c37a2fe1721825893cdc3a049ff8aa32788ebc678a6cb91dfe1672",
+        "helper_dependency_sha256": "8c41316b4f389381320cedb868299bdf44c9b472c19ef1a26276ab81e1d8e935",
+        "helper_object_sha256": "50d977d2be67e71ae696b93548dcb81aa74cf4cf7c28941c596204fa3e5322a1",
+        "link_inputs": [
+          "CMakeFiles/triplebit_dpr_matched_bench.dir/tests/benchmark_dpr_matched.cpp.o",
+          "libtriplebit_core.a",
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+        ],
+        "link_libraries": {
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+            "sha256": "6866ed711dab8927e1bf82bf1cd30e828bdfc34f3cc1e83b1c9eb01ce6c37d9a"
+          },
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2",
+            "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+          }
+        },
+        "link_tokens_sha256": "dd3f06246425300f3e78820092d8d688c490afd9cda7f2eef15879decbd1facc",
+        "repo_dependencies": [
+          "include/triplebit.hpp",
+          "src/storage/dataset_blanks.hpp",
+          "src/storage/graph.hpp",
+          "src/storage/memory_session.hpp",
+          "src/storage/overlay_estimates.hpp",
+          "src/storage/wal_changes.hpp",
+          "src/storage/wal_dictionary.hpp",
+          "tests/benchmark_dpr_matched.cpp"
+        ]
+      },
+      "on": {
+        "archive_member_count": 21,
+        "archive_members_sha256": "833f81914aa9a01b9202f39917af0e9029f0deeafcbb16aaa36cf7205e63cd61",
+        "binary": {
+          "bytes": 2852816,
+          "file": "dpr-matched-on",
+          "sha256": "67b1d24939fd204eba3445c852d08b4fc1f8425afb97ee26dbc22a217cf640bb"
+        },
+        "compile_tokens_sha256": "92ff29be3764acfd3a695a87790c380959da44532addcae404fa62bbae488ae9",
+        "compiled_entries": 28,
+        "core_archive_sha256": "951faae5d988671a8acee7553031ed82af092ea5f1d4a12c706fefacd50edfa2",
+        "core_objects": {
+          "src/query/algebra.cpp.o": "860729789565b8b371ee25efd93fb6e251013ea7776421cad4fce753e25ef98e",
+          "src/query/execution.cpp.o": "c4ee36d69ff5422294c1478bf5d3b7f87403c2ef6b13295e70b948360667f3ec",
+          "src/query/explore.cpp.o": "5872f16e6ea2b040402c394794d0be1f79a24be5dd8fd10ee15721e56b53f7be",
+          "src/query/parallel/parallel_scan.cpp.o": "1ea96746cffa0764f62df3e74c38d80ae169a587c022930c5119ea64918fb77e",
+          "src/query/parallel/query_workers.cpp.o": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "src/rdf/digest.cpp.o": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "src/rdf/rdf_value.cpp.o": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "src/rdf/regex.cpp.o": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "src/rdf/shacl.cpp.o": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "src/retrieval/hybrid.cpp.o": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "src/retrieval/text.cpp.o": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "src/retrieval/vector.cpp.o": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "src/sparql/sparql_update.cpp.o": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "src/sparql/syntax.cpp.o": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "src/storage/dataset_backup.cpp.o": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "src/storage/dataset_vacuum.cpp.o": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "src/storage/scan.cpp.o": "ccd883cfc16d0cbbccdd41c05b902fff2b16354f09601260053613f8cc418a68",
+          "src/storage/snapshot.cpp.o": "dc8f89992f909c1c29dd588fe611edea0046d21b31f63f7343bee7c367fc7589",
+          "src/storage/storage.cpp.o": "af18ce1052ed41dc0c5bbbdcea121e33505de7424d3cc1ea0623def89e54f5d1",
+          "src/storage/wal_changes.cpp.o": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "src/storage/wal_dictionary.cpp.o": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+        },
+        "core_repo_dependency_sets_sha256": "8322efdee0c37a2fe1721825893cdc3a049ff8aa32788ebc678a6cb91dfe1672",
+        "helper_dependency_sha256": "cc0dd27fb9dd934775f146d4d2b09c5de1833e766f04e8937504d34b503a5b13",
+        "helper_object_sha256": "69bf19ca3934fdb8cc84d55d60193b57bb4812950623a37d2b7853e6e9e87d7e",
+        "link_inputs": [
+          "CMakeFiles/triplebit_dpr_matched_bench.dir/tests/benchmark_dpr_matched.cpp.o",
+          "libtriplebit_core.a",
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+        ],
+        "link_libraries": {
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+            "sha256": "6866ed711dab8927e1bf82bf1cd30e828bdfc34f3cc1e83b1c9eb01ce6c37d9a"
+          },
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2",
+            "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+          }
+        },
+        "link_tokens_sha256": "dd3f06246425300f3e78820092d8d688c490afd9cda7f2eef15879decbd1facc",
+        "repo_dependencies": [
+          "include/triplebit.hpp",
+          "src/storage/dataset_blanks.hpp",
+          "src/storage/graph.hpp",
+          "src/storage/memory_session.hpp",
+          "src/storage/overlay_estimates.hpp",
+          "src/storage/wal_changes.hpp",
+          "src/storage/wal_dictionary.hpp",
+          "tests/benchmark_dpr_matched.cpp"
+        ]
+      }
+    },
+    "parent": "dfbc2d311126456afccbeeff2a611e6903b84c8d",
+    "parent_tree": "17faf1115d64f0b5ca074e0e8dd10d58443786cc",
+    "prework": {
+      "grant_hex": "47",
+      "marker_hex": "53475f574f524b4c4f41445f52454144595f56310a",
+      "protocol": "SG exact main-entry G+EOF",
+      "require_eof": true
+    },
+    "run_attempt": "1",
+    "run_id": "52714642691",
+    "source_commit": "45f3f380f90f156af6e54a17f1c089c9fd9027e0",
+    "source_tree": "a809689dcc91ba624b4cca67e263b00a260a8ca2"
+  },
+  "manifest_sha256": "6614853264bdb32206f534a91481eda313a7961032e2c1e88c7136e95abb304a",
+  "members": [
+    "SHA256SUMS",
+    "compiler-start.json",
+    "dpr-matched-off",
+    "dpr-matched-on",
+    "manifest.json",
+    "model.json",
+    "off-archive-members.json",
+    "off-compile_commands.json",
+    "off-core-dependencies.json",
+    "off-helper-dependency.d",
+    "off-link.txt",
+    "on-archive-members.json",
+    "on-compile_commands.json",
+    "on-core-dependencies.json",
+    "on-helper-dependency.d",
+    "on-link.txt",
+    "source.txt"
+  ],
+  "native_executions": 0,
+  "normalized_compile_and_link_equal": true,
+  "pair": {
+    "off": {
+      "archive_members_sha256": "0b220c60e45dd6a8f5f0f6dd79f60816ab1c066a09029a90be729cc1a5b7e4d3",
+      "binary": {
+        "bytes": 2837080,
+        "file": "dpr-matched-off",
+        "sha256": "e73ef5b95d33ef743d021f84184e3940b5b0d328046ea2890272b298e5e2eb2d"
+      },
+      "compiler_tokens_sha256": "92ff29be3764acfd3a695a87790c380959da44532addcae404fa62bbae488ae9",
+      "interp": "/lib64/ld-linux-x86-64.so.2",
+      "link_tokens_sha256": "dd3f06246425300f3e78820092d8d688c490afd9cda7f2eef15879decbd1facc",
+      "repo_dependencies": [
+        "include/triplebit.hpp",
+        "src/storage/dataset_blanks.hpp",
+        "src/storage/graph.hpp",
+        "src/storage/memory_session.hpp",
+        "src/storage/overlay_estimates.hpp",
+        "src/storage/wal_changes.hpp",
+        "src/storage/wal_dictionary.hpp",
+        "tests/benchmark_dpr_matched.cpp"
+      ]
+    },
+    "on": {
+      "archive_members_sha256": "833f81914aa9a01b9202f39917af0e9029f0deeafcbb16aaa36cf7205e63cd61",
+      "binary": {
+        "bytes": 2852816,
+        "file": "dpr-matched-on",
+        "sha256": "67b1d24939fd204eba3445c852d08b4fc1f8425afb97ee26dbc22a217cf640bb"
+      },
+      "compiler_tokens_sha256": "92ff29be3764acfd3a695a87790c380959da44532addcae404fa62bbae488ae9",
+      "interp": "/lib64/ld-linux-x86-64.so.2",
+      "link_tokens_sha256": "dd3f06246425300f3e78820092d8d688c490afd9cda7f2eef15879decbd1facc",
+      "repo_dependencies": [
+        "include/triplebit.hpp",
+        "src/storage/dataset_blanks.hpp",
+        "src/storage/graph.hpp",
+        "src/storage/memory_session.hpp",
+        "src/storage/overlay_estimates.hpp",
+        "src/storage/wal_changes.hpp",
+        "src/storage/wal_dictionary.hpp",
+        "tests/benchmark_dpr_matched.cpp"
+      ]
+    }
+  },
+  "parent": "dfbc2d311126456afccbeeff2a611e6903b84c8d",
+  "run_id": "52714642691",
+  "source": "45f3f380f90f156af6e54a17f1c089c9fd9027e0",
+  "sums_sha256": "b7ef1b8f5674c733c364779be5aacd4e55d3feb32933c3f8fa93df8d9e553a44",
+  "tree": "a809689dcc91ba624b4cca67e263b00a260a8ca2",
+  "zip_bytes": 2324686,
+  "zip_sha256": "28a07ba1be01507a75dd12daa13946f356e00c17a34b246c2f77ac5fea0ff480"
+}
