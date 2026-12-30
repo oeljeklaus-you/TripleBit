@@ -199,6 +199,12 @@ if(BUILD_TESTING)
         add_test(NAME prb_resident_combination_correctness COMMAND triplebit_prb_resident_combination_test)
         set_tests_properties(prb_resident_combination_correctness PROPERTIES TIMEOUT 120)
     endif()
+    # Validation-only distinct resident timing helper; compile-only never runs it.
+    option(TRIPLEBIT_BUILD_PRB_RESIDENT_BENCH "Build distinct resident PRB matched helper" OFF)
+    if(TRIPLEBIT_BUILD_PRB_RESIDENT_BENCH)
+        add_executable(triplebit_prb_resident_bench tests/prb_resident_bench.cpp)
+        target_link_libraries(triplebit_prb_resident_bench PRIVATE triplebit_core)
+    endif()
     # Validation-only timing helper; compiler-only workflow never executes it.
     option(TRIPLEBIT_BUILD_PRB_BENCH "Build PRB protected matched benchmark" OFF)
     if(TRIPLEBIT_BUILD_PRB_BENCH)
