@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/jdc-eager-trace-first-20261230
   pull_request:
 
 jobs:

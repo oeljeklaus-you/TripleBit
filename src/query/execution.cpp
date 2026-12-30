@@ -4,6 +4,9 @@
 #include "rdf/rdf_value.hpp"
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
+#ifdef TRIPLEBIT_JDC_TRACE
+#include "jdc_trace.hpp"
+#endif
 #include "storage/ordered_probe_test.hpp"
 
 #include <algorithm>
@@ -140,6 +143,9 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             values[j] = operand.variable ? bindings[operand.slot] : operand.constant;
             bound += values[j] != 0;
         }
+#ifdef TRIPLEBIT_JDC_TRACE
+        detail::jdc_trace::begin_estimate(i);
+#endif
         std::uint64_t count;
         if (groups) {
             count = (*groups)[i].size();
@@ -150,6 +156,10 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
         } else {
             count = estimate(storage, values);
         }
+#ifdef TRIPLEBIT_JDC_TRACE
+        detail::jdc_trace::estimate(i,values,count);
+        if (count==0) detail::jdc_trace::choice(patterns.size(),patterns.size());
+#endif
         if (count == 0) return {patterns.size()};
         if (candidate.pattern == patterns.size() || count < best ||
             (count == best && bound > best_bound)) {
@@ -158,6 +168,9 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             best_bound = bound;
         }
     }
+#ifdef TRIPLEBIT_JDC_TRACE
+    detail::jdc_trace::choice(candidate.pattern,patterns.size());
+#endif
     return candidate;
 }
 
@@ -356,6 +369,13 @@ public:
             base_predicate_rows_.resize(patterns.size());
             degrees_.emplace();
         }
+#ifdef TRIPLEBIT_JDC_TRACE
+        trace_join_=detail::jdc_trace::register_join(storage.on_disk(),
+            patterns.size()>=3&&patterns.size()<=32&&
+            std::all_of(patterns.begin(),patterns.end(),[](const Pattern& pattern){
+                return !pattern[1].variable&&pattern[1].constant!=0;
+            }));
+#endif
     }
 
     std::vector<Id> bindings;
@@ -528,10 +548,20 @@ private:
     }
 
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
+#ifdef TRIPLEBIT_JDC_TRACE
+        const auto selected=[&]{
+            detail::jdc_trace::JoinScope trace_scope(trace_join_,groups!=nullptr,first.has_value());
+            return first?Candidate{*first,constants(patterns_[*first])}
+                :choose_pattern(storage_,patterns_,chosen_,bindings,groups,base_predicate_rows_,
+                    degrees_?&*degrees_:nullptr);
+        }();
+        const auto [index, values]=selected;
+#else
         const auto [index, values] = first
             ? Candidate{*first, constants(patterns_[*first])}
             : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
                              degrees_ ? &*degrees_ : nullptr);
+#endif
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
@@ -582,6 +612,9 @@ private:
     std::vector<Frame> frames_;
     std::vector<std::optional<std::uint64_t>> base_predicate_rows_;
     std::optional<Graph::DegreeCache> degrees_;
+#ifdef TRIPLEBIT_JDC_TRACE
+    std::uint64_t trace_join_=0;
+#endif
 };
 
 constexpr std::size_t join_seed_batch = 32;

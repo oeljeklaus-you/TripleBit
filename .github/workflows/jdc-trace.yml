@@ -1,0 +1,67 @@
+name: JDC eager exact native trace only
+on:
+  push:
+    branches: [validation/jdc-eager-trace-first-20261230]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/jdc-eager-trace-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source parent and shipped LUBM fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$(git rev-parse HEAD^^{tree})" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          test "$(git rev-parse HEAD:tests/lubm.py)" = 44983738904024f8cdcd4d995ce67d24d99c1300
+          mkdir -m 700 "$RUNNER_TEMP/jdc-trace" "$RUNNER_TEMP/jdc-trace/lubm" "$RUNNER_TEMP/jdc-trace/off" "$RUNNER_TEMP/jdc-trace/on"
+          python3 -B - "$RUNNER_TEMP/jdc-trace/lubm" <<'PY'
+          import pathlib,sys
+          sys.path.insert(0,'tests')
+          import lubm
+          d=pathlib.Path(sys.argv[1]);lubm.fixture(d/'fixture.nt',lubm.ONTOLOGY)
+          for name,form,pattern,expected in lubm.queries():
+              if name in ('q2','q9','q9-bag'):
+                  (d/(name+'.rq')).write_text(f'PREFIX ub: <{lubm.ONTOLOGY}>\n{form} WHERE {{ {pattern} }}\n',encoding='utf-8')
+          PY
+      - name: Compile trace-OFF and trace-ON exact diagnostic targets only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B jdc-off -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build jdc-off --parallel 2 --target triplebit_jdc_trace
+          cmake -S . -B jdc-on -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DTRIPLEBIT_JDC_TRACE=1
+          cmake --build jdc-on --parallel 2 --target triplebit_jdc_trace
+      - name: Actual exact native indexed/default/disk diagnostic cases; no performance timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/jdc-trace"
+          ./jdc-off/triplebit_jdc_trace "$ROOT/off" "$ROOT/lubm" "$ROOT/off/disk.tb"
+          ./jdc-on/triplebit_jdc_trace "$ROOT/on" "$ROOT/lubm" "$ROOT/on/disk.tb"
+          cmp "$ROOT/off/bags.txt" "$ROOT/on/bags.txt"
+          test ! -s "$ROOT/off/trace.tsv"
+          python3 -B tests/jdc_trace_replay.py "$ROOT/on/trace.tsv" "$ROOT/jdc-summary.json"
+          (cd "$ROOT"; sha256sum off/bags.txt on/bags.txt on/trace.tsv jdc-summary.json lubm/fixture.nt lubm/*.rq > SHA256SUMS)
+      - name: Preserve record-only source-pinned native trace and pure replay
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jdc-native-trace-only-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/jdc-trace/off/bags.txt
+            ${{ runner.temp }}/jdc-trace/on/bags.txt
+            ${{ runner.temp }}/jdc-trace/on/trace.tsv
+            ${{ runner.temp }}/jdc-trace/jdc-summary.json
+            ${{ runner.temp }}/jdc-trace/SHA256SUMS
+            ${{ runner.temp }}/jdc-trace/lubm/
+          retention-days: 3
+          if-no-files-found: warn

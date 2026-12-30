@@ -1,3 +1,6 @@
+#ifdef TRIPLEBIT_JDC_TRACE
+#include "query/jdc_trace.hpp"
+#endif
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
@@ -674,6 +677,9 @@ Id Graph::Posting::degree(Id predicate) const {
     auto group = first_group;
     std::size_t rank = 0;
     for (const unsigned byte : bits) {
+#ifdef TRIPLEBIT_JDC_TRACE
+        jdc_trace::code_visit();
+#endif
         if (byte < 0x80U) {
             if (target == group) {
                 const auto mask = 1U << bit;
@@ -916,6 +922,19 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
     }
     const auto bound = [&](const Postings& index, Id id) -> std::uint64_t {
         const auto* entries = posting(index, id);
+#ifdef TRIPLEBIT_JDC_TRACE
+        if (predicate!=0 && jdc_trace::enabled()) {
+            const bool incoming=&index==&incoming_;
+            if (!entries) {
+                jdc_trace::degree(incoming,false,id,predicate,0,0,0);
+                return 0;
+            }
+            jdc_trace::DegreeCounter codes;
+            const auto value=entries->degree(predicate);
+            jdc_trace::degree(incoming,true,id,predicate,value,entries->bits.size(),codes.visits);
+            return value;
+        }
+#endif
         if (entries == nullptr) return 0;
         return predicate != 0 ? entries->degree(predicate) : entries->total;
     };
