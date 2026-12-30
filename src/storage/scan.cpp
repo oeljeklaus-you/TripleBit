@@ -142,6 +142,13 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     }
     if (subjects != nullptr && objects != nullptr) {
         other = candidates == subjects ? objects : subjects;
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP
+        // Fixed predicate, disk and one-bound endpoint return before here.
+        if (candidates->size() >= 32 && other->bits.size() >= 256) {
+            wah_sweep_.active = true;
+            wah_sweep_.group = other->first_group;
+        }
+#endif
     }
 }
 
@@ -317,11 +324,86 @@ void Graph::Cursor::range(const Block& block) {
     }
 }
 
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP
+std::optional<Id> Graph::Cursor::wah_degree(Id key) {
+    auto& s = wah_sweep_;
+    // This optional path is only safe for the existing ascending iterator.
+    // Any unexpected order disables it and the caller checks the same key normally.
+    if (!s.active || !other || other->bits.empty() || key == 0 || key <= s.previous)
+        return std::nullopt;
+    s.previous = key;
+    const auto target = std::uint64_t{key} / 7U;
+    const auto bit = key % 7U;
+    if (target < s.group) return Id{0};
+    while (s.byte < other->bits.size()) {
+        const unsigned code = other->bits[s.byte];
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_WORK_COUNTERS
+        ++s.visits;
+#endif
+        const auto at = [&](std::uint64_t offset) -> std::optional<Id> {
+            if (s.rank > other->counts.size() || offset >= other->counts.size() - s.rank)
+                return std::nullopt;
+            return other->counts[s.rank + static_cast<std::size_t>(offset)];
+        };
+        if (code < 0x80U) {
+            if (target == s.group) {
+                const unsigned mask = 1U << bit;
+                return code & mask ? at(std::popcount(code & (mask - 1))) : std::optional<Id>{0};
+            }
+            const auto count = static_cast<std::size_t>(std::popcount(code));
+            if (s.rank > other->counts.size() || count > other->counts.size() - s.rank)
+                return std::nullopt;
+            s.rank += count;
+            ++s.group;
+        } else {
+            const auto length = code & 0x3fU;
+            const bool set = code & 0x40U;
+            if (!length) return std::nullopt;
+            if (target < s.group + length) {
+                return set ? at((target - s.group) * 7U + bit) : std::optional<Id>{0};
+            }
+            if (set) {
+                const auto count = static_cast<std::size_t>(length * 7U);
+                if (s.rank > other->counts.size() || count > other->counts.size() - s.rank)
+                    return std::nullopt;
+                s.rank += count;
+            }
+            s.group += length;
+        }
+        ++s.byte;
+    }
+    return Id{0};
+}
+#endif
+
 bool Graph::Cursor::next_bucket() {
     if (graph_->disk_) return next_disk_bucket();
     const Bucket* selected = nullptr;
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP
+    std::optional<bool> exact_orientation;
+#endif
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP
+            if (wah_sweep_.active) {
+                const auto rank = wah_sweep_.candidate_rank++;
+                const auto degree = wah_degree(predicate);
+                const bool valid_rank = rank < candidates->size() &&
+                    (!candidates->bits.empty() || candidates->entries[rank].first == predicate);
+                if (degree && valid_rank) {
+                    if (*degree == 0) continue;
+                    const auto own = candidates->bits.empty() ? candidates->entries[rank].second : candidates->counts[rank];
+                    if (own != 0) {
+                        selected = &graph_->buckets_.find(predicate)->second;
+                        // Match original strict object-degree < subject-degree tie rule.
+                        exact_orientation = candidates == subjects ? *degree < own : own < *degree;
+                        break;
+                    }
+                }
+                // Fall through for this very key, not the next predicate.
+                wah_sweep_.active = false;
+            }
+#endif
             if (other == nullptr || other->degree(predicate) != 0) {
                 selected = &graph_->buckets_.find(predicate)->second;
                 break;
@@ -333,6 +415,10 @@ bool Graph::Cursor::next_bucket() {
         ++bucket;
     }
     if (selected == nullptr) return false;
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP
+    if (exact_orientation) reversed = *exact_orientation;
+    else
+#endif
     reversed = subjects == nullptr && objects == nullptr ? object_order :
                objects != nullptr &&
                (subjects == nullptr || objects->degree(predicate) < subjects->degree(predicate));

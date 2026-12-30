@@ -3,6 +3,8 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" TRIPLEBIT_VERSION LIMIT_COUNT
 project(TripleBit VERSION "${TRIPLEBIT_VERSION}" LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
+# WAS header layout is uniform across every product and test TU.
+add_compile_definitions(TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP=1)
 find_package(Threads REQUIRED)
 add_library(triplebit_core
     src/retrieval/hybrid.cpp
@@ -88,6 +90,11 @@ if(BUILD_TESTING)
             set_tests_properties(memory_session_protocol PROPERTIES TIMEOUT 180)
         endif()
     endif()
+    add_executable(triplebit_private_was_oracle tests/private_was/oracle.cpp)
+    target_include_directories(triplebit_private_was_oracle PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_private_was_oracle PRIVATE triplebit_core)
+    add_test(NAME private_was_oracle COMMAND triplebit_private_was_oracle)
+    set_tests_properties(private_was_oracle PROPERTIES TIMEOUT 240)
     add_executable(triplebit_frozen_dictionary_test tests/frozen_dictionary.cpp)
     target_include_directories(triplebit_frozen_dictionary_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_frozen_dictionary_test PRIVATE triplebit_core)
