@@ -1,0 +1,34 @@
+name: Standalone degree B1 Mac missing pair compensation
+on:
+  push:
+    branches: [validation/domain-degree-b1-mac-pair-compensate-20261230]
+permissions:
+  contents: read
+jobs:
+  maximum-mac:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-b1-mac-pair-compensate-20261230' && github.run_attempt == 1
+    runs-on: macos-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        degree: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact corrected source and prior-qualified Mac capability
+        env:
+          DEGREE: ${{ matrix.degree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/domain_degree_b1_mac_pair_compensate.py max "$DEGREE" full
+      - name: Full exact 66 Mac maximum-stack degree tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml"
+          python3 -B tests/domain_degree_b1_mac_pair_compensate.py verify
