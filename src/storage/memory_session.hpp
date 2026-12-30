@@ -1,6 +1,9 @@
 #pragma once
 
 #include <triplebit.hpp>
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE) && !defined(TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE)
+#error "APC owner test requires qualified immutable capsule reference"
+#endif
 #if defined(TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE) && !defined(TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED)
 #error "APC test reference requires corrected TIPF Prepared"
 #endif
@@ -42,12 +45,22 @@ public:
         std::size_t capsules{}, replacement_rows{}, root_checks{}, cold_bucket_checks{},
                     cold_posting_checks{}, outgoing_checks{}, tombstone_checks{}, max_callback_frame_bytes{};
         std::array<std::size_t,2> retained_payload_capacity{}, row_scratch_capacity{};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+        std::size_t owner_overlap{},owner_publications{},owner_first_actor{},owner_retained{},
+                    owner_committed_input{},owner_published_logical_credit{},owner_refusals{},
+                    owner_credit_checks{},owner_fault_checks{},owner_reclaimed_roots{};
+#endif
     };
     // Test-only: independent serial images are supplied by caller; no Store
     // escapes this immutable reference and no owner/version publication occurs.
     static ApcEvidence apc_reference(const Store& current, std::string_view first,
         std::string_view second, const Store& independent_first, const Store& independent_final,
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+        std::stop_token stop, ApcFault fault = ApcFault::None,
+        bool owner_mode = false, bool reverse_actor = false);
+#else
         std::stop_token stop, ApcFault fault = ApcFault::None);
+#endif
 #endif
     static Staged prepared_reference_probe(const Store& current, std::string_view request,
                                            const Store& different_base, std::stop_token stop,

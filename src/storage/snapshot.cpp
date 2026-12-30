@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+#include "apc_owner_reference.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -9037,7 +9040,12 @@ experimental::MemorySession::Staged experimental::MemorySession::prepared_refere
 experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_reference(
         const Store& current, std::string_view first, std::string_view second,
         const Store& independent_first, const Store& independent_final,
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+        std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor) {
+#else
         std::stop_token stop, ApcFault fault) {
+        constexpr bool owner_mode=false;
+#endif
     // Correctness reference only. Independent serial Stores were constructed
     // by the caller before entry. This body never stages or constructs a Graph.
     using G = detail::Graph;
@@ -9060,18 +9068,21 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
     const auto anchor = current.graph_;
     const auto& base = *anchor;
     if (!base.statistics_.empty()) throw std::invalid_argument("APC statistics root outside scope");
-    std::istringstream a{std::string(first)}, b{std::string(second)};
-    auto pa = prepare_ops(current, a, stop, true, nullptr);
-    const auto scope_a = pa.scope();
-    need(scope_a.has_value(), "APC first exact scope");
-    auto pb = prepare_ops(current, b, stop, true, &*scope_a);
-    need(pb.scope().has_value(), "APC second exact scope");
-    if (fault == ApcFault::CancelAfterPrepare) {
-        std::stop_source cancelled; cancelled.request_stop();
-        check_token(cancelled.get_token());
-        throw std::logic_error("APC cancelled token unexpectedly accepted");
+    std::optional<Prepared> pa,pb;
+    if(!owner_mode){
+        std::istringstream a{std::string(first)}, b{std::string(second)};
+        pa.emplace(prepare_ops(current,a,stop,true,nullptr));
+        const auto scope_a=pa->scope();
+        need(scope_a.has_value(),"APC first exact scope");
+        pb.emplace(prepare_ops(current,b,stop,true,&*scope_a));
+        need(pb->scope().has_value(),"APC second exact scope");
+        if(fault==ApcFault::CancelAfterPrepare){
+            std::stop_source cancelled;cancelled.request_stop();
+            check_token(cancelled.get_token());
+            throw std::logic_error("APC cancelled token unexpectedly accepted");
+        }
+        if(fault==ApcFault::AfterPrepare)throw std::bad_alloc();
     }
-    if (fault == ApcFault::AfterPrepare) throw std::bad_alloc();
     struct Incoming {
         Id id{};
         std::optional<G::Posting> value; // null is a tombstone, not fallback.
@@ -9124,7 +9135,8 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         need(total == p->total && total <= base.triple_count_, "APC exact posting total");
         return rows;
     };
-    const auto build = [&](const Store& exact_base, Prepared&& prepared, bool inject) {
+    const auto build = [&](const Store& exact_base, Prepared&& prepared, bool inject,
+                           std::size_t& callback_max, auto&& scratch_hook) {
         if (!prepared.base_ || prepared.base_ != exact_base.graph_ ||
             prepared.base_ != anchor || !prepared.scope_ || prepared.operations_.empty())
             throw std::invalid_argument("APC wrong immutable base or consumed Prepared");
@@ -9147,7 +9159,7 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
                 want.append(base.term(scope.predicate)); want.push_back(' ');
                 want.append(base.term(obj)); want.append(" .\n");
                 need(want.size() <= data_frame_cap, "APC exact callback byte bound");
-                evidence.max_callback_frame_bytes = std::max(evidence.max_callback_frame_bytes,want.size());
+                callback_max=std::max(callback_max,want.size());
                 for (unsigned char ch : want)
                     need(triples.get() == ch, "APC callback exact RDF frame");
                 need(triples.get() == std::char_traits<char>::eof() && triples.eof() && !triples.bad(),
@@ -9179,6 +9191,7 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         pairs.insert(std::lower_bound(pairs.begin(), pairs.end(), inserted), inserted);
         std::size_t row_capacity = 0; capacity_add(row_capacity, pairs.capacity(), sizeof(Pair));
         if (inject && fault == ApcFault::AfterRows) throw std::bad_alloc();
+        scratch_hook(); // test-only owner rendezvous while actual local decoded rows are live.
         check();
         auto bucket = G::make_bucket(pairs, {}); // existing exact SO/OS codec and chunk indexes.
         check();
@@ -9232,26 +9245,235 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         check();
         return std::make_shared<const Capsule>(Capsule{scope,std::move(bucket),std::move(incoming),retained,row_capacity});
     };
-    // Actual wrong base rejection before consumption. Independent serial image
-    // already exists outside this reference; no extra Graph created here.
-    if (independent_first.graph_ != anchor) {
-        bool rejected = false;
-        try { (void)build(independent_first, std::move(pa), false); }
-        catch (const std::invalid_argument&) { rejected = true; }
-        need(rejected && pa.scope().has_value(), "APC wrong base rejected unconsumed");
+    auto old_root=std::make_shared<const View>(View{anchor,{},0});
+    std::shared_ptr<const View> first_root,final_root;
+    std::shared_ptr<const Capsule> ca,cb;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+    using Owner = experimental::apc_test::Owner<View,Capsule,Scope>;
+    std::unique_ptr<Owner> owner_ref;
+    if (owner_mode) {
+        need(fault==ApcFault::None,"APC owner separate fault controls only");
+        owner_ref=std::make_unique<Owner>(old_root);
+        auto& owner=*owner_ref;
+        const std::size_t first_actor=reverse_actor?1:0;
+        const std::array<std::string_view,2> requests=reverse_actor
+            ?std::array<std::string_view,2>{second,first}
+            :std::array<std::string_view,2>{first,second};
+        std::array<std::exception_ptr,2> errors{};
+        std::array<typename Owner::Commit,2> receipts{};
+        std::array<std::size_t,2> frames{};
+        const auto worker=[&](std::size_t actor){
+            try{
+                // Ticket lifetime is outermost. Every unpublished local parser,
+                // capsule, candidate root and strong pin dies before credit release.
+                auto ticket=owner.reserve(actor,old_root,requests[actor].size());
+                std::istringstream in{std::string(requests[actor])};
+                auto prepared=prepare_ops(current,in,stop,true,nullptr);
+                const auto scope=prepared.scope();
+                need(scope.has_value(),"APC owner actual parsed scope");
+                owner.register_scope(ticket,*scope);
+                owner.wait_registered(ticket);
+                auto capsule=build(current,std::move(prepared),false,frames[actor],
+                    [&]{owner.scratch_barrier(ticket);});
+                owner.ready_barrier(ticket);
+                auto predecessor=owner.turn(ticket,first_actor);
+                auto next_value=*predecessor;
+                next_value.patches[next_value.count++]=capsule;
+                auto next=std::make_shared<const View>(std::move(next_value));
+                owner.track_candidate(ticket,next);
+                receipts[actor]=owner.publish(ticket,predecessor,std::move(next),std::move(capsule),stop);
+            }catch(...){errors[actor]=std::current_exception();owner.abort();}
+        };
+        std::jthread t0(worker,0);
+        try{
+            std::jthread t1(worker,1);
+            t0.join();t1.join();
+        }catch(...){owner.abort();throw;}
+        for(const auto& err:errors)if(err)std::rethrow_exception(err);
+        first_root=owner.intermediate();final_root=owner.current();
+        need(first_root&&final_root&&first_root->count==1&&final_root->count==2&&owner.actual_overlap()&&
+             receipts[first_actor].previous==0&&receipts[first_actor].current==1&&
+             receipts[1-first_actor].previous==1&&receipts[1-first_actor].current==2,"APC actual two-caller overlap and consecutive publication identities");
+        ca=first_root->patches[0];cb=final_root->patches[1];
+        const auto ledger=owner.ledger();
+        need(ledger.active==0&&ledger.reservations==0&&ledger.reserved_input==0&&ledger.reserved_credit==0&&
+             ledger.committed_input==first.size()+second.size()&&ledger.published_credit==2*Owner::ticket_credit&&
+             ledger.retained==3,"APC exact retained old/intermediate/final root credit ledger");
+        evidence.max_callback_frame_bytes=std::max(frames[0],frames[1]);
+        evidence.owner_overlap=1;evidence.owner_publications=2;evidence.owner_first_actor=first_actor;
+        evidence.owner_retained=ledger.retained;evidence.owner_committed_input=ledger.committed_input;
+        evidence.owner_published_logical_credit=ledger.published_credit;
+        // Deterministic owner controls use these exact immutable capsule scopes,
+        // separate protocol instances, never publish through legacy Store owner.
+        const auto rejected=[&](typename Owner::Refusal why,auto action){
+            bool caught=false;
+            try{action();}catch(const typename Owner::Rejected& ex){caught=ex.reason==why;}
+            need(caught,"APC owner exact refusal reason");++evidence.owner_refusals;
+        };
+        const auto clean=[&](const Owner& o,std::size_t commits){
+            const auto l=o.ledger();
+            need(l.active==0&&l.reservations==0&&l.reserved_input==0&&l.reserved_credit==0&&
+                 l.published_credit==commits*Owner::ticket_credit&&
+                 l.committed_input==(commits?first.size():0)&&l.retained==1+commits,
+                 "APC owner exact RAII credits");
+            ++evidence.owner_credit_checks;
+        };
+        const auto next_for=[](const std::shared_ptr<const View>& from,const std::shared_ptr<const Capsule>& cap){
+            auto n=*from;n.patches[n.count++]=cap;
+            return std::make_shared<const View>(std::move(n));
+        };
+        {
+            Owner ctl(old_root,2);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());
+                rejected(Owner::Refusal::Retention,[&]{(void)ctl.reserve(1,old_root,second.size());});
+            }
+            clean(ctl,0);
+        }
+        {
+            Owner ctl(old_root,3,first.size());
+            {
+                auto a=ctl.reserve(0,old_root,first.size());
+                rejected(Owner::Refusal::Input,[&]{(void)ctl.reserve(1,old_root,second.size());});
+            }
+            clean(ctl,0);
+        }
+        {
+            Owner ctl(old_root,3,2*Owner::request_cap,Owner::ticket_credit);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());
+                rejected(Owner::Refusal::Credit,[&]{(void)ctl.reserve(1,old_root,second.size());});
+            }
+            clean(ctl,0);
+        }
+        for(bool same_predicate:{true,false}){
+            Owner ctl(old_root);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());
+                auto b=ctl.reserve(1,old_root,second.size());
+                ctl.register_scope(a,ca->scope);
+                auto overlap=same_predicate?ca->scope:cb->scope;
+                if(!same_predicate)overlap.inserted=ca->scope.removed;
+                rejected(Owner::Refusal::Conflict,[&]{ctl.register_scope(b,overlap);});
+            }
+            clean(ctl,0);
+        }
+        {
+            Owner ctl(old_root);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                auto next=next_for(old_root,ca);ctl.track_candidate(a,next);std::stop_source cancelled;cancelled.request_stop();
+                rejected(Owner::Refusal::Cancelled,[&]{(void)ctl.publish(a,old_root,next,ca,cancelled.get_token());});
+                need(ctl.current()==old_root,"APC owner cancellation before publication leaves current");
+            }
+            clean(ctl,0);
+        }
+        {
+            Owner ctl(old_root);
+            std::weak_ptr<const View> dropped;
+            bool failed=false;
+            try{
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                auto next=next_for(old_root,ca);ctl.track_candidate(a,next);dropped=next;throw std::bad_alloc();
+            }catch(const std::bad_alloc&){failed=true;}
+            need(failed&&dropped.expired()&&ctl.current()==old_root,"APC owner discarded candidate before credit release");
+            ++evidence.owner_fault_checks;clean(ctl,0);
+            rejected(Owner::Refusal::Late,[&]{(void)ctl.reserve(0,old_root,first.size());});
+        }
+        {
+            Owner ctl(old_root);
+            std::stop_source late;
+            {
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                auto next=next_for(old_root,ca);ctl.track_candidate(a,next);
+                const auto r=ctl.publish(a,old_root,next,ca,late.get_token());
+                need(r.previous==0&&r.current==1,"APC owner exact first commit");
+                late.request_stop();
+                need(ctl.current()==next&&ctl.current()->count==1,"APC owner late cancellation not rollback");
+                rejected(Owner::Refusal::Stale,[&]{(void)ctl.reserve(1,old_root,second.size());});
+                rejected(Owner::Refusal::Late,[&]{(void)ctl.reserve(1,next,second.size());});
+            }
+            clean(ctl,1);
+        }
+        {
+            Owner ctl(old_root);
+            std::weak_ptr<const View> dropped;
+            bool failed=false;
+            {
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                try{
+                    auto b=ctl.reserve(1,old_root,second.size());ctl.register_scope(b,cb->scope);
+                    const auto one=next_for(old_root,ca);ctl.track_candidate(a,one);(void)ctl.publish(a,old_root,one,ca,{});
+                    auto next=next_for(one,cb);ctl.track_candidate(b,next);dropped=next;throw std::bad_alloc();
+                }catch(const std::bad_alloc&){failed=true;}
+            }
+            need(failed&&dropped.expired()&&ctl.current()->count==1&&ctl.current()->patches[0]==ca,
+                 "APC owner second candidate fault preserves first commit");
+            ++evidence.owner_fault_checks;clean(ctl,1);
+        }
+        {
+            Owner ctl(old_root);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                auto b=ctl.reserve(1,old_root,second.size());ctl.register_scope(b,cb->scope);
+                auto one=next_for(old_root,ca);ctl.track_candidate(a,one);(void)ctl.publish(a,old_root,one,ca,{});
+                auto two=next_for(one,cb);ctl.track_candidate(b,two);std::stop_source cancelled;cancelled.request_stop();
+                rejected(Owner::Refusal::Cancelled,[&]{(void)ctl.publish(b,one,two,cb,cancelled.get_token());});
+                need(ctl.current()==one&&ctl.current()->count==1,"APC owner second cancellation preserves first commit");
+            }
+            clean(ctl,1);
+        }
+        {
+            Owner ctl(old_root);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                auto b=ctl.reserve(1,old_root,second.size());
+                auto next=next_for(old_root,ca);ctl.track_candidate(a,next);
+                rejected(Owner::Refusal::Unregistered,[&]{(void)ctl.publish(a,old_root,next,ca,{});});
+                need(ctl.current()==old_root,"APC owner no publication over unregistered live reservation");
+            }
+            clean(ctl,0);
+        }
+        {
+            Owner ctl(old_root);
+            {
+                auto a=ctl.reserve(0,old_root,first.size());ctl.register_scope(a,ca->scope);
+                auto b=ctl.reserve(1,old_root,second.size());ctl.register_scope(b,cb->scope);
+                auto one=next_for(old_root,ca);ctl.track_candidate(a,one);(void)ctl.publish(a,old_root,one,ca,{});
+                // A stale prepared root cannot overwrite the current peer.
+                auto stale=next_for(old_root,cb);ctl.track_candidate(b,stale);
+                rejected(Owner::Refusal::Stale,[&]{(void)ctl.publish(b,old_root,stale,cb,{});});
+                need(ctl.current()==one&&ctl.current()->patches[0]==ca,"APC owner exact stale CAS refuses");
+            }
+            clean(ctl,1);
+        }
+        need(evidence.owner_refusals==12&&evidence.owner_credit_checks==12&&evidence.owner_fault_checks==2,
+             "APC owner exact control coverage");
+    }else
+#endif
+    {
+        need(pa.has_value()&&pb.has_value(),"APC exact serial prepared pair");
+        const auto no_checkpoint=[] {};
+        if(independent_first.graph_!=anchor){
+            bool rejected=false;
+            try{(void)build(independent_first,std::move(*pa),false,evidence.max_callback_frame_bytes,no_checkpoint);}
+            catch(const std::invalid_argument&){rejected=true;}
+            need(rejected&&pa->scope().has_value(),"APC wrong base rejected unconsumed");
+        }
+        ca=build(current,std::move(*pa),true,evidence.max_callback_frame_bytes,no_checkpoint);
+        bool consumed=false;
+        try{(void)build(current,std::move(*pa),false,evidence.max_callback_frame_bytes,no_checkpoint);}
+        catch(const std::invalid_argument&){consumed=true;}
+        need(consumed&&!pa->scope(),"APC consumed Prepared cannot replay");
+        cb=build(current,std::move(*pb),false,evidence.max_callback_frame_bytes,no_checkpoint);
+        if(fault==ApcFault::BeforeRoot)throw std::bad_alloc();
+        check();
+        first_root=std::make_shared<const View>(View{anchor,{ca,{}},1});
+        if(fault==ApcFault::AfterFirstRoot)throw std::bad_alloc();
+        check();
+        final_root=std::make_shared<const View>(View{anchor,{first_root->patches[0],cb},2});
     }
-    auto ca = build(current,std::move(pa),true);
-    bool consumed = false;
-    try { (void)build(current,std::move(pa),false); }
-    catch (const std::invalid_argument&) { consumed = true; }
-    need(consumed && !pa.scope(), "APC consumed Prepared cannot replay");
-    auto cb = build(current,std::move(pb),false);
-    if (fault == ApcFault::BeforeRoot) throw std::bad_alloc();
-    check();
-    const View old{anchor,{},0}, v1{anchor,{ca,{}},1};
-    if (fault == ApcFault::AfterFirstRoot) throw std::bad_alloc();
-    check();
-    const View v2{anchor,{v1.patches[0],cb},2};
+    const View& old=*old_root;const View& v1=*first_root;const View& v2=*final_root;
     need(v1.patches[0] == v2.patches[0] && ca->scope.predicate != cb->scope.predicate &&
          ca->scope.removed != cb->scope.removed && ca->scope.removed != cb->scope.inserted &&
          ca->scope.inserted != cb->scope.removed && ca->scope.inserted != cb->scope.inserted,
@@ -9345,6 +9567,16 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
     evidence.replacement_rows=ca->bucket.size+cb->bucket.size;
     evidence.retained_payload_capacity={ca->retained_capacity,cb->retained_capacity};
     evidence.row_scratch_capacity={ca->row_scratch_capacity,cb->row_scratch_capacity};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+    if(owner_mode){
+        std::weak_ptr<const View> old_weak=old_root,first_weak=first_root,final_weak=final_root;
+        ca.reset();cb.reset();old_root.reset();first_root.reset();final_root.reset();
+        owner_ref.reset();
+        need(old_weak.expired()&&first_weak.expired()&&final_weak.expired(),
+             "APC owner root reclamation after final read pins");
+        evidence.owner_reclaimed_roots=3;
+    }
+#endif
     check();
     return evidence;
 }

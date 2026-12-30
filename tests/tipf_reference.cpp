@@ -132,7 +132,12 @@ void prepared_probe(){
 }
 #endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false,
+               bool owner_mode=false,bool reverse_actor=false){
+#else
 void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false){
+#endif
     Rows expected;auto base=seed(expected,cross);const auto saved=Session::reference_payload(base);
     require(Session::reference_incoming_compressed(base,o(0)),"APC actual compressed original posting");
     const Edge a{s(0),p(0),o(0)},b{s(0),p(0),o(9000)};
@@ -154,7 +159,12 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
                 Session::reference_payload(serial_final.store)==final_saved,
                 "APC no mutation or premature destruction of materialized oracle pins");
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+    const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
+        Session::ApcFault::None,owner_mode,reverse_actor);
+#else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{});
+#endif
     require(ok.capsules==2&&ok.replacement_rows==8192&&ok.root_checks==5&&ok.cold_bucket_checks==46&&
             ok.cold_posting_checks==(absent_post?49998u:49997u)&&ok.outgoing_checks==(cross?50000u:49995u)&&ok.tombstone_checks==(reverse?3u:1u),
             "APC bounded root and exact tombstone/cold identity receipts");
@@ -200,6 +210,22 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
     }
     require(all(base)==expected&&all(serial_first.store)==first_rows&&all(serial_final.store)==final_rows,
             "APC independent lexical old/intermediate/final unchanged");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+    if(owner_mode){
+        require(!faults&&ok.owner_overlap==1&&ok.owner_publications==2&&ok.owner_first_actor==(reverse_actor?1u:0u)&&
+                ok.owner_retained==3&&ok.owner_committed_input==first.size()+second.size()&&
+                ok.owner_published_logical_credit==2*(10*1024*1024+2*16*1024)&&
+                ok.owner_refusals==12&&ok.owner_credit_checks==12&&ok.owner_fault_checks==2&&
+                ok.owner_reclaimed_roots==3,"APC actual private owner exact reference receipt");
+        std::cout<<"APC_OWNER_REFERENCE "<<reverse<<' '<<reverse_actor<<' '<<ok.owner_overlap<<' '
+            <<ok.owner_publications<<' '<<ok.owner_first_actor<<' '<<ok.owner_retained<<' '
+            <<ok.owner_committed_input<<' '<<ok.owner_published_logical_credit<<' '
+            <<ok.owner_refusals<<' '<<ok.owner_credit_checks<<' '<<ok.owner_fault_checks<<' '
+            <<ok.owner_reclaimed_roots<<' '<<ok.root_checks
+            <<" private two-caller reference only; no production or timing\n";
+        return;
+    }
+#endif
     std::cout<<"APC_REFERENCE "<<reverse<<' '<<cross<<' '<<absent_post<<' '<<ok.capsules<<' '<<ok.replacement_rows
         <<' '<<ok.root_checks<<' '<<ok.cold_bucket_checks<<' '<<ok.cold_posting_checks<<' '<<ok.outgoing_checks
         <<' '<<ok.tombstone_checks<<' '<<ok.retained_payload_capacity[0]<<' '<<ok.retained_payload_capacity[1]
@@ -308,6 +334,10 @@ int main(){try{trial(false);trial(true);trial(false,true);negative();
     apc_trial(true);
     apc_trial(false,true,true,false);
     apc_frame_boundary();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+    apc_trial(false,false,false,false,true,false);
+    apc_trial(true,false,false,false,true,true);
+#endif
 #endif
     std::cout<<"TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}}
 #else
