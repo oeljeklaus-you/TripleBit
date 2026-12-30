@@ -1,0 +1,204 @@
+name: DCC-only current B1 main correctness matrix
+on:
+  push:
+    branches: [validation/dcc-only-current-b1-diagnostics-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-only-current-b1-diagnostics-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {stack: 'default', chunk: 'off', sanitizer: 'off'}
+          - {stack: 'default', chunk: 'on', sanitizer: 'off'}
+          - {stack: 'frozen', chunk: 'off', sanitizer: 'off'}
+          - {stack: 'frozen', chunk: 'on', sanitizer: 'off'}
+          - {stack: 'endpoint', chunk: 'off', sanitizer: 'off'}
+          - {stack: 'endpoint', chunk: 'on', sanitizer: 'off'}
+          - {stack: 'b1', chunk: 'off', sanitizer: 'off'}
+          - {stack: 'b1', chunk: 'on', sanitizer: 'off'}
+          - {stack: 'max', chunk: 'off', sanitizer: 'off'}
+          - {stack: 'max', chunk: 'on', sanitizer: 'off'}
+          - {stack: 'max', chunk: 'off', sanitizer: 'on'}
+          - {stack: 'max', chunk: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact clean DCC-only current-main source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA b1c21814df7dab46d2af89d500a443af103105c1"
+          test "$(git rev-parse HEAD^^{tree})" = c371306faa143e1dcc27943a094f7004adb3a9cc
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dcc-only-current-b1-diagnostics.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 83b0de938e4079e6db76f74b28ffd8a11b8e84a2
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = a59a1fa558ba9f1201831fe0f76c5d7e62473eb9
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = faa16c467dae1bac62bfaa990956256e933f840e
+          test -z "$(git status --porcelain)"
+      - name: Build exact uniform DCC and optional-stack diagnostics
+        shell: bash
+        env:
+          CHUNK: ${{ matrix.chunk }}
+          STACK: ${{ matrix.stack }}
+          SANITIZER: ${{ matrix.sanitizer }}
+          COUNTERS: 'on'
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags=""
+          if [[ "$COUNTERS" == on ]]; then flags+=" -DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"; fi
+          if [[ "$CHUNK" == off ]]; then flags+=" -DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1"; fi
+          if [[ "$STACK" != default ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"; fi
+          if [[ "$STACK" == endpoint || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
+          if [[ "$STACK" == b1 || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          compiler=c++
+          build_type=Release
+          if [[ "$SANITIZER" == on ]]; then
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/dcc-qualification"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          assert rows
+          wanted={
+            '-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1':os.environ['COUNTERS']=='on',
+            '-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1':os.environ['CHUNK']=='off',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1':os.environ['STACK']!='default',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1':os.environ['STACK'] in ('endpoint','max'),
+            '-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1':os.environ['STACK'] in ('b1','max'),
+          }
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          for r in rows:
+              p=os.path.realpath(r['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=r.get('arguments') or shlex.split(r['command'])
+              for flag,on in wanted.items():
+                  pre=flag.split('=')[0]
+                  matches=[x for x in argv if x==pre or x.startswith(pre+'=') or x=='-U'+pre[2:]]
+                  assert matches==([flag] if on else []),(p,flag,matches)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK' in x for x in argv),p
+              assert ('-fsanitize=address,undefined' in argv)==(os.environ['SANITIZER']=='on'),p
+          required={'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','src/storage/snapshot.cpp','tests/domain_chunk.cpp','tests/frozen_dictionary.cpp','tests/checked_cursor_interior.cpp','tests/exact_pair_replay.cpp'}
+          if sys.platform.startswith('linux'):required.add('tests/memory_generation.cpp')
+          assert required<=seen,required-seen
+          PY
+          cmake --build "$b" --target triplebit_domain_chunk_test triplebit_frozen_dictionary_test triplebit_memory_generation_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test --parallel 2
+      - name: Run exact five DCC and generation regressions
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-qualification"
+          pattern='^(domain_chunk_exact|frozen_dictionary_generations|memory_generation_owner|checked_cursor_interior|exact_pair_replay)$'
+          ctest --test-dir "$b" --show-only=json-v1 -R "$pattern" | python3 -c 'import json,sys; rows=json.load(sys.stdin)["tests"]; assert len(rows)==5 and {x["name"] for x in rows}=={"domain_chunk_exact","frozen_dictionary_generations","memory_generation_owner","checked_cursor_interior","exact_pair_replay"}'
+          ctest --test-dir "$b" --no-tests=error -R "$pattern" --output-on-failure -V
+  full-maximum:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-only-current-b1-diagnostics-20261230' && github.run_attempt == 1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        chunk: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact clean DCC-only current-main source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA b1c21814df7dab46d2af89d500a443af103105c1"
+          test "$(git rev-parse HEAD^^{tree})" = c371306faa143e1dcc27943a094f7004adb3a9cc
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dcc-only-current-b1-diagnostics.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 83b0de938e4079e6db76f74b28ffd8a11b8e84a2
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = a59a1fa558ba9f1201831fe0f76c5d7e62473eb9
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = faa16c467dae1bac62bfaa990956256e933f840e
+          test -z "$(git status --porcelain)"
+      - name: Build maximum optional stack, exact default/no-hook DCC variant
+        shell: bash
+        env:
+          CHUNK: ${{ matrix.chunk }}
+          STACK: 'max'
+          SANITIZER: 'off'
+          COUNTERS: 'off'
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags=""
+          if [[ "$COUNTERS" == on ]]; then flags+=" -DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"; fi
+          if [[ "$CHUNK" == off ]]; then flags+=" -DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1"; fi
+          if [[ "$STACK" != default ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"; fi
+          if [[ "$STACK" == endpoint || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
+          if [[ "$STACK" == b1 || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          compiler=c++
+          build_type=Release
+          if [[ "$SANITIZER" == on ]]; then
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/dcc-qualification"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          assert rows
+          wanted={
+            '-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1':os.environ['COUNTERS']=='on',
+            '-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1':os.environ['CHUNK']=='off',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1':os.environ['STACK']!='default',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1':os.environ['STACK'] in ('endpoint','max'),
+            '-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1':os.environ['STACK'] in ('b1','max'),
+          }
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          for r in rows:
+              p=os.path.realpath(r['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=r.get('arguments') or shlex.split(r['command'])
+              for flag,on in wanted.items():
+                  pre=flag.split('=')[0]
+                  matches=[x for x in argv if x==pre or x.startswith(pre+'=') or x=='-U'+pre[2:]]
+                  assert matches==([flag] if on else []),(p,flag,matches)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK' in x for x in argv),p
+              assert ('-fsanitize=address,undefined' in argv)==(os.environ['SANITIZER']=='on'),p
+          required={'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','src/storage/snapshot.cpp','tests/domain_chunk.cpp','tests/frozen_dictionary.cpp','tests/checked_cursor_interior.cpp','tests/exact_pair_replay.cpp'}
+          if sys.platform.startswith('linux'):required.add('tests/memory_generation.cpp')
+          assert required<=seen,required-seen
+          PY
+          cmake --build "$b" --parallel 2
+      - name: Run full CTest with exact required optional regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-qualification"
+          ctest --test-dir "$b" --show-only=json-v1 | python3 -c 'import json,sys; names={x["name"] for x in json.load(sys.stdin)["tests"]}; need={"domain_chunk_exact","frozen_dictionary_generations","checked_cursor_interior","exact_pair_replay"}; need.update({"memory_generation_owner"} if sys.platform.startswith("linux") else set()); assert need<=names,need-names'
+          ctest --test-dir "$b" --no-tests=error --output-on-failure
