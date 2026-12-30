@@ -1,0 +1,67 @@
+name: Degree minimum domain eight portable no-hook and scoped sanitizer
+on:
+  push:
+    branches: [validation/domain-degree-b1-min8-full-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-b1-min8-full-20261230' && github.run_attempt == 1
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        stack: [default, max]
+        degree: ['off', 'on']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact corrected source and no-hook portable stack build
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+          DEGREE: ${{ matrix.degree }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/domain_degree_b1_min8_full.py "$STACK" "$DEGREE" full
+      - name: Full named portable CTest and exact min8 receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml"
+          python3 -B tests/domain_degree_b1_min8_full.py verify full
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-b1-min8-full-20261230' && github.run_attempt == 1
+    timeout-minutes: 55
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        degree: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact corrected source and scoped compatible no-hook sanitizer
+        shell: bash
+        env:
+          DEGREE: ${{ matrix.degree }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/domain_degree_b1_min8_full.py max "$DEGREE" sanitizer
+      - name: All eleven explicitly scoped compatible tests (not full sanitizer)
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" -R '^(frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine|domain_degree_exact|domain_degree_generation_exact)$'
+          python3 -B tests/domain_degree_b1_min8_full.py verify sanitizer
