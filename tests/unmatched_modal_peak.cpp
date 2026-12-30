@@ -1,5 +1,8 @@
 // UMPC focused ordinary correctness; no timing, no production hook.
 #include <triplebit.hpp>
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+#include "query/umpc_probe_bypass_test.hpp"
+#endif
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -22,6 +25,14 @@ constexpr bool enabled=
     true;
 #else
     false;
+#endif
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+constexpr bool bypass =
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK) && defined(TRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS)
+    true;
+#else
+    false;
+#endif
 #endif
 void need(bool v,const char* msg){if(!v)throw std::runtime_error(msg);}
 std::string iri(const std::string& s){return "<urn:umpc:"+s+">";}
@@ -105,8 +116,18 @@ bool estimated_equal(const QueryPlan& a,const QueryPlan& b){
 unsigned route_cases=0,changes=0,fallback_cases=0,reload_cases=0;
 void main_case(const Scene& s,const Store& st,unsigned mode,unsigned orient,bool reverse,const Rows& expect){
     auto q=make_query(orient,reverse);
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+    triplebit::detail::umpc_probe_bypass_reset();
+#endif
     auto plan=st.explain(q,1);triplebit::QueryProfile work;
     const bool analyzed=mode==1||mode==2;
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+    const bool body = enabled && analyzed && s.name!="same-mode" && s.name!="dense" &&
+        !(bypass && s.name=="cheap-selective");
+    const auto observed = triplebit::detail::umpc_probe_bypass_certificate_bodies();
+    need(observed==static_cast<unsigned>(body),"exact natural certificate-body count");
+    std::cout<<"UMPC_CERTIFICATE "<<s.name<<' '<<mode<<' '<<orient<<' '<<reverse<<' '<<enabled<<' '<<bypass<<' '<<observed<<'\n';
+#endif
     const auto l=count(s.a),r=count(s.b);const bool old_index=analyzed?s.old_index:(std::max(l,r)/std::min(l,r)>=16);
     const bool change=enabled&&analyzed&&s.cert;
     const auto strategy=old_index&&!change?Strategy::IndexedJoin:Strategy::MergeJoin;

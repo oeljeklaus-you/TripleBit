@@ -6,6 +6,9 @@
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
 #include "basic_root_test.hpp"
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+#include "umpc_probe_bypass_test.hpp"
+#endif
 
 #ifdef TRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT
 #define TB_BASIC_ROOT_EVENT(...) detail::observe_basic_root({__VA_ARGS__})
@@ -28,6 +31,14 @@
 #include <unordered_set>
 
 namespace triplebit {
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+namespace detail {
+namespace { thread_local std::uint64_t umpc_certificate_body_count = 0; }
+void umpc_probe_bypass_reset() noexcept { umpc_certificate_body_count = 0; }
+std::uint64_t umpc_probe_bypass_certificate_bodies() noexcept { return umpc_certificate_body_count; }
+void observe_umpc_certificate_body() noexcept { ++umpc_certificate_body_count; }
+}
+#endif
 namespace {
 
 using detail::Graph;
@@ -89,6 +100,9 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
         if (matched_peak_safe && !graph.on_disk() && graph.has_exact_degrees() &&
             a.mode && b.mode && a.peak && b.peak && a.distinct && b.distinct &&
             left.rows >= a.peak && right.rows >= b.peak) {
+#ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
+            detail::observe_umpc_certificate_body();
+#endif
             constexpr auto cap = merge_buffer_rows / 2;
             *matched_peak_safe =
                 (a.peak <= cap || (at_a == 0 && left.rows - a.peak <= cap)) &&
@@ -133,25 +147,46 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const auto& le = ao ? left.objects : left.subjects;
             const auto& re = bo ? right.objects : right.subjects;
             bool safe = false;
-            const auto rows = joined_rows(graph, left, ao, right, bo,
-                certify_unmatched_peak && patterns.size() == 2 &&
-                std::max(le.peak, re.peak) > merge_buffer_rows / 2 ? &safe : nullptr);
-#else
-            const auto rows = joined_rows(graph, left, ao, right, bo);
-            const auto& le = ao ? left.objects : left.subjects;
-            const auto& re = bo ? right.objects : right.subjects;
-#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS
+            // The existing probe-cost decision is already sufficient to
+            // select IndexedJoin. A certificate cannot overturn it.
             const bool reverse = right.rows < left.rows;
             const long double seed = std::min(left.rows, right.rows);
             const auto target_keys = reverse ? le.distinct : re.distinct;
             const auto probes = seed * (1 + std::log2(1.0L + target_keys));
             const auto merge = static_cast<long double>(left.rows) + right.rows;
             const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
+            const bool prefer_probe = probes < merge;
+            const auto rows = joined_rows(graph, left, ao, right, bo,
+                certify_unmatched_peak && patterns.size() == 2 && oversized &&
+                !prefer_probe ? &safe : nullptr);
+#else
+            const auto rows = joined_rows(graph, left, ao, right, bo,
+                certify_unmatched_peak && patterns.size() == 2 &&
+                std::max(le.peak, re.peak) > merge_buffer_rows / 2 ? &safe : nullptr);
+#endif
+#else
+            const auto rows = joined_rows(graph, left, ao, right, bo);
+            const auto& le = ao ? left.objects : left.subjects;
+            const auto& re = bo ? right.objects : right.subjects;
+#endif
+#if !defined(TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK) || !defined(TRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS)
+            const bool reverse = right.rows < left.rows;
+            const long double seed = std::min(left.rows, right.rows);
+            const auto target_keys = reverse ? le.distinct : re.distinct;
+            const auto probes = seed * (1 + std::log2(1.0L + target_keys));
+            const auto merge = static_cast<long double>(left.rows) + right.rows;
+            const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
+#endif
             const auto cost = seed + rows;
             if (!best || cost < best->cost)
                 best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost,
 #ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+#ifdef TRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS
+                    (oversized && !safe) || prefer_probe
+#else
                     (oversized && !safe) || probes < merge
+#endif
 #else
                     oversized || probes < merge
 #endif
