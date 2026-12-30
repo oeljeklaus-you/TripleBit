@@ -1,0 +1,284 @@
+{
+  "archive_proof_scope": "actual CI ar extracted-member SHA attestation crosschecked against actual CI object hashes; raw archive/object bytes were not in artifact",
+  "archiver": {
+    "resolved": "/usr/bin/x86_64-linux-gnu-ar",
+    "sha256": "b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac",
+    "version": "GNU ar (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) any later version.\nThis program has absolutely no warranty.\n"
+  },
+  "artifact_id": 18225515214,
+  "compiler": {
+    "configured": "/usr/bin/g++",
+    "resolved": "/usr/bin/x86_64-linux-gnu-g++-13",
+    "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769",
+    "version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+  },
+  "different_core_objects": [
+    "src/storage/storage.cpp.o"
+  ],
+  "exact_core_dependency_sets_equal": true,
+  "expiry": "2027-01-01T08:35:04Z",
+  "job_id": 163138566173,
+  "manifest": {
+    "archiver": {
+      "resolved": "/usr/bin/x86_64-linux-gnu-ar",
+      "sha256": "b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac",
+      "version": "GNU ar (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) any later version.\nThis program has absolutely no warranty.\n"
+    },
+    "compiler": {
+      "configured": "/usr/bin/g++",
+      "resolved": "/usr/bin/x86_64-linux-gnu-g++-13",
+      "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769",
+      "version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+    },
+    "different_core_objects": [
+      "src/storage/storage.cpp.o"
+    ],
+    "expected_core_sources": [
+      "src/retrieval/hybrid.cpp",
+      "src/retrieval/text.cpp",
+      "src/retrieval/vector.cpp",
+      "src/rdf/regex.cpp",
+      "src/rdf/digest.cpp",
+      "src/rdf/rdf_value.cpp",
+      "src/rdf/shacl.cpp",
+      "src/sparql/syntax.cpp",
+      "src/sparql/sparql_update.cpp",
+      "src/query/algebra.cpp",
+      "src/query/execution.cpp",
+      "src/query/explore.cpp",
+      "src/query/parallel/parallel_scan.cpp",
+      "src/query/parallel/query_workers.cpp",
+      "src/storage/storage.cpp",
+      "src/storage/wal_changes.cpp",
+      "src/storage/wal_dictionary.cpp",
+      "src/storage/scan.cpp",
+      "src/storage/snapshot.cpp",
+      "src/storage/dataset_backup.cpp",
+      "src/storage/dataset_vacuum.cpp"
+    ],
+    "helper_source_sha256": "2064c3a99894c5a553756693d61988220c2d6752a46d95eebfad81e8e6b8c41a",
+    "job": "build-pair",
+    "kind": "sprc-abi-buffered-exact-nohook-pair-build-v1",
+    "macro_off": [],
+    "macro_on": [
+      "-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1"
+    ],
+    "model_result_sha256": "52674a949bac3719b8ed8e03c07c2e722d072c5d819ed7105af467c51e93c795",
+    "model_source_sha256": "9f9e9b56b49a3618024cad7d677659680b8bed25171031276221bddd1d0db7d1",
+    "native_executions": 0,
+    "pair": {
+      "off": {
+        "archive_member_count": 21,
+        "archive_members_sha256": "872cadb5533b69eb81018a4d9467df36c1bf405ea147917b731a8a5195597b83",
+        "binary": {
+          "bytes": 2838920,
+          "file": "sprc-abi-buffered-off",
+          "sha256": "c2b9e0f2e83165e09fc073eac2e2e407114fa6392a46380e2212d60b2449cf3c"
+        },
+        "compile_tokens_sha256": "b66c80b51e4cc33602abf8e463d81a3c08c5b3a4603226bdcea16d3117635175",
+        "compiled_entries": 28,
+        "core_archive_sha256": "7a37f9d11f7e6060938090ce80c06df95ae9f9a45e7869c216c93d663c96cc4b",
+        "core_objects": {
+          "src/query/algebra.cpp.o": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234",
+          "src/query/execution.cpp.o": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b",
+          "src/query/explore.cpp.o": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a",
+          "src/query/parallel/parallel_scan.cpp.o": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411",
+          "src/query/parallel/query_workers.cpp.o": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "src/rdf/digest.cpp.o": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "src/rdf/rdf_value.cpp.o": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "src/rdf/regex.cpp.o": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "src/rdf/shacl.cpp.o": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "src/retrieval/hybrid.cpp.o": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "src/retrieval/text.cpp.o": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "src/retrieval/vector.cpp.o": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "src/sparql/sparql_update.cpp.o": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "src/sparql/syntax.cpp.o": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "src/storage/dataset_backup.cpp.o": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "src/storage/dataset_vacuum.cpp.o": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "src/storage/scan.cpp.o": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6",
+          "src/storage/snapshot.cpp.o": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83",
+          "src/storage/storage.cpp.o": "ed8e7e8ae312a18c5ccafe430f4c5b6a4caf9b2c63435fbfaad13f9486e57748",
+          "src/storage/wal_changes.cpp.o": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "src/storage/wal_dictionary.cpp.o": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+        },
+        "core_repo_dependency_sets_sha256": "8322efdee0c37a2fe1721825893cdc3a049ff8aa32788ebc678a6cb91dfe1672",
+        "helper_dependency_sha256": "e66c27e5ebae402f1457fb9ff523cb2138dddf9e27cb48472d3084c1f8fc5368",
+        "helper_object_sha256": "9c8c869e71322416322c4696f9bd6e416d92650ad642c66efe55ea17f036a8e1",
+        "link_inputs": [
+          "CMakeFiles/triplebit_sprc_abi_buffered_bench.dir/tests/benchmark_sprc_abi_buffered.cpp.o",
+          "libtriplebit_core.a",
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+        ],
+        "link_libraries": {
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+            "sha256": "6866ed711dab8927e1bf82bf1cd30e828bdfc34f3cc1e83b1c9eb01ce6c37d9a"
+          },
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2",
+            "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+          }
+        },
+        "link_tokens_sha256": "0ef6526281842b54ffc83734835a2f111eb86f54dca4c045d9986763817bbb19",
+        "repo_dependencies": [
+          "include/triplebit.hpp",
+          "src/storage/dataset_blanks.hpp",
+          "src/storage/graph.hpp",
+          "src/storage/overlay_estimates.hpp",
+          "src/storage/wal_changes.hpp",
+          "src/storage/wal_dictionary.hpp",
+          "tests/benchmark_sprc_abi_buffered.cpp"
+        ]
+      },
+      "on": {
+        "archive_member_count": 21,
+        "archive_members_sha256": "d24d9b4142c509bb85abf040c5794b58db031093eedf94a24c025c9aa21c8f72",
+        "binary": {
+          "bytes": 2839112,
+          "file": "sprc-abi-buffered-on",
+          "sha256": "1b114d90a228bdb2ca05546ad59c8bfb777c2c7f30726b099eb0eebd68528073"
+        },
+        "compile_tokens_sha256": "b66c80b51e4cc33602abf8e463d81a3c08c5b3a4603226bdcea16d3117635175",
+        "compiled_entries": 28,
+        "core_archive_sha256": "bad47b71ea734f1ab7edf2ba90bcf34cfddd263c439959291be4449a4f1a7724",
+        "core_objects": {
+          "src/query/algebra.cpp.o": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234",
+          "src/query/execution.cpp.o": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b",
+          "src/query/explore.cpp.o": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a",
+          "src/query/parallel/parallel_scan.cpp.o": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411",
+          "src/query/parallel/query_workers.cpp.o": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "src/rdf/digest.cpp.o": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "src/rdf/rdf_value.cpp.o": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "src/rdf/regex.cpp.o": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "src/rdf/shacl.cpp.o": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "src/retrieval/hybrid.cpp.o": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "src/retrieval/text.cpp.o": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "src/retrieval/vector.cpp.o": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "src/sparql/sparql_update.cpp.o": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "src/sparql/syntax.cpp.o": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "src/storage/dataset_backup.cpp.o": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "src/storage/dataset_vacuum.cpp.o": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "src/storage/scan.cpp.o": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6",
+          "src/storage/snapshot.cpp.o": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83",
+          "src/storage/storage.cpp.o": "007bfca29e5069b11003db481d3fceabb522940b7b9e739f47f568ceedb1a7c9",
+          "src/storage/wal_changes.cpp.o": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "src/storage/wal_dictionary.cpp.o": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+        },
+        "core_repo_dependency_sets_sha256": "8322efdee0c37a2fe1721825893cdc3a049ff8aa32788ebc678a6cb91dfe1672",
+        "helper_dependency_sha256": "e66c27e5ebae402f1457fb9ff523cb2138dddf9e27cb48472d3084c1f8fc5368",
+        "helper_object_sha256": "c6c9eaa83c7c9ce4e79156d747e001b2997542b567191c7252659f73bff78c54",
+        "link_inputs": [
+          "CMakeFiles/triplebit_sprc_abi_buffered_bench.dir/tests/benchmark_sprc_abi_buffered.cpp.o",
+          "libtriplebit_core.a",
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+        ],
+        "link_libraries": {
+          "/usr/lib/x86_64-linux-gnu/libcrypto.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+            "sha256": "6866ed711dab8927e1bf82bf1cd30e828bdfc34f3cc1e83b1c9eb01ce6c37d9a"
+          },
+          "/usr/lib/x86_64-linux-gnu/libpcre2-8.so": {
+            "resolved": "/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2",
+            "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+          }
+        },
+        "link_tokens_sha256": "0ef6526281842b54ffc83734835a2f111eb86f54dca4c045d9986763817bbb19",
+        "repo_dependencies": [
+          "include/triplebit.hpp",
+          "src/storage/dataset_blanks.hpp",
+          "src/storage/graph.hpp",
+          "src/storage/overlay_estimates.hpp",
+          "src/storage/wal_changes.hpp",
+          "src/storage/wal_dictionary.hpp",
+          "tests/benchmark_sprc_abi_buffered.cpp"
+        ]
+      }
+    },
+    "parent": "a4436695dd47fc6705666d560a3255669c82c216",
+    "parent_tree": "ed698256bf806646ebdcdcbb84e6710fd17dbfc7",
+    "prework": {
+      "grant_hex": "47",
+      "marker_hex": "42315f574f524b4c4f41445f52454144595f56310a",
+      "protocol": "B1 exact main-entry G+EOF",
+      "require_eof": true
+    },
+    "run_attempt": "1",
+    "run_id": "52712685598",
+    "source_commit": "f743dbf5c7ab0b8a7e382cd317b3287691ae1d76",
+    "source_tree": "76e8c65f407223d57f68c9eb7dd3351187710bb1"
+  },
+  "manifest_sha256": "b54984c0d6902d2b665ad7bb8e166786e52f1f7fb3557ec7e29b1345286ff8c5",
+  "members": [
+    "SHA256SUMS",
+    "compiler-start.json",
+    "manifest.json",
+    "model.json",
+    "off-archive-members.json",
+    "off-compile_commands.json",
+    "off-core-dependencies.json",
+    "off-helper-dependency.d",
+    "off-link.txt",
+    "on-archive-members.json",
+    "on-compile_commands.json",
+    "on-core-dependencies.json",
+    "on-helper-dependency.d",
+    "on-link.txt",
+    "source.txt",
+    "sprc-abi-buffered-off",
+    "sprc-abi-buffered-on"
+  ],
+  "native_executions": 0,
+  "normalized_compile_and_link_equal": true,
+  "pair": {
+    "off": {
+      "archive_members_sha256": "872cadb5533b69eb81018a4d9467df36c1bf405ea147917b731a8a5195597b83",
+      "binary": {
+        "bytes": 2838920,
+        "file": "sprc-abi-buffered-off",
+        "sha256": "c2b9e0f2e83165e09fc073eac2e2e407114fa6392a46380e2212d60b2449cf3c"
+      },
+      "compiler_tokens_sha256": "b66c80b51e4cc33602abf8e463d81a3c08c5b3a4603226bdcea16d3117635175",
+      "interp": "/lib64/ld-linux-x86-64.so.2",
+      "link_tokens_sha256": "0ef6526281842b54ffc83734835a2f111eb86f54dca4c045d9986763817bbb19",
+      "repo_dependencies": [
+        "include/triplebit.hpp",
+        "src/storage/dataset_blanks.hpp",
+        "src/storage/graph.hpp",
+        "src/storage/overlay_estimates.hpp",
+        "src/storage/wal_changes.hpp",
+        "src/storage/wal_dictionary.hpp",
+        "tests/benchmark_sprc_abi_buffered.cpp"
+      ]
+    },
+    "on": {
+      "archive_members_sha256": "d24d9b4142c509bb85abf040c5794b58db031093eedf94a24c025c9aa21c8f72",
+      "binary": {
+        "bytes": 2839112,
+        "file": "sprc-abi-buffered-on",
+        "sha256": "1b114d90a228bdb2ca05546ad59c8bfb777c2c7f30726b099eb0eebd68528073"
+      },
+      "compiler_tokens_sha256": "b66c80b51e4cc33602abf8e463d81a3c08c5b3a4603226bdcea16d3117635175",
+      "interp": "/lib64/ld-linux-x86-64.so.2",
+      "link_tokens_sha256": "0ef6526281842b54ffc83734835a2f111eb86f54dca4c045d9986763817bbb19",
+      "repo_dependencies": [
+        "include/triplebit.hpp",
+        "src/storage/dataset_blanks.hpp",
+        "src/storage/graph.hpp",
+        "src/storage/overlay_estimates.hpp",
+        "src/storage/wal_changes.hpp",
+        "src/storage/wal_dictionary.hpp",
+        "tests/benchmark_sprc_abi_buffered.cpp"
+      ]
+    }
+  },
+  "parent": "a4436695dd47fc6705666d560a3255669c82c216",
+  "run_id": "52712685598",
+  "saved_file_id": "file_00000000b80c9211ae48568c6055130c",
+  "source": "f743dbf5c7ab0b8a7e382cd317b3287691ae1d76",
+  "sums_sha256": "c7f7461c02af1df2b66eb526374f1994e59a35eb44d65c79665d49925cdee597",
+  "tree": "76e8c65f407223d57f68c9eb7dd3351187710bb1",
+  "zip_bytes": 2327725,
+  "zip_sha256": "4904eab92bbcba2ce89ac92fa79452a7992759e6622efabfb196ce9ea539ca5d"
+}

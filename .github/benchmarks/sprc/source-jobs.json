@@ -1,0 +1,1806 @@
+{
+  "off": {
+    "run": 52694487354,
+    "workflow": 473971676,
+    "path": ".github/workflows/sprc-iterator-abi-full-off.yml",
+    "head": "a4436695dd47fc6705666d560a3255669c82c216",
+    "branch": "validation/sprc-iterator-abi-full-20261230",
+    "jobs": [
+      {
+        "id": 163078886583,
+        "name": "container",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-OFF source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build a digest-pinned standalone image from this revision",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the isolated single-node container and persistent volumes",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse a v0.4.0 release backup in a fresh Docker volume",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163078886796,
+        "name": "build (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-OFF source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS= -DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Confirm previously qualified ARM64 macOS toolchain",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Witness full feature-OFF and no diagnostic hooks across all compile commands",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake --build build --parallel",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full CTest inventory and passed-result receipt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check private pilot input preflight in normal and optimized Python",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Smoke-test managed maintenance resource probe",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse managed backup and restore with an installed CLI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-java@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exercise release dependency cache validation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Restore pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Prepare and verify pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Save verified v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify opt-in resident source install and disk-only restart",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse v0.4.0 upgrade into an opt-in resident install",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the clean operator install from source",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/lubm.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/http_service.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/recorded_write_races.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/managed_default_read_cache.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/python_shortest_path.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/dataset_cli.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_verify.py",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_receive.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_build.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_source_record.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_replay_resume.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_catch_up.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_read_handoff.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/bounded_result_export.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check version-pinned local bulk TSV export",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the Python SDK version-pinned bulk TSV export",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check managed RDF export formats and workspace",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Round-trip Turtle, N-Quads and TriG",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exercise the installed graph workbench in Chrome",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/optimizer.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare concurrent query workers and bounded readers",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check vector recall against exact cosine search",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C result formats through CLI and HTTP",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C indirect Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C direct Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C SPARQL Protocol request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify real filesystem ENOSPC recovery in an isolated volume",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify late disk exhaustion after syncing transaction components",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify installed HTTP ENOSPC and receipt recovery",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify checkpoint overlapping reads and writes",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify bounded disk queries above the memory budget",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile the strict TypeScript SDK fixture",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the Node.js reader against a real managed dataset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the unmodified RDF4J Java client",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Cache the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify and unpack the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare LUBM and RDF semantics with Jena TDB2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Cache the exact pinned W3C SHACL fixture subset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check out pinned W3C SHACL fixture source on cache miss",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Prepare and verify all pinned SHACL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare pinned W3C SHACL fixtures with Apache Jena",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare pinned W3C SHACL path reports with Apache Jena",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare managed CLI and HTTP formats with Jena TDB2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check skewed predicate binding fixture with Apache Jena",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Cache the exact pinned W3C SHACL fixture subset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Cache the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-java@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163078886900,
+        "name": "build (macos-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-OFF source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS= -DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Confirm previously qualified ARM64 macOS toolchain",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Witness full feature-OFF and no diagnostic hooks across all compile commands",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake --build build --parallel",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full CTest inventory and passed-result receipt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check private pilot input preflight in normal and optimized Python",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Smoke-test managed maintenance resource probe",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Rehearse managed backup and restore with an installed CLI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-java@v4",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Exercise release dependency cache validation",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Restore pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Prepare and verify pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Save verified v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify opt-in resident source install and disk-only restart",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse v0.4.0 upgrade into an opt-in resident install",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the clean operator install from source",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/lubm.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/http_service.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/recorded_write_races.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/managed_default_read_cache.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/python_shortest_path.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/dataset_cli.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_verify.py",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_receive.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_build.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_source_record.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_replay_resume.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_catch_up.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_read_handoff.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/bounded_result_export.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check version-pinned local bulk TSV export",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify the Python SDK version-pinned bulk TSV export",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Check managed RDF export formats and workspace",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Round-trip Turtle, N-Quads and TriG",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exercise the installed graph workbench in Chrome",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/optimizer.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare concurrent query workers and bounded readers",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check vector recall against exact cosine search",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C result formats through CLI and HTTP",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C indirect Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C direct Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C SPARQL Protocol request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify real filesystem ENOSPC recovery in an isolated volume",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify late disk exhaustion after syncing transaction components",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify installed HTTP ENOSPC and receipt recovery",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify checkpoint overlapping reads and writes",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify bounded disk queries above the memory budget",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile the strict TypeScript SDK fixture",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the Node.js reader against a real managed dataset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the unmodified RDF4J Java client",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Cache the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify and unpack the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare LUBM and RDF semantics with Jena TDB2",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Cache the exact pinned W3C SHACL fixture subset",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Check out pinned W3C SHACL fixture source on cache miss",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Prepare and verify all pinned SHACL fixtures",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare pinned W3C SHACL fixtures with Apache Jena",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare pinned W3C SHACL path reports with Apache Jena",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare managed CLI and HTTP formats with Jena TDB2",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Check skewed predicate binding fixture with Apache Jena",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163078886904,
+        "name": "sanitizer",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-OFF source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run make test CXX=clang++ CXXFLAGS=\"-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer\"",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "on": {
+    "run": 52694487388,
+    "workflow": 473971678,
+    "path": ".github/workflows/sprc-iterator-abi-full-on.yml",
+    "head": "a4436695dd47fc6705666d560a3255669c82c216",
+    "branch": "validation/sprc-iterator-abi-full-20261230",
+    "jobs": [
+      {
+        "id": 163078886279,
+        "name": "sanitizer",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-ON source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run make test CXX=clang++ CXXFLAGS=\"-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1\"",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163078886495,
+        "name": "container",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-ON source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Build a digest-pinned standalone image from this revision",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the isolated single-node container and persistent volumes",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse a v0.4.0 release backup in a fresh Docker volume",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163078886571,
+        "name": "build (macos-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-ON source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Confirm previously qualified ARM64 macOS toolchain",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Witness full feature-ON and no diagnostic hooks across all compile commands",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake --build build --parallel",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full CTest inventory and passed-result receipt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check private pilot input preflight in normal and optimized Python",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Smoke-test managed maintenance resource probe",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Rehearse managed backup and restore with an installed CLI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-java@v4",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Exercise release dependency cache validation",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Restore pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Prepare and verify pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Save verified v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify opt-in resident source install and disk-only restart",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse v0.4.0 upgrade into an opt-in resident install",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the clean operator install from source",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/lubm.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/http_service.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/recorded_write_races.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/managed_default_read_cache.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/python_shortest_path.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/dataset_cli.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_verify.py",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_receive.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_build.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_source_record.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_replay_resume.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_catch_up.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_read_handoff.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/bounded_result_export.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check version-pinned local bulk TSV export",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify the Python SDK version-pinned bulk TSV export",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Check managed RDF export formats and workspace",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Round-trip Turtle, N-Quads and TriG",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exercise the installed graph workbench in Chrome",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/optimizer.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare concurrent query workers and bounded readers",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check vector recall against exact cosine search",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C result formats through CLI and HTTP",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C indirect Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C direct Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C SPARQL Protocol request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify real filesystem ENOSPC recovery in an isolated volume",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify late disk exhaustion after syncing transaction components",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify installed HTTP ENOSPC and receipt recovery",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify checkpoint overlapping reads and writes",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify bounded disk queries above the memory budget",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile the strict TypeScript SDK fixture",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the Node.js reader against a real managed dataset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the unmodified RDF4J Java client",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Cache the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Verify and unpack the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare LUBM and RDF semantics with Jena TDB2",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Cache the exact pinned W3C SHACL fixture subset",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Check out pinned W3C SHACL fixture source on cache miss",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Prepare and verify all pinned SHACL fixtures",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare pinned W3C SHACL fixtures with Apache Jena",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare pinned W3C SHACL path reports with Apache Jena",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Compare managed CLI and HTTP formats with Jena TDB2",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Check skewed predicate binding fixture with Apache Jena",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163078886588,
+        "name": "build (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full-ON source scope",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Confirm previously qualified ARM64 macOS toolchain",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Witness full feature-ON and no diagnostic hooks across all compile commands",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run cmake --build build --parallel",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact full CTest inventory and passed-result receipt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check private pilot input preflight in normal and optimized Python",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Smoke-test managed maintenance resource probe",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse managed backup and restore with an installed CLI",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-java@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exercise release dependency cache validation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Restore pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Prepare and verify pinned v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Save verified v0.13.0 Java runtime",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify opt-in resident source install and disk-only restart",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Rehearse v0.4.0 upgrade into an opt-in resident install",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the clean operator install from source",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/lubm.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/http_service.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/recorded_write_races.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/managed_default_read_cache.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/python_shortest_path.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/dataset_cli.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_verify.py",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_receive.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_batch_build.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_source_record.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_replay_resume.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_catch_up.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/offline_read_handoff.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/bounded_result_export.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check version-pinned local bulk TSV export",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the Python SDK version-pinned bulk TSV export",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check managed RDF export formats and workspace",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Round-trip Turtle, N-Quads and TriG",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exercise the installed graph workbench in Chrome",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/optimizer.py build/triplebit",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare concurrent query workers and bounded readers",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check vector recall against exact cosine search",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C result formats through CLI and HTTP",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C indirect Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C direct Graph Store request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check pinned W3C SPARQL Protocol request sequences",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify real filesystem ENOSPC recovery in an isolated volume",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify late disk exhaustion after syncing transaction components",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify installed HTTP ENOSPC and receipt recovery",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify checkpoint overlapping reads and writes",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify bounded disk queries above the memory budget",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile the strict TypeScript SDK fixture",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the Node.js reader against a real managed dataset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify the unmodified RDF4J Java client",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Cache the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify and unpack the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare LUBM and RDF semantics with Jena TDB2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Cache the exact pinned W3C SHACL fixture subset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check out pinned W3C SHACL fixture source on cache miss",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Prepare and verify all pinned SHACL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare pinned W3C SHACL fixtures with Apache Jena",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare pinned W3C SHACL path reports with Apache Jena",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compare managed CLI and HTTP formats with Jena TDB2",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Check skewed predicate binding fixture with Apache Jena",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Cache the exact pinned W3C SHACL fixture subset",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Cache the pinned Apache Jena distribution",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Fetch pinned W3C SPARQL fixtures",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/setup-java@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "build": {
+    "run": 52712685598,
+    "workflow": 474072401,
+    "path": ".github/workflows/sprc-abi-buffered-pair.yml",
+    "head": "f743dbf5c7ab0b8a7e382cd317b3287691ae1d76",
+    "branch": "validation/sprc-abi-buffered-literalfix-20261230",
+    "jobs": [
+      {
+        "id": 163138566173,
+        "name": "build-pair",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact qualified source and fixed static oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile exact OFF and ON pair without launching either executable",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  }
+}
