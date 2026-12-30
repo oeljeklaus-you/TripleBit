@@ -51,7 +51,7 @@ void exact(const Store&s,const Rows& rows,const Triple& key){
 }
 void quiet(){
     const auto w=diag::read();require(w.rebuilds==0&&w.header_checks==0&&w.folded_blocks==0&&
-        w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&
+        w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&w.legacy_nonwah_bypasses==0&&
         w.skipped_rows==0&&w.decoded_rows==0&&w.reference_rows==0&&w.hash_updates==0&&
         w.preseal_verified==0&&w.sealed_verified==0&&w.wah_postings==0,"no trusted volatile rebuild");
 }
@@ -65,16 +65,26 @@ void work(const char* name,const Rows& expected,std::uint64_t folds,bool wah=fal
         (void)predicate;
         if(n<1024)++small;else{++large;checked+=2*((n+1023)/1024);}
     }
-    const auto w=diag::read();require(w.small_buckets_bypassed==small&&w.large_buckets_checked==large&&w.header_checks==checked,
+    const auto w=diag::read();
+    if(cardinalities.size()<8){
+        require(!wah&&w.legacy_nonwah_bypasses==1&&w.rebuilds==1&&w.header_checks==0&&
+            w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&w.folded_blocks==0&&
+            w.skipped_rows==0&&w.decoded_rows==0&&w.hash_updates==0&&w.reference_rows==2*rows&&
+            w.preseal_verified==1&&w.sealed_verified==1&&w.wah_postings==0,
+            "legacy scalar rebuild exact; no HPRF block work; independent reference verifies no WAH");
+        std::cout<<"HPRF case="<<name<<" rows="<<rows<<" legacy=1 reference="<<w.reference_rows<<" wah=0\n";
+        return;
+    }
+    require(w.legacy_nonwah_bypasses==0&&w.small_buckets_bypassed==small&&w.large_buckets_checked==large&&w.header_checks==checked,
         "exact independent small-bucket bypass and large-bucket block admission");
     require(w.rebuilds==1&&w.folded_blocks==folds&&w.skipped_rows==folds*1024&&
         w.decoded_rows+w.skipped_rows==2*rows&&w.reference_rows==2*rows&&
         w.hash_updates==w.decoded_rows+w.folded_blocks&&w.preseal_verified==1&&w.sealed_verified==1,
         "exact independent preseal/sealed posting and header work");
-    require(!wah||w.wah_postings>0,"actual sealed WAH posting exercised");
+    require(wah?w.wah_postings>0:w.wah_postings==0,"actual sealed WAH presence or exact absence");
     std::cout<<"HPRF case="<<name<<" rows="<<rows<<" folds="<<w.folded_blocks
         <<" skipped="<<w.skipped_rows<<" decoded="<<w.decoded_rows<<" hash="<<w.hash_updates
-        <<" reference="<<w.reference_rows<<" headers="<<w.header_checks<<" small="<<w.small_buckets_bypassed<<" large="<<w.large_buckets_checked<<" wah="<<w.wah_postings<<"\n";
+        <<" reference="<<w.reference_rows<<" headers="<<w.header_checks<<" small="<<w.small_buckets_bypassed<<" large="<<w.large_buckets_checked<<" wah="<<w.wah_postings<<" legacy=0\n";
 #else
     (void)expected;(void)folds;(void)wah;quiet();std::cout<<"HPRF case="<<name<<" ordinary exact bag\n";
 #endif
@@ -121,18 +131,49 @@ void directional(){
     fixture("mixed-boundary",cross,{hub,p,id('o',0)},1);
     fixture("multi-predicate-wah",multi,{hub,p,id('o',0)},24,true);
 }
-void threshold_transition(){
+void threshold_transition(bool potential_wah=false){
     const auto p=id('p',0),hub=id('h',0);Rows small;
     for(unsigned i=0;i<1023;++i)small.insert({hub,p,id('o',i)});
+    if(potential_wah)for(unsigned pred=1;pred<8;++pred)
+        small.insert({hub,id('p',pred),id('o',0)});
     const Triple edge{hub,p,id('o',1023)};
     auto before=build(small);
     diag::reset();auto full=stage(before,edit(edge,true));
     require(full.changes.inserted==1&&!full.changes.deleted,"boundary 1023 to 1024 receipt");
     auto enlarged=small;enlarged.insert(edge);
-    work("boundary-grow-full",enlarged,1);exact(full.store,enlarged,edge);exact(before,small,edge);
+    work(potential_wah?"wah-boundary-grow-full":"boundary-grow-full",enlarged,1,potential_wah);exact(full.store,enlarged,edge);exact(before,small,edge);
     diag::reset();auto again=stage(full.store,edit(edge,false));
     require(again.changes.deleted==1&&!again.changes.inserted,"boundary 1024 to 1023 receipt");
-    work("boundary-shrink-small",small,0);exact(again.store,small,edge);exact(full.store,enlarged,edge);exact(before,small,edge);
+    work(potential_wah?"wah-boundary-shrink-small":"boundary-shrink-small",small,0,potential_wah);exact(again.store,small,edge);exact(full.store,enlarged,edge);exact(before,small,edge);
+}
+void wah_transition(){
+    const auto hub=id('h',0);
+    Rows seven;for(unsigned p=0;p<7;++p)for(unsigned i=0;i<1024;++i)
+        seven.insert({hub,id('p',p),id('o',i)});
+    const Triple eighth{hub,id('p',7),id('o',0)};
+    auto old=build(seven);auto eight=seven;eight.insert(eighth);
+    diag::reset();auto grow=stage(old,edit(eighth,true));
+    require(grow.changes.inserted==1&&!grow.changes.deleted,"7 to 8 predicate exact receipt");
+    work("wah-grow-8",eight,7,true);exact(grow.store,eight,eighth);exact(old,seven,{hub,id('p',0),id('o',0)});
+    diag::reset();auto duplicate=stage(grow.store,edit(eighth,true));
+    require(!duplicate.changes.inserted&&!duplicate.changes.deleted,"duplicate insert no rebuild");quiet();exact(duplicate.store,eight,eighth);
+    diag::reset();auto shrink=stage(grow.store,edit(eighth,false));
+    require(shrink.changes.deleted==1&&!shrink.changes.inserted,"8 to 7 predicate exact receipt");
+    work("wah-shrink-7",seven,0);exact(shrink.store,seven,{hub,id('p',0),id('o',0)});exact(grow.store,eight,eighth);
+    Rows disjoint_small,disjoint_full,mixed;
+    for(unsigned p=0;p<8;++p){
+        for(unsigned i=0;i<1024;++i)disjoint_full.insert({id('h',p),id('p',p),id('o',p*1024+i)});
+        disjoint_small.insert({id('h',p),id('p',p),id('o',p)});
+        if(p) mixed.insert({hub,id('p',p),id('o',0)});
+    }
+    for(unsigned i=0;i<2048;++i)mixed.insert({hub,id('p',0),id('o',i)});
+    fixture("eight-disjoint-small-no-wah",disjoint_small,{hub,id('p',0),id('o',0)},0);
+    fixture("eight-disjoint-full-no-wah",disjoint_full,{hub,id('p',0),id('o',0)},8);
+    fixture("eight-mixed-wah",mixed,{hub,id('p',0),id('o',0)},2,true);
+    Rows single{{hub,id('p',0),id('o',0)}};auto one=build(single);
+    diag::reset();auto empty=stage(one,edit(*single.begin(),false));
+    require(empty.changes.deleted==1&&!empty.changes.inserted,"last bucket deletion");
+    work("empty-after-last-predicate",Rows{},0);exact(empty.store,Rows{},*single.begin());exact(one,single,*single.begin());
 }
 void coexist(){
     Rows rows;const auto p=id('p',0);for(unsigned i=0;i<8192;++i)rows.insert({id('s',i),p,id('o',i)});
@@ -175,4 +216,4 @@ void disk_and_loader(){
     require(rejected,"raw malformed snapshot still rejected");quiet();exact(seed,rows,{hub,p,id('o',0)});
 }
 }
-int main(){try{directional();threshold_transition();coexist();disk_and_loader();std::cout<<"PASS HPRF exact postings, RDF bags, old generation, fallback and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{directional();threshold_transition();threshold_transition(true);wah_transition();coexist();disk_and_loader();std::cout<<"PASS HPRF exact postings, RDF bags, old generation, fallback and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}

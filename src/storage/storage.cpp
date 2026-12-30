@@ -519,18 +519,35 @@ void Graph::rebuild_postings_trusted_volatile() {
         rebuild_postings();
         return;
     }
-#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
-    frozen_endpoints_.reset();
-    incoming_overrides_.clear();
+    // A canonical posting gains at most one entry per predicate. The
+    // unique bucket count conservatively bounds every SO/OS posting.
+    // With fewer than eight buckets Posting::seal cannot encode WAH.
+    // Keep that whole graph on the original authoritative scalar path.
+    const bool nonwah = buckets_.size() < 8;
+#ifndef TRIPLEBIT_HPRF_WORK_COUNTERS
+    if (nonwah) { rebuild_postings(); return; }
+#else
+    if (nonwah) rebuild_postings();
+    else
 #endif
-    outgoing_.clear();
-    incoming_.clear();
+    {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+        frozen_endpoints_.reset();
+        incoming_overrides_.clear();
+#endif
+        outgoing_.clear();
+        incoming_.clear();
+    }
 #ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
     auto& work = experimental::hprf_test::work;
     ++work.rebuilds;
+    if (nonwah) ++work.legacy_nonwah_bypasses;
     Postings reference_outgoing, reference_incoming;
 #endif
     for (const auto& [predicate, bucket] : buckets_) {
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+        if (!nonwah) {
+#endif
         const auto build = [&]<bool Fold>(const Direction& direction, Postings& postings) {
             Id previous = 0;
             for (const auto& block : direction.blocks) {
@@ -593,6 +610,7 @@ void Graph::rebuild_postings_trusted_volatile() {
             build.template operator()<true>(bucket.os, incoming_);
         }
 #ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+        }
         // Diagnostic-only independent full row path. Validate source bounds,
         // strict row ordering and byte consumption as well as resulting maps.
         const auto reference = [&](const Direction& direction, Postings& postings, bool reversed) {
@@ -642,9 +660,14 @@ void Graph::rebuild_postings_trusted_volatile() {
     };
     if (!equal(outgoing_, reference_outgoing) || !equal(incoming_, reference_incoming))
         throw std::logic_error("HPRF diagnostic pre-seal mismatch");
+    // In the legacy path <8 unique predicates guarantees no WAH seal
+    // can change any entry. Exact equality here independently confirms
+    // the original scalar rebuild result is also the pre-seal image.
     ++work.preseal_verified;
-#endif
+    if (!nonwah) seal_indexes();
+#else
     seal_indexes();
+#endif
 #ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
     for (auto* postings : {&reference_outgoing, &reference_incoming})
         for (auto& [key, posting] : *postings) { (void)key; posting.seal(); }
