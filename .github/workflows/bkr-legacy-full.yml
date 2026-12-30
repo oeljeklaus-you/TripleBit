@@ -1,33 +1,21 @@
-name: BKR full legacy correctness and compatible combinations
+name: BKR exact four missing macOS full qualification
 on:
   push:
-    branches: ['validation/bkr-legacy-full-20261230']
+    branches: ['validation/bkr-legacy-full-mac-compensate-20261230']
 permissions:
   contents: read
 concurrency:
-  group: bkr-legacy-full-${{ github.ref }}
+  group: bkr-legacy-mac-compensation-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   correctness:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/bkr-legacy-full-20261230' && github.run_attempt == 1 }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/bkr-legacy-full-mac-compensate-20261230' && github.run_attempt == 1 }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
-          - lane: linux-default
-            os: ubuntu-24.04
-            mode: default
-          - lane: linux-b1
-            os: ubuntu-24.04
-            mode: b1
-          - lane: linux-bkr
-            os: ubuntu-24.04
-            mode: bkr
-          - lane: linux-combo
-            os: ubuntu-24.04
-            mode: combo
           - lane: mac-default
             os: macos-latest
             mode: default
@@ -40,12 +28,6 @@ jobs:
           - lane: mac-combo
             os: macos-latest
             mode: combo
-          - lane: linux-bkr-asan-ubsan
-            os: ubuntu-24.04
-            mode: sanitize
-          - lane: linux-combo-asan-ubsan
-            os: ubuntu-24.04
-            mode: combo-sanitize
     env:
       MODE: ${{ matrix.mode }}
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
@@ -54,7 +36,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact source and isolated first attempt
         shell: bash
@@ -65,23 +47,33 @@ jobs:
           import hashlib,json,os,subprocess
           from pathlib import Path
           def git(*args):return subprocess.check_output(['git',*args])
-          parent='c488ccf8c06819e51d739878225f368909c0ad56'
+          parent='8b187a9ccaf626cd2a9c20151d864c76a2535592'
+          origin='c488ccf8c06819e51d739878225f368909c0ad56'
           expected={'tests/swar_decode.cpp': '2ea9e4a82a2f878b508874a55dff9b492221c347', 'tests/frozen_dictionary.cpp': 'f8d5748ceaa6c04a04f055fabdc05de8599cc9fe', 'tests/private_bkr/verify_cross.py': 'aac19f5c74f0729e41ac33199763946923fc1ed9', 'tests/private_bkr/run_correctness.sh': '5a5a4501cdef95f97230a92defaee73a08dbede8', 'tests/private_bkr/run_full_cross.sh': '631482355e5122eb2dd62e69fd16eba634cd0732', 'src/storage/snapshot.cpp': '590ef043eb42255521970e3783e34647b7e3048a', 'src/storage/storage.cpp': 'f648f5a6c1f5a16b47fd5edb24e2e2d6011cba2c', 'src/storage/graph.hpp': '6ae836c11258f02a709006822f0f567cbe5180c5', 'src/storage/memory_session.hpp': 'b2fe9a3899a8d97fbb081062cd1d9feb25af1e03'}
-          assert os.environ['GITHUB_REF']=='refs/heads/validation/bkr-legacy-full-20261230'
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/bkr-legacy-full-mac-compensate-20261230'
           assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
           head=git('rev-parse','HEAD').decode().strip()
           assert head==os.environ['GITHUB_SHA']
           assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
-          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='a31dc5fd0c478832590db3723d6ff7b25c1d328f'
+          assert git('show','-s','--format=%P',parent).decode().strip()==origin
+          assert git('rev-parse',origin+'^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
           subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
           changed=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
-          assert sorted(changed)==sorted([*expected,'.github/workflows/ci.yml','.github/workflows/bkr-legacy-full.yml'])
-          pins=dict(expected,**{'CMakeLists.txt':'34ee19e6802b36a2e9751f0716960ce46bd51ab9','src/storage/checksum.hpp':'7338b59b3063bd7014929c3667897441b2afa606','src/storage/disk.hpp':'efe873352dd641fd86f6af2e10c26705b44ca68f','.github/workflows/ci.yml':'1dbdb2bb1de83c833735abe4d504119ca1e605cf'})
+          assert sorted(changed)==['.github/workflows/bkr-legacy-full.yml','.github/workflows/ci.yml']
+          original_changed=git('diff','--name-only','-z',origin,parent).decode().split('\0')[:-1]
+          assert sorted(original_changed)==sorted([*expected,'.github/workflows/ci.yml','.github/workflows/bkr-legacy-full.yml'])
+          old_ci=git('show',parent+':.github/workflows/ci.yml')
+          assert hashlib.sha1(b'blob '+str(len(old_ci)).encode()+b'\0'+old_ci).hexdigest()=='1dbdb2bb1de83c833735abe4d504119ca1e605cf'
+          assert old_ci.count(b'validation/bkr-legacy-full-20261230]')==1
+          assert Path('.github/workflows/ci.yml').read_bytes()==old_ci.replace(b'validation/bkr-legacy-full-20261230]',b'validation/bkr-legacy-full-20261230, validation/bkr-legacy-full-mac-compensate-20261230]')
+          pins=dict(expected,**{'CMakeLists.txt':'34ee19e6802b36a2e9751f0716960ce46bd51ab9','src/storage/checksum.hpp':'7338b59b3063bd7014929c3667897441b2afa606','src/storage/disk.hpp':'efe873352dd641fd86f6af2e10c26705b44ca68f'})
           for path,sha in pins.items():
               data=Path(path).read_bytes()
               assert git('rev-parse','HEAD:'+path).decode().strip()==sha,path
+              assert git('rev-parse',parent+':'+path).decode().strip()==sha,path
               assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==sha,path
-          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=pins),sort_keys=True)+'\n')
+          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,origin=origin,original_changed=sorted(original_changed),tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=pins),sort_keys=True)+'\n')
           print('exact source scope, parent, tree and source blob pins PASS')
           PY
       - name: Verify actual prior-qualified Apple toolchain and C++20 capability
@@ -244,6 +236,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: bkr-legacy-full-${{ matrix.lane }}-${{ github.sha }}
+          name: bkr-legacy-mac-compensation-${{ matrix.lane }}-${{ github.sha }}
           path: evidence/
           retention-days: 7
