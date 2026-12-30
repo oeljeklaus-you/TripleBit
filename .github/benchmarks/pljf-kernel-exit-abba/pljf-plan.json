@@ -1,0 +1,98 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-pljf-kernel-exit-abba-v2",
+  "files": {
+    "arm_runner.py": "a9f00bab78db8b3637ed53b655f927271a5ccb8818e0abaf71a91a3b0a94e567",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "compare.py": "85723e78f190587f47c4697b09385f20e7ebcad88b9779b5707ba4b409d4bfe4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "bdab118af8abee269f56ee239ee3e161c554a2c38e61a4df0f43cd57ad8ac6df",
+    "pljf-build-manifest.json": "c0a0de3e4be9bf1a1e7164888b09acddf8885c82959d680191b3c541aeb9ba4e",
+    "pljf-build-pins.json": "4860872084fb88fffb3b9ae0a0762bafeeafef7f640062b94e871cd9cf39ea2e",
+    "pljf_adapter.py": "a679767713fd6ca365059729d9631ed5d6096da02a2d86c6baf490c5ee870c26",
+    "pljf_admission.py": "ac25ca8ed5ab132b9ebc492d1b1a3c7c9e19c98486fe809893584de2bac26607",
+    "pljf_kernel_exit_observer.py": "ae7c5352a2233875c8136ba56ae02fdae60a834816892891b96309714882e42f",
+    "pljf_observe.py": "813e92503f2c6a103c37cdbfadbf8220a6c0d03e43389082c78754705b65f6c0",
+    "pljf_provider.py": "7b765b389e4ce896532baf5664701b2c3def2c6858518ef0997e54bb4867e7e2",
+    "pljf_timing_receipts.py": "fa779bb83f5fc5a1af84a2142dc23bfe1d01eb7d7805e71319101c72902442de",
+    "pljf_trace_prework_guard.py": "24d4b3eef055068be6c393333030d3e65b46928196092cebe9282b7e53233dd8",
+    "prepare_approval.py": "8014a257aeeb3774076e2a8da7ae9261397830ce44e7d12c2708079fa5157c09",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "full_commit": "c14ab00cf421f2ec60bf784de2a12347c214be17",
+  "full_tree": "86372e096e41bdb25aa337e44016aaa6d1236031",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "pljf-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "pair_commit": "7a74a6d7828a218ff404c0c3fadcb094203c91e7",
+  "pair_pins_sha256": "4860872084fb88fffb3b9ae0a0762bafeeafef7f640062b94e871cd9cf39ea2e",
+  "pair_tree": "969631da6d5e052f88853b269f6d0c4bfe5ce31d",
+  "performance_decision": {
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_request_rate_ratio_at_least": [
+      19,
+      20
+    ],
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      6,
+      5
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_request_rate_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      0,
+      1,
+      3,
+      7
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "24d4b3eef055068be6c393333030d3e65b46928196092cebe9282b7e53233dd8",
+  "product_oracle_sha256": "ae7c5352a2233875c8136ba56ae02fdae60a834816892891b96309714882e42f",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "PLJF one synthetic single-writer in-memory ordered DATA ABBA, 8 fixed classes 832 exact-receipt requests per arm, no durable/HTTP/multiwriter/universal throughput claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "78b3f50669c9b8575f5d94df7f55dbe39c4f2ff2",
+  "source_tree": "0103577e7706879d1e84182af1865c037ba276b8",
+  "synthetic_only": true
+}
