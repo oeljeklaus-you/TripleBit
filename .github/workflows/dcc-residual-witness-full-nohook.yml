@@ -1,0 +1,94 @@
+name: DCC Residual Witness full no-hook correctness
+on:
+  push:
+    branches: [validation/dcc-residual-witness-full-nohook-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-residual-witness-full-nohook-20261230' && github.run_attempt == 1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        residual: ['off', 'on']
+        stack: ['default', 'max']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact held DCC Residual Witness qualified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA aaec1ddbdfbbd976b852dbd34bd2728e3d2923ff"
+          test "$(git rev-parse HEAD^^{tree})" = aa7898c4607d6c49b89fc268bac9e40a75c60b88
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dcc-residual-witness-full-nohook.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 83b0de938e4079e6db76f74b28ffd8a11b8e84a2
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = de159f1371ea213ee689efb41e6eedb267a4c473
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = ffc752b67c499c37697d31b974d63b89bf092aa3
+          test "$(git rev-parse HEAD:src/storage/domain_chunk_test.hpp)" = 58878d60abb5d6516a0726a16148f28ac42510d0
+          test -z "$(git status --porcelain)"
+      - name: Build exact default/max optional stack, no-hook Residual Witness variant
+        shell: bash
+        env:
+          RESIDUAL: ${{ matrix.residual }}
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags=""
+          if [[ "$RESIDUAL" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS=1"; fi
+          if [[ "$STACK" != default ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"; fi
+          if [[ "$STACK" == endpoint || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
+          if [[ "$STACK" == b1 || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          compiler=c++
+          build_type=Release
+          b="$RUNNER_TEMP/dcc-qualification"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          assert rows
+          wanted={
+            '-DTRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS=1':os.environ['RESIDUAL']=='on',
+            '-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1':False,
+            '-DTRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64=1':False,
+            '-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1':False,
+            '-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1':os.environ['STACK']!='default',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1':os.environ['STACK'] in ('endpoint','max'),
+            '-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1':os.environ['STACK'] in ('b1','max'),
+          }
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          for r in rows:
+              p=os.path.realpath(r['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=r.get('arguments') or shlex.split(r['command'])
+              for flag,on in wanted.items():
+                  pre=flag.split('=')[0]
+                  matches=[x for x in argv if x==pre or x.startswith(pre+'=') or x=='-U'+pre[2:] or x.startswith('-U'+pre[2:]+'=')]
+                  assert matches==([flag] if on else []),(p,flag,matches)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK' in x for x in argv),p
+              assert not any('WORK_COUNTERS' in x or '-fsanitize=' in x for x in argv),p
+          required={'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','src/storage/snapshot.cpp','tests/domain_chunk.cpp','tests/frozen_dictionary.cpp','tests/checked_cursor_interior.cpp','tests/exact_pair_replay.cpp'}
+          if sys.platform.startswith('linux'):required.add('tests/memory_generation.cpp')
+          assert required<=seen,required-seen
+          PY
+          cmake --build "$b" --parallel 2
+      - name: Run full no-hook CTest with exact required optional regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-qualification"
+          ctest --test-dir "$b" --show-only=json-v1 | python3 -c 'import json,sys; names={x["name"] for x in json.load(sys.stdin)["tests"]}; need={"domain_chunk_exact","frozen_dictionary_generations","checked_cursor_interior","exact_pair_replay"}; need.update({"memory_generation_owner"} if sys.platform.startswith("linux") else set()); assert need<=names,need-names'
+          ctest --test-dir "$b" --no-tests=error --output-on-failure
