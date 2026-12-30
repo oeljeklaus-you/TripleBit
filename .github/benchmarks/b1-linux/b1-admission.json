@@ -1,0 +1,17 @@
+{
+  "kind": "b1-actual-untimed-admission-v1",
+  "run": 52519524788,
+  "original_job": 162485123482,
+  "retained_job": 162512805743,
+  "source": "15e5c979dc1fb4e18b0238903ed5572051a0ef30",
+  "lines": [
+    "ADMISSION lane=0 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=1 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=2 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=3 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=0 warm_hits=16 timed_hits=128 final_rows=8192 revision=160",
+    "ADMISSION lane=1 warm_hits=16 timed_hits=128 final_rows=8192 revision=160",
+    "ADMISSION lane=2 warm_hits=16 timed_hits=128 final_rows=8192 revision=160",
+    "ADMISSION lane=3 warm_hits=16 timed_hits=128 final_rows=8192 revision=160"
+  ]
+}

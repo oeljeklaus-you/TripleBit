@@ -1,0 +1,46 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-exit-readiness-product-abba-v1",
+  "files": {
+    "arm_runner.py": "167a3f541e00de3a9731850165afce64aa018c9dd126862cf6e935b2c8c165d6",
+    "b1-admission.json": "a92d013a0032301528a3ae8c9312ca9973b7ff5962d72ead1946f1429d9baddf",
+    "b1-build-proof.json": "54fb800c392804e9390de1ce3b1ff178458491e2fd2eef8efb3a2b930e1acca7",
+    "b1-provider.json": "c960b5f616825db5d2de42ac67eefc7727d4ab2eb26b82f9df989b06706e073b",
+    "b1_adapter.py": "d5108174e08dd3c20ebb1f06350562d7cad235befbb94ad649ef939b3d6bced1",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "ci_admission.py": "3378f1af477dcf0c6c217b90cea36d34f3997e16d2fad082ce5ee35967946b10",
+    "observe_probe.py": "c6b40835cbc77241711fdf48d37847bf98c4fc61de7431de43ac45b8f44c921a",
+    "paired_batch.py": "fb2d3e08b060c1c5a3c32a1fcb5423d8c4499a5a303d5852ae2c7bb8d72bd8a7",
+    "prepare_sources.py": "9260f04d013b28d17a133ee3c0be626823243dbc07f9edb99618a5aed1ce8f2f",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0"
+  },
+  "first_attempt_only": true,
+  "kind": "triplebit-paired-ci-reviewed-plan-v1",
+  "lane": "b1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "ordinary_proof_sha256": "c960b5f616825db5d2de42ac67eefc7727d4ab2eb26b82f9df989b06706e073b",
+  "pair_evidence_sha256": "a9d212ca2a49f81607a3724039a8d1f4412d8fab38aca887ab4199eda46f1e97",
+  "scope": "B1 one sequential ABBA under unchanged caps",
+  "sequence": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "source": "15e5c979dc1fb4e18b0238903ed5572051a0ef30",
+  "source_tree": "d10336bf97218502930784edc752587bbcebcce3",
+  "synthetic_only": true
+}

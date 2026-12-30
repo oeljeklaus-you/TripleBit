@@ -1,0 +1,98 @@
+name: Bounded B1 Linux benchmark - PIDFD readiness qualification
+on:
+  push:
+    branches: [validation/linux-ci-b1-readiness-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-linux-ci-b1-readiness-20261230
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify exact previous CI and fetch already-built pinned artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BENCH_ROOT="$RUNNER_TEMP/b1-bounded"
+          test ! -e "$BENCH_ROOT"
+          mkdir -m 700 "$BENCH_ROOT"
+          mkdir -m 700 "$BENCH_ROOT/b1-artifacts"
+          mkdir -m 700 "$BENCH_ROOT/b1-artifacts/off" "$BENCH_ROOT/b1-artifacts/on"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/artifacts/18149145543/zip" "$BENCH_ROOT/b1-artifacts/off/artifact.zip"
+          fetch "$API/actions/artifacts/18146824194/zip" "$BENCH_ROOT/b1-artifacts/on/artifact.zip"
+          printf '%s  %s\n' d82e651a7a3127030c86cd4767803afb3011ceff751e0c213022465974ac6f58 "$BENCH_ROOT/b1-artifacts/off/artifact.zip" | sha256sum --check
+          printf '%s  %s\n' 37717a9fbc7e3de15bc493a818226f043f291a74abd2c2af98fa0b3bf5e544f3 "$BENCH_ROOT/b1-artifacts/on/artifact.zip" | sha256sum --check
+          test "$(stat -c %s "$BENCH_ROOT/b1-artifacts/off/artifact.zip")" = 1245903
+          test "$(stat -c %s "$BENCH_ROOT/b1-artifacts/on/artifact.zip")" = 1257835
+          mkdir -m 700 "$BENCH_ROOT/provider-readback"
+          fetch "$API/actions/runs/52519524750" "$BENCH_ROOT/provider-readback/ordinary-run.json"
+          fetch "$API/actions/runs/52519524750/jobs?per_page=100" "$BENCH_ROOT/provider-readback/ordinary-jobs.json"
+          fetch "$API/actions/runs/52519524788/attempts/2" "$BENCH_ROOT/provider-readback/dedicated-run.json"
+          fetch "$API/actions/runs/52519524788/attempts/2/jobs?per_page=100" "$BENCH_ROOT/provider-readback/dedicated-jobs.json"
+          fetch "$API/actions/runs/52519524788/artifacts?per_page=100" "$BENCH_ROOT/provider-readback/dedicated-artifacts.json"
+          fetch "$API/actions/runs/52519524788/attempts/1" "$BENCH_ROOT/provider-readback/canceled-run.json"
+          fetch "$API/actions/runs/52519524788/attempts/1/jobs?per_page=100" "$BENCH_ROOT/provider-readback/canceled-jobs.json"
+          python3 -B .github/benchmarks/b1-linux/verify_provider.py .github/benchmarks/b1-linux/b1-provider.json "$BENCH_ROOT/provider-readback"
+          unset GH_TOKEN
+          git fetch --no-tags --depth=1 origin 1c937500c0a47107cddea98dbf7bafb86a2f3a6b 15e5c979dc1fb4e18b0238903ed5572051a0ef30
+          python3 -B .github/benchmarks/b1-linux/prepare_sources.py --checkout "$GITHUB_WORKSPACE" --workspace "$BENCH_ROOT" --lane b1
+      - name: Prepare pinned nonprivileged Debian 13 test image (no product build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
+          docker pull "$BASE"
+          [[ "$BASE" =~ ^(docker\.io/library/)?python@sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-b1-bounded:local \
+            --file .github/benchmarks/b1-linux/Dockerfile .github/benchmarks/b1-linux
+          IMAGE_ID="$(docker image inspect triplebit-b1-bounded:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'B1_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-run gate-only qualification and exact B1 ABBA benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/b1-linux,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/b1-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$B1_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact gate and benchmark result evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: b1-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/b1-bounded/gate-probe-proof/
+            ${{ runner.temp }}/b1-bounded/gate-probe-run1/
+            ${{ runner.temp }}/b1-bounded/gate-probe-observed.json
+            ${{ runner.temp }}/b1-bounded/gate-probe-return.json
+            ${{ runner.temp }}/b1-bounded/b1-batch-return.json
+            ${{ runner.temp }}/b1-bounded/b1-batch-proof/
+            ${{ runner.temp }}/b1-bounded/b1-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
