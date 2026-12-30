@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/physical-plan-spm-full-linux-20261231]
   pull_request:
 
 jobs:

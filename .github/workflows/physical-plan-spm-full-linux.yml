@@ -1,0 +1,246 @@
+name: SPM on physical plan union Linux nohook full correctness
+on:
+  push:
+    branches: ['validation/physical-plan-spm-full-linux-20261231']
+permissions:
+  contents: read
+concurrency:
+  group: physical-plan-spm-full-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-plan-spm-full-linux-20261231' && github.run_attempt == 1 }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linux-default-pair
+            os: ubuntu-24.04
+            schedule: default-pair
+          - lane: linux-b1-pair
+            os: ubuntu-24.04
+            schedule: b1-pair
+          - lane: linux-b1-combo-sanitizer-stock
+            os: ubuntu-24.04
+            schedule: sanitize
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean source and three inverses
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:tests/physical_plan_spm_verify.py)" = 566367c725c79e2ae6b10697835a0b3e70ff1f62
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_expected.json)" = 65ad8209449472ab0eda5f262ed84a6613c4cd83
+          test "$(git rev-parse HEAD:tests/spm_expected.json)" = de9e521bb85d92aa85525f234401697471802014
+          python3 -B tests/physical_plan_spm_verify.py source --bits 111 --spm 0 --spm-expected-sha256 6b745c4768c903c734526c369cf312a2fdc8b7a4b3a93a8bd5c7a7e4dd777e1a --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Full no-hook matrix, exact named native inventory and maintenance
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          case "$SCHEDULE" in
+            default-pair) modes=(off on) ;;
+            b1-pair) modes=(maxoff maxon) ;;
+            sanitize) modes=(sanitize) ;;
+            *) exit 1 ;;
+          esac
+
+          combo='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          sanregex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|single_peak_merge|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags=''; linker=''; typ=Release; a=ON; bits=111; san=0; spm=0; spmopt=OFF
+            stack=(); select=(--full); options=(--parallel 1)
+            compiler=/usr/bin/c++
+            case "$mode" in
+              off) ;;
+              on) spm=1 ;;
+              maxoff) flags="$combo"; stack=(--max-stack) ;;
+              maxon) spm=1; flags="$combo"; stack=(--max-stack) ;;
+              sanitize)
+                compiler=/usr/bin/clang++
+                spm=1; san=1; flags="$combo -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+                linker='-fsanitize=address,undefined'; typ=Debug; stack=(--max-stack); select=()
+                options+=(-R "$sanregex")
+                ;;
+              *) exit 1 ;;
+            esac
+            if [[ "$bits" == 111 ]]; then
+              a=ON; flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"
+            fi
+            if [[ "$spm" == 1 ]]; then spmopt=ON; fi
+            test -x "$compiler"
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n' "$compiler" "$resolved" > "$out/compiler.driver"
+            sha256sum "$resolved" > "$out/compiler.resolved.sha256"
+            test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+            "$compiler" --version > "$out/compiler.txt"
+            sha256sum "$compiler" > "$out/compiler.sha256"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler" "-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=$a" "-DTRIPLEBIT_EXPERIMENTAL_SINGLE_PEAK_MERGE=$spmopt"
+            cp "$build/compile_commands.json" "$out/"
+            python3 -B tests/physical_plan_spm_verify.py abi --bits "$bits" --spm "$spm" --spm-expected-sha256 6b745c4768c903c734526c369cf312a2fdc8b7a4b3a93a8bd5c7a7e4dd777e1a --san "$san" --diag 0 --compiler "$compiler" --out "$out" "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+            if [[ "$san" == 1 ]]; then
+              python3 - "$build" "$out" <<'PY_LINKS'
+          import json,shlex,sys
+          from pathlib import Path
+          build,out=map(Path,sys.argv[1:])
+          names='single_peak_merge_test physical_ordered_pair_test physical_basic_root_test aggregate_producer_test tests checked_cursor_interior_test exact_pair_replay_test eager_factorized_star_test frozen_dictionary_test memory_session_test memory_generation_test swar_decode_test swar_decode_scalar_test'.split()
+          links={}
+          for name in names:
+              p=build/'CMakeFiles'/('triplebit_'+name+'.dir')/'link.txt'
+              args=shlex.split(p.read_text())
+              assert args[0]=='/usr/bin/clang++' and '-fsanitize=address,undefined' in args and '-fno-omit-frame-pointer' in args
+              assert all(x=='-fsanitize=address,undefined' for x in args if x.startswith('-fsanitize='))
+              assert not any(x.startswith('-fno-sanitize=') for x in args)
+              links[name]=args
+          assert len(links)==13
+          (out/'driver-links.json').write_text(json.dumps(links,sort_keys=True)+'\n')
+          print('SPM_FULL_SAN_LINK_DRIVER_EXACT literal clang++ 13 named recipes')
+          PY_LINKS
+              cmake --build "$build" --parallel 2 --target triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_single_peak_merge_test
+            else
+              cmake --build "$build" --parallel 2
+            fi
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/ctest-inventory.json"
+            set +e
+            ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$PWD/$out/ctest.junit.xml" "${options[@]}" | tee "$out/ctest.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/ctest-pipeline-status.txt"
+            if [[ -f "$build/Testing/Temporary/LastTest.log" ]]; then
+              cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"
+            fi
+            test "${#statuses[@]}" = 2
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            test -f "$out/last-test.log"
+            python3 -B tests/physical_plan_spm_verify.py receipt --bits "$bits" --spm "$spm" --spm-expected-sha256 6b745c4768c903c734526c369cf312a2fdc8b7a4b3a93a8bd5c7a7e4dd777e1a --san "$san" --diag 0 --out "$out" "${stack[@]}" "${select[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+            sha256sum -c "$out/compiler.sha256"
+            sha256sum -c "$out/compiler.resolved.sha256"
+            if [[ "$mode" != sanitize ]]; then
+              (
+                set -x
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                if [[ "$RUNNER_OS" == Linux ]]; then
+                  python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                  python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                fi
+                cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-physical-triple-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-physical-triple-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-physical-triple-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-physical-triple-$mode/bin/triplebit"
+                printf '%s\n' "SPM_FULL_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "SPM_FULL_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Opposite build legacy checkpoint compatibility
+        if: ${{ matrix.schedule == 'default-pair' || matrix.schedule == 'b1-pair' }}
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          case "$SCHEDULE" in
+            default-pair) before=off; after=on ;;
+            b1-pair) before=maxoff; after=maxon ;;
+            *) exit 1 ;;
+          esac
+          mkdir cross
+          python3 - "$before" "$after" <<'PY_CROSS' | tee evidence/cross.txt
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          before,after=sys.argv[1:]
+          old=json.loads((Path('evidence')/before/'result.json').read_text())
+          new=json.loads((Path('evidence')/after/'result.json').read_text())
+          assert all(old[k]==new[k] for k in ("a","b","c","names","no_timing","ordered"))
+          assert not old['spm_enabled'] and new['spm_enabled'] and set(old['spm'])==set(new['spm'])
+          for name in old['spm']:
+              assert all(old['spm'][name][k]==new['spm'][name][k] for k in ('rows','hash','oracle','oracle_rows','oracle_hash','analyzed'))
+          seed=1024;target=4096
+          data=(''.join(f'<urn:k:{i}> <urn:target> <urn:v:{i}> .\n' for i in range(target) if i%7)
+                +''.join(f'<urn:k:{i}> <urn:seed> <urn:hub> .\n' for i in range(seed))).encode()
+          expected=sorted(f'<urn:k:{i}>\t<urn:v:{i}>'.encode() for i in range(seed) if i%7)
+          query=b'SELECT ?k ?v { ?k <urn:seed> <urn:hub> . ?k <urn:target> ?v }'
+          def invoke(mode,*args,data):
+              p=subprocess.run([f'build-{mode}/triplebit',*args],input=data,capture_output=True,check=True,timeout=120)
+              return p.stdout
+          records={}
+          for mode in (before,after):
+              path=Path('cross')/(mode+'.tb')
+              invoke(mode,'build','-',str(path),data=data)
+              assert path.is_file() and not path.is_symlink()
+              records[mode]=hashlib.sha256(path.read_bytes()).hexdigest()
+          for writer,reader in ((before,after),(after,before)):
+              path=Path('cross')/(writer+'.tb')
+              actual=invoke(reader,'query',str(path),'-','--memory-mib','1',data=query)
+              assert sorted(actual.splitlines())==expected
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==records[writer]
+          print('SPM_FULL_CROSS_EXACT',before+'->'+after,after+'->'+before,len(expected),hashlib.sha256(b'\n'.join(expected)+b'\n').hexdigest(),records)
+          PY_CROSS
+      - name: Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)
+        if: ${{ matrix.schedule == 'sanitize' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          compiler=/usr/bin/clang++
+          test -x "$compiler"
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1 -DTRIPLEBIT_EXPERIMENTAL_SINGLE_PEAK_MERGE=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          set +e
+          make -j2 test BUILD=build-stock-sanitize CXX="$compiler" "CXXFLAGS=$flags" | tee evidence/stock-sanitizer.log
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/stock-sanitizer-pipeline-status.txt
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 - <<'PY_STOCK'
+          import collections,re,shlex
+          from pathlib import Path
+          s=Path('evidence/stock-sanitizer.log').read_text()
+          expected=collections.Counter('triplebit_frozen_dictionary_test triplebit_receipt_page_test triplebit_vacuum_prepare triplebit_tests triplebit_recovery_rounds triplebit_contention triplebit_contention triplebit_embedded_admission triplebit_personalized_rank_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_memory_generation_test'.split())
+          actual=collections.Counter()
+          for line in s.splitlines():
+              m=re.fullmatch(r'(?:ASAN_OPTIONS=\S+ UBSAN_OPTIONS=\S+ )?build-stock-sanitize/(triplebit_\w+)(?: --smoke --(?:phases|admission))?',line)
+              if m:actual[m.group(1)]+=1
+          assert actual==expected,(actual,expected)
+          flags=['TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR','TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT','TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER','TRIPLEBIT_EXPERIMENTAL_SINGLE_PEAK_MERGE','TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY','TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA','TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION']
+          commands=[]
+          for line in s.splitlines():
+              if ' -MMD -MP -c ' not in line:continue
+              a=shlex.split(line);commands.append(a)
+              assert a[0]=='/usr/bin/clang++'
+              assert all(a.count('-D'+k+'=1')==1 for k in flags),line
+              assert '-fsanitize=address,undefined' in a
+              assert not any(any(f in x for f in ('TEST_PHYSICAL_ORDERED_PAIR','TEST_PHYSICAL_BASIC_ROOT','EXPERIMENTAL_RSBV','POSTING_RANK_CHECKPOINTS','DENSE_PREDICATE_RANK','WORK_COUNTERS','ADAPTIVE_DIRECTORY_FAULT','ADAPTIVE_POSTING_DIRECTORY','SHARED_BUCKETS','C1_BLOCK_PAYLOADS','BKR_KEY_REBASE')) for x in a)
+          assert len(commands)==36
+          print('SPM_FULL_STOCK_SANITIZER_EXACT',sum(actual.values()),'compile_commands',len(commands))
+          PY_STOCK
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-plan-spm-full-linux-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14
