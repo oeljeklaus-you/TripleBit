@@ -8461,9 +8461,21 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     if (!draft.graph) return {current, draft.changes};
     return {Store(std::move(draft.graph)), draft.changes};
 }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
 experimental::MemorySession::Draft experimental::MemorySession::stage_draft(
         const Store& current, std::istream& request, std::stop_token stop,
         bool pair, const Scope* peer) {
+    auto prepared = prepare_ops(current, request, stop, pair, peer);
+    return stage_prepared(current, std::move(prepared), stop);
+}
+experimental::MemorySession::Prepared experimental::MemorySession::prepare_ops(
+        const Store& current, std::istream& request, std::stop_token stop,
+        bool pair, const Scope* peer) {
+#else
+experimental::MemorySession::Draft experimental::MemorySession::stage_draft(
+        const Store& current, std::istream& request, std::stop_token stop,
+        bool pair, const Scope* peer) {
+#endif
 #else
 experimental::MemorySession::Staged experimental::MemorySession::stage(
         const Store& current, std::istream& request, std::stop_token stop) {
@@ -8476,7 +8488,11 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         throw std::invalid_argument("memory session requires a standalone eager graph");
 
     constexpr std::size_t workspace = 4 * 1024 * 1024;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+    auto operations = detail::parse_updates(request, detail::UpdateTargets::SingleGraph, workspace);
+#else
     const auto operations = detail::parse_updates(request, detail::UpdateTargets::SingleGraph, workspace);
+#endif
     if (operations.empty()) throw std::invalid_argument("memory session requires an update");
     for (const auto& op : operations) {
         check();
@@ -8553,6 +8569,26 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             throw std::invalid_argument("TIPF reference exact membership required");
         pair_scope = scope;
     }
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+    // All original parsing/semantic admission is complete before any private
+    // Graph allocation. Keep the exact immutable base pin and parser vector.
+    return Prepared(current.graph_, std::move(operations), pair_scope);
+}
+experimental::MemorySession::Draft experimental::MemorySession::stage_prepared(
+        const Store& current, Prepared&& prepared, std::stop_token stop) {
+    if (!prepared.base_ || prepared.base_ != current.graph_ || prepared.operations_.empty())
+        throw std::invalid_argument("TIPF prepared identity or consumed request");
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    // Consume first, no retry or reinterpretation. The local vector is moved,
+    // not copied; no stream remains for a second parser invocation.
+    const auto operations = std::move(prepared.operations_);
+    const auto pair_scope = std::exchange(prepared.scope_, std::nullopt);
+    prepared.base_.reset();
+    const auto& base = *current.graph_;
+    if (pair_scope) check();
 #endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
@@ -8898,6 +8934,21 @@ experimental::MemorySession::PairStages experimental::MemorySession::pair_refere
     constexpr std::size_t request_cap = 16 * 1024;
     if (first.empty() || second.empty() || first.size() > request_cap || second.size() > request_cap)
         throw std::length_error("TIPF reference request bound");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+    std::istringstream a{std::string(first)}, b{std::string(second)};
+    auto first_ops = prepare_ops(current, a, stop, true, nullptr);
+    const auto first_scope = first_ops.scope();
+    if (!first_scope) throw std::logic_error("TIPF prepared first scope");
+    auto second_ops = prepare_ops(current, b, stop, true, &*first_scope);
+    if (!second_ops.scope()) throw std::logic_error("TIPF prepared second scope");
+    // Both scope admissions are complete before either private image exists.
+    // A future owner can register these independently under its ticket lock.
+    auto peer = stage_prepared(current, std::move(first_ops), stop);
+    if (!peer.graph || !peer.scope) throw std::logic_error("TIPF reference first draft");
+    if (fault == PairFault::AfterFirst) throw std::bad_alloc();
+    check();
+    auto draft = stage_prepared(current, std::move(second_ops), stop);
+#else
     std::istringstream a{std::string(first)};
     auto peer = stage_draft(current, a, stop, true, nullptr);
     if (!peer.graph || !peer.scope) throw std::logic_error("TIPF reference first draft");
@@ -8905,6 +8956,7 @@ experimental::MemorySession::PairStages experimental::MemorySession::pair_refere
     check();
     std::istringstream b{std::string(second)};
     auto draft = stage_draft(current, b, stop, true, &*peer.scope);
+#endif
     if (!draft.graph || !draft.scope) throw std::logic_error("TIPF reference second draft");
     if (fault == PairFault::BeforePatch) throw std::bad_alloc();
     check();
@@ -8949,6 +9001,38 @@ experimental::MemorySession::PairStages experimental::MemorySession::pair_refere
             {Store(std::move(draft.graph)), draft.changes}};
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+experimental::MemorySession::Staged experimental::MemorySession::prepared_reference_probe(
+        const Store& current, std::string_view request, const Store& different_base,
+        std::stop_token stop, PreparedFault fault) {
+    if (request.empty() || request.size() > 16 * 1024)
+        throw std::length_error("TIPF prepared request bound");
+    if (current.graph_ == different_base.graph_) throw std::invalid_argument("TIPF probe different base required");
+    std::istringstream in{std::string(request)};
+    auto prepared = prepare_ops(current, in, stop, true, nullptr);
+    if (!prepared.scope()) throw std::logic_error("TIPF probe missing scope");
+    // Wrong immutable base must be rejected before consuming the parser vector.
+    bool wrong_rejected = false;
+    try { (void)stage_prepared(different_base, std::move(prepared), stop); }
+    catch (const std::invalid_argument&) { wrong_rejected = true; }
+    if (!wrong_rejected || !prepared.scope()) throw std::logic_error("TIPF prepared wrong base admission");
+    // Remove source stream contents. Stage takes a consumed Prepared only.
+    in.str(std::string{});
+    if (fault == PreparedFault::BadAllocAfterPrepare) throw std::bad_alloc();
+    if (fault == PreparedFault::CancelAfterPrepare) {
+        std::stop_source source; source.request_stop();
+        (void)stage_prepared(current, std::move(prepared), source.get_token());
+        throw std::logic_error("TIPF prepared post-parse cancellation accepted");
+    }
+    auto draft = stage_prepared(current, std::move(prepared), stop);
+    bool reuse_rejected = false;
+    try { (void)stage_prepared(current, std::move(prepared), stop); }
+    catch (const std::invalid_argument&) { reuse_rejected = true; }
+    if (!reuse_rejected || prepared.scope() || !draft.graph || !draft.scope || draft.graph.use_count() != 1)
+        throw std::logic_error("TIPF prepared consumed request invariant");
+    return {Store(std::move(draft.graph)), draft.changes};
+}
+#endif
 bool experimental::MemorySession::reference_incoming_compressed(
         const Store& current, std::string_view term) {
     const auto& graph = *current.graph_;

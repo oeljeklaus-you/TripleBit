@@ -1,6 +1,12 @@
 #pragma once
 
 #include <triplebit.hpp>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
+#error "TIPF prepared factoring requires the reference"
+#endif
+#include "../sparql/syntax.hpp"
+#endif
 
 namespace triplebit::experimental {
 
@@ -23,6 +29,13 @@ public:
                                      PairFault fault = PairFault::None);
     static std::string reference_payload(const Store& current);
     static bool reference_incoming_compressed(const Store& current, std::string_view term);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+    // Internal correctness probes only. No owner, version or publication.
+    enum class PreparedFault { None, CancelAfterPrepare, BadAllocAfterPrepare };
+    static Staged prepared_reference_probe(const Store& current, std::string_view request,
+                                           const Store& different_base, std::stop_token stop,
+                                           PreparedFault fault = PreparedFault::None);
+#endif
 private:
     struct Scope { Id subject, predicate, removed, inserted; };
     struct Draft {
@@ -32,6 +45,30 @@ private:
     };
     static Draft stage_draft(const Store& current, std::istream& request,
                              std::stop_token stop, bool pair, const Scope* peer);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+    // Value-owned parser vector; only a move transfers it to the stage. The
+    // immutable base pin is the exact graph identity, not a new graph image.
+    // No UpdateOperation or mutable Graph escapes MemorySession.
+    class Prepared {
+        friend class MemorySession;
+        Prepared(std::shared_ptr<const detail::Graph> base,
+                 std::vector<detail::UpdateOperation>&& ops, std::optional<Scope> scope)
+            : base_(std::move(base)), operations_(std::move(ops)), scope_(scope) {}
+        std::shared_ptr<const detail::Graph> base_;
+        std::vector<detail::UpdateOperation> operations_;
+        std::optional<Scope> scope_;
+    public:
+        Prepared(const Prepared&) = delete;
+        Prepared& operator=(const Prepared&) = delete;
+        Prepared(Prepared&&) noexcept = default;
+        Prepared& operator=(Prepared&&) = delete;
+        // Scope is a small copy only. Future owner registration occurs here.
+        std::optional<Scope> scope() const noexcept { if (!base_) return {}; return scope_; }
+    };
+    static Prepared prepare_ops(const Store& current, std::istream& request,
+                                std::stop_token stop, bool pair, const Scope* peer);
+    static Draft stage_prepared(const Store& current, Prepared&& prepared, std::stop_token stop);
+#endif
 #endif
 };
 

@@ -104,5 +104,38 @@ void negative(){
     require(noop.changes.inserted==0&&noop.changes.deleted==0&&Session::reference_payload(noop.store)==saved,"strict no-op preserved");
     auto normal=stage(base,first);receipt(normal);require(all(normal.store)==change(rows,a,b),"strict stage fallback untouched");
 }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+void prepared_probe(){
+    Rows rows;auto base=seed(rows);const auto saved=Session::reference_payload(base);
+    const Store different; // distinct empty identity, not a third populated image
+    const Edge a{s(0),p(0),o(0)},b{s(0),p(0),o(9000)};
+    const auto request=swap(a,b);
+    // Before a private Graph can exist, second scope overlap must beat the
+    // fault injected after first stage. This tests admission ordering itself.
+    rejects<std::invalid_argument>([&]{(void)Session::pair_reference(base,request,request,{},Session::PairFault::AfterFirst);},"both scopes before first private image");
+    std::string staged_payload;
+    {
+        auto prepared=Session::prepared_reference_probe(base,request,different,{});
+        receipt(prepared);require(all(prepared.store)==change(rows,a,b),"prepared RDF result");
+        staged_payload=Session::reference_payload(prepared.store);
+    }
+    auto serial=stage(base,request);receipt(serial);
+    require(Session::reference_payload(serial.store)==staged_payload,"prepared encoded serial oracle");
+    rejects<std::runtime_error>([&]{(void)Session::prepared_reference_probe(base,request,different,{},Session::PreparedFault::CancelAfterPrepare);},"prepared cancellation");
+    rejects<std::bad_alloc>([&]{(void)Session::prepared_reference_probe(base,request,different,{},Session::PreparedFault::BadAllocAfterPrepare);},"prepared allocation fault");
+    rejects<std::invalid_argument>([&]{(void)Session::prepared_reference_probe(base,swap(a,a),different,{});},"prepared no-op unsupported");
+    rejects<std::invalid_argument>([&]{(void)Session::prepared_reference_probe(base,swap(a,Edge{s(0),p(0),"<urn:tipf:novel>"}),different,{});},"prepared novel term unsupported");
+    const auto noop=stage(base,"INSERT DATA { "+rdf(a)+" }");
+    require(noop.changes.inserted==0&&noop.changes.deleted==0&&Session::reference_payload(noop.store)==saved,"strict no-op exact");
+    require(all(base)==rows&&Session::reference_payload(base)==saved,"prepared failures preserve base");
+    std::cout<<"TIPF_PREPARED exact identity, consumed request, post-parse cancellation/fault, serial payload; no owner\n";
 }
+#endif
+}
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
+int main(){try{trial(false);trial(true);trial(false,true);negative();
+    prepared_probe();
+    std::cout<<"TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}}
+#else
 int main(){try{trial(false);trial(true);trial(false,true);negative();std::cout<<"TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}}
+#endif

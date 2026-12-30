@@ -93,6 +93,10 @@ if(BUILD_TESTING)
         # Uniform private test-only ABI, including standalone deadline/fault TUs.
         # This directory scope is entered only for the explicit reference option.
         add_compile_definitions(TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE=1)
+        option(TRIPLEBIT_BUILD_TIPF_PREPARED "Factor immutable parsed request before TIPF private stage" OFF)
+        if(TRIPLEBIT_BUILD_TIPF_PREPARED)
+            add_compile_definitions(TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED=1)
+        endif()
         add_executable(triplebit_tipf_reference_test tests/tipf_reference.cpp)
         target_include_directories(triplebit_tipf_reference_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
         target_link_libraries(triplebit_tipf_reference_test PRIVATE triplebit_core)
