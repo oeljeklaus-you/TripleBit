@@ -1,0 +1,124 @@
+name: Lazy incident membership exact untimed Linux qualification
+on:
+  push:
+    branches: [validation/lazy-incident-membership-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/lazy-incident-membership-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lim: 'off', sanitizer: 'off'}
+          - {lim: 'on', sanitizer: 'off'}
+          - {lim: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact current source and lazy incident diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/lazy-incident-membership-qualification.yml CMakeLists.txt src/query/domain_incident_test.hpp src/query/execution.cpp tests/domain_incident.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 229b5a393f8049b85e4de19b34ff1ce847722f46
+          test "$(git rev-parse HEAD:src/query/domain_incident_test.hpp)" = 680305da7d5dcd60764943447fef7107487a281a
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 89911d1e51ecaba9e88fdbd248ddec174b9beb9c
+          test "$(git rev-parse HEAD:tests/domain_incident.cpp)" = 53f9bfa7f054f57465c69c17f8a4f794c6fc758c
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/lim-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/lim-proof/source-tree.txt"
+      - name: Compile uniform original and lazy incident diagnostics
+        shell: bash
+        env:
+          LIM: ${{ matrix.lim }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_DOMAIN_INCIDENT_WORK_COUNTERS=1"
+          compiler=c++
+          build_type=Release
+          if [[ "$LIM" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP=1"; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$LIM" = on
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/lim-build"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]));assert rows
+          seen=set();root=os.path.realpath(os.getcwd())+'/'
+          wanted={'TRIPLEBIT_DOMAIN_INCIDENT_WORK_COUNTERS':True,
+                  'TRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP':os.environ['LIM']=='on'}
+          for row in rows:
+              p=os.path.realpath(row['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=row.get('arguments') or shlex.split(row['command'])
+              for name,on in wanted.items():
+                  hits=[x for x in argv if x in ('-D'+name,'-U'+name) or x.startswith('-D'+name+'=') or x.startswith('-U'+name+'=')]
+                  assert hits==(['-D'+name+'=1'] if on else []),(p,name,hits)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_DCC' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN' in x or 'TRIPLEBIT_PRIVATE_MEMORY_' in x or ('WORK_COUNTERS' in x and 'DOMAIN_INCIDENT_WORK_COUNTERS' not in x) for x in argv),p
+              assert ('-fsanitize=address,undefined' in argv)==(os.environ['SANITIZER']=='on'),p
+          assert {'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','tests/domain_incident.cpp'}<=seen
+          print('Exact uniform compile flags across',len(rows),'translation units')
+          PY
+          cmake --build "$b" --target triplebit_domain_incident_test --parallel 2
+      - name: Exact untimed incident work and bag correctness
+        shell: bash
+        env:
+          LIM: ${{ matrix.lim }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/lim-build"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_incident_exact$' -V | tee "$RUNNER_TEMP/lim-proof/ctest.txt"
+          grep -F 'domain-incident exact qualification passed (no latency assertion)' "$RUNNER_TEMP/lim-proof/ctest.txt"
+          python3 - "$RUNNER_TEMP/lim-proof/ctest.txt" <<'PY'
+          import sys,os,re,json
+          active=os.environ['LIM']=='on'
+          rows={};tiny={}
+          for line in open(sys.argv[1]):
+              m=re.search(r'\bshape ([0-4]) orientation ([01]) rows (\d+) seed_lookup (\d+) probe_lookup (\d+) seed_membership (\d+) probe_membership (\d+) seed_reuse (\d+) probe_reuse (\d+) seed_fast (\d+) probe_fast (\d+) reduction_bytes (\d+)$',line.rstrip())
+              if m:
+                  s,o,*v=map(int,m.groups());assert (s,o) not in rows;rows[s,o]=v
+              m=re.search(r'\btiny ([01]) rows (\d+) lookup (\d+) membership (\d+) reuse (\d+) fast (\d+)$',line.rstrip())
+              if m:
+                  present,*v=map(int,m.groups());assert present not in tiny;tiny[present]=v
+          assert set(rows)=={(s,o) for s in range(5) for o in (0,1)} and set(tiny)=={0,1}
+          for (s,o),v in rows.items():
+              nr,sl,pl,sm,pm,sr,pr,sf,pf,decoded=v
+              seed=s==1; target=(64,64,56,1564,1563)[s]
+              expected=(32,32,28,32,31)[s]
+              assert nr==expected and decoded>0
+              assert (sm,pm)==((64,0) if seed else (0,target))
+              assert (sl,pl)==((1 if seed else 0,1 if seed else 2) if active else (64 if seed else 0,8 if seed else 8+target))
+              assert (sr,pr,sf,pf)==((63 if seed else 0,7 if seed else target+6,64 if seed else 0,8 if seed else target+8) if active else (0,0,0,0))
+          for present,v in tiny.items():assert v==[present,present,0,0,present if active else 0]
+          print(json.dumps({'exact_work_receipts':len(rows)+len(tiny),'lim_active':active,'native_latency_claim':False},sort_keys=True))
+          PY
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lim-${{ matrix.lim }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/lim-proof/
+          if-no-files-found: error
+          retention-days: 7

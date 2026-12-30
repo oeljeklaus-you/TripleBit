@@ -5,6 +5,7 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#include "query/domain_incident_test.hpp"
 
 #include <algorithm>
 #include <array>
@@ -289,16 +290,57 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
         }
         return values;
     };
-    const auto matches_domains = [&](const Pattern& pattern, const Triple& triple, std::size_t current) {
+    using DStage = detail::DomainIncidentStage;
+    const auto matches_domains = [&](const Pattern& pattern, const Triple& triple,
+                                     std::size_t current, bool seed_pass) {
+        detail::observe_domain_incident(DStage::LegacyRow);
         if (!same_variables(pattern, triple)) return false;
         for (std::size_t i = 0; i < pattern.size(); ++i) {
             const auto& operand = pattern[i];
             if (!operand.variable || operand.slot == current) continue;
+            detail::observe_domain_incident(seed_pass ? DStage::SeedLookup : DStage::ProbeLookup);
             const auto domain = domains.find(operand.slot);
-            if (domain != domains.end() && !domain->second.contains(triple[i])) return false;
+            if (domain != domains.end()) {
+                detail::observe_domain_incident(seed_pass ? DStage::SeedMembership : DStage::ProbeMembership);
+                if (!domain->second.contains(triple[i])) return false;
+            }
         }
         return true;
     };
+#if defined(TRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP)
+    // A matcher lives for one seed scan or one adjacent incident probe pass.
+    // The outer map is not modified during a pass; only the current nested
+    // set is inserted/erased. Its opposite domain is a distinct slot, hence
+    // a different set, or absent throughout the pass. Resolve only on an
+    // actual row, preserving zero-row and early absence lookup cost.
+    const auto incident_matcher = [&](const Pattern& pattern, std::size_t current, bool seed_pass) {
+        const auto admitted = !storage.on_disk() && !pattern[1].variable &&
+            pattern[1].constant != 0 && pattern[0].variable && pattern[2].variable &&
+            pattern[0].slot != pattern[2].slot &&
+            (pattern[0].slot == current || pattern[2].slot == current);
+        const auto opposite = admitted && pattern[0].slot == current ? std::size_t{2} : std::size_t{0};
+        const auto* target = &pattern;
+        return [&, target, admitted, opposite, current, seed_pass,
+                resolved = false, domain = static_cast<const std::unordered_set<Id>*>(nullptr)]
+                (const Triple& triple) mutable {
+            if (!admitted) return matches_domains(*target, triple, current, seed_pass);
+            // Both endpoint variables are distinct and the predicate is
+            // constant: same_variables is necessarily true in this shape.
+            detail::observe_domain_incident(seed_pass ? DStage::SeedFastRow : DStage::ProbeFastRow);
+            if (!resolved) {
+                detail::observe_domain_incident(seed_pass ? DStage::SeedLookup : DStage::ProbeLookup);
+                const auto found = domains.find((*target)[opposite].slot);
+                domain = found == domains.end() ? nullptr : &found->second;
+                resolved = true;
+            } else {
+                detail::observe_domain_incident(seed_pass ? DStage::SeedReuse : DStage::ProbeReuse);
+            }
+            if (domain == nullptr) return true;
+            detail::observe_domain_incident(seed_pass ? DStage::SeedMembership : DStage::ProbeMembership);
+            return domain->contains(triple[opposite]);
+        };
+    };
+#endif
     for (const auto slot : shared) {
         check_cancelled(cancellation);
         const auto& incident = incidents[slot];
@@ -311,20 +353,36 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
         cursor.reset(storage, scan_values(pattern, slot, 0), false,
                      profile ? &profile->patterns[seed.pattern].reduction : nullptr);
         Triple triple{};
-        while (cursor.next(triple)) {
-            check_cancelled(cancellation);
-            if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
-        }
+        {
+#if defined(TRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP)
+            auto match = incident_matcher(pattern, slot, true);
+#endif
+            while (cursor.next(triple)) {
+                check_cancelled(cancellation);
+#if defined(TRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP)
+                if (match(triple)) domain.insert(triple[seed.endpoint]);
+#else
+                if (matches_domains(pattern, triple, slot, true)) domain.insert(triple[seed.endpoint]);
+#endif
+            }
+        } // matcher must end before the next incident or any outer-map change
         for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
             if (domain.size() > probe_budget) break;
             probe_budget -= domain.size();
             const auto& adjacent = patterns[edge->pattern];
+#if defined(TRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP)
+            auto match = incident_matcher(adjacent, slot, false);
+#endif
             std::erase_if(domain, [&](Id candidate) {
                 cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
                              profile ? &profile->patterns[edge->pattern].reduction : nullptr);
                 while (cursor.next(triple)) {
                     check_cancelled(cancellation);
-                    if (matches_domains(adjacent, triple, slot)) return false;
+#if defined(TRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP)
+                    if (match(triple)) return false;
+#else
+                    if (matches_domains(adjacent, triple, slot, false)) return false;
+#endif
                 }
                 return true;
             });

@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/lazy-incident-membership-linux-first-20261230]
   pull_request:
 
 jobs:
