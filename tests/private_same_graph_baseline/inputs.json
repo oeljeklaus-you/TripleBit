@@ -1,7 +1,7 @@
 {
   "base": "1c937500c0a47107cddea98dbf7bafb86a2f3a6b",
   "base_tree": "05b8a6bf2f61db42254b8cb7415eeef635c61b64",
-  "branch": "refs/heads/validation/same-graph-baseline-20261229",
+  "branch": "refs/heads/validation/same-graph-prework-20261230",
   "changes": [
     ".github/workflows/same-graph-baseline-validation.yml",
     "tests/private_same_graph_baseline/inputs.json",
@@ -22,16 +22,16 @@
       "size": 6198
     },
     "tests/private_same_graph_baseline/qualify.py": {
-      "blob": "02b82f09a66d0f6ca1780b3f2600740a7a101283",
+      "blob": "d11c955dece7c89bf61d604d6d8d26814ab5ac33",
       "mode": "100644",
-      "sha256": "5a066c9aedf341067c02d9983605a902816d0eb2ddff56c4b54c0075509b70fc",
-      "size": 10971
+      "sha256": "6c3f5a065205118537e81a6fb1810923f8963ea65754c7aea3463de161566f0c",
+      "size": 13926
     },
     "tests/private_same_graph_baseline/same_graph_baseline.cpp": {
-      "blob": "dac831d6a977e6d40a55ae1c95622f7faf1eba20",
+      "blob": "1a05c796bf65e59602c2319d90ba67138a71fa8b",
       "mode": "100644",
-      "sha256": "900e09a712b26cb2f8107070fee74c669540b7eea72875483376d75dc9e2b4d7",
-      "size": 17787
+      "sha256": "f8848f46cc9c6bf6e1b44dcdd24f527bbc273b720dc2e120c9d539fb48ca1cec",
+      "size": 18575
     }
   },
   "forward_changes": [
@@ -68,12 +68,27 @@
     "above": "7f334a974629a33c15b3c6243b64562430e32eed4d55c30e4693be9d3e18dbe5",
     "below": "8136bc4b6c554952a11f0eb1f007c765f794c8a94e1888c9d55c9d5c33bfa27f"
   },
+  "original_fixture_sha256": "900e09a712b26cb2f8107070fee74c669540b7eea72875483376d75dc9e2b4d7",
   "overlay_trees": {
-    "frozen": "228a875635db8860ca70d11b528e2ac1144bac9d",
-    "main": "eac82d441ffe30e7143b98f51ae0b47dc502cad7"
+    "frozen": "916c3d333c16ff98183c0624fe4ebbacae893893",
+    "main": "ef5ca25e84a3a92bbd61bef927a2f70b4d3fcfa5"
   },
   "parent": "2b7d35ae5c75a69d64107ce5730e1b01c3680595",
   "parent_tree": "281f556cfd2f3ff4bd26fe5af823fc5fca87bb12",
+  "prework_barrier": {
+    "grant_hex": "47",
+    "marker_hex": "53475f574f524b4c4f41445f52454144595f56310a",
+    "protocol": "samegraph-main-entry-grant-eof-v1",
+    "require_eof": true
+  },
+  "prework_changes": [
+    ".github/workflows/same-graph-baseline-validation.yml",
+    "tests/private_same_graph_baseline/inputs.json",
+    "tests/private_same_graph_baseline/qualify.py",
+    "tests/private_same_graph_baseline/same_graph_baseline.cpp"
+  ],
+  "prework_parent": "23ea96504c4561413fe572e75bb7ab1cf56c7684",
+  "prework_parent_tree": "dd0a9561757835153eae68bcc41bb49161b667a2",
   "shapes": {
     "above": {
       "dictionary_slots_model": 17433,

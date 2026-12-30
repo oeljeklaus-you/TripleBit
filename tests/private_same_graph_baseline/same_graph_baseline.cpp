@@ -3,6 +3,8 @@
 // performance on shared CI runners. Every offered operation is attempted once.
 #include "storage/memory_generation.hpp"
 
+#include <cerrno>
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -297,7 +299,23 @@ void forced_controls(const Fixture& f) {
     std::cout<<"PASS CONTROLS retention writer_busy stale cancelled staged_abort input_budget triple_budget old/new exact\n"<<std::flush;
 }
 }
+// Source-pinned CI-only pre-work protocol; no argument parsing, fixture,
+// graph, worker, seed or timed operation before exact G followed by EOF.
+static bool prework_barrier() noexcept {
+    constexpr char ready[]="SG_WORKLOAD_READY_V1\n";
+    unsigned char grant=0,extra=0;
+    ssize_t k;
+    do{k=::read(STDIN_FILENO,&grant,0);}while(k<0&&errno==EINTR);
+    if(k!=0)return false;
+    do{k=::write(STDOUT_FILENO,ready,sizeof ready-1);}while(k<0&&errno==EINTR);
+    if(k!=static_cast<ssize_t>(sizeof ready-1))return false;
+    do{k=::read(STDIN_FILENO,&grant,1);}while(k<0&&errno==EINTR);
+    if(k!=1||grant!='G')return false;
+    do{k=::read(STDIN_FILENO,&extra,1);}while(k<0&&errno==EINTR);
+    return k==0;
+}
 int main(int argc,char** argv) {
+    if(!prework_barrier())return 2;
     try {
         need(argc>=3,"shape and operation required");
         const std::string_view shape=argv[1],operation=argv[2];
