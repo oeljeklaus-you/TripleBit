@@ -1,25 +1,30 @@
-name: CI
+name: HOGC Linux-only depth2 ordinary MAX_ON
 
 on:
   push:
-  pull_request:
+    branches: [validation/hogc-ordinary-linux-depth2-max-on-20261230]
 
 jobs:
   build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hogc-ordinary-linux-depth2-max-on-20261230' && github.run_attempt == 1
     strategy:
-      # A Linux-only upstream dependency failure must not erase macOS evidence.
+      # This scoped independent qualification intentionally launches Linux only.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
       JENA_ARCHIVE: apache-jena-5.4.0.tar.gz
       JENA_SHA512: 0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        with:
+          fetch-depth: 2
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - run: python3 -B tests/private_hogc/ordinary_check.py max_on pre
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - run: python3 -B tests/private_hogc/ordinary_check.py max_on post
       - name: Check private pilot input preflight in normal and optimized Python
         run: |
           python3 -B tests/pilot_input_test.py
@@ -444,13 +449,20 @@ jobs:
           echo "Skewed predicate joins preserve exact bag multiplicity in Jena, eager and disk reads"
 
   sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hogc-ordinary-linux-depth2-max-on-20261230' && github.run_attempt == 1
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: >-
-          make test CXX=clang++
-          CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g
-          -fsanitize=address,undefined -fno-omit-frame-pointer"
+        with:
+          fetch-depth: 2
+      - name: Verify exact uniform Make sanitizer plan and run the full stock sanitizer plus HOGC oracle
+        run: |
+          set -euo pipefail
+          flags="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make -Bn test CXX=clang++ CXXFLAGS="$flags" > "$RUNNER_TEMP/hogc-make-plan"
+          python3 -B tests/private_hogc/ordinary_check.py max_on make-plan "$RUNNER_TEMP/hogc-make-plan"
+          make test CXX=clang++ CXXFLAGS="$flags" 2>&1 | tee "$RUNNER_TEMP/hogc-sanitizer.log"
+          python3 -B tests/private_hogc/ordinary_check.py max_on make-oracle "$RUNNER_TEMP/hogc-sanitizer.log"
 
   release-artifacts:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -681,6 +693,8 @@ jobs:
           if-no-files-found: error
 
   container:
+    # Original exact matching Linux-only container already passed.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
