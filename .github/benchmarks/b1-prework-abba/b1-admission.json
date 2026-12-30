@@ -1,0 +1,17 @@
+{
+  "kind": "b1-prework-actual-untimed-admission-v1",
+  "run": 52666848529,
+  "job": 162988386928,
+  "run_attempt": 1,
+  "source": "22344a4845526ac5df5c3b760c951c9aae94c392",
+  "lines": [
+    "ADMISSION lane=0 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=1 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=2 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=3 warm_hits=0 timed_hits=0 final_rows=8192 revision=160",
+    "ADMISSION lane=0 warm_hits=16 timed_hits=128 final_rows=8192 revision=160",
+    "ADMISSION lane=1 warm_hits=16 timed_hits=128 final_rows=8192 revision=160",
+    "ADMISSION lane=2 warm_hits=16 timed_hits=128 final_rows=8192 revision=160",
+    "ADMISSION lane=3 warm_hits=16 timed_hits=128 final_rows=8192 revision=160"
+  ]
+}

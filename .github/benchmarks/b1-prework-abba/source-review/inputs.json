@@ -1,0 +1,175 @@
+{
+  "base_files": {
+    "CMakeLists.txt": {
+      "blob": "a4f39904d18b6440218ca878c61f675043ad375c",
+      "mode": "100644",
+      "sha256": "aa0f262f684d3a4b1c7a7507f5f9868930d160101839397d640b4e3970e1fb21",
+      "size": 29199
+    },
+    "src/storage/graph.hpp": {
+      "blob": "efa20f720a499d0e51de7b06c899f048e8e0358f",
+      "mode": "100644",
+      "sha256": "5b9225321dd2f11df2a78d8b87a6888d78e46c69a92a72ea19814ae20266ca5a",
+      "size": 12302
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "86c282cf2ab6c5ba02bad561a8de7d562d6c5db5",
+      "mode": "100644",
+      "sha256": "df6ee82d58f7b410dd7e27cb5c59f9b3487c621ed27c36a91152e63433412b7f",
+      "size": 477057
+    },
+    "src/storage/storage.cpp": {
+      "blob": "d76331eb1796d8db3d8cf352ac0dc0931b0bea9e",
+      "mode": "100644",
+      "sha256": "216e577a17a2616bbcae5b514bd3967b1c40d56401d3b27c4ded59d4b7884212",
+      "size": 33464
+    }
+  },
+  "base_tree": "05b8a6bf2f61db42254b8cb7415eeef635c61b64",
+  "branch": "validation/b1-block-pair-prework-20261230",
+  "changes": [
+    ".github/workflows/b1-block-pair-validation.yml",
+    "src/storage/graph.hpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/storage.cpp",
+    "tests/private_b1_block_pair/block-pair.cpp",
+    "tests/private_b1_block_pair/generate_fixture.py",
+    "tests/private_b1_block_pair/inputs.json",
+    "tests/private_b1_block_pair/memory_graph_set.hpp",
+    "tests/private_b1_block_pair/model_test.py",
+    "tests/private_b1_block_pair/qualify.py",
+    "tests/private_b1_block_pair/test-overlay.patch",
+    "tests/private_b1_block_pair/w0_writer.cpp"
+  ],
+  "files": {
+    "src/storage/graph.hpp": {
+      "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
+      "mode": "100644",
+      "sha256": "e1981eb99f20e87b9a089b1669f173fa28057255a74449da3fbd8f0e79990616",
+      "size": 13289
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "0248ec1a7970316bc477b44d84beec3ffbad1f42",
+      "mode": "100644",
+      "sha256": "5e737cb688d0ec7781b61b7e25ed78934d8c6efaefded50c9fa824b3eab2495b",
+      "size": 491148
+    },
+    "src/storage/storage.cpp": {
+      "blob": "d949ca15b969c2498322f0cdb91cb1d8d35a626b",
+      "mode": "100644",
+      "sha256": "d210278ea55ffb715e8742b7071087e80579a707a9719609ec39f8f008d81ff2",
+      "size": 35304
+    },
+    "tests/private_b1_block_pair/block-pair.cpp": {
+      "blob": "f54e6c38339a867cfd29fee9ece7dfdccf26ffa0",
+      "mode": "100644",
+      "sha256": "83b289e802cdf73bab9894299748cc4df64b4f1c3522f810bb374fef813227c1",
+      "size": 23027
+    },
+    "tests/private_b1_block_pair/generate_fixture.py": {
+      "blob": "50712c3f5307a1ac0482432f4576d676bd5c74b1",
+      "mode": "100644",
+      "sha256": "ecf686f2f4399b571dbe3427af19f3d116d7993c403f67cd1d5d10a0ac0dd1d1",
+      "size": 4278
+    },
+    "tests/private_b1_block_pair/memory_graph_set.hpp": {
+      "blob": "2f2450e6465396af4b8515e5ac05edf7ee5c12cd",
+      "mode": "100644",
+      "sha256": "00e8d8c2c75c3ad5e2f3cfb4ae6447084f99609bd892e8849c86904a480bffed",
+      "size": 5659
+    },
+    "tests/private_b1_block_pair/model_test.py": {
+      "blob": "32e68fcf2147a3e0e4a25de57b6c6c43b14c39e7",
+      "mode": "100644",
+      "sha256": "cd6144bca7f4f0a22db4a545049ed49f33bd070828a6cf3c7cc5eaab0036d66a",
+      "size": 7623
+    },
+    "tests/private_b1_block_pair/qualify.py": {
+      "blob": "4707ca4fec78311e77738d63308376ce9acb9601",
+      "mode": "100644",
+      "sha256": "46108ae66f7a3f0232bfe640bcae86678a81d3417d0e7bed0b3fd2680c8c5e37",
+      "size": 33319
+    },
+    "tests/private_b1_block_pair/test-overlay.patch": {
+      "blob": "367bb6a263c3ca3967b373bcdbfb9aa8290d37e8",
+      "mode": "100644",
+      "sha256": "a47ac34ea2229087218e5b81ffcbe055342b1514bcccdf944a1d70996df480eb",
+      "size": 3449
+    },
+    "tests/private_b1_block_pair/w0_writer.cpp": {
+      "blob": "73a128e16b3eaa687828dc47aa43f6f689909356",
+      "mode": "100644",
+      "sha256": "8ef4d47822243e5fde33d59fa36a2cc73599c6e240976b1ad449426205428009",
+      "size": 10302
+    }
+  },
+  "frozen_product_tree": "363e798a916b328c53b4e8d3e8c2282c876233ca",
+  "macro_common": "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+  "macro_only_difference": "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+  "original_writer_sha256": "ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec",
+  "pair_fragment": "\n# Private ephemeral W0 short512 build only; never installed/run in hosted CI.\nif(NOT CMAKE_SYSTEM_NAME STREQUAL \"Linux\")\n    message(FATAL_ERROR \"Private W0 pair requires Linux\")\nendif()\nadd_executable(triplebit_w0_concurrent_benchmark EXCLUDE_FROM_ALL tests/w0_benchmark/writer.cpp)\ntarget_include_directories(triplebit_w0_concurrent_benchmark PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/src\")\ntarget_link_libraries(triplebit_w0_concurrent_benchmark PRIVATE triplebit_core OpenSSL::Crypto)\n",
+  "pair_source_tree": "d86ec2b57d21c75fdafb4c81e694a31d0aac449d",
+  "parent": "1c937500c0a47107cddea98dbf7bafb86a2f3a6b",
+  "prework_barrier": {
+    "before_fixture_graph_seed_and_threads": true,
+    "benchmark_body_receipts": 518,
+    "grant_stdin_hex": "47",
+    "protocol": "b1-main-entry-grant-eof-v1",
+    "ready_stdout_hex": "42315f574f524b4c4f41445f52454144595f56310a",
+    "stdin_eof_required": true,
+    "timing_excludes_handshake": true
+  },
+  "product_files": {
+    "src/storage/graph.hpp": {
+      "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
+      "mode": "100644",
+      "sha256": "e1981eb99f20e87b9a089b1669f173fa28057255a74449da3fbd8f0e79990616",
+      "size": 13289
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "0248ec1a7970316bc477b44d84beec3ffbad1f42",
+      "mode": "100644",
+      "sha256": "5e737cb688d0ec7781b61b7e25ed78934d8c6efaefded50c9fa824b3eab2495b",
+      "size": 491148
+    },
+    "src/storage/storage.cpp": {
+      "blob": "d949ca15b969c2498322f0cdb91cb1d8d35a626b",
+      "mode": "100644",
+      "sha256": "d210278ea55ffb715e8742b7071087e80579a707a9719609ec39f8f008d81ff2",
+      "size": 35304
+    }
+  },
+  "product_tree": "19f48e0e4adb76181facd60469aa3453671a1698",
+  "test_fragment": "\n# Private ephemeral qualifier only; no installed/default CMake target.\nadd_executable(triplebit_private_b1_block_pair_test EXCLUDE_FROM_ALL tests/b1_block_pair_private.cpp)\ntarget_include_directories(triplebit_private_b1_block_pair_test PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/src\")\ntarget_link_libraries(triplebit_private_b1_block_pair_test PRIVATE triplebit_core)\n",
+  "test_overlay_files": {
+    "include/triplebit.hpp": {
+      "blob": "3048580cd963f500a95e0150295b1b2dbbd450f3",
+      "mode": "100644",
+      "sha256": "28a660661a8c3f1f4d6c080953e219067fd8c7a59b21276e53db5a290c4a8528",
+      "size": 94103
+    },
+    "src/storage/graph.hpp": {
+      "blob": "cbf86cf17057a27befcd4567a532aa8f5fc03b2e",
+      "mode": "100644",
+      "sha256": "0df46262d0a585ada2b752dfa39d147a0039888345f0ce22b5a5fbf8d297f216",
+      "size": 13330
+    },
+    "src/storage/snapshot.cpp": {
+      "blob": "d59a9c58bde62cd94539a4459162f917a759fdb9",
+      "mode": "100644",
+      "sha256": "19597d786b8343b2cd29c412e4968475228e9d12934997dde6b5ccc7ef994b6b",
+      "size": 491543
+    }
+  },
+  "test_overlay_tree": "c070eb1daf765554322fc637b871f626400d8e65",
+  "test_source_tree": "241440866dc390ec67a4f4d3e877fbceb375a827",
+  "validation_delta": [
+    ".github/workflows/b1-block-pair-validation.yml",
+    "tests/private_b1_block_pair/inputs.json",
+    "tests/private_b1_block_pair/qualify.py",
+    "tests/private_b1_block_pair/w0_writer.cpp"
+  ],
+  "validation_leaves": 1498,
+  "validation_parent": "15e5c979dc1fb4e18b0238903ed5572051a0ef30",
+  "validation_parent_tree": "d10336bf97218502930784edc752587bbcebcce3"
+}

@@ -1,0 +1,58 @@
+{
+  "admission_sha256": "ecae0437f42db36442691a3c142aab7475afee55b89642a3b3351687a13119d1",
+  "artifacts": {
+    "off": {
+      "binary": "d2bba717f18d56d7fdd21ce2b0619bb9e5e9f07020fe16c51ddb91bb1387c535",
+      "binary_size": 3032192,
+      "checksums": "3662ae5d1ce03e466b74130432c44192645c5c276a3d71dd2de8077ef51bddcd",
+      "core": "140ecb7272ba5b1ac37846cdb6c9d1f1c48b63c63bd2d17bed7aaa9147ed7941",
+      "core_size": 5551684,
+      "created": "2026-12-30T03:04:55Z",
+      "expires": "2026-12-31T03:04:54Z",
+      "id": 18205563748,
+      "manifest": "d5f4143b3360d93dfa670bb98e22e7f435fe4fa911319c3853c9a1843023ba45",
+      "size": 1246272,
+      "snapshot_object": "4ecb2e987ee086d48bc7a3bb4b38fd5c61f5042968fa4ed89276ce221002c96b",
+      "zip": "dae20ae8575b467064ea52b86daa28f0b41b5e4044fab19d02a5718fdcc8598c"
+    },
+    "on": {
+      "binary": "08dbab737b03568f47de1972815e6f1ded4ec1296bc683c0d59012a21063a129",
+      "binary_size": 3054584,
+      "checksums": "9561f7edf49b2cd0935e430717f6bbdb8114dc44d87c3740a00039a440f33cab",
+      "core": "ecfb56ae8fc60bd2d4b5456bfad7140c6b7e0987cbf25ae25b0cd05abdb7a09b",
+      "core_size": 5579436,
+      "created": "2026-12-30T03:04:56Z",
+      "expires": "2026-12-31T03:04:56Z",
+      "id": 18207190305,
+      "manifest": "407a6fbf47508f10b46e447c37b00240bffb34c55375a0060f1aa0613d31fc27",
+      "size": 1258308,
+      "snapshot_object": "4b6cda0cdf9ccbac00de688616a9dc789cbed08cd622f5d3734b4a3c1d5bd06d",
+      "zip": "fad0563cde270b06e5ec6c13466d377dba04791060cc79f7d953f92b6bb524d2"
+    }
+  },
+  "build_proof_sha256": "00e0f619154b9557b97daaeec4af43960065b871f77192db4f1087bc1feef5ef",
+  "compiler": {
+    "path_basename": "g++",
+    "sha256": "fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b",
+    "version": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+  },
+  "dedicated_jobs": {
+    "correctness": 162988386928,
+    "pair-build-only": 162991238088,
+    "product-on (macos-latest)": 162988386942,
+    "product-on (ubuntu-latest)": 162988387037,
+    "sanitizer": 162988386626
+  },
+  "dedicated_run": 52666848529,
+  "helper": "8d9293e80bbb89e874d4e6c03c15f7f3e5a2f1cce986e0d6a4f183f5390c4ffb",
+  "ordinary_full_success_required": true,
+  "ordinary_jobs": {
+    "build (macos-latest)": 162988387092,
+    "build (ubuntu-latest)": 162988386806,
+    "container": 162988387025,
+    "release-artifacts": 162988388330,
+    "sanitizer": 162988386461
+  },
+  "ordinary_run": 52666848516,
+  "pair": "f184a5f1c2d5687e1698d5999298c5de03a34df9bc27b5fb02b594fce5c3c20a"
+}

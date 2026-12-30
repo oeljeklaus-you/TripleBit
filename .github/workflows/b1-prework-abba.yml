@@ -1,0 +1,112 @@
+name: Bounded B1 existing-ID prework ABBA benchmark
+on:
+  push:
+    branches: [validation/b1-prework-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-b1-prework-abba-20261230
+  cancel-in-progress: false
+jobs:
+  b1-prework-abba:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          CODE=.github/benchmarks/b1-prework-abba
+          printf '%s  %s\n' 4204d6091caa3258ef7e38f5b5395ecf2778de494e33bd23ad3bd36632a77dfa "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate all-green ordinary and dedicated pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/b1-pair-provider"
+          BENIGN_META="$RUNNER_TEMP/b1-benign-provider"
+          BENCH="$RUNNER_TEMP/b1-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/b1-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/b1-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/b1-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/b1-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52666848516" "$META/ordinary-run.json"
+          fetch "$API/actions/runs/52666848516/jobs?per_page=100" "$META/ordinary-jobs.json"
+          fetch "$API/actions/runs/52666848529" "$META/dedicated-run.json"
+          fetch "$API/actions/runs/52666848529/jobs?per_page=100" "$META/dedicated-jobs.json"
+          fetch "$API/actions/runs/52666848529/artifacts?per_page=100" "$META/dedicated-artifacts.json"
+          fetch "$API/git/commits/1c937500c0a47107cddea98dbf7bafb86a2f3a6b" "$META/base-commit.json"
+          fetch "$API/git/commits/15e5c979dc1fb4e18b0238903ed5572051a0ef30" "$META/prior-commit.json"
+          fetch "$API/git/commits/22344a4845526ac5df5c3b760c951c9aae94c392" "$META/new-commit.json"
+          fetch "$API/actions/artifacts/18205563748/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18207190305/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_sources.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" --pins-sha256 c5f5307da205dabdba24d78e3a5c19b39bd39675f9c4dbf129013bfe8dc1c433 > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-b1-prework-abba:local --file .github/benchmarks/b1-prework-abba/Dockerfile .github/benchmarks/b1-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-b1-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'B1_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded B1 ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/b1-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/b1-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$B1_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: b1-prework-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/b1-pair-provider/verification.json
+            ${{ runner.temp }}/b1-benign-provider/verification.json
+            ${{ runner.temp }}/b1-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/b1-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/b1-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/b1-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/b1-prework-bounded/b1-batch-proof/
+            ${{ runner.temp }}/b1-prework-bounded/b1-batch-return.json
+            ${{ runner.temp }}/b1-prework-bounded/b1-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
