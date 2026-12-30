@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_PRIVATE_REE_ROOT_DISTINCT
+#include "ree_root_distinct.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -1160,6 +1163,9 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#ifdef TRIPLEBIT_PRIVATE_REE_ROOT_DISTINCT
+    if (detail::try_ree_root_distinct(*graph, query, emit, cancellation, workers)) return;
+#endif
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);

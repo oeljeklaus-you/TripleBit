@@ -27,6 +27,9 @@ public:
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
     std::string_view term(Id id) const { return dictionary_view()[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
+#ifdef TRIPLEBIT_PRIVATE_REE_ROOT_DISTINCT
+    bool ree_eligible_eager() const { return canonical_terms_ && !on_disk() && !has_dataset_blanks(); }
+#endif
     std::size_t memory_budget() const { return memory_budget_; }
     // Per-query, bounded read-ahead of term descriptors. Payload checksum
     // verification is still performed for every materialized term.
