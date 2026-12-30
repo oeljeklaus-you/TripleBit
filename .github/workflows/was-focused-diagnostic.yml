@@ -1,0 +1,29 @@
+name: WAS exact immutable posting diagnostic
+on:
+  push:
+    branches: [validation/was-focused-diagnostic-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-focused-diagnostic-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact test-only posting replay, no product mutation or timing
+        run: python3 -B tests/private_was/qualify.py --manifest-sha256 f17a28a301f6f04fccb6aef918d061cbd605e22d0ee01e5c83af965b526ad291 --mode release
+  san:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-focused-diagnostic-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact test-only posting replay, no product mutation or timing
+        run: python3 -B tests/private_was/qualify.py --manifest-sha256 f17a28a301f6f04fccb6aef918d061cbd605e22d0ee01e5c83af965b526ad291 --mode san
