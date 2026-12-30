@@ -5,6 +5,7 @@ on:
     branches-ignore:
       - validation/hprf-linux-first-20261230
       - validation/hprf-small-bucket-first-20261230
+      - validation/hprf-small-bucket-kernel-exit-abba-20261230
   pull_request:
 
 jobs:
