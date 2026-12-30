@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/psdc-a1-shared-buckets-cacheaudit-20261230]
+    branches-ignore: [validation/psdc-a1-shared-buckets-cacheaudit-20261230, validation/psdc-a1-matched-pair-compilefix-20261230]
   pull_request:
 
 jobs:
