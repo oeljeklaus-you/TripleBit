@@ -6,6 +6,12 @@
 #include "overlay_estimates.hpp"
 
 #include <triplebit.hpp>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
+#error prior private block view required
+#endif
+#include "apc_block_codec_reference.hpp"
+#endif
 
 #include <array>
 #include <map>
@@ -106,6 +112,9 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    friend struct ApcResidentBlockViewTestAccess;
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
     friend struct ApcBlockViewTestAccess;
 #endif
@@ -138,6 +147,33 @@ private:
         Pair decode(std::size_t& offset) const;
         Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    // Internal, non-owning descriptor. Cursor requires live Graph; ScanChunk
+    // special descriptors separately own the immutable root. No exposure.
+    struct BlockAccess {
+        const Block* concrete{};
+        const apc_block_codec::Payload* typed{};
+        std::size_t size{};
+        Id min_key{},max_key{};
+        explicit BlockAccess(const Block& b):concrete(&b),size(b.size),min_key(b.min_key),max_key(b.max_key){}
+        explicit BlockAccess(const apc_block_codec::Payload& b):typed(&b),size(b.rows),min_key(b.min_key),max_key(b.max_key){}
+        Pair decode(std::size_t& offset)const{
+            return typed?apc_block_codec::decode(typed->bytes.view(),offset,typed->object_first):concrete->decode(offset);
+        }
+        std::size_t restart(std::size_t i)const{
+            if(!typed)return concrete->restarts.at(i);
+            if(i>=typed->restarts.used)throw std::out_of_range("APC typed resident restart");
+            return typed->restarts.data[i];
+        }
+        Pair at(std::size_t row,QueryProfile::Scan* stats=nullptr)const{
+            if(!typed)return concrete->at(row,stats);
+            if(row>=size)throw std::out_of_range("APC typed resident row");
+            const auto start=restart(row/8);std::size_t offset=start;
+            for(std::size_t i=0;i<row%8;++i)(void)decode(offset);
+            const auto pair=decode(offset);if(stats)stats->decoded_bytes+=offset-start;return pair;
+        }
+    };
+#endif
     struct ChunkIndex {
         struct Segment {
             Id last_key = 0;
@@ -200,7 +236,37 @@ private:
         std::array<BucketEntry,2> buckets{};
         std::array<IncomingEntry,4> incoming{};
         std::size_t count{};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+        struct TypedEntry {
+            Id predicate{};
+            bool object_first{};
+            std::size_t block{};
+            std::shared_ptr<const apc_block_codec::Payload> payload;
+        };
+        std::array<TypedEntry,2> typed{};
+        std::size_t typed_count{};
+#endif
     } apc_read_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    bool typed_resident_shell()const noexcept{return apc_read_shell()&&apc_read_.typed_count!=0;}
+    const apc_block_codec::Payload* resident_typed_block(Id p,bool os,std::size_t index,const Block& base)const{
+        if(!typed_resident_shell())return nullptr;
+        if(apc_read_.typed_count!=2||apc_read_.count||
+           !apc_read_.typed[0].predicate||apc_read_.typed[0].predicate!=apc_read_.typed[1].predicate||
+           apc_read_.typed[0].object_first||!apc_read_.typed[1].object_first)
+            throw std::logic_error("APC typed resident exact scope");
+        for(const auto& entry:apc_read_.typed){
+            if(!entry.payload||entry.payload.owner_before(apc_read_.root)||apc_read_.root.owner_before(entry.payload))
+                throw std::logic_error("APC typed resident missing immutable rooted payload");
+            if(entry.predicate!=p||entry.object_first!=os||entry.block!=index)continue;
+            const auto& b=*entry.payload;
+            if(b.rows!=base.size||b.min_key!=base.min_key||b.max_key!=base.max_key||b.object_first!=os||base.object_first!=os)
+                throw std::logic_error("APC typed resident immutable topology mismatch");
+            return &b;
+        }
+        return nullptr;
+    }
+#endif
     const Buckets& resident_buckets() const noexcept {
         return apc_read_shell() ? apc_read_.anchor->buckets_ : buckets_;
     }
@@ -283,6 +349,11 @@ private:
 
 class Graph::ScanChunk {
 public:
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    // Copy-only: even an rvalue retains its root and remains readable.
+    ScanChunk(const ScanChunk&) = default;
+    ScanChunk& operator=(const ScanChunk&) = default;
+#endif
     std::size_t append_to(std::vector<Triple>& rows) const;
     struct Match {
         bool subject_predicate = false, subject_object = false, predicate_object = false;
@@ -294,9 +365,17 @@ public:
 private:
     friend class Graph;
     ScanChunk(Id predicate, const Block& block) : predicate_(predicate), block_(&block) {}
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    ScanChunk(Id predicate,const Block& block,const apc_block_codec::Payload* typed,std::shared_ptr<const void> root)
+        :predicate_(predicate),block_(&block),typed_(typed),typed_root_(std::move(root)){}
+#endif
 
     Id predicate_;
     const Block* block_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    const apc_block_codec::Payload* typed_{};
+    std::shared_ptr<const void> typed_root_; // all special chunks, including anchors
+#endif
 };
 
 class Graph::Cursor {
@@ -333,6 +412,11 @@ public:
 
 private:
     void range(const Block& block);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    void range(const BlockAccess& block);
+    const apc_block_codec::Payload* typed_block_{};
+    bool typed_rejected_{};
+#endif
     bool next_bucket();
     bool next_disk_bucket();
     bool next_overlay(Triple& triple);

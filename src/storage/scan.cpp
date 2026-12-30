@@ -57,6 +57,14 @@ std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
     for(;bucket!=end;++bucket){
         const auto* selected=resident_bucket(bucket->first);
         if(!selected)throw std::logic_error("APC resident scan bucket missing");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+        if(typed_resident_shell()){
+            for(std::size_t i=0;i<selected->so.blocks.size();++i){
+                const auto& block=selected->so.blocks[i];
+                chunks.push_back(ScanChunk{bucket->first,block,resident_typed_block(bucket->first,false,i,block),apc_read_.root});
+            }
+        }else
+#endif
         for(const auto& block:selected->so.blocks)chunks.push_back(ScanChunk{bucket->first,block});
     }
 #else
@@ -72,16 +80,52 @@ std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
 }
 
 std::size_t Graph::ScanChunk::append_to(std::vector<Triple>& rows) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    const auto emit=[&](const auto& block)->std::size_t{
+        std::size_t offset = 0;
+        for (std::size_t i = 0; i < block.size; ++i) {
+            const auto [subject, object] = block.decode(offset);
+            rows.push_back({subject, predicate_, object});
+        }
+        return offset;
+    };
+    return typed_?emit(BlockAccess(*typed_)):emit(*block_);
+#else
     std::size_t offset = 0;
     for (std::size_t i = 0; i < block_->size; ++i) {
         const auto [subject, object] = block_->decode(offset);
         rows.push_back({subject, predicate_, object});
     }
     return offset;
+#endif
 }
 
 std::uint64_t Graph::ScanChunk::count_matches(const Match& equal, QueryProfile::Scan& scan,
                                               std::uint64_t& batches) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    const auto count_block=[&](const auto& block)->std::uint64_t{
+        std::size_t offset = 0;
+        std::uint64_t count = 0;
+        for (std::size_t first = 0; first < block.size; first += 64) {
+            const auto lanes = std::min(std::size_t{64}, block.size - first);
+            std::uint64_t selected = 0;
+            for (std::size_t lane = 0; lane < lanes; ++lane) {
+                const auto [s, o] = block.decode(offset);
+                const bool match = (!equal.subject || equal.subject == s) && (!equal.object || equal.object == o) &&
+                    (!equal.subject_object || s == o) &&
+                    (!equal.subject_predicate || s == predicate_) && (!equal.predicate_object || o == predicate_);
+                selected |= std::uint64_t{match} << lane;
+            }
+            count += std::popcount(selected);
+            ++batches;
+        }
+        ++scan.chunks;
+        scan.rows += block.size;
+        scan.decoded_bytes += offset;
+        return count;
+    };
+    return typed_?count_block(BlockAccess(*typed_)):count_block(*block_);
+#else
     std::size_t offset = 0;
     std::uint64_t count = 0;
     for (std::size_t first = 0; first < block_->size; first += 64) {
@@ -101,6 +145,7 @@ std::uint64_t Graph::ScanChunk::count_matches(const Match& equal, QueryProfile::
     scan.rows += block_->size;
     scan.decoded_bytes += offset;
     return count;
+#endif
 }
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
@@ -116,6 +161,13 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     cached_bucket_predicate_ = previous_predicate;
     if (previous_predicate != 0) cached_bucket_record_ = previous_bucket;
     graph_ = &graph;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    // No variable-predicate or disk/overlay Cursor on this special shell.
+    // A failed reset remains inert, even if caller attempts next/describe.
+    if(graph.typed_resident_shell()&&(!terms[1]||graph.disk_||graph.disk_changes_.size()||graph.disk_insertions_||graph.overlay_estimates_)){
+        typed_rejected_=true;throw std::invalid_argument("APC typed resident fixed eager predicate only");
+    }
+#endif
     stats_ = stats;
     degrees_ = degrees;
     if (stats_) ++stats_->opens;
@@ -182,6 +234,9 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
 }
 
 bool Graph::Cursor::next(Triple& triple) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    if(typed_rejected_)return false;
+#endif
     const auto* disk = graph_->disk_.get();
     for (;;) {
         if (row < end) {
@@ -192,7 +247,11 @@ bool Graph::Cursor::next(Triple& triple) {
             if (key_filter == 0 || value_filter == 0) {
                 const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
                 const auto start = offset;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+                pair = typed_block_?apc_block_codec::decode(typed_block_->bytes.view(),offset,typed_block_->object_first):block.decode(offset);
+#else
                 pair = block.decode(offset);
+#endif
                 if (stats_) stats_->decoded_bytes += offset - start;
             }
             const auto [key, value] = pair;
@@ -221,6 +280,20 @@ bool Graph::Cursor::next(Triple& triple) {
                 }
             }
             const auto& block = disk ? disk_block_ : direction->blocks[block_index];
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+            typed_block_=disk?nullptr:graph_->resident_typed_block(predicate,reversed,block_index,block);
+            if(typed_block_){
+                const BlockAccess view(*typed_block_);
+                ++block_index;if(stats_)++stats_->chunks;
+                range(view);
+                if(row<end&&(key_filter==0||value_filter==0)){
+                    const auto start=view.restart(row/8);offset=start;
+                    for(std::size_t i=0;i<row%8;++i)(void)view.decode(offset);
+                    if(stats_)stats_->decoded_bytes+=offset-start;
+                }
+                continue;
+            }
+#endif
             ++block_index;
             if (stats_) ++stats_->chunks;
             range(block);
@@ -303,6 +376,9 @@ void Graph::Cursor::seek_ordered_key(OrderedProbe& probe, Id key) {
 
 QueryPlan::PatternPlan Graph::Cursor::describe() && {
     QueryPlan::PatternPlan plan;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    if(typed_rejected_)return plan;
+#endif
     while (next_bucket()) {
         auto& chunks = reversed ? plan.os_chunks : plan.so_chunks;
         chunks += block_end - block_index;
@@ -359,7 +435,17 @@ void Graph::Cursor::range(const Block& block) {
 #endif
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+void Graph::Cursor::range(const BlockAccess& block){
+    apc_block_view::range(block,key_filter,value_filter,row,end,stats_,
+                          [&](std::size_t i){return block.restart(i);});
+}
+#endif
 bool Graph::Cursor::next_bucket() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    typed_block_=nullptr;
+    if(typed_rejected_)return false;
+#endif
     if (graph_->disk_) return next_disk_bucket();
     const Bucket* selected = nullptr;
     if (candidates != nullptr) {

@@ -5,6 +5,9 @@
 #include "apc_block_codec_trial.hpp"
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
 #include "apc_block_view_trial.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+#include "apc_resident_block_view_trial.hpp"
+#endif
 #endif
 #endif
 #endif
@@ -425,6 +428,9 @@ int main(){try{trial(false);trial(true);trial(false,true);negative();
     triplebit::experimental::apc_pool_reference::exact_block_codec_trial();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
     triplebit::detail::ApcBlockViewTestAccess::exact_trial();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+    triplebit::detail::ApcResidentBlockViewTestAccess::exact_trial();
+#endif
 #endif
 #endif
 #endif

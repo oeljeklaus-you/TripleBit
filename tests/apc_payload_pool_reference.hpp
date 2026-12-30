@@ -41,6 +41,9 @@
 #include <new>
 #endif
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+namespace triplebit::detail {struct ApcResidentBlockViewTestAccess;}
+#endif
 namespace triplebit::experimental::apc_pool_reference {
 inline void need(bool x,const char* s){if(!x)throw std::runtime_error(s);}
 struct Busy:std::runtime_error{using std::runtime_error::runtime_error;};
@@ -156,6 +159,9 @@ public:
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
     class BoundBlock {
         friend class Pool;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
+        friend struct triplebit::detail::ApcResidentBlockViewTestAccess;
+#endif
         const std::shared_ptr<const Lease> lease_;
         const triplebit::detail::apc_block_codec::Payload* const payload_;
         BoundBlock(std::shared_ptr<const Lease> lease,const triplebit::detail::apc_block_codec::Payload& payload)
