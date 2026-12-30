@@ -1,7 +1,7 @@
 {
   "base": "1c937500c0a47107cddea98dbf7bafb86a2f3a6b",
   "base_tree": "05b8a6bf2f61db42254b8cb7415eeef635c61b64",
-  "branch": "refs/heads/validation/same-graph-prework-20261230",
+  "branch": "refs/heads/validation/same-graph-prework-corefix-20261230",
   "changes": [
     ".github/workflows/same-graph-baseline-validation.yml",
     "tests/private_same_graph_baseline/inputs.json",
@@ -14,6 +14,13 @@
     "sha256": "fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b",
     "version": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
   },
+  "corefix_changes": [
+    ".github/workflows/same-graph-baseline-validation.yml",
+    "tests/private_same_graph_baseline/inputs.json",
+    "tests/private_same_graph_baseline/qualify.py"
+  ],
+  "corefix_parent": "3a9fa2fe910a89fbf304b1b8f59d4dc1662e2c98",
+  "corefix_parent_tree": "fff4625ef968e02563d24c526a54aa9a9713a681",
   "files": {
     "tests/private_same_graph_baseline/model.py": {
       "blob": "bb7aa68bc72fb49a19593bbda959292a03d8d92e",
@@ -22,10 +29,10 @@
       "size": 6198
     },
     "tests/private_same_graph_baseline/qualify.py": {
-      "blob": "d11c955dece7c89bf61d604d6d8d26814ab5ac33",
+      "blob": "a711cc35cb941ac17e622fa6c09e7e7146bb1ae8",
       "mode": "100644",
-      "sha256": "6c3f5a065205118537e81a6fb1810923f8963ea65754c7aea3463de161566f0c",
-      "size": 13926
+      "sha256": "4d347f50b78427a322c973e019d5459d5f5742fe10debcb14c836ff94bbd7f0e",
+      "size": 21754
     },
     "tests/private_same_graph_baseline/same_graph_baseline.cpp": {
       "blob": "1a05c796bf65e59602c2319d90ba67138a71fa8b",
@@ -89,6 +96,87 @@
   ],
   "prework_parent": "23ea96504c4561413fe572e75bb7ab1cf56c7684",
   "prework_parent_tree": "dd0a9561757835153eae68bcc41bb49161b667a2",
+  "qualified_prior_core_changed_tus": [
+    "src/query/algebra.cpp",
+    "src/query/execution.cpp",
+    "src/query/explore.cpp",
+    "src/query/parallel/parallel_scan.cpp",
+    "src/storage/scan.cpp",
+    "src/storage/snapshot.cpp",
+    "src/storage/storage.cpp"
+  ],
+  "qualified_prior_core_manifest_sha256": "22717f37e5982fe0b810714e305f2e2538355ef4d16a729a37e20b7bc1a6bbab",
+  "qualified_prior_core_objects": {
+    "frozen-off": {
+      "src/query/algebra.cpp": "645d3c12726e16488b08c0d55c6b83ff4e433f62d126bafed665854a1ea7ad71",
+      "src/query/execution.cpp": "49c956607f50199409807abf2219ae58df5fb3c703b358e4dc8b36ed64616645",
+      "src/query/explore.cpp": "d1609d88c37fe4f75e2fb4cba9906e5a7694c1a59eea21a4ac9b8a4443f2d38d",
+      "src/query/parallel/parallel_scan.cpp": "89b1798cbcea9071e6a99bee7a0fd639456f3033d17c0f70351ab22002c39a5d",
+      "src/query/parallel/query_workers.cpp": "4307384752091ea1f833622a3c8f2700e174260950ef67e7de109e9e68f391d5",
+      "src/rdf/digest.cpp": "3b9b01fd28ff20400e7bb140d32ced6dc87a8b88aaf9a8881385a8a66def6709",
+      "src/rdf/rdf_value.cpp": "1460407f55fb78a9b61d9c83d50f08801d8bb49573c41e03653cb4982c70c0e8",
+      "src/rdf/regex.cpp": "2867c2114f149fd8d29b4e9cb50efaaf5d5cce5c871cd3bb99709fc5fb64bc92",
+      "src/rdf/shacl.cpp": "11f2acc8852b179ba682805081630fbb39d4669b0d2936d2863de3892e49c551",
+      "src/retrieval/hybrid.cpp": "5179eaee1b2670d1a2c1af20473db46f957cba7132ceebeda10fda1adffac8c3",
+      "src/retrieval/text.cpp": "f2a2eacb01d683a128f3c81f55b89030990e76dd0a28929c89fe0dbf02c70da5",
+      "src/retrieval/vector.cpp": "64a21848e4b86a6dcc1c020bdf38fcd17cb9c1740bd4d7ab6bc3a8196a2838fb",
+      "src/sparql/sparql_update.cpp": "d86c649723c2db082461102b869a22f516c1ea7ea2ab49a3801d841ceef56260",
+      "src/sparql/syntax.cpp": "3d94af23add5ccf2a7a720c99698e7ea4f81d24fa28b19147215df1a38a5ed6c",
+      "src/storage/dataset_backup.cpp": "e66861d6a5c249adcd30987d79bc4d176e854b87d4e2b6da902c41f17b199c9c",
+      "src/storage/dataset_vacuum.cpp": "a2105a585f1ea30a0864bb43d27e9516e19a7ac90d5a190e24ba2cac7d199515",
+      "src/storage/scan.cpp": "d72764ca1b11c19a06a6e55494355db0cd2d745b9b73290d85e054912aa1fc57",
+      "src/storage/snapshot.cpp": "a9b71dc210da3f6f9ef18c93c8fafe0bebcbe8c3e5faf244f559c7a808ec57f4",
+      "src/storage/storage.cpp": "b9ec507a6d173f8b7468b94e04ec935b572b463e790cc059c9ee77acc6f90970",
+      "src/storage/wal_changes.cpp": "f5b871fa24719d7e15e1bf2b3eb6fee2db5ade40a01693d26bb183171198fb82",
+      "src/storage/wal_dictionary.cpp": "9cb4c6a3588dccaae4a0b1bc898987e50aaf682f88a339ba06787bc36f6f4c55"
+    },
+    "frozen-on": {
+      "src/query/algebra.cpp": "6ce53e915cc619f7c35262b22ff8a9a9381927f349178d2b1ae22d3aeeb89005",
+      "src/query/execution.cpp": "d5ee383c879c65fe9444a98840df1e25db62de4e79877fd9b8ddd762db875c5d",
+      "src/query/explore.cpp": "88bfe25fc4b1e93ac39a1c805e401af6cd89666af8be07f9569025a0f86cf63d",
+      "src/query/parallel/parallel_scan.cpp": "ddfa46133d8341c63dcbf0d9ccf89c6e10a6b6b2485bcc890618eb2ff179ef68",
+      "src/query/parallel/query_workers.cpp": "4307384752091ea1f833622a3c8f2700e174260950ef67e7de109e9e68f391d5",
+      "src/rdf/digest.cpp": "3b9b01fd28ff20400e7bb140d32ced6dc87a8b88aaf9a8881385a8a66def6709",
+      "src/rdf/rdf_value.cpp": "1460407f55fb78a9b61d9c83d50f08801d8bb49573c41e03653cb4982c70c0e8",
+      "src/rdf/regex.cpp": "2867c2114f149fd8d29b4e9cb50efaaf5d5cce5c871cd3bb99709fc5fb64bc92",
+      "src/rdf/shacl.cpp": "11f2acc8852b179ba682805081630fbb39d4669b0d2936d2863de3892e49c551",
+      "src/retrieval/hybrid.cpp": "5179eaee1b2670d1a2c1af20473db46f957cba7132ceebeda10fda1adffac8c3",
+      "src/retrieval/text.cpp": "f2a2eacb01d683a128f3c81f55b89030990e76dd0a28929c89fe0dbf02c70da5",
+      "src/retrieval/vector.cpp": "64a21848e4b86a6dcc1c020bdf38fcd17cb9c1740bd4d7ab6bc3a8196a2838fb",
+      "src/sparql/sparql_update.cpp": "d86c649723c2db082461102b869a22f516c1ea7ea2ab49a3801d841ceef56260",
+      "src/sparql/syntax.cpp": "3d94af23add5ccf2a7a720c99698e7ea4f81d24fa28b19147215df1a38a5ed6c",
+      "src/storage/dataset_backup.cpp": "e66861d6a5c249adcd30987d79bc4d176e854b87d4e2b6da902c41f17b199c9c",
+      "src/storage/dataset_vacuum.cpp": "a2105a585f1ea30a0864bb43d27e9516e19a7ac90d5a190e24ba2cac7d199515",
+      "src/storage/scan.cpp": "7ccae4fa907ad69ae882f1a0ede5332cf48bb1467a4f73a2c620eed55ad63324",
+      "src/storage/snapshot.cpp": "4ecb2e987ee086d48bc7a3bb4b38fd5c61f5042968fa4ed89276ce221002c96b",
+      "src/storage/storage.cpp": "a878a5bd7a32704829a8238e4d1262d8b19b8d45b6eb6d40d9483b1f04448cec",
+      "src/storage/wal_changes.cpp": "f5b871fa24719d7e15e1bf2b3eb6fee2db5ade40a01693d26bb183171198fb82",
+      "src/storage/wal_dictionary.cpp": "9cb4c6a3588dccaae4a0b1bc898987e50aaf682f88a339ba06787bc36f6f4c55"
+    },
+    "main": {
+      "src/query/algebra.cpp": "645d3c12726e16488b08c0d55c6b83ff4e433f62d126bafed665854a1ea7ad71",
+      "src/query/execution.cpp": "49c956607f50199409807abf2219ae58df5fb3c703b358e4dc8b36ed64616645",
+      "src/query/explore.cpp": "d1609d88c37fe4f75e2fb4cba9906e5a7694c1a59eea21a4ac9b8a4443f2d38d",
+      "src/query/parallel/parallel_scan.cpp": "89b1798cbcea9071e6a99bee7a0fd639456f3033d17c0f70351ab22002c39a5d",
+      "src/query/parallel/query_workers.cpp": "4307384752091ea1f833622a3c8f2700e174260950ef67e7de109e9e68f391d5",
+      "src/rdf/digest.cpp": "3b9b01fd28ff20400e7bb140d32ced6dc87a8b88aaf9a8881385a8a66def6709",
+      "src/rdf/rdf_value.cpp": "1460407f55fb78a9b61d9c83d50f08801d8bb49573c41e03653cb4982c70c0e8",
+      "src/rdf/regex.cpp": "2867c2114f149fd8d29b4e9cb50efaaf5d5cce5c871cd3bb99709fc5fb64bc92",
+      "src/rdf/shacl.cpp": "11f2acc8852b179ba682805081630fbb39d4669b0d2936d2863de3892e49c551",
+      "src/retrieval/hybrid.cpp": "5179eaee1b2670d1a2c1af20473db46f957cba7132ceebeda10fda1adffac8c3",
+      "src/retrieval/text.cpp": "f2a2eacb01d683a128f3c81f55b89030990e76dd0a28929c89fe0dbf02c70da5",
+      "src/retrieval/vector.cpp": "64a21848e4b86a6dcc1c020bdf38fcd17cb9c1740bd4d7ab6bc3a8196a2838fb",
+      "src/sparql/sparql_update.cpp": "d86c649723c2db082461102b869a22f516c1ea7ea2ab49a3801d841ceef56260",
+      "src/sparql/syntax.cpp": "3d94af23add5ccf2a7a720c99698e7ea4f81d24fa28b19147215df1a38a5ed6c",
+      "src/storage/dataset_backup.cpp": "e66861d6a5c249adcd30987d79bc4d176e854b87d4e2b6da902c41f17b199c9c",
+      "src/storage/dataset_vacuum.cpp": "a2105a585f1ea30a0864bb43d27e9516e19a7ac90d5a190e24ba2cac7d199515",
+      "src/storage/scan.cpp": "d72764ca1b11c19a06a6e55494355db0cd2d745b9b73290d85e054912aa1fc57",
+      "src/storage/snapshot.cpp": "a9b71dc210da3f6f9ef18c93c8fafe0bebcbe8c3e5faf244f559c7a808ec57f4",
+      "src/storage/storage.cpp": "b9ec507a6d173f8b7468b94e04ec935b572b463e790cc059c9ee77acc6f90970",
+      "src/storage/wal_changes.cpp": "f5b871fa24719d7e15e1bf2b3eb6fee2db5ade40a01693d26bb183171198fb82",
+      "src/storage/wal_dictionary.cpp": "9cb4c6a3588dccaae4a0b1bc898987e50aaf682f88a339ba06787bc36f6f4c55"
+    }
+  },
   "shapes": {
     "above": {
       "dictionary_slots_model": 17433,
