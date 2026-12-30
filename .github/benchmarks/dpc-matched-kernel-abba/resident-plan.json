@@ -1,0 +1,156 @@
+{
+  "allocator": "single-arena",
+  "classes": 1,
+  "controller_model_sha256": "40321404e0c273b935edbbd468a430f6f9e956c466f45b1379e844149bccd3f8",
+  "decision": {
+    "max_adverse_aggregate_rss_pct": 5,
+    "max_adverse_p50_pct": 5,
+    "max_adverse_p95_pct": 5,
+    "max_adverse_p99_pct": 5,
+    "max_adverse_qps_loss_pct": 5,
+    "max_adverse_wall_qps_loss_pct": 5,
+    "minimum_api_ns_each_class_each_arm": 100000000,
+    "minimum_direct_wall_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "target_p95_reduction_pct": 5,
+    "target_qps_gain_pct": 5
+  },
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "explicit_root_review": true,
+  "job_bundles": {
+    "cold-target": 1,
+    "dominant-cold": 0,
+    "duplicate-noop": 3,
+    "many-small": 2,
+    "missing-noop": 4
+  },
+  "kind": "dpc-matched-reviewed-kernel-exit-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "live_expiry_sha256": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+  "model_sha256": "fb5fd998c3d6f98b1d0ce6f47ea08537218d9027846da8535cd02f2c2f06b2d3",
+  "overflow_policy": "whole-arm-HOLD-no-saturate-drop-trim",
+  "pair_pins_sha256": "5aaa767b9d24d4967ed743573495f1d61c02096c40d9066f8ab08a15ef1381e5",
+  "parser_sha256": "72bcceb54e055bf8f5cb0a379ce679ab7a4a09f673f3e0e18a482dd87ab3f9f6",
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "product_guard_sha256": "8ed790df95fb0a194c90400abe32acbf27f5e77c59524bbb1afa07af43d40c71",
+  "product_oracle_sha256": "1fe79c9cac1e903a067407b4c0dbe4c27558ca0f34dc4c74173d3d3807fc6338",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "runs": {
+    "build": {
+      "branch": "validation/dpc-deferred-predicate-clone-matched-aliasfix-20261231",
+      "conclusion": "success",
+      "head": "37ff485a2caa576f630f164a2c7b13da97b240b9",
+      "parent": "a25fe11db03064b19f5208afc703b2bcb9dc2a82",
+      "path": ".github/workflows/dpc-matched-compile.yml",
+      "run": 52818369437,
+      "tree": "b85dca1785191eb84dc419b986d7079763ade15e",
+      "workflow": 474745429
+    },
+    "focused": {
+      "branch": "validation/dpc-deferred-predicate-clone-boundary-fix-20261231",
+      "conclusion": "success",
+      "head": "2e412d17f80ed1fee37475978d4b50105700744c",
+      "parent": "6314149202db2cc62988618718dea5cc379558d5",
+      "path": ".github/workflows/dpc-focused.yml",
+      "run": 52806498878,
+      "tree": "b795a9f82fd37da2643208d956397a78063abe6b",
+      "workflow": 474667869
+    },
+    "full": {
+      "branch": "validation/dpc-deferred-predicate-clone-full-linux-20261231",
+      "conclusion": "success",
+      "head": "693ee28fde0bc03e0759edac1dd728f849468ef9",
+      "parent": "2e412d17f80ed1fee37475978d4b50105700744c",
+      "path": ".github/workflows/dpc-full-linux.yml",
+      "run": 52810132881,
+      "tree": "6a8a6884e671bfc793f15c026135aba038b42621",
+      "workflow": 474715223
+    },
+    "initial": {
+      "branch": "validation/dpc-deferred-predicate-clone-focused-20261231",
+      "conclusion": "failure",
+      "head": "6314149202db2cc62988618718dea5cc379558d5",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/dpc-focused.yml",
+      "run": 52802895019,
+      "tree": "1482e38e7911fdea567ee1bef8549755c8db2c54",
+      "workflow": 474667869
+    },
+    "initialcompile": {
+      "branch": "validation/dpc-deferred-predicate-clone-matched-compile-20261231",
+      "conclusion": "failure",
+      "head": "3a3c1d6ed629614362c5101749d017673d54a194",
+      "parent": "693ee28fde0bc03e0759edac1dd728f849468ef9",
+      "path": ".github/workflows/dpc-matched-compile.yml",
+      "run": 52815106293,
+      "tree": "8ce334859fee5d8cd47539fd95f267abab4864cb",
+      "workflow": 474745429
+    },
+    "kernel": {
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "conclusion": "success",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "run": 52681428756,
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "workflow": 473896720
+    },
+    "oldoff": {
+      "branch": "validation/dpc-deferred-predicate-clone-full-linux-20261231",
+      "conclusion": "success",
+      "head": "693ee28fde0bc03e0759edac1dd728f849468ef9",
+      "parent": "2e412d17f80ed1fee37475978d4b50105700744c",
+      "path": ".github/workflows/dpc-old-off-objects.yml",
+      "run": 52810132876,
+      "tree": "6a8a6884e671bfc793f15c026135aba038b42621",
+      "workflow": 474715222
+    },
+    "pathfix": {
+      "branch": "validation/dpc-deferred-predicate-clone-matched-pathfix-20261231",
+      "conclusion": "failure",
+      "head": "a25fe11db03064b19f5208afc703b2bcb9dc2a82",
+      "parent": "3a3c1d6ed629614362c5101749d017673d54a194",
+      "path": ".github/workflows/dpc-matched-compile.yml",
+      "run": 52816975716,
+      "tree": "a5ef34574b1cebdae83ad951777dc2238aa02e29",
+      "workflow": 474745429
+    }
+  },
+  "samples_per_bundle": 128,
+  "scope": "DPC exact private serial stage max-only ABBA; no owner publication/multiwriter/Mac waiver/automatic merge/default",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source_jobs_sha256": "0c9a610017726f429d57e67b84bc3647b1c6970630bfc5efc68b28a789870b44",
+  "static_proof_sha256": "5a24fb9f29b6283b1b9d61db1a07d97f13c0561dfc1ab15d39eaae4b1680fe2c",
+  "target_classes": [
+    "dominant-cold"
+  ],
+  "wire_bound_per_bundle": 313000
+}
