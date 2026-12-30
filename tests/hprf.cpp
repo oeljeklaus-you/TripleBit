@@ -51,7 +51,7 @@ void exact(const Store&s,const Rows& rows,const Triple& key){
 }
 void quiet(){
     const auto w=diag::read();require(w.rebuilds==0&&w.header_checks==0&&w.folded_blocks==0&&
-        w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&w.legacy_nonwah_bypasses==0&&
+        w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&w.legacy_nonwah_bypasses==0&&w.predicate_buckets==0&&
         w.skipped_rows==0&&w.decoded_rows==0&&w.reference_rows==0&&w.hash_updates==0&&
         w.preseal_verified==0&&w.sealed_verified==0&&w.wah_postings==0,"no trusted volatile rebuild");
 }
@@ -66,13 +66,14 @@ void work(const char* name,const Rows& expected,std::uint64_t folds,bool wah=fal
         if(n<1024)++small;else{++large;checked+=2*((n+1023)/1024);}
     }
     const auto w=diag::read();
+    require(w.predicate_buckets==cardinalities.size(),"actual private predicate bucket count equals independent lexical cardinality, including empty");
     if(cardinalities.size()<8){
         require(!wah&&w.legacy_nonwah_bypasses==1&&w.rebuilds==1&&w.header_checks==0&&
             w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&w.folded_blocks==0&&
             w.skipped_rows==0&&w.decoded_rows==0&&w.hash_updates==0&&w.reference_rows==2*rows&&
             w.preseal_verified==1&&w.sealed_verified==1&&w.wah_postings==0,
             "legacy scalar rebuild exact; no HPRF block work; independent reference verifies no WAH");
-        std::cout<<"HPRF case="<<name<<" rows="<<rows<<" legacy=1 reference="<<w.reference_rows<<" wah=0\n";
+        std::cout<<"HPRF case="<<name<<" rows="<<rows<<" legacy=1 reference="<<w.reference_rows<<" wah=0 buckets="<<w.predicate_buckets<<"\n";
         return;
     }
     require(w.legacy_nonwah_bypasses==0&&w.small_buckets_bypassed==small&&w.large_buckets_checked==large&&w.header_checks==checked,
@@ -84,7 +85,7 @@ void work(const char* name,const Rows& expected,std::uint64_t folds,bool wah=fal
     require(wah?w.wah_postings>0:w.wah_postings==0,"actual sealed WAH presence or exact absence");
     std::cout<<"HPRF case="<<name<<" rows="<<rows<<" folds="<<w.folded_blocks
         <<" skipped="<<w.skipped_rows<<" decoded="<<w.decoded_rows<<" hash="<<w.hash_updates
-        <<" reference="<<w.reference_rows<<" headers="<<w.header_checks<<" small="<<w.small_buckets_bypassed<<" large="<<w.large_buckets_checked<<" wah="<<w.wah_postings<<" legacy=0\n";
+        <<" reference="<<w.reference_rows<<" headers="<<w.header_checks<<" small="<<w.small_buckets_bypassed<<" large="<<w.large_buckets_checked<<" wah="<<w.wah_postings<<" legacy=0 buckets="<<w.predicate_buckets<<"\n";
 #else
     (void)expected;(void)folds;(void)wah;quiet();std::cout<<"HPRF case="<<name<<" ordinary exact bag\n";
 #endif
@@ -152,6 +153,15 @@ void wah_transition(){
         seven.insert({hub,id('p',p),id('o',i)});
     const Triple eighth{hub,id('p',7),id('o',0)};
     auto old=build(seven);auto eight=seven;eight.insert(eighth);
+    const Triple within{hub,id('p',0),id('o',1024)};
+    auto seven_plus=seven;seven_plus.insert(within);
+    diag::reset();auto before=stage(old,edit(within,true));
+    require(before.changes.inserted==1&&!before.changes.deleted,"same predicate before threshold receipt");
+    work("wah-before-grow-7",seven_plus,0);exact(before.store,seven_plus,within);exact(old,seven,within);
+    diag::reset();auto restored=stage(before.store,edit(within,false));
+    require(restored.changes.deleted==1&&!restored.changes.inserted,"restore seven predicate receipt");
+    work("wah-restore-before-grow-7",seven,0);exact(restored.store,seven,within);exact(before.store,seven_plus,within);
+    old=restored.store;
     diag::reset();auto grow=stage(old,edit(eighth,true));
     require(grow.changes.inserted==1&&!grow.changes.deleted,"7 to 8 predicate exact receipt");
     work("wah-grow-8",eight,7,true);exact(grow.store,eight,eighth);exact(old,seven,{hub,id('p',0),id('o',0)});

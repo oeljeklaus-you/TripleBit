@@ -542,6 +542,7 @@ void Graph::rebuild_postings_trusted_volatile() {
     auto& work = experimental::hprf_test::work;
     ++work.rebuilds;
     if (nonwah) ++work.legacy_nonwah_bypasses;
+    work.predicate_buckets = buckets_.size();
     Postings reference_outgoing, reference_incoming;
 #endif
     for (const auto& [predicate, bucket] : buckets_) {
