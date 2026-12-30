@@ -1,0 +1,41 @@
+{
+  "members": {
+    "SHA256SUMS": {
+      "sha256": "8efe7410883ed2368f2f379591e919150825a7d3fa4b435338e3b763c8cf1490",
+      "size": 402
+    },
+    "manifest.json": {
+      "sha256": "3fdf492c8041547f114c8eede30fbc989bd898cc72ca07d8a216688676739126",
+      "size": 55532
+    },
+    "spip-default-off": {
+      "sha256": "4b750761c76e391087e090a230d1554f521d8e9d5b81325a855b9dcccd1d06a6",
+      "size": 3025584
+    },
+    "spip-default-on": {
+      "sha256": "3170e40076b3b74cf3e6e892a4415db96334fd0668984f285ee3726cf7cced8d",
+      "size": 3025888
+    },
+    "spip-max-off": {
+      "sha256": "9f932530023499e2e0d245c2fbd0aa42010877d677ef8bb2f76937e3295c21cf",
+      "size": 3061912
+    },
+    "spip-max-on": {
+      "sha256": "8671799b3acd3a8a261fb11a9405b6bbd5074fe18be5a509ade7d1e34b6d6c81",
+      "size": 3062240
+    }
+  },
+  "modes": {
+    "OFF": {
+      "sha256": "9f932530023499e2e0d245c2fbd0aa42010877d677ef8bb2f76937e3295c21cf",
+      "size": 3061912
+    },
+    "ON": {
+      "sha256": "8671799b3acd3a8a261fb11a9405b6bbd5074fe18be5a509ade7d1e34b6d6c81",
+      "size": 3062240
+    }
+  },
+  "stack": "MAX",
+  "zip_sha256": "9a2b531d273b58d2c234dd98763e4f37372aa926d6db4b004a1d25ca980ee23b",
+  "zip_size": 5002723
+}
