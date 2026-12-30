@@ -1,12 +1,12 @@
 """Build-only exact DCC no-hook candidate pair; never launch helper."""
 import os, json, hashlib, pathlib, shlex, shutil, subprocess
 P=pathlib.Path
-BASE='1b772639d791ba72836d48390a25620ccc15bcda'
-TREE='2b5cf4ce876fe9d52b5717c92473f02557c977fe'
+BASE='1d33a55803bc9001b9736ddf5424e2a41b096ce7'
+TREE='d614f9fc18b9a586a082d3280bbbfcdd53b2194d'
 FEATURE='-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1'
 HELPER='tests/domain_chunk_timing.cpp'
 TARGET='triplebit_domain_chunk_timing'
-HELPER_SHA='7c93d16176c3a74fc1decbbf1284be0777fa70c8fb534193f18468c253a6c067'
+HELPER_SHA='fbbbdbbf04317b516ded3426a6cd6089b25b52e533ea5c762540873b74e5b900'
 COMPILER_SHA='fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b'
 COMPILER_VERSION='g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0'
 ROOT=P.cwd().resolve()
@@ -63,10 +63,10 @@ def main():
     need(head==os.environ['GITHUB_SHA'] and git('rev-list','--parents','-n1','HEAD')==head+' '+BASE and git('rev-parse','HEAD^^{tree}')==TREE,'exact source parent/tree')
     need(git('status','--porcelain')=='' and sha(ROOT/HELPER)==HELPER_SHA,'exact clean helper')
     paths=sorted(git('diff-tree','--no-commit-id','--name-only','-r','HEAD').splitlines())
-    need(paths==sorted(['.github/workflows/domain-chunk-timing-build.yml','CMakeLists.txt',HELPER,'tests/domain_chunk_timing_build.py','tests/domain_chunk_timing_receipts.py']),'exact helper-only delta')
+    need(paths==sorted(['.github/workflows/domain-chunk-timing-build.yml',HELPER,'tests/domain_chunk_timing_build.py']),'exact helper-only delta')
     compiler=shutil.which('g++')
     need(compiler is not None and sha(P(compiler).resolve())==COMPILER_SHA and checked([compiler,'--version']).decode().splitlines()[0]==COMPILER_VERSION,'exact reviewed compiler')
-    rt=P(os.environ['RUNNER_TEMP']).resolve(strict=True);out=rt/'dcc-build-only';need(not out.exists(),'fresh artifact')
+    rt=P(os.environ['RUNNER_TEMP']).resolve(strict=True);out=rt/'dcc-buffered-build-only';need(not out.exists(),'fresh artifact')
     a,db0,l0,p0=mode_build('OFF',rt,compiler)
     b,db1,l1,p1=mode_build('ON',rt,compiler)
     need(db0==db1 and l0==l1,'macro-only exact compile/link pair')
@@ -75,7 +75,7 @@ def main():
     out.mkdir(mode=0o700)
     for mode,f in [('off',a),('on',b)]:
         dst=out/('dcc-'+mode);shutil.copyfile(f,dst);dst.chmod(0o700)
-    m={'kind':'dcc-pair-build-only-v1','source_commit':head,'source_tree':tree,'parent':BASE,'parent_tree':TREE,'helper_sha256':HELPER_SHA,'compiler_sha256':COMPILER_SHA,'compiler_version':COMPILER_VERSION,'flags_one_delta':FEATURE,'native_workload_executed':False,'performance_benchmark_executed':False,'compile_recipe':db0,'link_recipe':l0,'modes':{'OFF':p0,'ON':p1}}
+    m={'kind':'dcc-buffered-pair-build-only-v1','source_commit':head,'source_tree':tree,'parent':BASE,'parent_tree':TREE,'helper_sha256':HELPER_SHA,'compiler_sha256':COMPILER_SHA,'compiler_version':COMPILER_VERSION,'flags_one_delta':FEATURE,'native_workload_executed':False,'performance_benchmark_executed':False,'compile_recipe':db0,'link_recipe':l0,'modes':{'OFF':p0,'ON':p1}}
     (out/'manifest.json').write_text(json.dumps(m,sort_keys=True,indent=2)+'\n')
     (out/'SHA256SUMS').write_text(''.join(f'{sha(out/n)}  {n}\n' for n in ['dcc-off','dcc-on','manifest.json']))
     print('PASS exact DCC macro-only build pair; no native workload execution')

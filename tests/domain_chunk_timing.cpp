@@ -122,6 +122,10 @@ void run_class(unsigned cls,const Store& store,const Query& q,const Rows& expect
     require(plan_rows==expected&&plan.actual_strategy==triplebit::QueryPlan::Strategy::SemiJoin,
             "normal SemiJoin and exact warm profile");
     std::cout<<"CLASS "<<cls<<" "<<expected.size()<<" "<<expected_hash<<" "<<warmups<<" "<<repeats<<"\n";
+    // A fixed 8 KiB class buffer prevents per-query stdout/pipe writes
+    // from perturbing the next measured SELECT. Every sample is retained.
+    std::array<std::uint64_t,repeats> samples{};
+    std::cout.flush();
     for(unsigned i=0;i<warmups+repeats;++i){
         Rows actual;
         const auto start=std::chrono::steady_clock::now();
@@ -133,8 +137,13 @@ void run_class(unsigned cls,const Store& store,const Query& q,const Rows& expect
         if(i<warmups)continue;
         const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
         require(ns>0&&ns<10000000000LL,"bounded positive sample time");
-        std::cout<<"S "<<cls<<" "<<(i-warmups)<<" "<<ns<<" "<<actual.size()<<" "<<expected_hash<<"\n";
+        samples[i-warmups]=static_cast<std::uint64_t>(ns);
     }
+    // Emit all exact samples in original order only after the class timing.
+    for(unsigned i=0;i<repeats;++i)
+        std::cout<<"S "<<cls<<" "<<i<<" "<<samples[i]<<" "<<expected.size()<<" "<<expected_hash<<"\n";
+    std::cout.flush();
+    require(static_cast<bool>(std::cout),"complete class receipt output");
 }
 
 int main(){
