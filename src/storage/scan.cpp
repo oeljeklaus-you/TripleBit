@@ -1,6 +1,7 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
+#include "apdr_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -322,6 +323,9 @@ bool Graph::Cursor::next_bucket() {
     const Bucket* selected = nullptr;
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+            if (other != nullptr) ++apdr_work.intersection_degrees;
+#endif
             if (other == nullptr || other->degree(predicate) != 0) {
                 selected = &graph_->buckets_.find(predicate)->second;
                 break;
@@ -333,9 +337,37 @@ bool Graph::Cursor::next_bucket() {
         ++bucket;
     }
     if (selected == nullptr) return false;
+#if defined(TRIPLEBIT_PRIVATE_ALREADY_PAID_DEGREE_REJECT) || defined(TRIPLEBIT_APDR_WORK_COUNTERS)
+    if (subjects != nullptr && objects != nullptr) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+        ++apdr_work.orientations;
+        ++apdr_work.object_degrees;
+#endif
+        const auto od = objects->degree(predicate);
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+        ++apdr_work.subject_degrees;
+#endif
+        const auto sd = subjects->degree(predicate);
+#ifdef TRIPLEBIT_PRIVATE_ALREADY_PAID_DEGREE_REJECT
+        // Both exact immutable resident endpoint postings already paid for
+        // orientation. A fixed predicate has consumed its sole bucket above;
+        // no later candidate or resident overlay can provide this edge.
+        if ((od == 0 || sd == 0) && filter[1] != 0) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+            ++apdr_work.rejects;
+#endif
+            return false;
+        }
+#endif
+        reversed = od < sd;
+    } else {
+        reversed = subjects == nullptr && objects == nullptr ? object_order : objects != nullptr;
+    }
+#else
     reversed = subjects == nullptr && objects == nullptr ? object_order :
                objects != nullptr &&
                (subjects == nullptr || objects->degree(predicate) < subjects->degree(predicate));
+#endif
     key_filter = reversed ? filter[2] : filter[0];
     value_filter = reversed ? filter[0] : filter[2];
     direction = reversed ? &selected->os : &selected->so;

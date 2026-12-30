@@ -1,5 +1,6 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
+#include "apdr_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
 
@@ -158,7 +159,12 @@ std::size_t Graph::ChunkIndex::lower_bound(const std::vector<Block>& blocks,
     const auto boundary = max_key ? &Block::max_key : &Block::min_key;
     const auto end = segments.begin() + count;
     const auto segment = std::lower_bound(segments.begin(), end, key,
-        [](const Segment& part, std::uint64_t value) { return part.last_key < value; });
+        [](const Segment& part, std::uint64_t value) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+            ++apdr_work.segment_headers;
+#endif
+            return part.last_key < value;
+        });
     if (segment == end) return blocks.size();
     const auto predicted = segment->predict(static_cast<double>(key));
     const auto length = static_cast<double>(segment->end - segment->first);
@@ -167,7 +173,12 @@ std::size_t Graph::ChunkIndex::lower_bound(const std::vector<Block>& blocks,
     const auto first = blocks.begin() + segment->first;
     const auto found = std::lower_bound(first + static_cast<std::size_t>(low),
         first + static_cast<std::size_t>(high), key,
-        [boundary](const Block& block, std::uint64_t value) { return block.*boundary < value; });
+        [boundary](const Block& block, std::uint64_t value) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+            ++apdr_work.block_headers;
+#endif
+            return block.*boundary < value;
+        });
     return static_cast<std::size_t>(found - blocks.begin());
 }
 
@@ -179,14 +190,27 @@ void Graph::Direction::build_index() {
 }
 
 std::pair<std::size_t, std::size_t> Graph::Direction::chunk_range(Id key) const {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+    ++apdr_work.ranges;
+#endif
     if (!index.empty()) {
         return {index[0].lower_bound(blocks, key, true),
                 index[1].lower_bound(blocks, std::uint64_t{key} + 1, false)};
     }
     const auto first = std::lower_bound(blocks.begin(), blocks.end(), key,
-        [](const Block& block, Id value) { return block.max_key < value; });
+        [](const Block& block, Id value) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+            ++apdr_work.block_headers;
+#endif
+            return block.max_key < value;
+        });
     const auto last = std::upper_bound(first, blocks.end(), key,
-        [](Id value, const Block& block) { return value < block.min_key; });
+        [](Id value, const Block& block) {
+#ifdef TRIPLEBIT_APDR_WORK_COUNTERS
+            ++apdr_work.block_headers;
+#endif
+            return value < block.min_key;
+        });
     return {static_cast<std::size_t>(first - blocks.begin()),
             static_cast<std::size_t>(last - blocks.begin())};
 }

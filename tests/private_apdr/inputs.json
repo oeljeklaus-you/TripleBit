@@ -1,0 +1,11 @@
+{
+  "files": {
+    "src/storage/apdr_test.hpp": "03a02fdd0fcfdfaa5ef96a10a0041e1e5609ca8038a0a64a82ab664ab93df687",
+    "src/storage/scan.cpp": "4ec6a0931fa94297a51e694add0e4979239ef36cacb720eb491e871da26c5664",
+    "src/storage/storage.cpp": "e2f914f65827a5f39faa8a876e01431d911d62fe77d789fd1ddd28a099a2981d",
+    "tests/private_apdr/oracle.cpp": "e11f689cfc0482aa1f052623840bc6a23653fcf918ea7571e87d5e961913368b",
+    "tests/private_apdr/qualify.py": "a73e10dbb0769baf7075784b60906e5bf1742171be89b19ed15e6861a7dad65d"
+  },
+  "native_cases": 26,
+  "range_controls": 22
+}

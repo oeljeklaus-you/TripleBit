@@ -1,0 +1,40 @@
+name: APDR exact focused Linux correctness
+on:
+  push:
+    branches: [validation/apdr-focused-20261230]
+permissions:
+  contents: read
+jobs:
+  focused-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apdr-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: OFF and ON exact degree/header range routing, no timing
+        run: python3 -B tests/private_apdr/qualify.py --manifest-sha256 f78ae9e4307dfdb273003ca44bc3e8e0b61244b870585635ac389c1a621fbc61 --task focused-pair
+  sanitizer-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apdr-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: OFF/ON exact scoped ASan UBSan LSan, no timing
+        run: python3 -B tests/private_apdr/qualify.py --manifest-sha256 f78ae9e4307dfdb273003ca44bc3e8e0b61244b870585635ac389c1a621fbc61 --task sanitizer-pair
+  max-combo:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apdr-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: OFF/ON plus max Frozen/P1/B1 exact old pins, no timing
+        run: python3 -B tests/private_apdr/qualify.py --manifest-sha256 f78ae9e4307dfdb273003ca44bc3e8e0b61244b870585635ac389c1a621fbc61 --task max-combo
