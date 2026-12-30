@@ -1,0 +1,120 @@
+{
+  "kind": "genuine-resident-focused-native-proof",
+  "prior": {
+    "sepe_cases": {
+      "chain-15": "rows=1 actual=4 workers=1",
+      "chain-16": "rows=1 actual=4 workers=1",
+      "chain-17": "rows=1 actual=4 workers=1",
+      "chain-24": "rows=1 actual=4 workers=1",
+      "chain-31": "rows=1 actual=4 workers=1",
+      "chain-32": "rows=1 actual=4 workers=1",
+      "chain-33": "rows=1 actual=4 workers=1",
+      "dense-16": "rows=1 actual=4 workers=1",
+      "dense-32": "rows=1 actual=4 workers=1",
+      "disjoint-16": "rows=1 actual=4 workers=1",
+      "disjoint-32": "rows=1 actual=4 workers=1",
+      "mixed-degrees16": "rows=1 actual=4 workers=1",
+      "nested16": "rows=1 actual=8 workers=1",
+      "reversed-16": "rows=1 actual=4 workers=1",
+      "reversed-32": "rows=1 actual=4 workers=1",
+      "ring32": "rows=1 actual=4 workers=1"
+    },
+    "sepe_invalid": {
+      "invalid-0": "rows=1 actual=4",
+      "invalid-1": "rows=1 actual=4",
+      "invalid-2": "rows=1 actual=4",
+      "invalid-3": "rows=1 actual=4"
+    },
+    "sepe_plans": {
+      "chain-15": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "chain-16": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "chain-17": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "chain-24": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "chain-31": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "chain-32": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "chain-33": "strategy=4 workers=1 first=0 pair=-",
+      "dense-16": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "dense-32": "strategy=4 workers=1 first=0 pair=0,1,1",
+      "disjoint-16": "strategy=4 workers=1 first=0 pair=-",
+      "disjoint-32": "strategy=4 workers=1 first=0 pair=-",
+      "mixed-degrees16": "strategy=4 workers=1 first=2 pair=2,1,1",
+      "reversed-16": "strategy=4 workers=1 first=0 pair=-",
+      "reversed-32": "strategy=4 workers=1 first=0 pair=-",
+      "ring32": "strategy=4 workers=1 first=0 pair=0,1,1"
+    }
+  },
+  "proof_sha256": "ec1e9b3f8d12e1c974975d31dd27ff88ce3e5808bea9c6cc44a559db5d827a04",
+  "resident": {
+    "bags": {
+      "chain16": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v2> <urn:sepe-resident:v3> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "chain24": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v3> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "chain32": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v25> <urn:sepe-resident:v26> <urn:sepe-resident:v27> <urn:sepe-resident:v28> <urn:sepe-resident:v29> <urn:sepe-resident:v3> <urn:sepe-resident:v30> <urn:sepe-resident:v31> <urn:sepe-resident:v32> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "dense16": " ROW <urn:sepe-resident:root> <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v2> <urn:sepe-resident:v3> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "dense32": " ROW <urn:sepe-resident:root> <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v25> <urn:sepe-resident:v26> <urn:sepe-resident:v27> <urn:sepe-resident:v28> <urn:sepe-resident:v29> <urn:sepe-resident:v3> <urn:sepe-resident:v30> <urn:sepe-resident:v31> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "disjoint32": " ROW <urn:sepe-resident:o0> <urn:sepe-resident:o1> <urn:sepe-resident:o10> <urn:sepe-resident:o11> <urn:sepe-resident:o12> <urn:sepe-resident:o13> <urn:sepe-resident:o14> <urn:sepe-resident:o15> <urn:sepe-resident:o16> <urn:sepe-resident:o17> <urn:sepe-resident:o18> <urn:sepe-resident:o19> <urn:sepe-resident:o2> <urn:sepe-resident:o20> <urn:sepe-resident:o21> <urn:sepe-resident:o22> <urn:sepe-resident:o23> <urn:sepe-resident:o24> <urn:sepe-resident:o25> <urn:sepe-resident:o26> <urn:sepe-resident:o27> <urn:sepe-resident:o28> <urn:sepe-resident:o29> <urn:sepe-resident:o3> <urn:sepe-resident:o30> <urn:sepe-resident:o31> <urn:sepe-resident:o4> <urn:sepe-resident:o5> <urn:sepe-resident:o6> <urn:sepe-resident:o7> <urn:sepe-resident:o8> <urn:sepe-resident:o9> <urn:sepe-resident:s0> <urn:sepe-resident:s1> <urn:sepe-resident:s10> <urn:sepe-resident:s11> <urn:sepe-resident:s12> <urn:sepe-resident:s13> <urn:sepe-resident:s14> <urn:sepe-resident:s15> <urn:sepe-resident:s16> <urn:sepe-resident:s17> <urn:sepe-resident:s18> <urn:sepe-resident:s19> <urn:sepe-resident:s2> <urn:sepe-resident:s20> <urn:sepe-resident:s21> <urn:sepe-resident:s22> <urn:sepe-resident:s23> <urn:sepe-resident:s24> <urn:sepe-resident:s25> <urn:sepe-resident:s26> <urn:sepe-resident:s27> <urn:sepe-resident:s28> <urn:sepe-resident:s29> <urn:sepe-resident:s3> <urn:sepe-resident:s30> <urn:sepe-resident:s31> <urn:sepe-resident:s4> <urn:sepe-resident:s5> <urn:sepe-resident:s6> <urn:sepe-resident:s7> <urn:sepe-resident:s8> <urn:sepe-resident:s9>",
+      "negative32": "",
+      "no-stats32": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v25> <urn:sepe-resident:v26> <urn:sepe-resident:v27> <urn:sepe-resident:v28> <urn:sepe-resident:v29> <urn:sepe-resident:v3> <urn:sepe-resident:v30> <urn:sepe-resident:v31> <urn:sepe-resident:v32> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "ring32": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v25> <urn:sepe-resident:v26> <urn:sepe-resident:v27> <urn:sepe-resident:v28> <urn:sepe-resident:v29> <urn:sepe-resident:v3> <urn:sepe-resident:v30> <urn:sepe-resident:v31> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "skew32": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v25> <urn:sepe-resident:v26> <urn:sepe-resident:v27> <urn:sepe-resident:v28> <urn:sepe-resident:v29> <urn:sepe-resident:v3> <urn:sepe-resident:v30> <urn:sepe-resident:v31> <urn:sepe-resident:v32> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "small15": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v2> <urn:sepe-resident:v3> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>",
+      "tiny2": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v2>",
+      "wide33": " ROW <urn:sepe-resident:v0> <urn:sepe-resident:v1> <urn:sepe-resident:v10> <urn:sepe-resident:v11> <urn:sepe-resident:v12> <urn:sepe-resident:v13> <urn:sepe-resident:v14> <urn:sepe-resident:v15> <urn:sepe-resident:v16> <urn:sepe-resident:v17> <urn:sepe-resident:v18> <urn:sepe-resident:v19> <urn:sepe-resident:v2> <urn:sepe-resident:v20> <urn:sepe-resident:v21> <urn:sepe-resident:v22> <urn:sepe-resident:v23> <urn:sepe-resident:v24> <urn:sepe-resident:v25> <urn:sepe-resident:v26> <urn:sepe-resident:v27> <urn:sepe-resident:v28> <urn:sepe-resident:v29> <urn:sepe-resident:v3> <urn:sepe-resident:v30> <urn:sepe-resident:v31> <urn:sepe-resident:v32> <urn:sepe-resident:v33> <urn:sepe-resident:v4> <urn:sepe-resident:v5> <urn:sepe-resident:v6> <urn:sepe-resident:v7> <urn:sepe-resident:v8> <urn:sepe-resident:v9>"
+    },
+    "cases": {
+      "chain16": {
+        "actual": 5,
+        "plan": "5,1,0,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "chain24": {
+        "actual": 5,
+        "plan": "5,1,0,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "chain32": {
+        "actual": 5,
+        "plan": "5,1,0,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "dense16": {
+        "actual": 6,
+        "plan": "6,1,-,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "dense32": {
+        "actual": 6,
+        "plan": "6,1,-,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "disjoint32": {
+        "actual": 5,
+        "plan": "5,1,0,-;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "negative32": {
+        "actual": 5,
+        "plan": "5,1,30,30:31:0;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "no-stats32": {
+        "actual": 5,
+        "plan": "5,1,0,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-;1,1,0,-,-"
+      },
+      "ring32": {
+        "actual": 5,
+        "plan": "5,1,0,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "skew32": {
+        "actual": 5,
+        "plan": "5,1,2,2:1:1;3,1,0,3:1,2:2;3,1,0,2:2,3:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "small15": {
+        "actual": 5,
+        "plan": "5,1,0,0:1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "tiny2": {
+        "actual": 6,
+        "plan": "6,1,-,0:1:1;1,0,1,1:1,1:1;1,1,0,1:1,1:1"
+      },
+      "wide33": {
+        "actual": 5,
+        "plan": "5,1,0,-;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1;1,1,0,1:1,1:1"
+      }
+    },
+    "trace": {}
+  },
+  "source": "07b06f2fbe04fdfd7df2a26c374b2cd1849ba990"
+}
