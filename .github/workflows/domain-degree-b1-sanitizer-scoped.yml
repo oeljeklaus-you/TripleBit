@@ -1,0 +1,35 @@
+name: Standalone degree B1 scoped sanitizer qualification
+on:
+  push:
+    branches: [validation/domain-degree-b1-sanitizer-scoped-20261230]
+permissions:
+  contents: read
+jobs:
+  maximum-sanitizer-scoped:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-b1-sanitizer-scoped-20261230' && github.run_attempt == 1
+    timeout-minutes: 50
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        degree: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify full inventory and build scoped compatible no-hook maximum ASan UBSan
+        env:
+          DEGREE: ${{ matrix.degree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/domain_degree_b1_sanitizer_scoped.py max "$DEGREE" sanitizer
+      - name: All eleven explicitly scoped tests (not full sanitizer)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build --no-tests=error --output-on-failure --output-junit ../evidence/ctest.junit.xml -R '^(frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine|domain_degree_exact|domain_degree_generation_exact)$'
+      - name: Exact selected-test JUnit and full inventory witness
+        run: python3 -B tests/domain_degree_b1_sanitizer_scoped.py verify

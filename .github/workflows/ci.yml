@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/domain-degree-b1-diagnostics-fixture-fix-20261230]
+    branches-ignore: [validation/domain-degree-b1-diagnostics-fixture-fix-20261230, validation/domain-degree-b1-sanitizer-scoped-20261230]
   pull_request:
 
 jobs:
