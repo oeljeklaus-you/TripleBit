@@ -1,0 +1,93 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-rdp-kernel-exit-abba-v2",
+  "files": {
+    "arm_runner.py": "1cdcdbb20286d190232a2af81c82d63293e390e29f2ea9699942db0d749a53e3",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "977280b90bb4946178f1253f619d12ea8c7e292e4df8b78289790d00667524bc",
+    "prepare_approval.py": "157450471409267c92b7a4e45e99ff2e1f53ebd372f42b5c2427ae47541554ff",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "rdp-build-manifest.json": "62119a85cd5c2c3468a35339fc874dd58d21dc67546f3a7f491cb4c54c2e4ae5",
+    "rdp-build-pins.json": "ba774c2ef3b937caded09ed678842e87e057327f65f9ec151f3ac8a0e30815fd",
+    "rdp_adapter.py": "e9a6f8574ed06e7c65a9eabc39307a4937ce255c5abf7382c542a797d34fd18d",
+    "rdp_admission.py": "454707967bdba5fb7f2de2b69f833bb0c6ff5fd9b517beabfcfaea14ede64380",
+    "rdp_kernel_exit_observer.py": "ec08fe1e763bcef4accd5076f939f3ab20d1e97eda5763ef198237c1f9e48705",
+    "rdp_observe.py": "761d5ce3caddff9f75cc8107d7ebc4147e0eddeca8dd2c2c9a734c56696112bf",
+    "rdp_provider.py": "165e2330866c0af179be4e2dd44f58cb8f410d18d9674519e931bfddf1761f7a",
+    "rdp_trace_prework_guard.py": "3d645265e907c5d37345645a417998f8fa8221ae8a55f9752450129468b6b1bf",
+    "reactive_domain_timing_receipts.py": "0d68f814044bde4652870aae3cae2137cd6befc7a6ae0942f58726de28c813da",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "rdp-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "pair_commit": "995c73d3b1a959e39cba87ede0eb86dc6ac868e4",
+  "pair_pins_sha256": "ba774c2ef3b937caded09ed678842e87e057327f65f9ec151f3ac8a0e30815fd",
+  "pair_tree": "c558532473102db98fde197e4f0c42c92954a079",
+  "performance_decision": {
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_qps_ratio_at_least": [
+      19,
+      20
+    ],
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      6,
+      5
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_qps_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      0,
+      1
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "3d645265e907c5d37345645a417998f8fa8221ae8a55f9752450129468b6b1bf",
+  "product_oracle_sha256": "ec08fe1e763bcef4accd5076f939f3ab20d1e97eda5763ef198237c1f9e48705",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "RDP one synthetic single-worker in-memory read ABBA, 8 fixed classes 44032 exact-bag samples per arm, no durable/HTTP/universal throughput claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "7bc8b9f3e6e533ecdd58ffac06f4d3172a05532b",
+  "source_tree": "f0edf44e6453fee7097543aace599446978643b6",
+  "synthetic_only": true
+}
