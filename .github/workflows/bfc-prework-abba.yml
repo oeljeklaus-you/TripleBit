@@ -1,0 +1,121 @@
+name: Bounded BFC resident public COUNT fixed123904 prework ABBA benchmark
+on:
+  push:
+    branches: [validation/bfc-prework-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-bfc-prework-abba-20261230
+  cancel-in-progress: false
+jobs:
+  bfc-prework-abba:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bfc-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          CODE=.github/benchmarks/bfc-prework-abba
+          printf '%s  %s\n' 6e9db309f635b863e9d760a21e4d23360c77d26acc81c3447c012bb4a7083b34 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only BFC pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/bfc-provider"
+          BENIGN_META="$RUNNER_TEMP/bfc-benign-provider"
+          BENCH="$RUNNER_TEMP/bfc-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/bfc-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/bfc-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/bfc-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/bfc-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52679983928" "$META/run.json"
+          fetch "$API/actions/runs/52679983928/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52679983928/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/55e3f6a0b8f83ad2990ca1f722098c205251e0ef" "$META/commit.json"
+          fetch "$API/git/trees/650c199f89ca4701e2c91e455e429a6e960baf03?recursive=1" "$META/tree.json"
+          for RID in 52678779566 52680552072 52680525720; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52678779566) SRC_HEAD=12ce36f930cbcb58cb0d6d1b58fcd7965090bef9; SRC_TREE=3b3c8f1db8fa24d6ecc999786bfff8af500b87b3 ;;
+              52680552072) SRC_HEAD=7b48a12e8fba976ea35cd39ed09d9c2face152c3; SRC_TREE=0293ee6f1ded0edf3e78c4634cab1cf3a91b427a ;;
+              52680525720) SRC_HEAD=8d385638efe67f25824d01c4bced4497fa84f17a; SRC_TREE=aad0ce4bd8945f74aec184528e93750ed56bcea3 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18209919512/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18210787833/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-bfc-prework-abba:local --file .github/benchmarks/bfc-prework-abba/Dockerfile .github/benchmarks/bfc-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-bfc-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'BFC_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded BFC public count ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/bfc-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/bfc-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$BFC_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bfc-prework-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/bfc-provider/verification.json
+            ${{ runner.temp }}/bfc-benign-provider/verification.json
+            ${{ runner.temp }}/bfc-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/bfc-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/bfc-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/bfc-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/bfc-prework-bounded/bfc-batch-proof/
+            ${{ runner.temp }}/bfc-prework-bounded/bfc-batch-return.json
+            ${{ runner.temp }}/bfc-prework-bounded/bfc-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,59 @@
+{
+  "branch": "validation/bfc-prework-build-20261230",
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "parent_tree": "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d",
+  "tree": "650c199f89ca4701e2c91e455e429a6e960baf03",
+  "files": [
+    {
+      "path": ".github/workflows/bfc-prework-build.yml",
+      "before": null,
+      "git_blob": "598b257bb2cf5c8e228356d0f8794733adc32a0b",
+      "sha256": "9e1c862204517c2b71e6bb2acf1364d57907a48309ac51aaa3dc987a0a2450fb",
+      "bytes": 1519
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "git_blob": "45d58bdc413723d194be0af5d0ee943f0dd14845",
+      "sha256": "6c425b47a49c87cd617834cf0faa7462352c4130b23c2e222e81933297f34989",
+      "bytes": 43966
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "before": [
+        "100644",
+        "75e0698d0219202fc8224f30b7c150a4bb46d258"
+      ],
+      "git_blob": "0b2dd74ead2a53d43dec62f3633dd375fa025deb",
+      "sha256": "c6a0e1ab2d3d23694c4f811fe7830a8abe5277bdc246054d11438200f6f5ca4d",
+      "bytes": 185881
+    },
+    {
+      "path": "tests/private_bfc_pair/build_pair.py",
+      "before": null,
+      "git_blob": "53353e04881eba357026f2f5a15b4fba061c9f23",
+      "sha256": "f715b40ff792da176230936be3926ab6801ca0994bb6783846d83a310ece4d38",
+      "bytes": 12167
+    },
+    {
+      "path": "tests/private_bfc_pair/counter.cpp",
+      "before": null,
+      "git_blob": "69535f0570da6f44b3617678da91053e87389bb5",
+      "sha256": "dc36df38f698a3fca7c2db574635b94931376967f4141b137c79ebf0e7b1f894",
+      "bytes": 6468
+    },
+    {
+      "path": "tests/private_bfc_pair/fixture.json",
+      "before": null,
+      "git_blob": "889131b3162039a8d9c0d8620ffedc6331c1ae61",
+      "sha256": "f66036564683c162b0984741106c670b5c2d32961ed2d6ceecc102a0d1a08421",
+      "bytes": 1425
+    }
+  ],
+  "scope": "exact previously qualified BFC algebra product, private no-hook compile-only matcher, no native execution",
+  "state": "local-only no native/remote",
+  "min_internal_ns_per_scene": 100000000
+}
