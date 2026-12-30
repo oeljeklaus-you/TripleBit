@@ -1,0 +1,726 @@
+{
+  "52681428756": [
+    {
+      "id": 163036180438,
+      "name": "kernel-exit-stop-benign",
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact reviewed separate source branch",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Authenticate exact harmless compiler-only artifact; no execution",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Prepare exact pinned isolated Linux image",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "One harmless kernel-exit-stop gate; no product or privilege change",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Preserve independent harmless gate evidence including HOLD",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    }
+  ],
+  "52786772464": [
+    {
+      "name": "focused (on, on, off)",
+      "id": 163389391380,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Admit exact clean architecture source plus BCE",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Compile exact uniform architecture and BCE flags",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Exact untimed BCE and prior architecture correctness",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Preserve exact untimed receipts",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    },
+    {
+      "name": "focused (on, on, on)",
+      "id": 163389391767,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Admit exact clean architecture source plus BCE",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Compile exact uniform architecture and BCE flags",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Exact untimed BCE and prior architecture correctness",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Preserve exact untimed receipts",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    },
+    {
+      "name": "focused (off, off, off)",
+      "id": 163389391892,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Admit exact clean architecture source plus BCE",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Compile exact uniform architecture and BCE flags",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Exact untimed BCE and prior architecture correctness",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Preserve exact untimed receipts",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    },
+    {
+      "name": "focused (off, on, off)",
+      "id": 163389391924,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Admit exact clean architecture source plus BCE",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Compile exact uniform architecture and BCE flags",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Exact untimed BCE and prior architecture correctness",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Preserve exact untimed receipts",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    },
+    {
+      "name": "focused (on, off, off)",
+      "id": 163389391942,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Admit exact clean architecture source plus BCE",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Compile exact uniform architecture and BCE flags",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Exact untimed BCE and prior architecture correctness",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Preserve exact untimed receipts",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    }
+  ],
+  "52789631128": [
+    {
+      "name": "full-correctness (max-pair)",
+      "id": 163399185990,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact qualified BCE source and validation-only child",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full exact nohook Linux or scoped max sanitizer correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint correctness cross 877",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Exact stock Makefile native sanitizer max nohooks",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    },
+    {
+      "name": "full-correctness (default-pair)",
+      "id": 163399186419,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact qualified BCE source and validation-only child",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full exact nohook Linux or scoped max sanitizer correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint correctness cross 877",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Exact stock Makefile native sanitizer max nohooks",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    },
+    {
+      "name": "full-correctness (sanitizer)",
+      "id": 163399186591,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact qualified BCE source and validation-only child",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full exact nohook Linux or scoped max sanitizer correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint correctness cross 877",
+          "completed",
+          "skipped",
+          5
+        ],
+        [
+          "Exact stock Makefile native sanitizer max nohooks",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    }
+  ],
+  "52789631158": [
+    {
+      "name": "old-off-objects",
+      "id": 163399185955,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact qualified BCE source and validation-only child",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Reconstruct exact clean trees and compile only same-path BCE OFF",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          11
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    }
+  ],
+  "52792664679": [
+    {
+      "name": "matched-compile (default)",
+      "id": 163409668285,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact qualified source and compile-only change scope",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Same-host same-path clean old OFF ON compile, static proof only",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          11
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    },
+    {
+      "name": "matched-compile (max)",
+      "id": 163409668892,
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact qualified source and compile-only change scope",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Same-host same-path clean old OFF ON compile, static proof only",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          11
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    }
+  ]
+}

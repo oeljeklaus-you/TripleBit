@@ -1,0 +1,122 @@
+{
+  "max": {
+    "artifact": 18259240302,
+    "zip_sha256": "bc321dcde80bcec5f92821e8fc1d09799ea9ba9d6afc1361e38c7110ada1a0a9",
+    "zip_size": 2374773,
+    "members": 46,
+    "binaries": {
+      "off": {
+        "sha256": "3b8d375462e43f12e3d78e44cae94c3d611cec08bde0d0dabd383c34faa60242",
+        "bytes": 2883264,
+        "elf": {
+          "machine": 62,
+          "type": 3,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libcrypto.so.3",
+            "libpcre2-8.so.0",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "rpath": false
+        }
+      },
+      "on": {
+        "sha256": "f7610b60881830bebb0a9f1c7af55b1bc4a7354fd407d175fdc45dd78bf59055",
+        "bytes": 2883744,
+        "elf": {
+          "machine": 62,
+          "type": 3,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libcrypto.so.3",
+            "libpcre2-8.so.0",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "rpath": false
+        }
+      }
+    },
+    "changed_core_objects": [
+      "src/query/execution.cpp",
+      "src/storage/scan.cpp"
+    ],
+    "helper_sha256": "7cbe3faa9865b9b38a28eb8cfc3760f63548a23db2603d8f8f7f8419f6dc4804",
+    "old_off_archive_sha256": "738c16b16a63efab93a30ce3012e4e8d434fb9740a784b2c5100d98ea0ec58fb",
+    "on_archive_sha256": "ad3964578fc037deb7d31d7b0ac2bee162e9bff6532de9c383f21d4aac00e1ca",
+    "old_off_exact": true,
+    "native_workload_executed": false,
+    "performance_benchmark_executed": false,
+    "direct_fd_symbols": [
+      "read",
+      "write"
+    ],
+    "source": "67f199adbe698ac426f68c0dd14bb6718d697eb0",
+    "tree": "8175f5712ce50352f9e7def793c2fae965468a08"
+  },
+  "default": {
+    "artifact": 18256684483,
+    "zip_sha256": "e64b621c581e915a9bdc43cfb4b61bfa8b0d94e6e6fc98df2b3c0765eb551885",
+    "zip_size": 2341655,
+    "members": 46,
+    "binaries": {
+      "off": {
+        "sha256": "b7f6eaccf34e546c27c6accad6f4d3c262e056a0a692cd96f7f3565551678199",
+        "bytes": 2847704,
+        "elf": {
+          "machine": 62,
+          "type": 3,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libcrypto.so.3",
+            "libpcre2-8.so.0",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "rpath": false
+        }
+      },
+      "on": {
+        "sha256": "37a3d4a5b993e97bd007a0d0216e6fcacb8f30c7e92dee02e7f5d7a3fdd03408",
+        "bytes": 2852280,
+        "elf": {
+          "machine": 62,
+          "type": 3,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libcrypto.so.3",
+            "libpcre2-8.so.0",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "rpath": false
+        }
+      }
+    },
+    "changed_core_objects": [
+      "src/query/execution.cpp",
+      "src/storage/scan.cpp"
+    ],
+    "helper_sha256": "7cbe3faa9865b9b38a28eb8cfc3760f63548a23db2603d8f8f7f8419f6dc4804",
+    "old_off_archive_sha256": "fc044ae9cee9c8b5acdfc2515de728ef1df0bc5a4853669f51907d3b61aad73c",
+    "on_archive_sha256": "d87a64b5344e1a46d76ae416d21b20457202c7bb02caabf6b2d8a1a14e3cab19",
+    "old_off_exact": true,
+    "native_workload_executed": false,
+    "performance_benchmark_executed": false,
+    "direct_fd_symbols": [
+      "read",
+      "write"
+    ],
+    "source": "67f199adbe698ac426f68c0dd14bb6718d697eb0",
+    "tree": "8175f5712ce50352f9e7def793c2fae965468a08"
+  }
+}

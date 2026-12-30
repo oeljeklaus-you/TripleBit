@@ -1,0 +1,110 @@
+{
+  "kind": "bce-resident-reviewed-kernel-exit-v1",
+  "scope": "BCE resident-only matched read query ABBA, default/max separate; no Mac waiver, no automatic merge/default",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "job_bundles": {
+    "stack-default": 0,
+    "stack-max": 1
+  },
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "allocator": "single-arena",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "explicit_root_review": true,
+  "samples_per_bundle": 254976,
+  "classes": 18,
+  "wire_bound_per_bundle": 1021325,
+  "decision": {
+    "target_qps_gain_pct": 10,
+    "target_p95_reduction_pct": 10,
+    "max_adverse_p50_pct": 5,
+    "max_adverse_p95_pct": 5,
+    "max_adverse_p99_pct": 5,
+    "max_adverse_qps_loss_pct": 5,
+    "max_adverse_wall_qps_loss_pct": 5,
+    "max_adverse_aggregate_rss_pct": 5,
+    "minimum_api_ns_each_class_each_arm": 100000000,
+    "minimum_direct_wall_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true
+  },
+  "pair_pins_sha256": "111953ca7ca43d9781108b71408017cdfc6fe2bc4e7caf50cdd7dfb3bf8e9c01",
+  "static_proof_sha256": "ba33970c97aab3cbc33328cd7957bb8ac5e3dcd5bf03d74bf8dc4ba59a747128",
+  "source_jobs_sha256": "9edc40d17af7d5cdbd9de3c77a840faddb435c06bdb269a21f5f78a67e5910bd",
+  "parser_sha256": "f0c49ff71c13e20f0b98be334088b9715db8411a9197fb53f097051bdb8c0a0c",
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "product_guard_sha256": "1d4727fb0dd5268aa1bdeaabdde0518a135d4ec5f558615241eb6765819807b0",
+  "product_oracle_sha256": "5117c2cf0e0fd1403c7a03c627fe6bc24dc7fd32b6fcbe00a81545035837f5ca",
+  "controller_model_sha256": "c6561ef7a5577dc516a54357d6a847c170117bcb2f7342d005bc37141ed81270",
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "runs": {
+    "focused": {
+      "run": 52786772464,
+      "workflow": 474567537,
+      "path": ".github/workflows/bgp-chunk-envelope-qualification.yml",
+      "head": "6a994b143cfe6d3ba4202a80f26aed5c783f16ab",
+      "branch": "validation/bgp-chunk-envelope-linux-first-20261230",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "tree": "c2ec4d865b4b326593d09c3e038d2324cef65ca2",
+      "conclusion": "success"
+    },
+    "full": {
+      "run": 52789631128,
+      "workflow": 474584221,
+      "path": ".github/workflows/bgp-chunk-envelope-full-linux.yml",
+      "head": "66140fb11abaf2daa5c071f4ac15e3a383ce62bb",
+      "branch": "validation/bgp-chunk-envelope-full-linux-20261230",
+      "parent": "6a994b143cfe6d3ba4202a80f26aed5c783f16ab",
+      "tree": "042b160abbf4747d89eddacb13642199d83ae6df",
+      "conclusion": "success"
+    },
+    "oldoff": {
+      "run": 52789631158,
+      "workflow": 474584223,
+      "path": ".github/workflows/bgp-chunk-envelope-old-off-linux.yml",
+      "head": "66140fb11abaf2daa5c071f4ac15e3a383ce62bb",
+      "branch": "validation/bgp-chunk-envelope-full-linux-20261230",
+      "parent": "6a994b143cfe6d3ba4202a80f26aed5c783f16ab",
+      "tree": "042b160abbf4747d89eddacb13642199d83ae6df",
+      "conclusion": "success"
+    },
+    "build": {
+      "run": 52792664679,
+      "workflow": 474603112,
+      "path": ".github/workflows/bgp-chunk-envelope-timing-build.yml",
+      "head": "67f199adbe698ac426f68c0dd14bb6718d697eb0",
+      "branch": "validation/bgp-chunk-envelope-timing-build-20261230",
+      "parent": "66140fb11abaf2daa5c071f4ac15e3a383ce62bb",
+      "tree": "8175f5712ce50352f9e7def793c2fae965468a08",
+      "conclusion": "success"
+    },
+    "kernel": {
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "conclusion": "success",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "run": 52681428756,
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "workflow": 473896720
+    }
+  }
+}
