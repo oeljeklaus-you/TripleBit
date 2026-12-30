@@ -3225,6 +3225,11 @@ Graph Snapshot::read(Descriptor& fd, Access access, std::stop_token stop) {
                     pairs.push_back(pair);
                 }
                 if (offset != block.bytes.size()) invalid("unexpected bytes in Triple Matrix block");
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+                // The block is nonempty and strict full-pair order/IDs were
+                // validated across the entire eager direction above.
+                block.last_value = pairs.back().second;
+#endif
                 first += block.size;
                 direction.blocks.push_back(std::move(block));
             }
@@ -3992,6 +3997,11 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
     block.max_key = static_cast<Id>(max);
     block.size = static_cast<std::size_t>(rows);
     block.object_first = reversed;
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+    // Disk scratch is reused, never a resident indexed Direction.
+    block.pair_fences_complete = false;
+    block.last_value = 0;
+#endif
     block.bytes.reserve(block_rows * 10);
     block.restarts.reserve(block_rows / Block::restart_interval);
     block.bytes.resize(static_cast<std::size_t>(bytes));
@@ -8737,8 +8747,17 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                                         detail::Graph::Block block) {
                     auto& prior = direction.blocks[index];
                     const bool header_changed = prior.min_key != block.min_key || prior.max_key != block.max_key;
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+                    // Single-block encoding has no Direction readiness bit.
+                    // Preserve the previous complete proof on rank-local
+                    // replacement only when the new exact fence is available.
+                    const bool complete = direction.blocks.front().pair_fences_complete && block.last_value != 0;
+#endif
                     prior = std::move(block);
                     if (header_changed) direction.build_index();
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+                    else direction.blocks.front().pair_fences_complete = complete;
+#endif
                 };
                 // Both encodings are validated. Even a later allocation or
                 // cancellation discards this whole private stage, not a

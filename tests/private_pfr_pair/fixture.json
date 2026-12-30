@@ -1,0 +1,210 @@
+{
+  "scope": "fixed public SELECT exact resident bag, per-class lossless duration and batch totals; compile only, future protected runtime separate",
+  "groups": [
+    {
+      "group": 1,
+      "classes": [
+        1,
+        2,
+        9
+      ],
+      "queries": 524288
+    },
+    {
+      "group": 2,
+      "classes": [
+        3,
+        4,
+        10
+      ],
+      "queries": 524288
+    },
+    {
+      "group": 3,
+      "classes": [
+        5,
+        6,
+        11
+      ],
+      "queries": 524288
+    },
+    {
+      "group": 4,
+      "classes": [
+        7,
+        8,
+        12
+      ],
+      "queries": 524288
+    }
+  ],
+  "classes": [
+    {
+      "scene": 1,
+      "group": 1,
+      "role": "target",
+      "name": "SO-late-miss",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 0,
+      "old_decoded_bytes": 180,
+      "new_decoded_bytes": 0
+    },
+    {
+      "scene": 2,
+      "group": 1,
+      "role": "target",
+      "name": "SO-early-miss",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 1,
+      "old_decoded_bytes": 103,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 3,
+      "group": 2,
+      "role": "target",
+      "name": "SO-late-hit",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 210,
+      "new_decoded_bytes": 30
+    },
+    {
+      "scene": 4,
+      "group": 2,
+      "role": "target",
+      "name": "SO-early-hit",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 137,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 5,
+      "group": 3,
+      "role": "target",
+      "name": "OS-late-miss",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 0,
+      "old_decoded_bytes": 180,
+      "new_decoded_bytes": 0
+    },
+    {
+      "scene": 6,
+      "group": 3,
+      "role": "target",
+      "name": "OS-early-miss",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 1,
+      "old_decoded_bytes": 103,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 7,
+      "group": 4,
+      "role": "target",
+      "name": "OS-late-hit",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 210,
+      "new_decoded_bytes": 30
+    },
+    {
+      "scene": 8,
+      "group": 4,
+      "role": "target",
+      "name": "OS-early-hit",
+      "queries": 131072,
+      "queries_per_batch": 2048,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 137,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 9,
+      "group": 1,
+      "role": "control",
+      "name": "tiny-hit",
+      "queries": 262144,
+      "queries_per_batch": 4096,
+      "graph_rows": 4,
+      "output_rows": 1
+    },
+    {
+      "scene": 10,
+      "group": 2,
+      "role": "control",
+      "name": "tiny-miss",
+      "queries": 262144,
+      "queries_per_batch": 4096,
+      "graph_rows": 4,
+      "output_rows": 0
+    },
+    {
+      "scene": 11,
+      "group": 3,
+      "role": "control",
+      "name": "tiny-single-bound",
+      "queries": 262144,
+      "queries_per_batch": 4096,
+      "graph_rows": 4,
+      "output_rows": 2
+    },
+    {
+      "scene": 12,
+      "group": 4,
+      "role": "control",
+      "name": "tiny-full-scan",
+      "queries": 262144,
+      "queries_per_batch": 4096,
+      "graph_rows": 4,
+      "output_rows": 4
+    }
+  ],
+  "queries_total": 2097152,
+  "batches": 64,
+  "prework": "b1-main-entry-grant-eof-v1",
+  "source_parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "criteria": {
+    "min_per_class_ns": 100000000,
+    "target_qps_factor": 1.1,
+    "target_query_p95_ratio": 0.9,
+    "target_batch_p95_ratio": 0.9,
+    "control_qps_factor": 0.95,
+    "control_query_p95_ratio": 1.05,
+    "control_batch_p95_ratio": 1.05,
+    "all_query_p99_max": 1.05,
+    "batch_p99_review": 1.2
+  }
+}
