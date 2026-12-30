@@ -1,0 +1,60 @@
+{
+  "branch": "validation/rasp-prework-long-build-20261230",
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "parent_tree": "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d",
+  "tree": "0d651ca868e86f549cd69fadbe8ec8d4d1a93f96",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "git_blob": "934377d2bb8d96cfcfae28f715cf24105e6fd202",
+      "sha256": "0935f71168bd912320a1f0f64641ca22d89ce165cb0bd28d8383fc1ab1b36907",
+      "bytes": 43972
+    },
+    {
+      "path": ".github/workflows/rasp-prework-long-build.yml",
+      "before": null,
+      "git_blob": "c012a259fca5ed10137b4bbf381275373200c916",
+      "sha256": "648d8c23fb22a1bf5454f5d395efeb58f7d38fdc13ea2829dec35dc006d44e9b",
+      "bytes": 1573
+    },
+    {
+      "path": "src/storage/scan.cpp",
+      "before": [
+        "100644",
+        "57f1d8f80a81c98c6dbd8db47a265d57da942c16"
+      ],
+      "git_blob": "06e79a018b5dde147d465cafbe5e66164c927742",
+      "sha256": "a1a577f694b8331134fd7808f09b30b1452ac031bad5e7868989c77e3bc0b7d3",
+      "bytes": 24858
+    },
+    {
+      "path": "tests/private_rasp_long/build_pair.py",
+      "before": null,
+      "git_blob": "8aad1d14c2bdd90b4e842a043a922747e57d62c2",
+      "sha256": "0b87fbfacf49a0b132dfe1ea5a94c6cd6493d24363ec2a79fe917f45a3c02fa2",
+      "bytes": 12201
+    },
+    {
+      "path": "tests/private_rasp_long/fixture.json",
+      "before": null,
+      "git_blob": "6aa94e7e2e164bc88b4ac6fa35f7c5d483434d05",
+      "sha256": "88d2dcbb1bcd74d10ad644b7a27bf7473f4d921eb499f5c773ba6a34579eff49",
+      "bytes": 996
+    },
+    {
+      "path": "tests/private_rasp_long/reader.cpp",
+      "before": null,
+      "git_blob": "6774f14ccc5ddc035a6ece0bb1c89daf4f5db049",
+      "sha256": "c11aceb8c6631821e4122cffa14ef6baada181fd2669e59c0524900f50f5d16a",
+      "bytes": 5559
+    }
+  ],
+  "prior_actual_hold_run": 52686965244,
+  "prior_actual_hold_result_sha256": "ecd0eabb5fbb3b3c7c030e88e148b63275caa2e4126326a6087545a521b59327",
+  "scope": "exact source no-hook longer fixed helper compile-only; 33554432 exact queries planned, deterministic sampled 32-query batches 256/class, all-call throughput; no execution",
+  "state": "local-only no native/remote; no old retry"
+}

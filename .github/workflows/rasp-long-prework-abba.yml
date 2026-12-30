@@ -1,0 +1,121 @@
+name: Bounded RASP resident cursor fixed33554432 stratified prework ABBA benchmark
+on:
+  push:
+    branches: [validation/rasp-long-prework-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-rasp-long-prework-abba-20261230
+  cancel-in-progress: false
+jobs:
+  rasp-long-prework-abba:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rasp-long-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          CODE=.github/benchmarks/rasp-long-prework-abba
+          printf '%s  %s\n' 67a6a8429bce6136e58c2df6c258ecfcbb3f30c6255f7742882dad29768cb09b "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only RASP long pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/rasp-long-provider"
+          BENIGN_META="$RUNNER_TEMP/rasp-long-benign-provider"
+          BENCH="$RUNNER_TEMP/rasp-long-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/rasp-long-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/rasp-long-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/rasp-long-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/rasp-long-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52688302516" "$META/run.json"
+          fetch "$API/actions/runs/52688302516/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52688302516/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/fbd884e42b540c8e69b43726b7967aa932f94826" "$META/commit.json"
+          fetch "$API/git/trees/0d651ca868e86f549cd69fadbe8ec8d4d1a93f96?recursive=1" "$META/tree.json"
+          for RID in 52675701286 52678134326 52678111323; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52675701286) SRC_HEAD=e7a27fdddec32835dc810eb3e7de849004fd3249; SRC_TREE=3c069eb8045382617d53bd6c7a855331bc1bc0fa ;;
+              52678134326) SRC_HEAD=d538adb5151cc7f55c574c9f4a360d8559b97e4c; SRC_TREE=a9c1536c91df78d1912a27c04cf60c05e803193c ;;
+              52678111323) SRC_HEAD=308048bfc8504229e46aaa2f88b356ad67978e6c; SRC_TREE=55fa22006dc0114a897703d85c2b2add0f0d8762 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18215082030/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18214318167/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-rasp-long-prework-abba:local --file .github/benchmarks/rasp-long-prework-abba/Dockerfile .github/benchmarks/rasp-long-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-rasp-long-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RASP_LONG_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded RASP direct cursor ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/rasp-long-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/rasp-long-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RASP_LONG_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rasp-long-prework-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/rasp-long-provider/verification.json
+            ${{ runner.temp }}/rasp-long-benign-provider/verification.json
+            ${{ runner.temp }}/rasp-long-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/rasp-long-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/rasp-long-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/rasp-long-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/rasp-long-prework-bounded/rasp-long-batch-proof/
+            ${{ runner.temp }}/rasp-long-prework-bounded/rasp-long-batch-return.json
+            ${{ runner.temp }}/rasp-long-prework-bounded/rasp-long-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
