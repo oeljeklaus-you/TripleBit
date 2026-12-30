@@ -1,0 +1,36 @@
+name: BFC longer fixed-duration no-hook compile-only pair
+on:
+  push:
+    branches: [validation/bfc-prework-long-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bfc-prework-long-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build no-hook exact product OFF and ON pair, never execute native
+        run: >-
+          python3 -B tests/private_bfc_long/build_pair.py
+          --writer-sha256 347a46a6930dd5fa768797e9dad753c442d14ab6b604d7af4cd29bb55f7b06be
+          --fixture-sha256 e468d0b4dc8d59fa757ead94d6e4eb9d73553bb681223666ef1b03a5c5644e7d
+          --script-sha256 e465ecded7d2f18eff124c90399fd5e4840f37b409e807f5b8880e8e5dfa5fa7
+      - name: Upload exact OFF artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bfc-long-prework-off-${{ github.sha }}
+          path: ${{ runner.temp }}/bfc-long-pair/off/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload exact ON artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bfc-long-prework-on-${{ github.sha }}
+          path: ${{ runner.temp }}/bfc-long-pair/on/
+          retention-days: 1
+          if-no-files-found: error

@@ -1,0 +1,60 @@
+{
+  "branch": "validation/bfc-prework-long-build-20261230",
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "parent_tree": "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d",
+  "tree": "016bf87dce1ae4151e82bd9f88211ba8adaee133",
+  "files": [
+    {
+      "path": ".github/workflows/bfc-prework-long-build.yml",
+      "before": null,
+      "git_blob": "d835f0bac804a38478c8cce84684a2a3709e88d0",
+      "sha256": "68b5ca7fc212e07fd307dff29673295c979c7de5d970600ce0769c4924c114a5",
+      "bytes": 1565
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "git_blob": "a32de2e470987ca4320b803f24e291f6704d63c4",
+      "sha256": "14dc0bbfff63ac3daf3e21455f55f16ddf1e2149c94d5e56351fc2f7dd873ef4",
+      "bytes": 43971
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "before": [
+        "100644",
+        "75e0698d0219202fc8224f30b7c150a4bb46d258"
+      ],
+      "git_blob": "0b2dd74ead2a53d43dec62f3633dd375fa025deb",
+      "sha256": "c6a0e1ab2d3d23694c4f811fe7830a8abe5277bdc246054d11438200f6f5ca4d",
+      "bytes": 185881
+    },
+    {
+      "path": "tests/private_bfc_long/build_pair.py",
+      "before": null,
+      "git_blob": "9a8e3212fa4e5ebc02290bbd31a763fb5ac5f545",
+      "sha256": "e465ecded7d2f18eff124c90399fd5e4840f37b409e807f5b8880e8e5dfa5fa7",
+      "bytes": 12210
+    },
+    {
+      "path": "tests/private_bfc_long/counter.cpp",
+      "before": null,
+      "git_blob": "1586c4aa064d1216de16c6e929e5ecd77ae2626d",
+      "sha256": "347a46a6930dd5fa768797e9dad753c442d14ab6b604d7af4cd29bb55f7b06be",
+      "bytes": 6688
+    },
+    {
+      "path": "tests/private_bfc_long/fixture.json",
+      "before": null,
+      "git_blob": "911cc151f15a67fe3bea8bccc7f254d17b646bb0",
+      "sha256": "e468d0b4dc8d59fa757ead94d6e4eb9d73553bb681223666ef1b03a5c5644e7d",
+      "bytes": 2056
+    }
+  ],
+  "prior_actual_hold_run": 52689157812,
+  "prior_actual_hold_result_sha256": "faf0da2097b61011364dd7fd52726f52d091eab4efc54102c25632af0cb072a1",
+  "scope": "exact BFC source no-hook fixed private longer helper compile-only; 185344 typed COUNT calls planned, 160 batches prior duration-short classes1,2,3,6 and original64 other classes, same per-class batch-size latency unit; no native or remote",
+  "state": "local-only no native/remote; no old retry"
+}
