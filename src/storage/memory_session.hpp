@@ -1,6 +1,9 @@
 #pragma once
 
 #include <triplebit.hpp>
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE) && !defined(TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED)
+#error "APC test reference requires corrected TIPF Prepared"
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
 #ifndef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
 #error "TIPF prepared factoring requires the reference"
@@ -32,6 +35,20 @@ public:
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
     // Internal correctness probes only. No owner, version or publication.
     enum class PreparedFault { None, CancelAfterPrepare, BadAllocAfterPrepare };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
+    enum class ApcFault { None, CancelAfterPrepare, AfterPrepare, AfterRows, AfterBucket,
+                         AfterFirstPosting, BeforeRoot, AfterFirstRoot };
+    struct ApcEvidence {
+        std::size_t capsules{}, replacement_rows{}, root_checks{}, cold_bucket_checks{},
+                    cold_posting_checks{}, outgoing_checks{}, tombstone_checks{}, max_callback_frame_bytes{};
+        std::array<std::size_t,2> retained_payload_capacity{}, row_scratch_capacity{};
+    };
+    // Test-only: independent serial images are supplied by caller; no Store
+    // escapes this immutable reference and no owner/version publication occurs.
+    static ApcEvidence apc_reference(const Store& current, std::string_view first,
+        std::string_view second, const Store& independent_first, const Store& independent_final,
+        std::stop_token stop, ApcFault fault = ApcFault::None);
+#endif
     static Staged prepared_reference_probe(const Store& current, std::string_view request,
                                            const Store& different_base, std::stop_token stop,
                                            PreparedFault fault = PreparedFault::None);

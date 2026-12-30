@@ -131,10 +131,184 @@ void prepared_probe(){
     std::cout<<"TIPF_PREPARED exact identity, consumed request, post-parse cancellation/fault, serial payload; no owner\n";
 }
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
+void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false){
+    Rows expected;auto base=seed(expected,cross);const auto saved=Session::reference_payload(base);
+    require(Session::reference_incoming_compressed(base,o(0)),"APC actual compressed original posting");
+    const Edge a{s(0),p(0),o(0)},b{s(0),p(0),o(9000)};
+    const Edge c{cross?o(0):s(0),p(1),o(4096)},d{cross?o(0):s(0),p(1),absent_post?s(9998):o(9001)};
+    const auto first=reverse?swap(c,d):swap(a,b),second=reverse?swap(a,b):swap(c,d);
+    const auto first_rows=reverse?change(expected,c,d):change(expected,a,b);
+    const auto final_rows=reverse?change(first_rows,a,b):change(first_rows,c,d);
+    // Materialized original serial comparison images are outside the APC
+    // reference. At most base + first + final full Graphs; APC adds local capsules.
+    auto serial_first=stage(base,first);receipt(serial_first);
+    auto serial_final=stage(serial_first.store,second);receipt(serial_final);
+    require(all(base)==expected&&all(serial_first.store)==first_rows&&all(serial_final.store)==final_rows,
+            "APC independent lexical oracle and exact receipts");
+    const auto first_saved=Session::reference_payload(serial_first.store);
+    const auto final_saved=Session::reference_payload(serial_final.store);
+    const auto prove_unchanged=[&]{
+        require(Session::reference_payload(base)==saved&&
+                Session::reference_payload(serial_first.store)==first_saved&&
+                Session::reference_payload(serial_final.store)==final_saved,
+                "APC no mutation or premature destruction of materialized oracle pins");
+    };
+    const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{});
+    require(ok.capsules==2&&ok.replacement_rows==8192&&ok.root_checks==5&&ok.cold_bucket_checks==46&&
+            ok.cold_posting_checks==(absent_post?49998u:49997u)&&ok.outgoing_checks==(cross?50000u:49995u)&&ok.tombstone_checks==(reverse?3u:1u),
+            "APC bounded root and exact tombstone/cold identity receipts");
+    for(std::size_t i=0;i<2;++i)require(ok.retained_payload_capacity[i]>0&&ok.retained_payload_capacity[i]<=1024*1024&&
+        ok.row_scratch_capacity[i]>=4096*2*sizeof(triplebit::Id)&&ok.row_scratch_capacity[i]<=1024*1024,
+        "APC logical vector capacity receipt");
+    prove_unchanged();
+    if(faults){
+        const auto invalid=[&](const std::string& other){rejects<std::invalid_argument>([&]{
+            (void)Session::apc_reference(base,first,other,serial_first.store,serial_final.store,{});
+        },"APC exact refusal before private capsule");
+        rejects<std::invalid_argument>([&]{(void)Session::apc_reference(base,first,other,
+            serial_first.store,serial_final.store,{},Session::ApcFault::AfterPrepare);},
+            "APC scope refusal precedes synthetic allocation fault");prove_unchanged();};
+        invalid(swap(c,Edge{std::get<0>(c),p(1),o(9000)})); // shared incoming target
+        invalid(swap(Edge{s(1),p(0),o(1)},Edge{s(1),p(0),o(9001)})); // same predicate
+        invalid(swap(c,Edge{std::get<0>(c),p(1),"<urn:tipf:novel>"}));
+        invalid(swap(c,c));
+        invalid(swap(Edge{std::get<0>(c),p(1),o(4097)},d));
+        invalid(swap(c,Edge{s(1),p(1),std::get<2>(d)})); // distinct subject unsupported
+        const auto unsupported=[&](const std::string& other){
+            rejects<std::exception>([&]{(void)Session::apc_reference(base,first,other,
+                serial_first.store,serial_final.store,{});},"APC unsupported syntax/scope");
+            prove_unchanged();
+        };
+        unsupported(swap(c,Edge{std::get<0>(c),p(1),"_:blank"}));
+        unsupported("DELETE WHERE { "+s(0)+" "+p(1)+" ?o }");
+        unsupported("INSERT DATA { GRAPH <urn:tipf:named> { "+rdf(d)+" } }");
+        for(auto f:{Session::ApcFault::AfterPrepare,Session::ApcFault::AfterRows,
+                    Session::ApcFault::AfterBucket,Session::ApcFault::AfterFirstPosting,
+                    Session::ApcFault::BeforeRoot,Session::ApcFault::AfterFirstRoot}){
+            rejects<std::bad_alloc>([&]{(void)Session::apc_reference(base,first,second,
+                serial_first.store,serial_final.store,{},f);},"APC exact private failure");prove_unchanged();
+        }
+        std::stop_source cancel;cancel.request_stop();
+        rejects<std::runtime_error>([&]{(void)Session::apc_reference(base,first,second,
+            serial_first.store,serial_final.store,cancel.get_token());},"APC initial cancellation");
+        rejects<std::runtime_error>([&]{(void)Session::apc_reference(base,first,second,
+            serial_first.store,serial_final.store,{},Session::ApcFault::CancelAfterPrepare);},"APC post-prepare cancellation");
+        rejects<std::length_error>([&]{(void)Session::apc_reference(base,std::string(16385,'x'),second,
+            serial_first.store,serial_final.store,{});},"APC request bound");
+        prove_unchanged();
+    }
+    require(all(base)==expected&&all(serial_first.store)==first_rows&&all(serial_final.store)==final_rows,
+            "APC independent lexical old/intermediate/final unchanged");
+    std::cout<<"APC_REFERENCE "<<reverse<<' '<<cross<<' '<<absent_post<<' '<<ok.capsules<<' '<<ok.replacement_rows
+        <<' '<<ok.root_checks<<' '<<ok.cold_bucket_checks<<' '<<ok.cold_posting_checks<<' '<<ok.outgoing_checks
+        <<' '<<ok.tombstone_checks<<' '<<ok.retained_payload_capacity[0]<<' '<<ok.retained_payload_capacity[1]
+        <<' '<<ok.row_scratch_capacity[0]<<' '<<ok.row_scratch_capacity[1]
+        <<" serial correctness only; no owner or physical memory measurement\n";
+}
+void apc_frame_boundary(){
+    const auto long_iri=[](std::string label,std::size_t n){
+        std::string prefix="<urn:apc:"+label+":";
+        require(prefix.size()+1<=n,"APC boundary IRI construction");
+        prefix.append(n-prefix.size()-1,'x');prefix.push_back('>');
+        require(prefix.size()==n,"APC exact IRI bytes");return prefix;
+    };
+    const auto s256=long_iri("s256",256),p256=long_iri("p256",256);
+    const auto old256=long_iri("old256",256),new256=long_iri("new256",256);
+    const auto s257=long_iri("s257",257),p257=long_iri("p257",257),o257=long_iri("o257",257);
+    const auto map_term=[&](const std::string& x)->std::string{
+        if(x==s(0))return s256;
+        if(x==p(0))return p256;
+        if(x==o(0))return old256;
+        if(x==o(9000))return new256;
+        if(x==s(1))return s257;
+        if(x==p(2))return p257;
+        if(x==o(9001))return o257;
+        return x;
+    };
+    const auto mapped=[&](const Edge& e)->Edge{
+        return {map_term(std::get<0>(e)),map_term(std::get<1>(e)),map_term(std::get<2>(e))};
+    };
+    Rows source;
+    for(unsigned i=0;i<10000;++i){
+        const unsigned pi=i<4096?0:i<8192?1:2+(i-8192)/226;
+        source.emplace(i==4096?s(0):s(i),p(pi),o(i));
+    }
+    for(unsigned pi=2;pi<10;++pi)source.emplace(s(8189),p(pi),o(0));
+    Rows prefix{{s(0),p(0),o(0)},{s(0),p(1),o(4096)}};
+    for(unsigned pi=2;pi<10;++pi)prefix.emplace(s(8189),p(pi),o(0));
+    std::ostringstream text;
+    const auto emit=[&](const Edge& e){require(source.contains(e),"APC boundary prefix");text<<rdf(mapped(e))<<'\n';};
+    emit({s(0),p(0),o(0)});emit({s(0),p(1),o(4096)});
+    for(unsigned pi=2;pi<10;++pi)emit({s(8189),p(pi),o(0)});
+    for(const auto& e:source)if(!prefix.contains(e))emit(e);
+    Rows expected;for(const auto& e:source)require(expected.insert(mapped(e)).second,"APC boundary injective remap");
+    const auto extra=mapped({s(9999),p(9),o(10000)});
+    // Seed and first freeze are independently materialized, not inside APC.
+    auto base=[&]{
+        std::istringstream input(text.str());auto initial=Store::build(input);
+        auto frozen=stage(initial,"INSERT DATA { "+rdf(extra)+" }");
+        require(frozen.changes.inserted==1&&frozen.changes.deleted==0,"APC boundary seed receipt");
+        return std::move(frozen.store);
+    }();
+    expected.insert(extra);require(expected.size()==10009&&all(base)==expected,"APC boundary exact seeded RDF");
+    const Edge a{s256,p256,old256},b{s256,p256,new256};
+    const auto c=mapped({s(0),p(1),o(4096)}),d=mapped({s(0),p(1),o(9002)});
+    require(rdf(a).size()+1==773&&rdf(b).size()+1==773,"APC maximum actual canonical frame");
+    const auto first=swap(a,b),second=swap(c,d);
+    const auto first_rows=change(expected,a,b),final_rows=change(first_rows,c,d);
+    auto serial_first=stage(base,first);receipt(serial_first);
+    auto serial_final=stage(serial_first.store,second);receipt(serial_final);
+    require(all(serial_first.store)==first_rows&&all(serial_final.store)==final_rows,
+            "APC boundary independent lexical oracle");
+    const auto saved=Session::reference_payload(base),one=Session::reference_payload(serial_first.store),
+               two=Session::reference_payload(serial_final.store);
+    const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{});
+    require(ok.max_callback_frame_bytes==773&&ok.capsules==2&&ok.root_checks==5&&
+            ok.replacement_rows==8192&&ok.cold_bucket_checks==46&&ok.cold_posting_checks==49997&&
+            ok.outgoing_checks==49995&&ok.tombstone_checks==1,"APC max canonical frame exact native receipt");
+    const auto unchanged=[&]{
+        require(Session::reference_payload(base)==saved&&Session::reference_payload(serial_first.store)==one&&
+                Session::reference_payload(serial_final.store)==two,"APC boundary refusal preserves immutable pins");
+    };
+    // 257-byte terms really occur in original RDF, not novel-ID rejection.
+    const auto bad_s_a=mapped({s(1),p(0),o(1)}),
+        bad_s_b=mapped({s(1),p(0),o(9002)});
+    const auto bad_p_a=mapped({s(8192),p(2),o(8192)}),
+        bad_p_b=mapped({s(8192),p(2),o(9002)});
+    const auto bad_o_a=mapped({s(9001),p(5),o(9001)}),
+        bad_o_b=mapped({s(9001),p(5),o(9002)});
+    const Edge bad_new{std::get<0>(c),std::get<1>(c),o257};
+    require(std::get<0>(bad_s_a).size()==257&&std::get<1>(bad_p_a).size()==257&&
+            std::get<2>(bad_o_a).size()==257&&std::get<2>(bad_new).size()==257&&
+            expected.contains(bad_s_a)&&expected.contains(bad_p_a)&&expected.contains(bad_o_a),
+            "APC 257 existing lexical scope, independent membership");
+    const auto reject=[&](const std::string& x,const std::string& y){
+        require(x.size()<16384&&y.size()<16384,"APC original request cap unaffected");
+        rejects<std::invalid_argument>([&]{(void)Session::apc_reference(base,x,y,
+            serial_first.store,serial_final.store,{},Session::ApcFault::AfterPrepare);},
+            "APC original 257 IRI admission refuses before allocation");
+        unchanged();
+    };
+    reject(swap(bad_s_a,bad_s_b),second);
+    reject(swap(bad_p_a,bad_p_b),second);
+    reject(swap(bad_o_a,bad_o_b),second);
+    reject(first,swap(c,bad_new));
+    require(all(base)==expected&&all(serial_first.store)==first_rows&&all(serial_final.store)==final_rows,
+            "APC boundary all three lexical pins unchanged");
+    std::cout<<"APC_FRAME_BOUNDARY 256 773 257 4 10009 serial correctness only\n";
+}
+#endif
 }
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
 int main(){try{trial(false);trial(true);trial(false,true);negative();
     prepared_probe();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
+    apc_trial(false,false,false,true);
+    apc_trial(true);
+    apc_trial(false,true,true,false);
+    apc_frame_boundary();
+#endif
     std::cout<<"TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}}
 #else
 int main(){try{trial(false);trial(true);trial(false,true);negative();std::cout<<"TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}}

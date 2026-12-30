@@ -9033,6 +9033,322 @@ experimental::MemorySession::Staged experimental::MemorySession::prepared_refere
         throw std::logic_error("TIPF prepared consumed request invariant");
     return {Store(std::move(draft.graph)), draft.changes};
 }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
+experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_reference(
+        const Store& current, std::string_view first, std::string_view second,
+        const Store& independent_first, const Store& independent_final,
+        std::stop_token stop, ApcFault fault) {
+    // Correctness reference only. Independent serial Stores were constructed
+    // by the caller before entry. This body never stages or constructs a Graph.
+    using G = detail::Graph;
+    const auto check_token = [](std::stop_token token) {
+        if (token.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    const auto check = [&] { check_token(stop); };
+    const auto need = [](bool ok, const char* why) { if (!ok) throw std::logic_error(why); };
+    check();
+    constexpr std::size_t request_cap = 16 * 1024;
+    constexpr std::size_t workspace = 4 * 1024 * 1024;
+    constexpr std::size_t canonical_term_cap = 256; // unchanged TIPF Prepared IRI admission.
+    constexpr std::size_t data_frame_cap = 3 * canonical_term_cap + 2 + 3; // separators + " .\n".
+    static_assert(data_frame_cap == 773);
+    // This is a post-allocation vector-capacity bound for this finite test,
+    // not a byte allocator or a production reservation. Real process AS remains bounded.
+    constexpr std::size_t capsule_cap = 1024 * 1024;
+    if (first.empty() || second.empty() || first.size() > request_cap || second.size() > request_cap)
+        throw std::length_error("APC reference request bound");
+    const auto anchor = current.graph_;
+    const auto& base = *anchor;
+    if (!base.statistics_.empty()) throw std::invalid_argument("APC statistics root outside scope");
+    std::istringstream a{std::string(first)}, b{std::string(second)};
+    auto pa = prepare_ops(current, a, stop, true, nullptr);
+    const auto scope_a = pa.scope();
+    need(scope_a.has_value(), "APC first exact scope");
+    auto pb = prepare_ops(current, b, stop, true, &*scope_a);
+    need(pb.scope().has_value(), "APC second exact scope");
+    if (fault == ApcFault::CancelAfterPrepare) {
+        std::stop_source cancelled; cancelled.request_stop();
+        check_token(cancelled.get_token());
+        throw std::logic_error("APC cancelled token unexpectedly accepted");
+    }
+    if (fault == ApcFault::AfterPrepare) throw std::bad_alloc();
+    struct Incoming {
+        Id id{};
+        std::optional<G::Posting> value; // null is a tombstone, not fallback.
+    };
+    struct Capsule {
+        Scope scope;
+        G::Bucket bucket;
+        std::array<Incoming, 2> incoming;
+        std::size_t retained_capacity{};
+        std::size_t row_scratch_capacity{};
+    };
+    struct View {
+        std::shared_ptr<const G> anchor;
+        std::array<std::shared_ptr<const Capsule>, 2> patches{};
+        std::size_t count{};
+    };
+    ApcEvidence evidence{};
+    const auto capacity_add = [&](std::size_t& total, std::size_t n, std::size_t width) {
+        if (total > capsule_cap || (width && n > (capsule_cap - total) / width))
+            throw std::length_error("APC resident capacity bound");
+        total += n * width;
+    };
+    const auto posting_entries = [&](const G::Posting* p) {
+        std::vector<std::pair<Id,Id>> rows;
+        if (!p) return rows;
+        need(p->size() && p->size() <= base.buckets_.size(), "APC posting cardinality");
+        rows.reserve(p->size());
+        if (p->bits.empty()) {
+            need(p->counts.empty(), "APC uncompressed degree shape");
+            rows = p->entries;
+        } else {
+            need(p->entries.empty() && p->counts.size() == p->size(), "APC compressed degree shape");
+            G::Posting::Iterator it;
+            for (std::size_t rank = 0; rank < p->counts.size(); ++rank) {
+                check();
+                const auto key = it.next(*p);
+                need(key != 0, "APC compressed rank underflow");
+                rows.emplace_back(key, p->counts[rank]);
+            }
+            need(it.next(*p) == 0, "APC compressed rank overflow");
+        }
+        std::uint64_t total = 0;
+        Id prior = 0;
+        for (const auto& [pred, degree] : rows) {
+            need(pred > prior && base.buckets_.contains(pred) && degree && degree <= base.triple_count_,
+                 "APC exact positive ordered degree");
+            prior = pred;
+            total += degree;
+        }
+        need(total == p->total && total <= base.triple_count_, "APC exact posting total");
+        return rows;
+    };
+    const auto build = [&](const Store& exact_base, Prepared&& prepared, bool inject) {
+        if (!prepared.base_ || prepared.base_ != exact_base.graph_ ||
+            prepared.base_ != anchor || !prepared.scope_ || prepared.operations_.empty())
+            throw std::invalid_argument("APC wrong immutable base or consumed Prepared");
+        check();
+        const auto scope = *prepared.scope_;
+        const auto operations = std::move(prepared.operations_);
+        prepared.scope_.reset(); prepared.base_.reset();
+        // Original apply_updates owns staged DATA callbacks and bounds. Exact
+        // canonical existing IRI lexical frame, no mutable dictionary or second parser.
+        unsigned calls = 0;
+        const auto result = detail::apply_updates(operations, false,
+            [&](const std::string&, const Query&, const auto&) { throw std::logic_error("APC WHERE"); },
+            [&](const std::string& graph_name, std::istream& triples, Store::Edit action) {
+                check();
+                need(graph_name.empty() && calls < 2 &&
+                     action == (calls == 0 ? Store::Edit::Delete : Store::Edit::Insert), "APC callback sequence");
+                const Id obj = calls == 0 ? scope.removed : scope.inserted;
+                std::string want;
+                want.append(base.term(scope.subject)); want.push_back(' ');
+                want.append(base.term(scope.predicate)); want.push_back(' ');
+                want.append(base.term(obj)); want.append(" .\n");
+                need(want.size() <= data_frame_cap, "APC exact callback byte bound");
+                evidence.max_callback_frame_bytes = std::max(evidence.max_callback_frame_bytes,want.size());
+                for (unsigned char ch : want)
+                    need(triples.get() == ch, "APC callback exact RDF frame");
+                need(triples.get() == std::char_traits<char>::eof() && triples.eof() && !triples.bad(),
+                     "APC callback exact EOF");
+                ++calls;
+                return std::uint64_t{1};
+            }, detail::UpdateTargets::SingleGraph, workspace);
+        need(calls == 2 && result.deleted == 1 && result.inserted == 1, "APC exact receipt");
+        const auto found = base.buckets_.find(scope.predicate);
+        need(found != base.buckets_.end() && found->second.size && found->second.size <= 4096,
+             "APC bounded local bucket");
+        std::vector<Pair> pairs;
+        pairs.reserve(static_cast<std::size_t>(found->second.size));
+        for (const auto& block : found->second.so.blocks) {
+            check();
+            need(block.size <= G::block_rows && pairs.size() <= found->second.size &&
+                 block.size <= found->second.size - pairs.size(), "APC bounded block rows");
+            std::size_t offset = 0;
+            for (std::size_t i = 0; i < block.size; ++i) pairs.push_back(block.decode(offset));
+            need(offset == block.bytes.size(), "APC exact SO decode framing");
+        }
+        need(pairs.size() == found->second.size && std::is_sorted(pairs.begin(), pairs.end()) &&
+             std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(), "APC ordered original bucket");
+        const Pair removed{scope.subject, scope.removed}, inserted{scope.subject, scope.inserted};
+        const auto old = std::lower_bound(pairs.begin(), pairs.end(), removed);
+        need(old != pairs.end() && *old == removed && !std::binary_search(pairs.begin(), pairs.end(), inserted),
+             "APC exact membership before edit");
+        pairs.erase(old);
+        pairs.insert(std::lower_bound(pairs.begin(), pairs.end(), inserted), inserted);
+        std::size_t row_capacity = 0; capacity_add(row_capacity, pairs.capacity(), sizeof(Pair));
+        if (inject && fault == ApcFault::AfterRows) throw std::bad_alloc();
+        check();
+        auto bucket = G::make_bucket(pairs, {}); // existing exact SO/OS codec and chunk indexes.
+        check();
+        if (inject && fault == ApcFault::AfterBucket) throw std::bad_alloc();
+        need(bucket.size == found->second.size, "APC count-preserving bucket");
+        std::array<Incoming, 2> incoming{};
+        std::size_t retained = sizeof(Capsule);
+        const auto direction_capacity = [&](const G::Direction& d) {
+            capacity_add(retained,d.blocks.capacity(),sizeof(G::Block));
+            capacity_add(retained,d.index.capacity(),sizeof(G::ChunkIndex));
+            for (const auto& block : d.blocks) {
+                capacity_add(retained,block.bytes.capacity(),sizeof(std::uint8_t));
+                capacity_add(retained,block.restarts.capacity(),sizeof(std::uint16_t));
+            }
+        };
+        direction_capacity(bucket.so); direction_capacity(bucket.os);
+        for (std::size_t i = 0; i < 2; ++i) {
+            check();
+            const auto id = i == 0 ? scope.removed : scope.inserted;
+            const auto it = base.incoming_.find(id);
+            const auto* prior = it == base.incoming_.end() ? nullptr : &it->second;
+            auto entries = posting_entries(prior);
+            const auto edge = std::lower_bound(entries.begin(), entries.end(), scope.predicate,
+                [](const auto& x, Id p) { return x.first < p; });
+            if (i == 0) {
+                need(edge != entries.end() && edge->first == scope.predicate && edge->second,
+                     "APC remove exact existing degree");
+                if (--edge->second == 0) entries.erase(edge);
+            } else if (edge != entries.end() && edge->first == scope.predicate) {
+                need(edge->second < std::numeric_limits<Id>::max(), "APC degree overflow");
+                ++edge->second;
+            } else entries.insert(edge,{scope.predicate,1});
+            incoming[i].id = id;
+            if (!entries.empty()) {
+                G::Posting p;
+                for (const auto& [pred, count] : entries) {
+                    (void)pred;
+                    p.total += count;
+                }
+                need(p.total && p.total <= base.triple_count_ &&
+                     entries.size() <= base.buckets_.size(), "APC bounded exact posting");
+                p.entries = std::move(entries);
+                p.seal();
+                capacity_add(retained,p.entries.capacity(),sizeof(std::pair<Id,Id>));
+                capacity_add(retained,p.bits.capacity(),sizeof(std::uint8_t));
+                capacity_add(retained,p.counts.capacity(),sizeof(Id));
+                incoming[i].value.emplace(std::move(p));
+            }
+            if (inject && i == 0 && fault == ApcFault::AfterFirstPosting) throw std::bad_alloc();
+        }
+        check();
+        return std::make_shared<const Capsule>(Capsule{scope,std::move(bucket),std::move(incoming),retained,row_capacity});
+    };
+    // Actual wrong base rejection before consumption. Independent serial image
+    // already exists outside this reference; no extra Graph created here.
+    if (independent_first.graph_ != anchor) {
+        bool rejected = false;
+        try { (void)build(independent_first, std::move(pa), false); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        need(rejected && pa.scope().has_value(), "APC wrong base rejected unconsumed");
+    }
+    auto ca = build(current,std::move(pa),true);
+    bool consumed = false;
+    try { (void)build(current,std::move(pa),false); }
+    catch (const std::invalid_argument&) { consumed = true; }
+    need(consumed && !pa.scope(), "APC consumed Prepared cannot replay");
+    auto cb = build(current,std::move(pb),false);
+    if (fault == ApcFault::BeforeRoot) throw std::bad_alloc();
+    check();
+    const View old{anchor,{},0}, v1{anchor,{ca,{}},1};
+    if (fault == ApcFault::AfterFirstRoot) throw std::bad_alloc();
+    check();
+    const View v2{anchor,{v1.patches[0],cb},2};
+    need(v1.patches[0] == v2.patches[0] && ca->scope.predicate != cb->scope.predicate &&
+         ca->scope.removed != cb->scope.removed && ca->scope.removed != cb->scope.inserted &&
+         ca->scope.inserted != cb->scope.removed && ca->scope.inserted != cb->scope.inserted,
+         "APC exact disjoint immutable root");
+    const auto bucket_of = [](const View& v, Id p) -> const G::Bucket* {
+        for (std::size_t i = 0; i < v.count; ++i)
+            if (v.patches[i]->scope.predicate == p) return &v.patches[i]->bucket;
+        const auto it = v.anchor->buckets_.find(p);
+        return it == v.anchor->buckets_.end() ? nullptr : &it->second;
+    };
+    const auto incoming_of = [](const View& v, Id o) -> const G::Posting* {
+        for (std::size_t i = 0; i < v.count; ++i)
+            for (const auto& x : v.patches[i]->incoming)
+                if (x.id == o) return x.value ? &*x.value : nullptr;
+        const auto it = v.anchor->incoming_.find(o);
+        return it == v.anchor->incoming_.end() ? nullptr : &it->second;
+    };
+    const auto equal_direction = [&](const G::Direction& l, const G::Direction& r) {
+        need(l.blocks.size() == r.blocks.size() && l.index.size() == r.index.size(), "APC exact direction shape");
+        for (std::size_t i = 0; i < l.blocks.size(); ++i) {
+            const auto& a = l.blocks[i]; const auto& b = r.blocks[i];
+            need(a.size == b.size && a.min_key == b.min_key && a.max_key == b.max_key &&
+                 a.object_first == b.object_first && a.bytes == b.bytes && a.restarts == b.restarts,
+                 "APC exact independent encoded block");
+        }
+        for (std::size_t i = 0; i < l.index.size(); ++i) {
+            const auto& a = l.index[i]; const auto& b = r.index[i];
+            need(a.count == b.count && a.count <= a.segments.size(), "APC exact chunk segment count");
+            for (std::size_t j = 0; j < a.count; ++j) {
+                const auto& x = a.segments[j]; const auto& y = b.segments[j];
+                need(x.last_key==y.last_key && x.first==y.first && x.end==y.end &&
+                     x.origin==y.origin && x.slope==y.slope && x.intercept==y.intercept &&
+                     x.min_error==y.min_error && x.max_error==y.max_error, "APC exact chunk segment");
+            }
+        }
+    };
+    const auto equal_posting = [&](const G::Posting* l,const G::Posting* r) {
+        need(bool(l)==bool(r), "APC exact posting presence");
+        if (l) {
+            need(l->total==r->total && l->first_group==r->first_group && l->entries==r->entries &&
+                 l->bits==r->bits && l->counts==r->counts, "APC exact independent posting encoding");
+            need(posting_entries(l)==posting_entries(r), "APC exact logical posting degrees");
+        }
+    };
+    const auto compare = [&](const View& view,const Store& expected) {
+        check();
+        const auto& ref = *expected.graph_;
+        need(view.anchor == anchor && ref.frozen_dictionary_ == base.frozen_dictionary_ &&
+             ref.triple_count_ == base.triple_count_ && ref.buckets_.size() == base.buckets_.size() &&
+             ref.outgoing_.size() == base.outgoing_.size(), "APC independent graph invariants");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+        need(!ref.frozen_endpoints_ && ref.incoming_overrides_.empty(), "APC independent inline endpoints");
+#endif
+        for (const auto& [p,bucket] : base.buckets_) {
+            const auto* actual = bucket_of(view,p); const auto it=ref.buckets_.find(p);
+            need(actual && it!=ref.buckets_.end() && actual->size==it->second.size,"APC independent bucket count");
+            equal_direction(actual->so,it->second.so);equal_direction(actual->os,it->second.os);
+            bool changed=false;
+            for(std::size_t i=0;i<view.count;++i)changed |= view.patches[i]->scope.predicate==p;
+            if (!changed) {need(actual==&bucket,"APC cold original Bucket identity");++evidence.cold_bucket_checks;}
+        }
+        for (const auto& [id,post] : base.outgoing_) {
+            const auto it=ref.outgoing_.find(id);
+            need(it!=ref.outgoing_.end(),"APC unchanged outgoing key");
+            equal_posting(&post,&it->second);++evidence.outgoing_checks;
+        }
+        // Walk exact union without constructing a full map or duplicate keys.
+        std::size_t seen = 0;
+        const auto compare_incoming = [&](Id id,const G::Posting* original) {
+            const auto* actual=incoming_of(view,id);const auto it=ref.incoming_.find(id);
+            equal_posting(actual,it==ref.incoming_.end()?nullptr:&it->second);
+            seen+=actual!=nullptr;
+            bool changed=false;
+            for(std::size_t i=0;i<view.count;++i)for(const auto& x:view.patches[i]->incoming)changed|=x.id==id;
+            if(!changed){need(actual==original,"APC cold original Posting identity");++evidence.cold_posting_checks;}
+            else if(!actual)++evidence.tombstone_checks;
+        };
+        for (const auto& [id,posting] : base.incoming_) compare_incoming(id,&posting);
+        for (std::size_t i=0;i<view.count;++i)
+            for (const auto& x:view.patches[i]->incoming)
+                if(!base.incoming_.contains(x.id))compare_incoming(x.id,nullptr);
+        need(seen==ref.incoming_.size(),"APC exact complete incoming union");
+        ++evidence.root_checks;
+    };
+    compare(old,current);
+    compare(v1,independent_first);
+    compare(v2,independent_final);
+    compare(v1,independent_first); // still pinned after constructing v2.
+    compare(old,current);
+    evidence.capsules=2;
+    evidence.replacement_rows=ca->bucket.size+cb->bucket.size;
+    evidence.retained_payload_capacity={ca->retained_capacity,cb->retained_capacity};
+    evidence.row_scratch_capacity={ca->row_scratch_capacity,cb->row_scratch_capacity};
+    check();
+    return evidence;
+}
+#endif
 #endif
 bool experimental::MemorySession::reference_incoming_compressed(
         const Store& current, std::string_view term) {
