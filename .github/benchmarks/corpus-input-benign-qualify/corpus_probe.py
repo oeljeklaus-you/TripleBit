@@ -21,7 +21,7 @@ LAUNCH=PROOF/'launch-expiry.json'
 FINISH=PROOF/'finish-expiry.json'
 OLD_LAUNCH='73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1'
 OLD_OBSERVE='5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f'
-BRANCH='refs/heads/validation/corpus-input-benign-qualify-20261231'
+BRANCH='refs/heads/validation/corpus-input-benign-qualify-exec-nofollow-20261231'
 JOB='corpus-input-benign-qualify'
 def source_pins(digest):
     g.need(pathlib.Path(__file__).resolve(strict=True)==CODE/'corpus_probe.py' and os.statvfs(CODE).f_flag&os.ST_RDONLY and W.resolve(strict=True)==W and not W.is_symlink(),'exact readonly source and canonical workspace')

@@ -41,7 +41,12 @@ def preexec_inventory(rfd,efd,identity,roles,raw_fields):
     for role,number in roles.items():
         key=str(number);flags,pos,ino=parse_fdinfo(raw_fields[key])
         regular=role in ('executable','input');clo=role in ('executable','ack_read','status_write');access=os.O_WRONLY if role in ('status_write','stdout','stderr') else os.O_RDONLY
-        need(exact_access_flags(flags,access,clo,regular) and pos==0 and ino==rfd[key][1],'exact source-known role raw access/position/inode')
+        # The actual pinned executable is opened with O_NOFOLLOW by the
+        # reviewed launcher, unlike the sealed input and every pipe. Require
+        # that exact Linux x86_64 raw flag combination only for this role.
+        admitted=(exact_int(flags,os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW|KERNEL_LARGEFILE)
+                  if role=='executable' else exact_access_flags(flags,access,clo,regular))
+        need(admitted and pos==0 and ino==rfd[key][1],'exact source-known role raw access/position/inode')
     return True
 def receipts(stdout,stderr):
     need(stdout==PREWORK_READY+CLOSED+DONE and stderr==b'','exact raw fixed harmless corpus read/close/G/EOF result')
