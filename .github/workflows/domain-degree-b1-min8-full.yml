@@ -1,0 +1,37 @@
+name: Degree minimum domain eight single maximum Mac OFF qualification
+on:
+  push:
+    branches: [validation/domain-degree-b1-min8-mac-max-off-capacity-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-b1-min8-mac-max-off-capacity-20261230' && github.run_attempt == 1
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        stack: [max]
+        degree: ['off']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact corrected source and no-hook portable stack build
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+          DEGREE: ${{ matrix.degree }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/domain_degree_b1_min8_full.py "$STACK" "$DEGREE" full
+      - name: Full named portable CTest and exact min8 receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml"
+          python3 -B tests/domain_degree_b1_min8_full.py verify full
