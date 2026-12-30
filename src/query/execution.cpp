@@ -5,6 +5,7 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#include "domain_degree_test.hpp"
 
 #include <algorithm>
 #include <array>
@@ -319,7 +320,7 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
             if (domain.size() > probe_budget) break;
             probe_budget -= domain.size();
             const auto& adjacent = patterns[edge->pattern];
-            std::erase_if(domain, [&](Id candidate) {
+            const auto reject_by_scan = [&](Id candidate) {
                 cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
                              profile ? &profile->patterns[edge->pattern].reduction : nullptr);
                 while (cursor.next(triple)) {
@@ -327,7 +328,33 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     if (matches_domains(adjacent, triple, slot)) return false;
                 }
                 return true;
-            });
+            };
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE
+            // Exact existential membership in the original SP/OP aggregate
+            // posting index. This is not a planner estimate: with one
+            // endpoint fixed, no equality and no opposite domain, a
+            // positive degree proves a witness and zero proves absence.
+            const auto free_opposite = [&](unsigned endpoint) {
+                const auto& key = adjacent[endpoint];
+                const auto& other = adjacent[2 - endpoint];
+                return key.variable && key.slot == slot && other.variable &&
+                    other.slot != slot && domains.find(other.slot) == domains.end();
+            };
+            if (!storage.on_disk() && !adjacent[1].variable && adjacent[1].constant &&
+                (free_opposite(0) || free_opposite(2))) {
+                std::erase_if(domain, [&](Id candidate) {
+                    // Native domain candidates are nonzero actual RDF IDs.
+                    // Preserve the original path for unexpected zero.
+                    if (!candidate) return reject_by_scan(candidate);
+                    check_cancelled(cancellation);
+                    const auto values = scan_values(adjacent, slot, candidate);
+                    detail::observe_domain_degree_probe();
+                    return storage.eager_count(values[0], values[1], values[2]) == 0;
+                });
+                continue;
+            }
+#endif
+            std::erase_if(domain, reject_by_scan);
         }
         if (domain.empty()) return false;
     }

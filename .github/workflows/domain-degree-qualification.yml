@@ -1,0 +1,73 @@
+name: Domain degree Linux first-attempt qualification
+on:
+  push:
+    branches: [validation/domain-degree-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  linux-first:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 0e58d233a9469933db5e0aff179f9ef7f19d9efb"
+          test "$(git rev-parse HEAD^{tree})" != "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d"
+          test "$(git rev-parse HEAD^^{tree})" = "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d"
+          test -z "$(git status --porcelain)"
+          expected="$(printf '%s\n' .github/workflows/domain-degree-qualification.yml CMakeLists.txt src/query/domain_degree_test.hpp src/query/execution.cpp tests/domain_degree.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse "HEAD:CMakeLists.txt")" = "deb752c6e0b9a9b7431c6c212c057311aa6efdf4"
+          test "$(git rev-parse "HEAD:src/query/domain_degree_test.hpp")" = "8ea8b34c6e24447bae64c07172e2460a9cbf8739"
+          test "$(git rev-parse "HEAD:src/query/execution.cpp")" = "8ff8457afb8a5f52da18783651df23c880281528"
+          test "$(git rev-parse "HEAD:tests/domain_degree.cpp")" = "29dff10e4cd0a64cd6fb0cf35f85cdb3db1486b4"
+          mkdir -p "$RUNNER_TEMP/domain-degree-receipt"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/domain-degree-receipt/commit-parent-tree.txt"
+          git diff-tree --no-commit-id --raw -r HEAD > "$RUNNER_TEMP/domain-degree-receipt/source-diff.txt"
+          cmake --version > "$RUNNER_TEMP/domain-degree-receipt/cmake.txt"
+          c++ --version > "$RUNNER_TEMP/domain-degree-receipt/compiler.txt"
+      - name: Compile diagnostic OFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-degree-off"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_FLAGS="-DTRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS=1"
+          cmake --build "$b" --target triplebit_domain_degree_test --parallel 2
+      - name: Compile diagnostic ON
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-degree-on"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_FLAGS="-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1 -DTRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS=1"
+          cmake --build "$b" --target triplebit_domain_degree_test --parallel 2
+      - name: Independent exact correctness OFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-degree-off"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_degree_exact$' -V | tee "$RUNNER_TEMP/domain-degree-receipt/off.txt"
+          grep -F 'domain-degree exact qualification passed (no latency assertion)' "$RUNNER_TEMP/domain-degree-receipt/off.txt"
+      - name: Independent exact correctness ON
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-degree-on"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_degree_exact$' -V | tee "$RUNNER_TEMP/domain-degree-receipt/on.txt"
+          grep -F 'domain-degree exact qualification passed (no latency assertion)' "$RUNNER_TEMP/domain-degree-receipt/on.txt"
+      - name: Upload source and correctness receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: domain-degree-linux-correctness-${{ github.sha }}
+          path: ${{ runner.temp }}/domain-degree-receipt/
+          retention-days: 1
+          if-no-files-found: error
