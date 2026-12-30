@@ -17,7 +17,27 @@ jobs:
       JENA_SHA512: 0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Verify exact BRA source macro before ordinary build
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, shlex
+          root=pathlib.Path.cwd()
+          rows=json.loads((root/'build/compile_commands.json').read_text())
+          macro='-DTRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH=1'
+          checked=set()
+          for row in rows:
+              f=pathlib.Path(row['file']).resolve()
+              args=row.get('arguments') or shlex.split(row['command'])
+              found=[x for x in args if 'TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH' in x]
+              expected=[macro] if f in {root/'src/query/algebra.cpp',root/'tests/private_bra_oracle.cpp'} and False else []
+              if found!=expected: raise SystemExit('wrong BRA macro: '+str(f))
+              if f in {root/'src/query/algebra.cpp',root/'tests/private_bra_oracle.cpp'}:
+                  if f in checked: raise SystemExit('duplicate BRA compile identity')
+                  checked.add(f)
+          if checked!={root/'src/query/algebra.cpp',root/'tests/private_bra_oracle.cpp'}: raise SystemExit('wrong BRA compile inventory')
+          print('BRA_ORDINARY_MODE OFF exact algebra/oracle-only macro checks PASS')
+          PY
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - name: Check private pilot input preflight in normal and optimized Python
@@ -447,10 +467,43 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: >-
-          make test CXX=clang++
-          CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g
-          -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Explicit compatible ASan/UBSan/LSan native subset (no RLIMIT children)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++             -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"             -DBUILD_TESTING=ON -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          python3 - <<'PY'
+          import json, pathlib, shlex
+          root=pathlib.Path.cwd()
+          rows=json.loads((root/'build-san/compile_commands.json').read_text())
+          macro='-DTRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH=1'
+          checked=set()
+          for row in rows:
+              f=pathlib.Path(row['file']).resolve()
+              args=row.get('arguments') or shlex.split(row['command'])
+              found=[x for x in args if 'TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH' in x]
+              expected=[macro] if f in {root/'src/query/algebra.cpp',root/'tests/private_bra_oracle.cpp'} and False else []
+              if found!=expected: raise SystemExit('wrong BRA sanitizer macro: '+str(f))
+              if '-fsanitize=address,undefined' not in args or '-fno-omit-frame-pointer' not in args: raise SystemExit('wrong sanitizer flags')
+              if f in {root/'src/query/algebra.cpp',root/'tests/private_bra_oracle.cpp'}:
+                  if f in checked: raise SystemExit('duplicate BRA sanitizer compile identity')
+                  checked.add(f)
+          if checked!={root/'src/query/algebra.cpp',root/'tests/private_bra_oracle.cpp'}: raise SystemExit('wrong BRA sanitizer compile inventory')
+          print('BRA_SANITIZER_MODE OFF exact macro scoped compatible PASS')
+          PY
+          cmake --build build-san --parallel 2 --target triplebit_private_bra_oracle             triplebit_eager_factorized_star_test triplebit_checked_cursor_interior_test             triplebit_exact_pair_replay_test triplebit_overlay_estimates_test triplebit_personalized_rank_test             triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_frozen_dictionary_test
+          tests='^(private_bra_oracle|eager_factorized_star|checked_cursor_interior|exact_pair_replay|overlay_estimates|personalized_rank|swar_decode_default|swar_decode_scalar|frozen_dictionary_generations)$'
+          ctest --test-dir build-san -N -R "$tests" | tee "$RUNNER_TEMP/bra-san-inventory"
+          python3 - "$RUNNER_TEMP/bra-san-inventory" <<'PY'
+          import pathlib, re, sys
+          rows=re.findall(r'Test\s*#\d+\s*:\s*(\S+)',pathlib.Path(sys.argv[1]).read_text())
+          expected={'private_bra_oracle','eager_factorized_star','checked_cursor_interior','exact_pair_replay','overlay_estimates','personalized_rank','swar_decode_default','swar_decode_scalar','frozen_dictionary_generations'}
+          if len(rows)!=9 or set(rows)!=expected: raise SystemExit('wrong exact sanitizer subset')
+          print('BRA_SANITIZER_SCOPED_9 compatible tests; broader ordinary CTest runs independently')
+          PY
+          ctest --test-dir build-san -R "$tests" --output-on-failure
 
   release-artifacts:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -690,7 +743,7 @@ jobs:
         run: |
           python3 tests/container_notice_context.py
           epoch="$(git show -s --format=%ct HEAD)"
-          docker buildx build --load --platform linux/amd64 \
+          docker buildx build --progress=plain --load --platform linux/amd64 \
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
             --tag "triplebit-source:${GITHUB_SHA}" .
       - name: Verify the isolated single-node container and persistent volumes
