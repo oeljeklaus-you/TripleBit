@@ -1,0 +1,31 @@
+name: REE exact no-hook paired timing-build only
+on:
+  push:
+    branches: [validation/ree-root-distinct-timing-build-20261230]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/ree-root-distinct-timing-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify fixed build-only script and exact no-hook pair (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 59b8796dbfab7b67ffe1fd3a093c4fc3b73059f3bc5cab20530846fc8e4e090c tests/ree_root_distinct_timing_build.py | sha256sum -c -
+          printf '%s  %s\n' 9f77bade994d82dd16a96207dad6ddf620a7e0da5ac57e98046345c5be1f24c9 tests/ree_root_distinct_timing_receipts.py | sha256sum -c -
+          python3 -B tests/ree_root_distinct_timing_build.py
+          (cd "$RUNNER_TEMP/ree-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ree-no-hook-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/ree-build-only/
+          retention-days: 1
+          if-no-files-found: error

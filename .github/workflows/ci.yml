@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore:
       - validation/ree-root-distinct-first-20261230
+      - validation/ree-root-distinct-timing-build-20261230
   pull_request:
 
 jobs:
