@@ -446,3 +446,10 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only resident BC matched helper; not built or run by default.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(triplebit_physical_bc_resident_timing EXCLUDE_FROM_ALL tests/physical_bc_resident_timing.cpp)
+    target_include_directories(triplebit_physical_bc_resident_timing PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_physical_bc_resident_timing PRIVATE triplebit_core)
+endif()

@@ -1,0 +1,33 @@
+name: Physical resident BC00 BC11 exact combined overhead matched compile only
+on:
+  push:
+    branches: [validation/physical-bc-resident-abba-build-only-20261231]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-bc-resident-abba-build-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify fixed source-only helper, independent receipts and build exact old OFF ON pair (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' fb2f807fc9468edeff38bdd27d8a09eb2984adf836a9f2a9ddc4d50539b7fd8b tests/physical_bc_resident_timing_build.py | sha256sum -c -
+          printf '%s  %s\n' 5f59739402f23f25964f26b6019bf8eb15d85be96ce6db5c7b06ad2f01af051b tests/physical_bc_resident_timing_receipts.py | sha256sum -c -
+          printf '%s  %s\n' 617f4355f5451dd78e35683774bfcfcb6480ae33d9502c20eeff35f896e27060 tests/physical_bc_resident_timing.cpp | sha256sum -c -
+          python3 -B tests/physical_bc_resident_timing_receipts.py
+          python3 -B tests/physical_bc_resident_timing_build.py
+          (cd "$RUNNER_TEMP/physical-bc-resident-abba-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-bc-resident-abba-matched-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/physical-bc-resident-abba-build-only/
+          retention-days: 1
+          if-no-files-found: error
