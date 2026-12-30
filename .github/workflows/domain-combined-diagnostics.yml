@@ -1,0 +1,86 @@
+name: Degree and chunk combined diagnostic matrix
+on:
+  push:
+    branches: [validation/domain-degree-chunk-combined-diagnostics-20261230]
+permissions:
+  contents: read
+jobs:
+  combined-focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-chunk-combined-diagnostics-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {degree: 'on', chunk: 'on', sanitizer: 'off'}
+          - {degree: 'on', chunk: 'off', sanitizer: 'off'}
+          - {degree: 'off', chunk: 'on', sanitizer: 'off'}
+          - {degree: 'off', chunk: 'off', sanitizer: 'off'}
+          - {degree: 'on', chunk: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact clean combined source and diagnostic-only branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 95cf445c08372fdc112e3509e359bb1f613ec011"
+          test "$(git rev-parse HEAD^^{tree})" = bd1712144bf0121f7c9b29d1037a457aa04e27ed
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/domain-combined-diagnostics.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 46908b693da24cba2273ad7ac9c08d2c0703b61e
+          test "$(git rev-parse HEAD:tests/domain_degree.cpp)" = 7e472baea372cfa025bcc831a30f9865bcdc1079
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = 01199d98cc66d16034b081d9abcf92f10702f938
+          test -z "$(git status --porcelain)"
+      - name: Build exact uniform diagnostic policy and verify compile definitions
+        shell: bash
+        env:
+          DEGREE: ${{ matrix.degree }}
+          CHUNK: ${{ matrix.chunk }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS=1 -DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"
+          if [[ "$DEGREE" == off ]]; then flags+=" -DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE=1"; fi
+          if [[ "$CHUNK" == off ]]; then flags+=" -DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1"; fi
+          compiler=/usr/bin/c++
+          build_type=Release
+          if [[ "$SANITIZER" == on ]]; then
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/combined-focused"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          paths=('src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp',
+                 'tests/domain_degree.cpp','tests/domain_chunk.cpp')
+          for suffix in paths:
+              hits=[x for x in rows if x['file'].endswith('/'+suffix)]
+              assert len(hits)==1
+              argv=hits[0].get('arguments') or shlex.split(hits[0]['command'])
+              assert '-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1' in argv
+              assert '-DTRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS=1' in argv
+              assert '-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1' in argv
+              assert ('-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE=1' in argv)==(os.environ['DEGREE']=='off')
+              assert ('-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1' in argv)==(os.environ['CHUNK']=='off')
+              assert ('-fsanitize=address,undefined' in argv)==(os.environ['SANITIZER']=='on')
+          PY
+          cmake --build "$b" --target triplebit_domain_degree_test triplebit_domain_chunk_test --parallel 2
+      - name: Exact degree plus DCC regression with branch-specific counters
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          ctest --test-dir "$RUNNER_TEMP/combined-focused" --no-tests=error -R '^(domain_degree_exact|domain_chunk_exact)$' -V
