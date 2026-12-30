@@ -312,6 +312,25 @@ private:
     const Posting* candidates = nullptr;
     const Posting* other = nullptr;
     Posting::Iterator posting_iterator;
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+    // Cursor-private streaming state. No persistent posting or Graph changes.
+    // A span owns no memory; its rank is the first count in its run.
+    struct WriSpan {
+        std::uint32_t byte = 0, rank = 0, first = 0, end = 0;
+        unsigned mask = 0;
+    };
+    struct WriState {
+        WriSpan subject, object;
+        std::uint32_t group = 0, overlap_end = 0;
+        unsigned overlap_mask = 0, pending = 0;
+        bool active = false;
+    };
+    static_assert(sizeof(WriSpan) <= 20);
+    static_assert(sizeof(WriState) <= 60);
+    WriState wri_;
+    bool next_wri(Id& predicate, bool& reverse);
+    bool wri_cover(WriSpan& span, const Posting& posting);
+#endif
     const Direction* direction = nullptr;
     std::size_t block_index = 0, block_end = 0;
     std::size_t row = 0, end = 0, offset = 0;
