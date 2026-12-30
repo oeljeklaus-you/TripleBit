@@ -104,7 +104,7 @@ namespace {
 using triplebit::Id;
 using triplebit::Store;
 using triplebit::detail::Graph;
-using triplebit::Triple;
+using triplebit::detail::Triple;
 using Row=std::tuple<std::string,std::string,std::string>;
 using Rows=std::set<Row>;
 void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}

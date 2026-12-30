@@ -1,0 +1,121 @@
+name: DPR corrected test namespace focused correctness (no timing)
+on:
+  push:
+    branches: [validation/dpr-dense-rank-corrected-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: dpr-corrected-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/dpr-dense-rank-corrected-20261230' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ["off", "on", "on-max-private", "on-max-private-sanitizer"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and branch scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/validation/dpr-dense-rank-corrected-20261230"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 53104f389c4a2e0783e4b32ed0db990d233285b5"
+          test "$(git rev-parse HEAD^^{tree})" = 248d58b71b530aeaf277f04217f8bc026e9d4ce0
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 042aa44ab3e1b089124f32bcf88542d5d5b21c0a
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 32e600774ebaf3c75a80e2eb83b45bd5ccf1e2e7
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 0430dcf87279f0520eddc06d8708996422b564fd
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = 7f17bf86636d8e326f8e95f1c059302fd4ca0e84
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 862ac3319bf88b383a5401328c674a60b4cfeed8
+          test "$(git rev-parse HEAD:tests/dense_predicate_rank.cpp)" = 170f660353d33f295d2f371abe183d47cbd9aa3b
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dpr-dense-rank-corrected.yml tests/dense_predicate_rank.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+      - name: Configure uniform feature policies (no diagnostics)
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=
+          compiler=g++
+          case "$LANE" in
+            off) ;;
+            on) flags="-DTRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK=1" ;;
+            on-max-private|on-max-private-sanitizer)
+              flags="-DTRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+              if [ "$LANE" = on-max-private-sanitizer ]; then
+                compiler=clang++
+                flags="$flags -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+          printf 'DPR compile policy: %s [%s]\n' "$LANE" "$flags"
+          CXX="$compiler" cmake -S . -B build -DCMAKE_BUILD_TYPE= -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags"
+          python3 -B - <<'PYTHON'
+          import json,os,shlex
+          rows=json.load(open("build/compile_commands.json"))
+          lane=os.environ["LANE"]
+          macros=["TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK","TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY","TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA","TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION"]
+          enabled=[] if lane=="off" else macros[:1] if lane=="on" else macros
+          for row in rows:
+              args=row.get("arguments") or shlex.split(row["command"])
+              for m in macros:
+                  matches=[a for a in args if a=="-D"+m or a.startswith("-D"+m+"=")]
+                  assert matches==(["-D"+m+"=1"] if m in enabled else []),(row["file"],m,matches)
+              assert not any("TRIPLEBIT_TEST_POSTING_WORK_COUNTERS" in a or "TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS" in a for a in args)
+              if lane.endswith("sanitizer"): assert "-fsanitize=address,undefined" in args
+          files=[r["file"] for r in rows]
+          for suffix in ["src/storage/storage.cpp","src/storage/scan.cpp","src/storage/snapshot.cpp","tests/dense_predicate_rank.cpp","tests/swar_decode.cpp"]:
+              assert any(p.endswith(suffix) for p in files), suffix
+          assert any(r["file"].endswith("src/storage/storage.cpp") and "TRIPLEBIT_FORCE_SCALAR_ID_DECODE=1" in r["command"] for r in rows)
+          print("Uniform feature/ABI witness:",lane,len(rows),"compile entries")
+          PYTHON
+      - name: Build exact focused test targets
+        run: >-
+          cmake --build build --parallel 2 --target
+          triplebit_dense_predicate_rank_test
+          triplebit_frozen_dictionary_test
+          triplebit_memory_session_test
+          triplebit_memory_generation_test
+          triplebit_checked_cursor_interior_test
+          triplebit_eager_factorized_star_test
+          triplebit_swar_decode_test
+          triplebit_swar_decode_scalar_test
+      - name: Exact focused CTest inventory and passed-result receipt
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          tests='^(dense_predicate_rank_exact|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|checked_cursor_interior|eager_factorized_star|swar_decode_default|swar_decode_scalar)$'
+          ctest --test-dir build -R "$tests" --show-only=json-v1 > "$RUNNER_TEMP/dpr-ctest-inventory.json"
+          python3 -B - "$RUNNER_TEMP/dpr-ctest-inventory.json" <<'PYTHON'
+          import json,sys
+          expected="dense_predicate_rank_exact frozen_dictionary_generations memory_session_generations memory_generation_owner checked_cursor_interior eager_factorized_star swar_decode_default swar_decode_scalar".split()
+          actual=[x["name"] for x in json.load(open(sys.argv[1]))["tests"]]
+          assert len(actual)==len(set(actual)) and sorted(actual)==sorted(expected),(actual,expected)
+          print("DPR exact focused CTest inventory:",len(actual))
+          PYTHON
+          ctest --test-dir build -R "$tests" --output-on-failure | tee "$RUNNER_TEMP/dpr-ctest-result.log"
+          python3 -B - "$RUNNER_TEMP/dpr-ctest-inventory.json" "$RUNNER_TEMP/dpr-ctest-result.log" <<'PYTHON'
+          import json,re,sys
+          expected=[x["name"] for x in json.load(open(sys.argv[1]))["tests"]]
+          output=open(sys.argv[2]).read()
+          actual=re.findall(r"\b\d+/\d+\s+Test\s+#\d+:\s+([A-Za-z0-9_.-]+)\s+\.+\s+Passed",output)
+          assert len(actual)==len(set(actual)) and sorted(actual)==sorted(expected),(actual,expected)
+          assert re.search(r"100% tests passed(?:,\s*0 tests failed)? out of 8\b",output)
+          print("DPR exact focused CTest passed:",len(actual),"of",len(expected))
+          PYTHON
