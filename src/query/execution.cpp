@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS
+#include "reactive_domain_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -299,6 +302,10 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
         }
         return true;
     };
+#ifdef TRIPLEBIT_PRIVATE_QUERY_REACTIVE_DOMAINS
+    const bool reactive_eligible = patterns.size() >= 3 && patterns.size() <= 32;
+    std::unordered_set<std::size_t> initially_shrunk;
+#endif
     for (const auto slot : shared) {
         check_cancelled(cancellation);
         const auto& incident = incidents[slot];
@@ -315,6 +322,9 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
             check_cancelled(cancellation);
             if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
         }
+#ifdef TRIPLEBIT_PRIVATE_QUERY_REACTIVE_DOMAINS
+        const auto initial_domain_size = domain.size();
+#endif
         for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
             if (domain.size() > probe_budget) break;
             probe_budget -= domain.size();
@@ -330,7 +340,139 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
             });
         }
         if (domain.empty()) return false;
+#ifdef TRIPLEBIT_PRIVATE_QUERY_REACTIVE_DOMAINS
+        if (reactive_eligible && domain.size() < initial_domain_size)
+            initially_shrunk.insert(slot);
+#endif
     }
+
+#ifdef TRIPLEBIT_PRIVATE_QUERY_REACTIVE_DOMAINS
+    // Preserve the entire original single-pass path and its budgets. A
+    // later strict domain shrink can invalidate earlier support witnesses
+    // across an incident pattern. Mere introduction of a finite domain
+    // does not start this optional reactive pass. Recheck only selective
+    // already-initialized neighbors, never create another domain or rescan
+    // a seed. The final join remains authoritative, including cycles/bags.
+    if (reactive_eligible && domains.size() > 1 && !initially_shrunk.empty() &&
+        scan_budget && probe_budget) {
+#ifdef TRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS
+        auto* diag = detail::reactive_domain_diagnostic;
+        if (diag) {
+            ++diag->phases;
+            diag->initial_shrunk = initially_shrunk.size();
+            diag->initial_scan_left = diag->remaining_scan = scan_budget;
+            diag->initial_probe_left = diag->remaining_probe = probe_budget;
+        }
+#endif
+        constexpr std::uint64_t reactive_cap = 1024;
+        auto row_credit = std::min(scan_budget, reactive_cap);
+        auto candidate_credit = std::min(probe_budget, reactive_cap);
+        using Arc = std::pair<std::size_t, std::size_t>; // slot, pattern
+        std::deque<Arc> pending;
+        // Only initialized slots (at most three per gated pattern).
+        std::unordered_map<std::size_t, std::size_t> order;
+        for (const auto slot : shared)
+            if (domains.contains(slot)) order.emplace(slot, order.size());
+        const auto promising = [&](std::size_t slot, std::size_t size) {
+            // Cheap heuristic: the original seed has at least twice as
+            // many rows as the retained slot domain. Avoid revisits when
+            // even the sparse seed cannot amortize the additional probes.
+            return size && incidents[slot].front().estimate / size >= 2;
+        };
+        const auto selective = [&](std::size_t source, std::size_t target) {
+            const auto a = domains.find(source), b = domains.find(target);
+            return source != target && a != domains.end() && b != domains.end() &&
+                   a->second.size() <= b->second.size() / 8;
+        };
+        const auto enqueue = [&](std::size_t target, std::size_t pattern) {
+            const auto d = domains.find(target);
+            if (d == domains.end() || !promising(target, d->second.size())) return;
+            const Arc arc{target, pattern};
+            if (std::find(pending.begin(), pending.end(), arc) == pending.end()) {
+                pending.push_back(arc);
+#ifdef TRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS
+                if (diag) diag->pending_peak = std::max(diag->pending_peak, pending.size());
+#endif
+            }
+        };
+        for (const auto target : shared) {
+            const auto t = order.find(target);
+            if (t == order.end()) continue;
+            for (const auto& edge : incidents[target]) {
+                for (const auto& operand : patterns[edge.pattern]) {
+                    if (!operand.variable || operand.slot == target) continue;
+                    const auto source = order.find(operand.slot);
+                    if (source != order.end() && source->second > t->second &&
+                        initially_shrunk.contains(operand.slot) &&
+                        selective(operand.slot, target)) enqueue(target, edge.pattern);
+                }
+            }
+        }
+        Graph::Cursor cursor;
+        Triple triple{};
+        while (!pending.empty() && row_credit && candidate_credit) {
+            check_cancelled(cancellation);
+            const auto [slot, pattern] = pending.front();
+            pending.pop_front();
+            auto& domain = domains.at(slot);
+            const auto before = domain.size();
+            if (!before) return false;
+            if (before > candidate_credit || !promising(slot, before)) continue;
+            // Charge the whole candidate pass before opening any cursor.
+            // Both credits derive from, and debit, the ORIGINAL remaining
+            // budgets. No reinitialization of scan/probe budgets is allowed.
+            candidate_credit -= before;
+            probe_budget -= before;
+#ifdef TRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS
+            if (diag) {
+                ++diag->arcs;diag->charged_probes += before;
+                diag->remaining_probe = probe_budget;
+            }
+#endif
+            const auto& adjacent = patterns[pattern];
+            bool exhausted = false;
+            std::erase_if(domain, [&](Id candidate) {
+                if (exhausted) return false;
+                cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
+                             profile ? &profile->patterns[pattern].reduction : nullptr);
+                while (row_credit) {
+                    check_cancelled(cancellation);
+                    // Only true EOF proves absence. If row credit is used
+                    // before EOF, retain this candidate and every later one.
+                    if (!cursor.next(triple)) return true;
+                    --row_credit;
+                    --scan_budget;
+#ifdef TRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS
+                    if (diag) {
+                        ++diag->visited_rows;diag->remaining_scan = scan_budget;
+                    }
+                    if (detail::reactive_domain_row_hook) detail::reactive_domain_row_hook();
+#endif
+                    if (matches_domains(adjacent, triple, slot)) return false;
+                }
+                exhausted = true;
+                return false;
+            });
+#ifdef TRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS
+            if (diag) {
+                diag->removed += before - domain.size();
+                diag->cap_stops += exhausted;
+            }
+#endif
+            check_cancelled(cancellation);
+            if (domain.empty()) return false;
+            if (exhausted) break;
+            if (domain.size() == before) continue;
+            // No action on an unchanged domain. On strict shrink, enqueue
+            // only its actual initialized pattern neighbors. Pending arcs
+            // are deduplicated; at most three distinct slots per pattern.
+            for (const auto& edge : incidents[slot])
+                for (const auto& operand : patterns[edge.pattern])
+                    if (operand.variable && selective(slot, operand.slot))
+                        enqueue(operand.slot, edge.pattern);
+        }
+    }
+#endif
     return true;
 }
 

@@ -1,0 +1,70 @@
+name: Reactive domain Linux first-attempt qualification
+on:
+  push:
+    branches: [validation/reactive-domain-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  linux-first:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/reactive-domain-linux-first-20261230' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [off, on, on-frozen]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact independent candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 0e58d233a9469933db5e0aff179f9ef7f19d9efb"
+          test "$(git rev-parse HEAD^^{tree})" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          test -z "$(git status --porcelain)"
+          expected="$(printf '%s\n' .github/workflows/reactive-domain-qualification.yml CMakeLists.txt src/query/execution.cpp src/query/reactive_domain_test.hpp tests/reactive_domain.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = fb2ee0d2e79b50e5925d3ae10257a2467b5f1207
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 4e7b50a8163ba66e58e5c967979e0bf20ce35662
+          test "$(git rev-parse HEAD:src/query/reactive_domain_test.hpp)" = 1261a8e6655fc039846e2d7d56f0f47f49d257d0
+          test "$(git rev-parse HEAD:tests/reactive_domain.cpp)" = 63bebd8511539e73f7c49cd32a3ae2d12a8dc4b0
+          mkdir -p "$RUNNER_TEMP/reactive-domain-receipt"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/reactive-domain-receipt/commit-parent-tree.txt"
+          git diff-tree --no-commit-id --raw -r HEAD > "$RUNNER_TEMP/reactive-domain-receipt/source-diff.txt"
+          c++ --version > "$RUNNER_TEMP/reactive-domain-receipt/compiler.txt"
+      - name: Compile one exact diagnostic correctness variant
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          FLAGS='-DTRIPLEBIT_REACTIVE_DOMAIN_WORK_COUNTERS=1'
+          case "$VARIANT" in
+            off) ;;
+            on) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_QUERY_REACTIVE_DOMAINS=1" ;;
+            on-frozen) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_QUERY_REACTIVE_DOMAINS=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1" ;;
+            *) exit 1 ;;
+          esac
+          printf '%s\n' "$FLAGS" > "$RUNNER_TEMP/reactive-domain-receipt/flags.txt"
+          b="$RUNNER_TEMP/reactive-domain-build"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_CXX_FLAGS=$FLAGS"
+          cmake --build "$b" --target triplebit_reactive_domain_test --parallel 2
+      - name: Independent actual native correctness and bounded diagnostics (no timing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir "$RUNNER_TEMP/reactive-domain-build" --no-tests=error -R '^reactive_domain_exact$' -V | tee "$RUNNER_TEMP/reactive-domain-receipt/correctness.txt"
+          grep -F 'reactive-domain exact qualification passed (no latency assertion)' "$RUNNER_TEMP/reactive-domain-receipt/correctness.txt"
+      - name: Upload exact source and correctness diagnostic receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reactive-domain-linux-correctness-${{ matrix.variant }}-${{ github.sha }}
+          path: ${{ runner.temp }}/reactive-domain-receipt/
+          retention-days: 1
+          if-no-files-found: error
