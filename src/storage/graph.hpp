@@ -16,6 +16,32 @@ namespace triplebit::detail {
 
 struct Snapshot;
 
+#ifdef TRIPLEBIT_PRIVATE_HEADER_GROUP_COUNT
+enum class HeaderGroupStatus : unsigned {
+    Missing, Range, Header, Mixed, Density, GroupCap, Ready
+};
+struct HeaderGroupTrial {
+    static constexpr std::size_t capacity = 64;
+    std::array<std::pair<Id, std::uint64_t>, capacity> groups{};
+    HeaderGroupStatus status = HeaderGroupStatus::Missing;
+    std::size_t count = 0, headers = 0;
+    std::uint64_t total = 0, decoded = 0, folded = 0;
+};
+static_assert(sizeof(HeaderGroupTrial) <= 2048);
+#ifdef TRIPLEBIT_PRIVATE_HOGC_DIAGNOSTICS
+// Focused test-only receipts. No product timing or persistent graph state.
+struct HeaderGroupDiagnostics {
+    unsigned attempts = 0, emitted = 0, budget_fallback = 0;
+    HeaderGroupStatus status = HeaderGroupStatus::Missing;
+    std::size_t headers = 0, groups = 0;
+    std::uint64_t decoded = 0, folded = 0;
+    std::size_t checkpoints = 0, cancel_at = 0;
+    std::stop_source* cancel_source = nullptr;
+};
+inline thread_local HeaderGroupDiagnostics header_group_diagnostics;
+#endif
+#endif
+
 class Graph {
 public:
     class Cursor;
@@ -77,6 +103,11 @@ public:
     // Exact only for immutable eager graphs and at most one fixed endpoint.
     // This is never an approximate disk/WAL planner estimate.
     std::uint64_t eager_count(Id subject, Id predicate, Id object) const;
+#ifdef TRIPLEBIT_PRIVATE_HEADER_GROUP_COUNT
+    // Exact private eager direction only; bounded local trial, no output.
+    HeaderGroupTrial eager_header_group_counts(Id predicate, bool object_first,
+                                              std::stop_token stop) const;
+#endif
     std::size_t eager_predicate_count_bound(Id subject, Id object) const;
     std::vector<std::pair<Id, std::uint64_t>> eager_predicate_counts(
         Id subject, Id object, std::size_t max_groups, std::stop_token stop) const;
