@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/physical-basic-root-v1b-20261230]
   pull_request:
 
 jobs:

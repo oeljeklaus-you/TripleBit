@@ -1,0 +1,156 @@
+name: Physical basic root V1b exact correctness
+on:
+  push:
+    branches: [validation/physical-basic-root-v1b-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: physical-basic-root-v1b-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  exact-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-basic-root-v1b-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [ordinary-pair, diagnostic-pair, sanitize-nohook]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source and isolated first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/validation/physical-basic-root-v1b-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ecacb1
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = 75e0698d0219202fc8224f30b7c150a4bb46d258
+          test "$(git rev-parse HEAD:src/query/parallel/query_workers.cpp)" = 56d2369a9ce54e18ec62fec0bba78693480fa251
+          test "$(git rev-parse HEAD:src/query/parallel/query_workers.hpp)" = 5128a7df2c8dace060644d2955e1a2d5d3aeb061
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          git diff --check HEAD^ HEAD
+          git diff --name-only HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/v1b-actual-paths.txt"
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/physical-basic-root-v1b.yml CMakeLists.txt src/query/basic_root_test.hpp src/query/execution.cpp tests/physical_basic_root.cpp tests/physical_basic_root_source_contract.py | LC_ALL=C sort > "$RUNNER_TEMP/v1b-expected-paths.txt"
+          diff -u "$RUNNER_TEMP/v1b-expected-paths.txt" "$RUNNER_TEMP/v1b-actual-paths.txt"
+          git show HEAD^:.github/workflows/ci.yml | sed 's|^  push:$|  push:\n    branches-ignore: [validation/physical-basic-root-v1b-20261230]|' > "$RUNNER_TEMP/v1b-expected-ci.yml"
+          cmp "$RUNNER_TEMP/v1b-expected-ci.yml" .github/workflows/ci.yml
+          # Exact blob pin lines below are generated from the reviewed staged input.
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 346fb341a9c7c4784c186a102c4e1276b4f5a96b
+          test "$(git rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 018d9d4e715043842805cbcfb352595edfa0b583
+          test "$(git rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD:tests/physical_basic_root_source_contract.py)" = 059ef6f321b96158b00223974767ed56114a8ee1
+          python3 -B tests/physical_basic_root_source_contract.py
+      - name: Build nohook/diagnostic modes and exercise exact named tests
+        shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(readlink -f /usr/bin/c++)"
+          test -x "$compiler"
+          mkdir evidence
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          case "$LANE" in
+            ordinary-pair) modes=(off on); diagnostic=0 ;;
+            diagnostic-pair) modes=(off on); diagnostic=1 ;;
+            sanitize-nohook) modes=(on); diagnostic=0 ;;
+            *) exit 1 ;;
+          esac
+          for mode in "${modes[@]}"; do
+            build="build-$mode"; out="evidence/$mode"; mkdir "$out"
+            flags=; linker=; build_type=Release
+            if [[ "$mode" == on ]]; then flags=-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1; fi
+            if [[ "$diagnostic" == 1 ]]; then flags="$flags -DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1"; fi
+            if [[ "$LANE" == sanitize-nohook ]]; then
+              flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+              linker="-fsanitize=address,undefined"; build_type=Debug
+            fi
+            cmake -S . -B "$build" -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$build_type" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+            python3 - "$build" "$mode" "$diagnostic" "$LANE" "$compiler" <<'PY_FLAGS'
+          import json,pathlib,shlex,sys
+          build,mode,diagnostic,lane,compiler=sys.argv[1:]
+          rows=json.load(open(build+"/compile_commands.json"));core=test=0
+          for row in rows:
+              args=row.get("arguments") or shlex.split(row["command"])
+              assert pathlib.Path(args[0]).resolve()==pathlib.Path(compiler)
+              core+="CMakeFiles/triplebit_core.dir/" in row["command"]
+              test+=pathlib.Path(row["file"]).name=="physical_basic_root.cpp"
+              assert [a for a in args if "TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT" in a]==(["-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1"] if mode=="on" else [])
+              assert [a for a in args if "TRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT" in a]==(["-DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1"] if diagnostic=="1" else [])
+              assert ("-fsanitize=address,undefined" in args)==(lane=="sanitize-nohook")
+              assert ("-fno-omit-frame-pointer" in args)==(lane=="sanitize-nohook")
+              assert not any(a.startswith("-DTRIPLEBIT_PRIVATE_MEMORY_") or
+                             (a.startswith("-DTRIPLEBIT_TEST_") and a!="-DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1") or
+                             "TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR" in a for a in args)
+          assert core==21 and test==1
+          PY_FLAGS
+            cp "$build/compile_commands.json" "$out/"
+            cmake --build "$build" --parallel 2 --target triplebit_physical_basic_root_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test
+            regex='^(physical_basic_root|engine|checked_cursor_interior|exact_pair_replay)$'
+            ctest --test-dir "$build" --show-only=json-v1 -R "$regex" > "$out/ctest-inventory.json"
+            python3 - "$out/ctest-inventory.json" <<'PY_INVENTORY'
+          import json,sys
+          names=[x["name"] for x in json.load(open(sys.argv[1]))["tests"]]
+          assert len(names)==4 and set(names)=={"physical_basic_root","engine","checked_cursor_interior","exact_pair_replay"}
+          PY_INVENTORY
+            ctest --test-dir "$build" --output-on-failure -V -R "$regex" | tee "$out/ctest.txt"
+            python3 - "$out" "$diagnostic" <<'PY_RECEIPTS'
+          import pathlib,re,json,sys
+          out,diagnostic=pathlib.Path(sys.argv[1]),int(sys.argv[2])
+          text=(out/"ctest.txt").read_text()
+          assert "100% tests passed, 0 tests failed out of 4" in text
+          assert text.count("V1B_NATIVE_CORRECTNESS_ONLY PASS")==1
+          capacities=re.findall(r"V1B_CAPACITY cap=(\d+)",text)
+          assert len(capacities)==1
+          cap=int(capacities[0]);assert 1<=cap<=64
+          records={}
+          for label,receipt in re.findall(r"V1B_CASE (\S+) ([^\n\r]+)",text):
+              assert label not in records
+              records[label]=receipt
+          expected={"tiny","limit-zero","missing","identity","repeat","variable-predicate","algebra-order",
+                    "forced-0","forced-1","forced-2","disk-analyzed-full-plan","disk-old","disk-old-pin","disk-new-wal","disk-chain-32","disk-chain-33"}
+          expected.update(f"scan-{n}-{w}" for n in (8191,8192,8193,16384) for w in (1023,1024,1025))
+          expected.update(f"join-seed-{n}" for n in (4095,4096,4097))
+          if cap>=2:expected.update(("scan-full-contention","scan-after-release","join-full-contention"))
+          if cap>=4:expected.add("scan-partial-contention")
+          assert set(records)==expected
+          assert re.findall(r"V1B_ASK ([01])",text)==["1","0"]
+          for receipt in records.values():
+              assert re.search(r"rows=\d+ bag=\d+ actual=\d+ workers=\d+ plan=",receipt)
+          if cap>=2:
+              assert "actual=2 workers=1 plan=3," in records["scan-full-contention"]
+              assert "actual=6 workers=1 plan=7," in records["join-full-contention"]
+          if cap>=4:assert "actual=3 workers=2 plan=3," in records["scan-partial-contention"]
+          (out/"receipts.json").write_text(json.dumps({"capacity":cap,"records":records},sort_keys=True)+"\n")
+          if cap<4:
+              raise RuntimeError("HOLD: runner lacks genuine full+partial worker contention capacity; exact completed cases retained")
+          print("V1B actual full and partial contention proof, exact fixture receipts",len(records))
+          PY_RECEIPTS
+          done
+          if [[ "$LANE" != sanitize-nohook ]]; then
+            cmp evidence/off/receipts.json evidence/on/receipts.json
+          fi
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-basic-root-v1b-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
