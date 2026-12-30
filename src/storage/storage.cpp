@@ -801,6 +801,116 @@ std::uint64_t Graph::checked_disk_degree(bool incoming, Id endpoint, Id predicat
     return rows;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_HEADER_GROUP_COUNT
+HeaderGroupTrial Graph::eager_header_group_counts(Id predicate, bool object_first,
+                                                  std::stop_token stop) const {
+    HeaderGroupTrial out;
+    const auto check = [&] {
+#ifdef TRIPLEBIT_PRIVATE_HOGC_DIAGNOSTICS
+        if (header_group_diagnostics.cancel_source &&
+            ++header_group_diagnostics.checkpoints == header_group_diagnostics.cancel_at)
+            header_group_diagnostics.cancel_source->request_stop();
+#endif
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    if (disk_ || !predicate || has_dataset_blanks()) return out;
+    const auto entry = buckets_.find(predicate);
+    if (entry == buckets_.end()) return out;
+    const auto& direction = object_first ? entry->second.os : entry->second.so;
+    const auto& blocks = direction.blocks;
+    if (blocks.size() < 8 || blocks.size() > 64) {
+        out.status = HeaderGroupStatus::Range;
+        return out;
+    }
+    // Every resident block is constructed/validated in exact pair order.
+    // Count actual rows, not planner estimates, and reject uncertain headers.
+    Id previous = 0;
+    const auto dictionary_limit = dictionary_view().size();
+    std::size_t mixed = 0;
+    std::uint64_t mixed_rows = 0;
+    for (const auto& block : blocks) {
+        check();
+        ++out.headers;
+        if (!block.size || block.size > block_rows || !block.min_key ||
+            block.min_key > block.max_key || block.max_key >= dictionary_limit ||
+            previous > block.min_key || block.object_first != object_first || block.bytes.empty()) {
+            out.status = HeaderGroupStatus::Header;
+            return out;
+        }
+        previous = block.max_key;
+        out.total += block.size; // at most 64 * 1024 by checked headers
+        if (block.min_key != block.max_key) {
+            ++mixed;
+            mixed_rows += block.size;
+            if (mixed > 2 || mixed_rows > 2048) {
+                out.status = HeaderGroupStatus::Mixed;
+                return out;
+            }
+        }
+    }
+    if (out.total != entry->second.size) {
+        out.status = HeaderGroupStatus::Header;
+        return out;
+    }
+    if (out.total < 8192 || mixed_rows * 4 > out.total) {
+        out.status = HeaderGroupStatus::Density;
+        return out;
+    }
+    const auto add = [&](Id key, std::uint64_t rows) {
+        if (!key || !rows || rows > out.total)
+            throw std::logic_error("invalid header group count");
+        if (out.count && out.groups[out.count - 1].first == key) {
+            auto& count = out.groups[out.count - 1].second;
+            if (rows > out.total - count) throw std::logic_error("header group count overflow");
+            count += rows;
+            return true;
+        }
+        if (out.count && out.groups[out.count - 1].first > key)
+            throw std::logic_error("invalid header group order");
+        if (out.count == out.groups.size()) return false;
+        out.groups[out.count++] = {key, rows};
+        return true;
+    };
+    for (const auto& block : blocks) {
+        check();
+        if (block.min_key == block.max_key) {
+            // Sorted primary keys between equal endpoints are homogeneous.
+            // No row decoder or lexical binding is needed for this block.
+            if (!add(block.min_key, block.size)) {
+                out.status = HeaderGroupStatus::GroupCap;
+                return out;
+            }
+            out.folded += block.size;
+            continue;
+        }
+        std::size_t offset = 0;
+        Pair prior{};
+        for (std::size_t i = 0; i < block.size; ++i) {
+            check();
+            const auto pair = block.decode(offset);
+            ++out.decoded;
+            if (!pair.first || !pair.second || pair.first >= dictionary_limit ||
+                pair.second >= dictionary_limit ||
+                (i ? pair <= prior : pair.first != block.min_key))
+                throw std::logic_error("invalid mixed header group order");
+            prior = pair;
+            if (!add(pair.first, 1)) {
+                out.status = HeaderGroupStatus::GroupCap;
+                return out;
+            }
+        }
+        if (offset != block.bytes.size() || prior.first != block.max_key)
+            throw std::logic_error("invalid mixed header group boundary");
+    }
+    check();
+    if (out.decoded + out.folded != out.total || out.decoded != mixed_rows)
+        throw std::logic_error("incomplete header group count");
+    out.status = HeaderGroupStatus::Ready;
+    return out;
+}
+#endif
+
 std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
     if (disk_ || (subject && object)) throw std::logic_error("invalid eager metadata count scope");
     if (subject || object) {
