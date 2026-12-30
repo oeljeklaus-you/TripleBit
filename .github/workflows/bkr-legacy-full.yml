@@ -1,51 +1,24 @@
-name: BKR full legacy correctness and compatible combinations
+name: BKR single missing macOS maximum OFF full and route qualification after runner recovery
 on:
   push:
-    branches: ['validation/bkr-legacy-full-20261230']
+    branches: ['validation/bkr-timing-route-maxoff-mac-capacity-20261230']
 permissions:
   contents: read
 concurrency:
-  group: bkr-legacy-full-${{ github.ref }}
+  group: bkr-timing-route-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   correctness:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/bkr-legacy-full-20261230' && github.run_attempt == 1 }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/bkr-timing-route-maxoff-mac-capacity-20261230' && github.run_attempt == 1 }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
-          - lane: linux-default
-            os: ubuntu-24.04
-            mode: default
-          - lane: linux-b1
-            os: ubuntu-24.04
-            mode: b1
-          - lane: linux-bkr
-            os: ubuntu-24.04
-            mode: bkr
-          - lane: linux-combo
-            os: ubuntu-24.04
-            mode: combo
-          - lane: mac-default
+          - lane: mac-max-off
             os: macos-latest
-            mode: default
-          - lane: mac-b1
-            os: macos-latest
-            mode: b1
-          - lane: mac-bkr
-            os: macos-latest
-            mode: bkr
-          - lane: mac-combo
-            os: macos-latest
-            mode: combo
-          - lane: linux-bkr-asan-ubsan
-            os: ubuntu-24.04
-            mode: sanitize
-          - lane: linux-combo-asan-ubsan
-            os: ubuntu-24.04
-            mode: combo-sanitize
+            mode: max-off
     env:
       MODE: ${{ matrix.mode }}
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
@@ -54,7 +27,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact source and isolated first attempt
         shell: bash
@@ -65,23 +38,35 @@ jobs:
           import hashlib,json,os,subprocess
           from pathlib import Path
           def git(*args):return subprocess.check_output(['git',*args])
-          parent='c488ccf8c06819e51d739878225f368909c0ad56'
+          parent='8b187a9ccaf626cd2a9c20151d864c76a2535592'
+          origin='c488ccf8c06819e51d739878225f368909c0ad56'
           expected={'tests/swar_decode.cpp': '2ea9e4a82a2f878b508874a55dff9b492221c347', 'tests/frozen_dictionary.cpp': 'f8d5748ceaa6c04a04f055fabdc05de8599cc9fe', 'tests/private_bkr/verify_cross.py': 'aac19f5c74f0729e41ac33199763946923fc1ed9', 'tests/private_bkr/run_correctness.sh': '5a5a4501cdef95f97230a92defaee73a08dbede8', 'tests/private_bkr/run_full_cross.sh': '631482355e5122eb2dd62e69fd16eba634cd0732', 'src/storage/snapshot.cpp': '590ef043eb42255521970e3783e34647b7e3048a', 'src/storage/storage.cpp': 'f648f5a6c1f5a16b47fd5edb24e2e2d6011cba2c', 'src/storage/graph.hpp': '6ae836c11258f02a709006822f0f567cbe5180c5', 'src/storage/memory_session.hpp': 'b2fe9a3899a8d97fbb081062cd1d9feb25af1e03'}
-          assert os.environ['GITHUB_REF']=='refs/heads/validation/bkr-legacy-full-20261230'
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/bkr-timing-route-maxoff-mac-capacity-20261230'
           assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
           head=git('rev-parse','HEAD').decode().strip()
           assert head==os.environ['GITHUB_SHA']
           assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
-          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='a31dc5fd0c478832590db3723d6ff7b25c1d328f'
+          assert git('show','-s','--format=%P',parent).decode().strip()==origin
+          assert git('rev-parse',origin+'^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
           subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
           changed=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
-          assert sorted(changed)==sorted([*expected,'.github/workflows/ci.yml','.github/workflows/bkr-legacy-full.yml'])
-          pins=dict(expected,**{'CMakeLists.txt':'34ee19e6802b36a2e9751f0716960ce46bd51ab9','src/storage/checksum.hpp':'7338b59b3063bd7014929c3667897441b2afa606','src/storage/disk.hpp':'efe873352dd641fd86f6af2e10c26705b44ca68f','.github/workflows/ci.yml':'1dbdb2bb1de83c833735abe4d504119ca1e605cf'})
+          assert sorted(changed)==['.github/workflows/bkr-legacy-full.yml','.github/workflows/ci.yml','tests/frozen_dictionary.cpp']
+          original_changed=git('diff','--name-only','-z',origin,parent).decode().split('\0')[:-1]
+          assert sorted(original_changed)==sorted([*expected,'.github/workflows/ci.yml','.github/workflows/bkr-legacy-full.yml'])
+          for path,sha in expected.items():assert git('rev-parse',parent+':'+path).decode().strip()==sha,path
+          expected['tests/frozen_dictionary.cpp']='7850f85d865c52e63deac91aed2fa2a404464226'
+          old_ci=git('show',parent+':.github/workflows/ci.yml')
+          assert hashlib.sha1(b'blob '+str(len(old_ci)).encode()+b'\0'+old_ci).hexdigest()=='1dbdb2bb1de83c833735abe4d504119ca1e605cf'
+          assert old_ci.count(b'validation/bkr-legacy-full-20261230]')==1
+          assert Path('.github/workflows/ci.yml').read_bytes()==old_ci.replace(b'validation/bkr-legacy-full-20261230]',b'validation/bkr-legacy-full-20261230, validation/bkr-timing-route-maxoff-mac-capacity-20261230]')
+          pins=dict(expected,**{'CMakeLists.txt':'34ee19e6802b36a2e9751f0716960ce46bd51ab9','src/storage/checksum.hpp':'7338b59b3063bd7014929c3667897441b2afa606','src/storage/disk.hpp':'efe873352dd641fd86f6af2e10c26705b44ca68f'})
           for path,sha in pins.items():
               data=Path(path).read_bytes()
               assert git('rev-parse','HEAD:'+path).decode().strip()==sha,path
+              if path!='tests/frozen_dictionary.cpp':assert git('rev-parse',parent+':'+path).decode().strip()==sha,path
               assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==sha,path
-          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=pins),sort_keys=True)+'\n')
+          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,origin=origin,original_changed=sorted(original_changed),tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=pins),sort_keys=True)+'\n')
           print('exact source scope, parent, tree and source blob pins PASS')
           PY
       - name: Verify actual prior-qualified Apple toolchain and C++20 capability
@@ -132,19 +117,12 @@ jobs:
           linker=''
           typ=Release
           compiler=c++
+          flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1'
           case "$MODE" in
-            default) ;;
-            b1) flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE=1' ;;
-            bkr) flags='-DTRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE=1' ;;
-            combo) flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1' ;;
-            sanitize|combo-sanitize)
-              test "$RUNNER_OS" = Linux
-              flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE=1 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-              if [[ "$MODE" == combo-sanitize ]]; then flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
-              linker='-fsanitize=address,undefined'
-              typ=Debug
-              compiler=clang++
-              ;;
+            default-off) flags='' ;;
+            default-on) flags='-DTRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE=1' ;;
+            max-off) ;;
+            max-on) flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE=1" ;;
             *) exit 1 ;;
           esac
           if [[ "$RUNNER_OS" == macOS ]]; then compiler=/usr/bin/c++; fi
@@ -166,32 +144,35 @@ jobs:
           import json,os,shlex
           from pathlib import Path
           mode=os.environ['MODE'];entries=json.loads(Path('build/compile_commands.json').read_text())
-          enabled={'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY': mode in ('b1','combo','sanitize','combo-sanitize'),
-                   'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION': mode in ('b1','combo','sanitize','combo-sanitize'),
-                   'TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE': mode!='default',
+          enabled={'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY': mode in ('max-off','max-on'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION': mode in ('max-off','max-on'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE': mode in ('default-on','max-on'),
                    'TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS': False,
                    'TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS': False,
                    'TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS':False,
-                   'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':mode in ('combo','combo-sanitize')}
-          assert entries
+                   'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':mode in ('max-off','max-on')}
+          assert len(entries)==(57 if os.environ['RUNNER_OS']=='macOS' else 62),len(entries)
           scalar=0;frozen=0
           for entry in entries:
               args=entry.get('arguments') or shlex.split(entry['command'])
               for name,active in enabled.items():
                   defs=[x for x in args if x=='-D'+name or x.startswith('-D'+name+'=') or x=='-U'+name]
                   assert defs==(['-D'+name+'=1'] if active else []),(entry['file'],name,defs)
-              assert ('-fsanitize=address,undefined' in args)==(mode in ('sanitize','combo-sanitize'))
+              assert not any(a.startswith(('-DTRIPLEBIT_PRIVATE_MEMORY_','-UTRIPLEBIT_PRIVATE_MEMORY_')) and a.split('=',1)[0][2:] not in enabled for a in args),(entry['file'],args)
+              assert not any('WORK_COUNTERS' in a or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_' in a for a in args)
+              assert '-fsanitize=address,undefined' not in args
               if entry['file'].endswith('/src/storage/storage.cpp') and '-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1' in args:scalar+=1
               if entry['file'].endswith('/tests/frozen_dictionary.cpp'):frozen+=1
           assert scalar==1 and frozen==1
           Path('evidence/abi.json').write_text(json.dumps(dict(mode=mode,entries=len(entries),flags=enabled,scalar_storage=scalar,frozen_test=frozen),sort_keys=True)+'\n')
           PY
-          if [[ "$MODE" == sanitize || "$MODE" == combo-sanitize ]]; then
-            cmake --build build --parallel 2 --target triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_tests
+          if [[ "$MODE" != max-off ]]; then
+            cmake --build build --parallel 2 --target triplebit_frozen_dictionary_test
           else
             cmake --build build --parallel 2
           fi
-      - name: Exact full inventory and BKR no-hook persistence receipts
+      - name: Exact full inventory and BKR no-hook persistence receipts (maximum OFF)
+        if: matrix.mode == 'max-off'
         shell: bash
         run: |
           set -euo pipefail
@@ -207,9 +188,6 @@ jobs:
           Path('evidence/expected-tests.json').write_text(json.dumps(sorted(want))+'\n')
           PY
           opts=(--parallel 1)
-          if [[ "$MODE" == sanitize || "$MODE" == combo-sanitize ]]; then
-            opts+=( -R '^(frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine)$')
-          fi
           ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" "${opts[@]}" | tee evidence/ctest.txt
           cp build/Testing/Temporary/LastTest.log evidence/last-test.log
           python3 - <<'PY'
@@ -217,7 +195,6 @@ jobs:
           from pathlib import Path
           mode=os.environ['MODE']
           names=set(json.loads(Path('evidence/expected-tests.json').read_text()))
-          if mode in ('sanitize','combo-sanitize'):names=set('frozen_dictionary_generations memory_session_generations memory_generation_owner swar_decode_default swar_decode_scalar checked_cursor_interior exact_pair_replay eager_factorized_star engine'.split())
           cases=list(ET.parse('evidence/ctest.junit.xml').getroot().iter('testcase'))
           assert len(cases)==len(names) and {c.attrib['name'] for c in cases}==names
           assert all(c.attrib.get('status')=='run' and not list(c.iter('failure')) and not list(c.iter('error')) and not list(c.iter('skipped')) for c in cases)
@@ -225,11 +202,7 @@ jobs:
           frozen=stdout('frozen_dictionary_generations')
           pattern=r'^bkr_blocks=(\d+) bkr_relative_blocks=(\d+) bkr_stream_bytes=(\d+) bkr_legacy_bytes=(\d+) bkr_restart_bytes=(\d+)$'
           matches=re.findall(pattern,frozen,re.M)
-          if mode=='default':assert matches==[]
-          else:
-              assert len(matches)==1
-              blocks,relative,stream,legacy,restarts=map(int,matches[0])
-              assert blocks==20 and relative==2 and legacy>=stream+2048 and restarts>0
+          assert mode=='max-off' and matches==[]
           for name in ('swar_decode_default','swar_decode_scalar'):
               out=stdout(name)
               assert re.search(r'^PASS (?:default-word|portable-scalar|forced-scalar) cases=106368 accepted=\d+ rejected=\d+ SO=2051 OS=2051$',out,re.M)
@@ -237,13 +210,46 @@ jobs:
           Path('evidence/result.json').write_text(json.dumps(result,sort_keys=True)+'\n')
           print(json.dumps(result,sort_keys=True))
           PY
-      - name: Preserve exact independent OFF versus maximum-compatible raw cross-build witness
-        if: runner.os == 'Linux' && matrix.mode == 'combo'
+      - name: Exact natural resident point routes and raw fallback (not timing)
         shell: bash
-        run: bash tests/private_bkr/run_full_cross.sh
+        run: |
+          set -euo pipefail
+          build/triplebit_frozen_dictionary_test --bkr-timing-routes | tee evidence/route.txt
+          python3 - <<'PYROUTE'
+          import os,re,json
+          from pathlib import Path
+          on=os.environ['MODE'] in ('default-on','max-on');mode='on' if on else 'off'
+          raw=Path('evidence/route.txt').read_text()
+          assert re.findall(r'^BKR_ROUTE_COMPLETE (\w+) exact 12 classes, no timings$',raw,re.M)==[mode]
+          expected={'high-SO-positive':(11,11),'high-OS-positive':(11,12),'high-OS-absent':(1,0),'high-OS-unknown':(1,0),'high-SO-decoded-negative':(1,0),
+                    'untouched-SO-positive':(11,11),'untouched-OS-positive':(11,11),
+                    'low-SO-positive':(11,11),'low-OS-positive':(11,12),'low-OS-absent':(1,0),'low-OS-unknown':(1,0),'low-SO-decoded-negative':(1,0)}
+          records={}
+          for codec,label,queries,rows,opens,chunks,a,b in re.findall(r'^BKR_ROUTE (\w+) ([\w-]+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+)$',raw,re.M):
+              assert codec==mode and label in expected and label not in records
+              queries,rows,opens,chunks,a,b=map(int,(queries,rows,opens,chunks,a,b))
+              assert (queries,rows)==expected[label] and opens==(0 if label.endswith("-unknown") else queries)
+              if rows or label.endswith('-decoded-negative'):assert chunks>=queries and a>0 and b>0
+              else:assert chunks==a==b==0
+              if on and label in ('high-SO-positive','high-OS-positive','high-SO-decoded-negative'):assert a<b
+              else:assert a==b
+              records[label]=dict(queries=queries,rows=rows,opens=opens,chunks=chunks,staged_decoded=a,raw_decoded=b)
+          assert set(records)==set(expected)
+          layout=re.findall(r'^BKR_ROUTE_LAYOUT (\w+) (\w+) (\d+) (\d+) (\d+) (\d+)$',raw,re.M)
+          if on:
+              assert len(layout)==2
+              for c,k,n,r,a,b in layout:
+                  assert c=='on' and k in ('high','low')
+                  n,r,a,b=map(int,(n,r,a,b))
+                  assert (n,r)==((20,2) if k=='high' else (2,0))
+                  assert (b>=a+2048) if k=='high' else (b==a)
+              assert {x[1] for x in layout}=={'high','low'}
+          else:assert layout==[]
+          Path('evidence/route.json').write_text(json.dumps(dict(mode=mode,records=records,layout=layout),sort_keys=True)+'\n')
+          PYROUTE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: bkr-legacy-full-${{ matrix.lane }}-${{ github.sha }}
+          name: bkr-timing-route-${{ matrix.lane }}-${{ github.sha }}
           path: evidence/
           retention-days: 7

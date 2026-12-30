@@ -14,6 +14,7 @@
 #include <stop_token>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 namespace {
 using triplebit::Store;
@@ -353,6 +354,124 @@ void bkr_cross(const std::string_view mode,const std::filesystem::path& path){
     }else throw std::invalid_argument("BKR cross mode");
     std::cout<<"BKR_CROSS "<<codec<<' '<<mode<<" rows="<<expected.size()<<" PASS\n";
 }
+// Untimed native route witness, using exactly the prior cross fixture's
+// input order and canonical two-delete/two-insert stage. Raw eager reopen
+// is an independent legacy codec control. No product test hooks.
+void bkr_timing_routes(){
+    constexpr std::string_view on=
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        "on";
+#else
+        "off";
+#endif
+    struct Counts { std::uint64_t queries=0,rows=0,opens=0,chunks=0,decoded=0; };
+    const auto check=[&](const Store& store,char kind,bool os,std::size_t id,const Rows& exact,bool planner_empty){
+        const auto probe=bkr_cross_pair(kind,id,id);
+        const auto& [s,p,o]=probe;
+        std::istringstream in(os? "SELECT ?v WHERE { ?v "+p+" "+o+" }"
+                                     : "SELECT ?v WHERE { "+s+" "+p+" ?v }");
+        const auto q=triplebit::parse_query(in);
+        std::vector<std::string> want,got;
+        for(const auto& r:exact)if(std::get<1>(r)==p&&(os?std::get<2>(r)==o:std::get<0>(r)==s))
+            want.push_back(os?std::get<0>(r):std::get<2>(r));
+        std::sort(want.begin(),want.end());
+        auto profile=store.profile_runtime(q,[&](const Store::Row& row){require(row.size()==1,"BKR route projection");got.emplace_back(row[0]);});
+        std::sort(got.begin(),got.end());
+        require(want==got&&profile.output_rows==want.size(),"BKR exact profiled bag");
+        require(profile.actual_strategy==(planner_empty?triplebit::QueryPlan::Strategy::Empty:triplebit::QueryPlan::Strategy::SerialScan)&&
+                profile.patterns.size()==1&&profile.plan.patterns.size()==1,"BKR exact planner/serial route");
+        const auto& scan=profile.patterns[0].probe;
+        const auto& direction=profile.plan.patterns[0];
+        require(scan.opens==(planner_empty?0u:1u)&&scan.disk_reads==0&&scan.disk_hits==0,"BKR resident probe");
+        if(!want.empty()){
+            require(!planner_empty&&scan.chunks>0&&scan.decoded_bytes>0,"BKR positive actual decoding");
+            require(os?direction.os_chunks>0&&direction.so_chunks==0:direction.so_chunks>0&&direction.os_chunks==0,"BKR natural bound endpoint direction");
+        }else require(scan.chunks==0&&scan.decoded_bytes==0&&direction.so_chunks==0&&direction.os_chunks==0,
+                     "BKR isolated known-posting or unknown-planner negative zero decode");
+        return Counts{1,want.size(),scan.opens,scan.chunks,scan.decoded_bytes};
+    };
+    const auto cases=[&](const Store& current,const Store& raw,const Rows& exact,
+                         std::string_view label,char kind,bool os,const std::vector<std::size_t>& ids,bool rebased,bool empty,bool planner_empty=false){
+        Counts a,b;
+        const auto accumulate=[](Counts& x,const Counts& y){x.queries+=y.queries;x.rows+=y.rows;x.opens+=y.opens;x.chunks+=y.chunks;x.decoded+=y.decoded;};
+        for(auto id:ids){
+            auto x=check(current,kind,os,id,exact,planner_empty),y=check(raw,kind,os,id,exact,planner_empty);
+            require(x.rows==y.rows&&x.opens==y.opens&&x.chunks==y.chunks,"BKR stable physical scan route");
+            require((x.rows==0)==empty,"BKR absent class isolated");
+            if(rebased&&!empty)require(x.decoded<y.decoded,"BKR high positive actually consumes fewer relative bytes");
+            if(!rebased)require(x.decoded==y.decoded,"BKR raw fallback exact work equality");
+            if(rebased&&empty)require(x.decoded<=y.decoded,"BKR absent relative work nonincrease");
+            accumulate(a,x);accumulate(b,y);
+        }
+        require(a.queries==ids.size()&&b.queries==a.queries,"BKR exact route inventory");
+        std::cout<<"BKR_ROUTE "<<on<<' '<<label<<' '<<a.queries<<' '<<a.rows<<' '<<a.opens<<' '<<a.chunks<<' '<<a.decoded<<' '<<b.decoded<<'\n';
+    };
+    const auto decoded_negative=[&](const Store& current,const Store& raw,const Rows& exact,
+                                   std::string_view label,bool rebased){
+        // s7 and o8 independently exist (degree 1), but their pair does not.
+        // Existing both-bound tie chooses SO and checks the candidate block.
+        const auto triple=bkr_cross_pair('t',7,8);
+        require(!exact.contains(triple)&&exact.contains(bkr_cross_pair('t',7,7))&&exact.contains(bkr_cross_pair('t',8,8)),"BKR decoded negative independent oracle");
+        const auto profile=[&](const Store& store){
+            require(!ask(store,triple),"BKR decoded negative false ASK");
+            std::istringstream in("ASK WHERE { "+rdf(triple)+" }");
+            const auto prof=store.profile_runtime(triplebit::parse_query(in),[&](const Store::Row&){require(false,"BKR ASK callback");});
+            require(prof.actual_strategy==triplebit::QueryPlan::Strategy::SerialScan&&prof.output_rows==0&&prof.patterns.size()==1&&prof.plan.patterns.size()==1,"BKR decoded negative serial");
+            const auto& scan=prof.patterns[0].probe;
+            const auto& dir=prof.plan.patterns[0];
+            require(scan.opens==1&&scan.chunks>0&&scan.decoded_bytes>0&&scan.disk_reads==0&&scan.disk_hits==0&&dir.so_chunks>0&&dir.os_chunks==0,"BKR decoded negative exact SO physical route");
+            return scan;
+        };
+        auto a=profile(current),b=profile(raw);
+        require(a.opens==b.opens&&a.chunks==b.chunks&&(rebased?a.decoded_bytes<b.decoded_bytes:a.decoded_bytes==b.decoded_bytes),"BKR decoded negative matched route");
+        std::cout<<"BKR_ROUTE "<<on<<' '<<label<<" 1 0 "<<a.opens<<' '<<a.chunks<<' '<<a.decoded_bytes<<' '<<b.decoded_bytes<<'\n';
+    };
+    const auto run=[&](bool high){
+        std::ostringstream data;Rows old_rows;
+        if(high)old_rows=bkr_cross_seed(&data);
+        else for(std::size_t i=0;i<1024;++i){
+            auto r=bkr_cross_pair('t',i,i);require(old_rows.insert(r).second,"BKR low fixture");data<<rdf(r)<<'\n';
+        }
+        auto expected=old_rows;
+        const auto from=bkr_cross_pair('t',1,1),to=bkr_cross_pair('t',1,0);
+        const auto from2=bkr_cross_pair('t',0,0),to2=bkr_cross_pair('t',0,2);
+        require(expected.erase(from)==1&&expected.erase(from2)==1&&expected.insert(to).second&&expected.insert(to2).second,"BKR independent route oracle");
+        std::istringstream input(data.str());const auto old=Store::build(input);
+        auto staged=stage(old,del(from)+"; "+del(from2)+"; "+add(to)+"; "+add(to2));receipt(staged,2,2);
+        Temp temp;const auto path=temp.path/"route.tb";staged.store.save(path);
+        auto raw=Store::open(path);
+        require(all(old)==old_rows&&all(staged.store)==expected&&all(raw)==expected,"BKR route old/current/raw exact");
+        bool relative=false;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        auto proof=MemorySession::verify_bkr_legacy_roundtrip(staged.store,raw);
+        require(proof.relative_blocks==(high?2u:0u)&&proof.blocks==(high?20u:2u),"BKR actual high/low block admission");
+        require(high?proof.legacy_bytes>=proof.stream_bytes+2048:proof.legacy_bytes==proof.stream_bytes,"BKR exact high/low fallback byte witness");
+        std::cout<<"BKR_ROUTE_LAYOUT "<<on<<' '<<(high?"high":"low")<<' '<<proof.blocks<<' '<<proof.relative_blocks<<' '<<proof.stream_bytes<<' '<<proof.legacy_bytes<<'\n';
+        relative=high;
+#endif
+        const std::vector<std::size_t> so{0,1,7,8,15,16,255,256,511,512,1023};
+        const std::vector<std::size_t> os{0,2,7,8,15,16,255,256,511,512,1023};
+        if(high){
+            cases(staged.store,raw,expected,"high-SO-positive",'t',false,so,relative,false);
+            cases(staged.store,raw,expected,"high-OS-positive",'t',true,os,relative,false);
+            cases(staged.store,raw,expected,"high-OS-absent",'t',true,{1},relative,true);
+            cases(staged.store,raw,expected,"high-OS-unknown",'t',true,{99999},false,true,true);
+            decoded_negative(staged.store,raw,expected,"high-SO-decoded-negative",relative);
+            const std::vector<std::size_t> filler{0,1,7,8,15,16,255,256,511,512,1023};
+            cases(staged.store,raw,expected,"untouched-SO-positive",'f',false,filler,false,false);
+            cases(staged.store,raw,expected,"untouched-OS-positive",'f',true,filler,false,false);
+        }else{
+            cases(staged.store,raw,expected,"low-SO-positive",'t',false,so,false,false);
+            cases(staged.store,raw,expected,"low-OS-positive",'t',true,os,false,false);
+            cases(staged.store,raw,expected,"low-OS-absent",'t',true,{1},false,true);
+            cases(staged.store,raw,expected,"low-OS-unknown",'t',true,{99999},false,true,true);
+            decoded_negative(staged.store,raw,expected,"low-SO-decoded-negative",false);
+        }
+    };
+    run(true);run(false);
+    std::cout<<"BKR_ROUTE_COMPLETE "<<on<<" exact 12 classes, no timings\n";
+}
+
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
 void bkr_roundtrip(){
     constexpr std::size_t filler=9000,target=1024;
@@ -408,6 +527,7 @@ void bkr_roundtrip(){
 int main(int argc,char** argv){
     try{
         if(argc==4&&std::string_view(argv[1])=="--bkr-cross"){bkr_cross(argv[2],argv[3]);return 0;}
+        if(argc==2&&std::string_view(argv[1])=="--bkr-timing-routes"){bkr_timing_routes();return 0;}
         require(argc==1,"unexpected test arguments");
         Temp temp;const auto snapshot=temp.path/"graph.tb";
         auto s=boundary_and_mixed();s.save(snapshot);verify_saved(snapshot,swapped_rows());
