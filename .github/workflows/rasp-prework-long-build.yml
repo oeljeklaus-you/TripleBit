@@ -1,0 +1,36 @@
+name: RASP long fixed stratified no-hook compile-only pair
+on:
+  push:
+    branches: [validation/rasp-prework-long-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rasp-prework-long-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build no-hook exact product OFF and ON pair, never execute native
+        run: >-
+          python3 -B tests/private_rasp_long/build_pair.py
+          --writer-sha256 c11aceb8c6631821e4122cffa14ef6baada181fd2669e59c0524900f50f5d16a
+          --fixture-sha256 88d2dcbb1bcd74d10ad644b7a27bf7473f4d921eb499f5c773ba6a34579eff49
+          --script-sha256 0b87fbfacf49a0b132dfe1ea5a94c6cd6493d24363ec2a79fe917f45a3c02fa2
+      - name: Upload exact OFF artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rasp-long-prework-off-${{ github.sha }}
+          path: ${{ runner.temp }}/rasp-long-pair/off/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload exact ON artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rasp-long-prework-on-${{ github.sha }}
+          path: ${{ runner.temp }}/rasp-long-pair/on/
+          retention-days: 1
+          if-no-files-found: error

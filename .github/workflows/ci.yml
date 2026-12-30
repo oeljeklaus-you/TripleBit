@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/rasp-prework-long-build-20261230]
   pull_request:
 
 jobs:
