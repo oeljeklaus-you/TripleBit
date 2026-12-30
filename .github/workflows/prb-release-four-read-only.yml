@@ -1,0 +1,95 @@
+name: PRB previously NOT_RUN Release four-reader correctness only
+on:
+  push:
+    branches: [validation/prb-release-four-read-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: prb-release-four-read-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release-four-read-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/prb-release-four-read-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ['on', 'max']
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact unchanged PRB and prior overall HOLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD:tests/prb_release_four_scope.py)" = ed7dc5e48b4a3ac38a93c6353e8d1993c843f35b
+          test "$(git rev-parse HEAD:tests/prb_focused_verify.py)" = 0336d089174d7178f714e465f3ca2b01b17f87e9
+          python3 -B tests/prb_release_four_scope.py evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Uniform identical Release mode, compile only scoped four-reader executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(on|max)$ ]]
+          flags='-DTRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP=1'
+          if [[ "$MODE" == max ]]; then
+            flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"
+          fi
+          compiler="$(readlink -f /usr/bin/c++)"
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_PRB_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+          cp build/compile_commands.json evidence/
+          python3 -B tests/prb_focused_verify.py abi "$MODE" "$compiler" evidence
+          set +e
+          cmake --build build --parallel 2 --verbose --target triplebit_prb_test 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in triplebit_prb_test triplebit_core; do
+            linkfile="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$linkfile" ]]; then cp "$linkfile" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+      - name: Previously NOT_RUN exact four-reader only, original resource caps
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/four"; mkdir "$out"
+          caps=(prlimit --as=268435456:1073741824 --)
+          ctest --test-dir build --show-only=json-v1 > "$out/ctest-inventory.json"
+          "${caps[@]}" /bin/cat /proc/self/limits > "$out/actual-process-limits.txt"
+          for f in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$f ]]; then printf '%s=' "$f"; cat "/sys/fs/cgroup/$f"; else printf '%s=unavailable\n' "$f"; fi
+          done > "$out/observed-cgroup.txt"
+          grep -Eq '^Max address space +268435456 +1073741824 +bytes' "$out/actual-process-limits.txt"
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o "$out/resource.txt" "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" --parallel 1 -R '^prepared_resident_bgp_four_read$' 2>&1 | tee "$out/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$out/ctest-pipe-status.txt"
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log "$out/last-test.log"; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/prb_focused_verify.py receipt "$MODE" four "$out"
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: prb-release-four-only-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
