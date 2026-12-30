@@ -1,0 +1,111 @@
+name: PRB resident combination correctness only
+on:
+  push:
+    branches: [validation/prb-resident-combination-correctness-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: prb-resident-combination-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  matched:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/prb-resident-combination-correctness-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, max-off, max-on, san]
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Immutable original PRB and previous overall HOLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B tests/prb_resident_combination_ci.py source evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Uniform ABI and scoped new correctness build only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|on|max-off|max-on|san)$ ]]
+          flags=; typ=Release; link=
+          compiler="$(readlink -f /usr/bin/c++)"
+          if [[ "$MODE" =~ ^(on|max-on|san)$ ]]; then
+            flags='-DTRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP=1'
+          fi
+          if [[ "$MODE" =~ ^(max-off|max-on|san)$ ]]; then
+            flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"
+          fi
+          if [[ "$MODE" == san ]]; then
+            compiler=/usr/bin/clang++
+            test -x "$compiler"
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+            sha256sum "$resolved" > evidence/compiler.resolved.sha256
+            test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            typ=Debug; link=-fsanitize=address,undefined
+          fi
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_PRB_TESTS=OFF -DTRIPLEBIT_BUILD_PRB_MATCHED_TESTS=OFF -DTRIPLEBIT_BUILD_PRB_BENCH=OFF -DTRIPLEBIT_BUILD_PRB_RESIDENT_COMBINATION_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link"
+          cp build/compile_commands.json evidence/
+          python3 -B tests/prb_resident_combination_ci.py abi "$MODE" "$compiler" evidence
+          set +e
+          cmake --build build --parallel 2 --verbose --target triplebit_prb_resident_combination_test 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in triplebit_prb_resident_combination_test triplebit_core; do
+            path="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$path" ]]; then cp "$path" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/prb_resident_combination_ci.py link "$MODE" "$compiler" evidence
+      - name: One genuinely new scoped native test, no former failure retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/native"; mkdir "$out"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then caps=(); fi
+          ctest --test-dir build --show-only=json-v1 > "$out/ctest-inventory.json"
+          "${caps[@]}" /bin/cat /proc/self/limits > "$out/actual-process-limits.txt"
+          for f in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$f ]]; then printf '%s=' "$f"; cat "/sys/fs/cgroup/$f"; else printf '%s=unavailable\n' "$f"; fi
+          done > "$out/observed-cgroup.txt"
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' "$out/actual-process-limits.txt"; else grep -Eq '^Max address space +unlimited +unlimited +bytes' "$out/actual-process-limits.txt"; fi
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o "$out/resource.txt" "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" --parallel 1 -R '^prb_resident_combination_correctness$' 2>&1 | tee "$out/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$out/ctest-pipe-status.txt"
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log "$out/last-test.log"; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/prb_resident_combination_ci.py receipt "$MODE" "$out"
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: prb-resident-combination-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
