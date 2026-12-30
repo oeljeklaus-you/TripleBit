@@ -1,0 +1,86 @@
+name: Bounded same-graph Linux benchmark - PIDFD readiness qualification
+on:
+  push:
+    branches: [validation/linux-ci-samegraph-readiness-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-linux-ci-samegraph-readiness-20261230
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify exact previous CI and fetch previously built artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BENCH_ROOT="$RUNNER_TEMP/samegraph-bounded"
+          INPUT="$RUNNER_TEMP/samegraph-input"
+          PROOF="$RUNNER_TEMP/samegraph-provider-readback"
+          mkdir -m 700 "$BENCH_ROOT" "$INPUT" "$PROOF"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52519968753" "$PROOF/ordinary-run.json"
+          fetch "$API/actions/runs/52519968753/jobs?per_page=100" "$PROOF/ordinary-jobs.json"
+          fetch "$API/actions/runs/52519968810" "$PROOF/dedicated-run.json"
+          fetch "$API/actions/runs/52519968810/jobs?per_page=100" "$PROOF/dedicated-jobs.json"
+          fetch "$API/actions/runs/52519968810/artifacts?per_page=100" "$PROOF/dedicated-artifacts.json"
+          python3 -B .github/benchmarks/samegraph-linux/verify_provider.py .github/benchmarks/samegraph-linux/source/ordinary-actual-green.json "$PROOF"
+          fetch "$API/actions/artifacts/18144027282/zip" "$INPUT/samegraph.zip"
+          printf '%s  %s\n' bf91cc5489bf6375edf4bfc0e5c32c3353caa98ec434ba99aa6068719f246b19 "$INPUT/samegraph.zip" | sha256sum --check
+          test "$(stat -c %s "$INPUT/samegraph.zip")" = 3782560
+      - name: Prepare digest-pinned Debian 13 test image (no product build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-samegraph-bounded:local \
+            --file .github/benchmarks/samegraph-linux/Dockerfile .github/benchmarks/samegraph-linux
+          IMAGE_ID="$(docker image inspect triplebit-samegraph-bounded:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'SAMEGRAPH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-run gate-only qualification and fixed exact offered/replay schedule
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/samegraph-linux,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/samegraph-bounded,dst=/bench" \
+            --mount "type=bind,src=$RUNNER_TEMP/samegraph-input,dst=/bench-input,readonly" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$SAMEGRAPH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact gate and per-arm benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: samegraph-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/samegraph-bounded/gate-probe-proof/
+            ${{ runner.temp }}/samegraph-bounded/gate-probe-run1/
+            ${{ runner.temp }}/samegraph-bounded/gate-probe-observed.json
+            ${{ runner.temp }}/samegraph-bounded/samegraph-results/
+            ${{ runner.temp }}/samegraph-bounded/samegraph-complete-summary.json
+            ${{ runner.temp }}/samegraph-bounded/samegraph-run-hold.json
+          if-no-files-found: warn
+          retention-days: 7

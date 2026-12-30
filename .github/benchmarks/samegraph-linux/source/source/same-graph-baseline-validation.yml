@@ -1,0 +1,27 @@
+name: Same-graph one-owner build-only qualification
+on:
+  push:
+    branches: [validation/same-graph-baseline-20261229]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  INPUT_SHA: 0320d9b803ecd2ae8c09ca9bc0efa673598d4c29e7c567eceaaf233dc93e81a8
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/same-graph-baseline-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Exact product source, model and main/frozen OFF/ON fixture build only
+        run: python3 -B tests/private_same_graph_baseline/qualify.py --input-sha "$INPUT_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: same-graph-one-owner-build-${{ github.sha }}
+          path: ${{ runner.temp }}/same-graph-baseline-build/
+          retention-days: 1
+          if-no-files-found: error

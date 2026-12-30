@@ -1,0 +1,51 @@
+{
+  "artifact": {
+    "checksums_sha256": "70e05c741d912042fe8199eb66001ce25914c7b7d1c0403309104e43c033e404",
+    "id": 18144027282,
+    "manifest_sha256": "22717f37e5982fe0b810714e305f2e2538355ef4d16a729a37e20b7bc1a6bbab",
+    "name": "same-graph-one-owner-build-23ea96504c4561413fe572e75bb7ab1cf56c7684",
+    "zip_sha256": "bf91cc5489bf6375edf4bfc0e5c32c3353caa98ec434ba99aa6068719f246b19",
+    "zip_size": 3782560
+  },
+  "attempt": 1,
+  "branch": "validation/same-graph-baseline-20261229",
+  "conclusion": "success",
+  "dedicated_jobs": {
+    "build-only": {
+      "conclusion": "success",
+      "id": 162486635692
+    }
+  },
+  "dedicated_run_id": 52519968810,
+  "event": "push",
+  "head": "23ea96504c4561413fe572e75bb7ab1cf56c7684",
+  "jobs": {
+    "build (macos-latest)": {
+      "conclusion": "success",
+      "id": 162486635691
+    },
+    "build (ubuntu-latest)": {
+      "conclusion": "success",
+      "id": 162486635623
+    },
+    "container": {
+      "conclusion": "success",
+      "id": 162486635351
+    },
+    "publish-release": {
+      "conclusion": "skipped",
+      "id": 162511652588
+    },
+    "release-artifacts": {
+      "conclusion": "skipped",
+      "id": 162486637943
+    },
+    "sanitizer": {
+      "conclusion": "success",
+      "id": 162486635786
+    }
+  },
+  "kind": "samegraph-actual-ordinary-ci-green-v1",
+  "run_id": 52519968753,
+  "tree": "dd0a9561757835153eae68bcc41bb49161b667a2"
+}
