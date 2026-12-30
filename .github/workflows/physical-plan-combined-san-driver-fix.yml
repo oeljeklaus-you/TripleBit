@@ -1,0 +1,199 @@
+name: Physical plan triple Linux sanitizer C++ driver qualification
+on:
+  push:
+    branches: ['validation/physical-plan-triple-sanitizer-driver-fix-20261230']
+permissions:
+  contents: read
+concurrency:
+  group: physical-plan-triple-sanitizer-driver-fix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-plan-triple-sanitizer-driver-fix-20261230' && github.run_attempt == 1 }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linux-b1-combo-sanitizer-stock
+            os: ubuntu-24.04
+            schedule: sanitize
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact prior candidate and isolated missing sanitizer only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_SOURCE'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          def git(*args):return subprocess.check_output(['git',*args])
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/physical-plan-triple-sanitizer-driver-fix-20261230' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          head=git('rev-parse','HEAD').decode().strip()
+          assert head==os.environ['GITHUB_SHA']
+          assert git('show','-s','--format=%P','HEAD').decode().strip()=='f52ee94cfd9c81782b4c735b95f5c3eaf4371694'
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='d86dd01b9ebc1479aab0414d7bf86eac31157cba'
+          assert not git('status','--porcelain')
+          subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
+          changed=set(git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1])
+          assert changed=={'.github/workflows/ci.yml','.github/workflows/physical-plan-combined-san-driver-fix.yml'}
+          pins={'.github/workflows/physical-plan-combined-full-linux.yml': '045da8c10977720cc98a141c9210e5ad91c463e3', '.github/workflows/physical-plan-combined-old-off-linux.yml': '69c4615398d92a18429810f4be0ce86d2737b410', 'CMakeLists.txt': '4ed103327a8d58b4f8acdda5a210b4a36ca25925', 'src/query/aggregate_producer_test.hpp': 'c30acf33d95eaaf2ae54719081b4b8aeb1046c92', 'src/query/algebra.cpp': 'ff211b2f0a289254dc98c41dee3e9cae16811607', 'src/query/basic_root_test.hpp': 'e00a6feacf80ed23b3528b4e7068875f607cdd01', 'src/query/execution.cpp': '2e2961bc2cfc3ab51eebf3bec8c707eafbc2a6da', 'src/storage/ordered_probe_test.hpp': '78b0c38cf7880285c7399dedd9b90d36165b81de', 'tests/aggregate_producer.cpp': 'f25bc08934772c092a45e71c36ecdc3e6e9be5b1', 'tests/physical_basic_root.cpp': '05f3275d8c5cede74c948507c263c93908d701c0', 'tests/physical_ordered_pair.cpp': 'c69f6a2b5153e4612001d8d956d002c43a39390f', 'tests/physical_plan_combined_expected.json': '65ad8209449472ab0eda5f262ed84a6613c4cd83', 'tests/physical_plan_combined_verify.py': 'dd1620994236dcb0ea9023fd24ecb639c62c3a3c'}
+          for name,pin in pins.items():
+              data=Path(name).read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==pin
+              assert git('rev-parse','HEAD:'+name).decode().strip()==git('rev-parse','HEAD^:'+name).decode().strip()==pin
+          old=git('show','HEAD^:.github/workflows/ci.yml')
+          line=b'validation/physical-plan-v1a-v1b-v1c1-full-linux-20261230]'
+          assert old.count(line)==1
+          assert Path('.github/workflows/ci.yml').read_bytes()==old.replace(line,b'validation/physical-plan-v1a-v1b-v1c1-full-linux-20261230, validation/physical-plan-triple-sanitizer-driver-fix-20261230]')
+          Path('evidence').mkdir()
+          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent='f52ee94cfd9c81782b4c735b95f5c3eaf4371694',parent_tree='d86dd01b9ebc1479aab0414d7bf86eac31157cba',tree=git('rev-parse','HEAD^{tree}').decode().strip(),pins=pins,changed=sorted(changed),prior_failed_job=163362079185),sort_keys=True)+'\n')
+          PY_SOURCE
+      - name: Full no-hook matrix, exact named native inventory and maintenance
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          case "$SCHEDULE" in
+            default-pair) modes=(off on) ;;
+            b1-pair) modes=(b1 combo) ;;
+            sanitize) modes=(sanitize) ;;
+            *) exit 1 ;;
+          esac
+
+          combo='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          sanregex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags=''; linker=''; typ=Release; a=OFF; bits=000; san=0
+            stack=(); select=(--full); options=(--parallel 1)
+            compiler="$(readlink -f /usr/bin/c++)"
+            case "$mode" in
+              off) ;;
+              on) bits=111 ;;
+              b1) flags="$combo"; stack=(--max-stack) ;;
+              combo) bits=111; flags="$combo"; stack=(--max-stack) ;;
+              sanitize)
+                compiler="$(command -v clang++)"
+                test "$(basename "$compiler")" = clang++
+                test -x "$compiler"
+                resolved="$(readlink -f "$compiler")"
+                test "$(basename "$resolved")" = clang
+                printf '%s\n' "$compiler" "$resolved" > "$out/compiler.driver"
+                sha256sum "$resolved" > "$out/compiler.resolved.sha256"
+                test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+                bits=111; san=1; flags="$combo -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+                linker='-fsanitize=address,undefined'; typ=Debug; stack=(--max-stack); select=()
+                options+=(-R "$sanregex")
+                ;;
+              *) exit 1 ;;
+            esac
+            if [[ "$bits" == 111 ]]; then
+              a=ON; flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"
+            fi
+            "$compiler" --version > "$out/compiler.txt"
+            sha256sum "$compiler" > "$out/compiler.sha256"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler" "-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=$a"
+            cp "$build/compile_commands.json" "$out/"
+            python3 - "$out" "$compiler" "$build" <<'PY_DRIVER'
+          import json,shlex,sys
+          from pathlib import Path
+          out,compiler,build=sys.argv[1:]
+          rows=json.loads((Path(out)/'compile_commands.json').read_text())
+          assert len(rows)==65 and all((x.get('arguments') or shlex.split(x['command']))[0]==compiler for x in rows)
+          targets='physical_ordered_pair_test physical_basic_root_test aggregate_producer_test tests checked_cursor_interior_test exact_pair_replay_test eager_factorized_star_test frozen_dictionary_test memory_session_test memory_generation_test swar_decode_test swar_decode_scalar_test'.split()
+          assert len(targets)==12
+          links={}
+          for target in targets:
+              path=Path(build)/'CMakeFiles'/('triplebit_'+target+'.dir')/'link.txt'
+              args=shlex.split(path.read_text())
+              assert args[0]==compiler and '-fsanitize=address,undefined' in args,(target,args)
+              links[target]=args
+          (Path(out)/'driver-links.json').write_text(json.dumps(links,sort_keys=True)+'\n')
+          print('TRIPLE_SAN_CPP_DRIVER_EXACT',compiler,'65 compile and 12 linked target recipes')
+          PY_DRIVER
+            python3 -B tests/physical_plan_combined_verify.py abi --bits "$bits" --san "$san" --diag 0 --compiler "$compiler" --out "$out" "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+            if [[ "$san" == 1 ]]; then
+              cmake --build "$build" --parallel 2 --target triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test
+            else
+              cmake --build "$build" --parallel 2
+            fi
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/ctest-inventory.json"
+            ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$PWD/$out/ctest.junit.xml" "${options[@]}" | tee "$out/ctest.txt"
+            cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"
+            python3 -B tests/physical_plan_combined_verify.py receipt --bits "$bits" --san "$san" --diag 0 --out "$out" "${stack[@]}" "${select[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+            sha256sum -c "$out/compiler.sha256"
+            sha256sum -c "$out/compiler.resolved.sha256"
+            if [[ "$mode" != sanitize ]]; then
+              (
+                set -x
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                if [[ "$RUNNER_OS" == Linux ]]; then
+                  python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                  python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                fi
+                cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-physical-triple-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-physical-triple-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-physical-triple-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-physical-triple-$mode/bin/triplebit"
+                printf '%s\n' "PHYSICAL_TRIPLE_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "PHYSICAL_TRIPLE_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)
+        if: ${{ matrix.schedule == 'sanitize' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          compiler="$(command -v clang++)"
+          test "$compiler" = "$(head -n1 evidence/sanitize/compiler.driver)"
+          sha256sum -c evidence/sanitize/compiler.resolved.sha256
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          make -j2 test BUILD=build-stock-sanitize CXX="$compiler" "CXXFLAGS=$flags" | tee evidence/stock-sanitizer.log
+          python3 - <<'PY_STOCK'
+          import collections,re,shlex
+          from pathlib import Path
+          s=Path('evidence/stock-sanitizer.log').read_text()
+          expected=collections.Counter('triplebit_frozen_dictionary_test triplebit_receipt_page_test triplebit_vacuum_prepare triplebit_tests triplebit_recovery_rounds triplebit_contention triplebit_contention triplebit_embedded_admission triplebit_personalized_rank_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_memory_generation_test'.split())
+          actual=collections.Counter()
+          for line in s.splitlines():
+              m=re.fullmatch(r'(?:ASAN_OPTIONS=\S+ UBSAN_OPTIONS=\S+ )?build-stock-sanitize/(triplebit_\w+)(?: --smoke --(?:phases|admission))?',line)
+              if m:actual[m.group(1)]+=1
+          assert actual==expected,(actual,expected)
+          flags=['TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR','TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT','TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER','TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY','TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA','TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION']
+          commands=[]
+          for line in s.splitlines():
+              if ' -MMD -MP -c ' not in line:continue
+              a=shlex.split(line);commands.append(a)
+              assert all(a.count('-D'+k+'=1')==1 for k in flags),line
+              assert '-fsanitize=address,undefined' in a
+              assert not any(any(f in x for f in ('TEST_PHYSICAL_ORDERED_PAIR','TEST_PHYSICAL_BASIC_ROOT','EXPERIMENTAL_RSBV','POSTING_RANK_CHECKPOINTS','DENSE_PREDICATE_RANK','WORK_COUNTERS','ADAPTIVE_DIRECTORY_FAULT','ADAPTIVE_POSTING_DIRECTORY','SHARED_BUCKETS','C1_BLOCK_PAYLOADS','BKR_KEY_REBASE')) for x in a)
+          assert len(commands)==36
+          print('PHYSICAL_TRIPLE_STOCK_SANITIZER_EXACT',sum(actual.values()),'compile_commands',len(commands))
+          PY_STOCK
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-plan-triple-sanitizer-driver-fix-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14
