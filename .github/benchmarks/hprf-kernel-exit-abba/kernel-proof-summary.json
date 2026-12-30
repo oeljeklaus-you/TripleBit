@@ -1,0 +1,125 @@
+{
+  "artifact_id": 18210983345,
+  "zip_sha256": "772e0b2a19cf29ab38bb6107f3bc0a38a70d3f49f08601b1829014a1852a014a",
+  "zip_bytes": 9483,
+  "members": {
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "sha256": "b7f3572763079cd8213ab5fe401c116dbed6b85fa8094c76cb09a89cb4c62f2c",
+      "bytes": 1534
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "sha256": "b7f3572763079cd8213ab5fe401c116dbed6b85fa8094c76cb09a89cb4c62f2c",
+      "bytes": 1534
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "sha256": "07662924106e5c579d875881164fd5bdbde9146b7ad751a0e3fff94c6af87f33",
+      "bytes": 1891
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "sha256": "6086746649e602e8eafe8136f51f71517d0f7454dbaa8fff88522a724eb60307",
+      "bytes": 302
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "sha256": "fd43a5ca6649b0663aff549e494b8e9efb20917e6da1e00433a6441118f5f2ba",
+      "bytes": 158
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "sha256": "9b0d7877e4e3540737e451a12056eb60c02f06d1d5664a6919ec81d85110e0b9",
+      "bytes": 47
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "sha256": "c210d4929450c9f3851db159962c7079138b11050a518b0b163652cfc45e451c",
+      "bytes": 1335
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "sha256": "bc2c3672769edc46ef4bf09adfc5f9fa650d4390eb1e9748f51d0a95ca559b66",
+      "bytes": 10569
+    },
+    "prework-benign-provider/verification.json": {
+      "sha256": "9aa6d75b945f8bad40c9e4f1c79f211540a4ae437d4fb66592acfa2a95ff5624",
+      "bytes": 640
+    }
+  },
+  "ci": {
+    "head_sha": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+    "job": "kernel-exit-stop-benign",
+    "run_attempt": "1",
+    "run_id": "52681428756"
+  },
+  "job_id": 163036180438,
+  "source_tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+  "positive_benign_prework": true,
+  "grant": "47",
+  "grant_written_bytes": 1,
+  "writer_closed": true,
+  "writer_close_errno": 9,
+  "observed_returncode": 0,
+  "normal_return_log_matches": true,
+  "kernel_exit_stop_observed": true,
+  "ptrace_evidence_sha256": "91af3fd15fe2ab1a8b658a8713d96917b4d52489f206f5c9fd0b6ff158ca4642",
+  "ptrace_actions": [
+    {
+      "addr": 0,
+      "data": 1048640,
+      "elapsed_s": 5.008395031000006,
+      "errno": 0,
+      "pid": 11,
+      "request": 16902,
+      "return": 0
+    },
+    {
+      "addr": 0,
+      "data": "siginfo-output",
+      "elapsed_s": 8.062508814000012,
+      "errno": 0,
+      "pid": 11,
+      "request": 16898,
+      "return": 0
+    },
+    {
+      "addr": 0,
+      "data": "eventmsg-output",
+      "elapsed_s": 8.062568573000007,
+      "errno": 0,
+      "pid": 11,
+      "request": 16897,
+      "return": 0
+    },
+    {
+      "addr": 0,
+      "data": 0,
+      "elapsed_s": 8.063513329000003,
+      "errno": 0,
+      "pid": 11,
+      "request": 7,
+      "return": 0
+    }
+  ],
+  "kernel_wait_stop_status": 394623,
+  "kernel_siginfo_code": 1541,
+  "kernel_eventmsg_exit_status": 0,
+  "tracing_stop_raw_status_verified": true,
+  "unchanged_seccomp_filters": 1,
+  "bounded_final_poll_ms": 50,
+  "final_wait_status": 0,
+  "all_three_eof": [
+    "status",
+    "stderr",
+    "stdout"
+  ],
+  "owned_children_remaining": [],
+  "peak_aggregate_rss": 48398336,
+  "elapsed_s": 8.066179657000006,
+  "observed_elapsed_s": 8.255138800000012,
+  "product_native_executed": false,
+  "performance_claim": false,
+  "independent_validation": "offline raw receipt/identity/ptrace/cap cross-binding, no guard/binary launch"
+}

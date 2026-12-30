@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore:
       - validation/hprf-linux-first-20261230
+      - validation/hprf-kernel-exit-abba-jobfix-20261230
   pull_request:
 
 jobs:
