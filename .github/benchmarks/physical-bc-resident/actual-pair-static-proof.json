@@ -1,0 +1,126 @@
+{
+  "actual_build_manifest": true,
+  "actual_diagnostic_proof_sha256": "9047309b3465e932646fae4d897800f1d2ead067d0a1decf1e4a329ac3cd7956",
+  "artifact_zip_bytes": 2298903,
+  "artifact_zip_sha256": "c805e7c87a7c2c0e08c257052953ba98dbcf2271136b174aba6167809ae2e1bc",
+  "bundles": {
+    "physical-bc-resident-off": {
+      "actual_static_routines": [
+        "_ZN12_GLOBAL__N_13runEj",
+        "_ZN12_GLOBAL__N_13runEj.cold",
+        "_ZN12_GLOBAL__N_17fixtureEj",
+        "_ZN12_GLOBAL__N_17fixtureEj.cold",
+        "_ZN12_GLOBAL__N_18preclockERKN9triplebit5StoreERKNS0_5QueryERKNS_7FixtureERNS_6VerifyEj",
+        "_ZN12_GLOBAL__N_18preclockERKN9triplebit5StoreERKNS0_5QueryERKNS_7FixtureERNS_6VerifyEj.cold",
+        "main"
+      ],
+      "bytes": 2835144,
+      "forbidden_direct_fd_symbols": [],
+      "glibc_versions": [
+        "GLIBC_2.14",
+        "GLIBC_2.2.5",
+        "GLIBC_2.3.4",
+        "GLIBC_2.32",
+        "GLIBC_2.33",
+        "GLIBC_2.34",
+        "GLIBC_2.4"
+      ],
+      "glibcxx_versions": [
+        "GLIBCXX_3.4",
+        "GLIBCXX_3.4.11",
+        "GLIBCXX_3.4.14",
+        "GLIBCXX_3.4.15",
+        "GLIBCXX_3.4.17",
+        "GLIBCXX_3.4.18",
+        "GLIBCXX_3.4.19",
+        "GLIBCXX_3.4.20",
+        "GLIBCXX_3.4.21",
+        "GLIBCXX_3.4.22",
+        "GLIBCXX_3.4.26",
+        "GLIBCXX_3.4.28",
+        "GLIBCXX_3.4.29",
+        "GLIBCXX_3.4.30",
+        "GLIBCXX_3.4.31",
+        "GLIBCXX_3.4.32",
+        "GLIBCXX_3.4.9"
+      ],
+      "helper_object_sha256": "8fdc9365820d4327017be21cfbf2e384a75e2b468017a015964b21de9824115d",
+      "needed": [
+        "libpcre2-8.so.0",
+        "libcrypto.so.3",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "resident_undefined_symbol_count": 64,
+      "resident_undefined_symbols_sha256": "8f747f82fbba1011f1353e51074ad698c2d8c10c9a5f6d8da5618fc61eb1af6d",
+      "sha256": "65875e86fc6c2e11b47b4028fbe5efe73cb2f7931a2d9cb9933d204dcae7b6af"
+    },
+    "physical-bc-resident-on": {
+      "actual_static_routines": [
+        "_ZN12_GLOBAL__N_13runEj",
+        "_ZN12_GLOBAL__N_13runEj.cold",
+        "_ZN12_GLOBAL__N_17fixtureEj",
+        "_ZN12_GLOBAL__N_17fixtureEj.cold",
+        "_ZN12_GLOBAL__N_18preclockERKN9triplebit5StoreERKNS0_5QueryERKNS_7FixtureERNS_6VerifyEj",
+        "_ZN12_GLOBAL__N_18preclockERKN9triplebit5StoreERKNS0_5QueryERKNS_7FixtureERNS_6VerifyEj.cold",
+        "main"
+      ],
+      "bytes": 2835872,
+      "forbidden_direct_fd_symbols": [],
+      "glibc_versions": [
+        "GLIBC_2.14",
+        "GLIBC_2.2.5",
+        "GLIBC_2.3.4",
+        "GLIBC_2.32",
+        "GLIBC_2.33",
+        "GLIBC_2.34",
+        "GLIBC_2.4"
+      ],
+      "glibcxx_versions": [
+        "GLIBCXX_3.4",
+        "GLIBCXX_3.4.11",
+        "GLIBCXX_3.4.14",
+        "GLIBCXX_3.4.15",
+        "GLIBCXX_3.4.17",
+        "GLIBCXX_3.4.18",
+        "GLIBCXX_3.4.19",
+        "GLIBCXX_3.4.20",
+        "GLIBCXX_3.4.21",
+        "GLIBCXX_3.4.22",
+        "GLIBCXX_3.4.26",
+        "GLIBCXX_3.4.28",
+        "GLIBCXX_3.4.29",
+        "GLIBCXX_3.4.30",
+        "GLIBCXX_3.4.31",
+        "GLIBCXX_3.4.32",
+        "GLIBCXX_3.4.9"
+      ],
+      "helper_object_sha256": "8fdc9365820d4327017be21cfbf2e384a75e2b468017a015964b21de9824115d",
+      "needed": [
+        "libpcre2-8.so.0",
+        "libcrypto.so.3",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "resident_undefined_symbol_count": 64,
+      "resident_undefined_symbols_sha256": "8f747f82fbba1011f1353e51074ad698c2d8c10c9a5f6d8da5618fc61eb1af6d",
+      "sha256": "eada2816c66ad16b35da016a50d9e49382dbd613e0b1c72118c4d31372b32522"
+    }
+  },
+  "changed_core_objects": [
+    "src/query/algebra.cpp",
+    "src/query/execution.cpp"
+  ],
+  "configured_tus": 28,
+  "manifest_sha256": "6d8b9a1272a92e661f455178c8031f8cdf2d2eff158431b8043480b4eaa6cf7d",
+  "native_workload_executed": false,
+  "old_off_exact": true,
+  "performance_benchmark_executed": false,
+  "prior_actual_off_core_sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde",
+  "source": "4ac20df9581918e1bbee77a1528f24207bbe7b9d",
+  "tree": "69b757fda951bf3457eb0b3b42c9efcb7c6258b8"
+}

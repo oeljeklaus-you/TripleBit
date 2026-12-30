@@ -1,0 +1,1464 @@
+{
+  "all_cells_exact": true,
+  "cells": [
+    {
+      "actual_helper_nm_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+      "actual_provider_conclusion": "success",
+      "artifact": 18257284215,
+      "canonical_sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+      "cell": "00",
+      "members": [
+        "SHA256SUMS",
+        "abi.json",
+        "canonical.json",
+        "compile_commands.json",
+        "compiler.sha256",
+        "compiler.txt",
+        "helper-nm.stderr",
+        "helper-undefined-symbols.txt",
+        "raw.stderr",
+        "raw.txt",
+        "receiver.json",
+        "source.txt",
+        "workflow-phase.json"
+      ],
+      "native_stderr_text": "",
+      "native_stdout_text": "B1_WORKLOAD_READY_V1\nSCOPE PHYSICAL-BC-RESIDENT-DIAGNOSTIC-V1\nTRACE 0 0 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nTRACE 0 1 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nCASE 0 16384 16384 1743465141652726617 4427793668959187670 1883597520762318010 1 0 0 16384 1 1 1 8 0 0 0 0 0 0 0 0 0 0 0 eager-index-count\nTRACE 1 0 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nTRACE 1 1 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nCASE 1 28672 28672 2135934331657133817 13118579215187645802 15135775301970614258 3 0 0 49152 1 1 1 8 2 28672 28 100240 0 0 0 0 0 0 0 factorized-star-count\nTRACE 2 0 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nTRACE 2 1 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nCANCEL 2 0 1\nCASE 2 16384 16384 1743465141652726617 14282569400992093849 17180117430440125905 0 0 0 16384 1 1 1 8 1 16384 16 57282 0 0 0 0 0 0 0 -\nTRACE 3 0 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nTRACE 3 1 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nCANCEL 3 0 1\nCASE 3 3586 3584 2678686849323453175 6085076930974917688 20392799980281297 0 1 6144 6144 1 1 1 8 2 3584 4 10640 0 0 0 0 0 0 0 -\nDONE 4 8 4\n",
+      "phase": {
+        "bc": "00",
+        "phase": "complete",
+        "scope": "diagnostic correctness only, no performance timing",
+        "shell_exit": 0
+      },
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+      "receiver": {
+        "bits": "000",
+        "capture_truncated": false,
+        "cleanup_error": null,
+        "error": null,
+        "grant_written": true,
+        "kind": "physical-bc-resident-diagnostic-receiver-v2",
+        "marker_exact": true,
+        "native_returncode": 0,
+        "native_started": true,
+        "nm_capture_truncated": false,
+        "nm_returncode": 0,
+        "nm_stderr_bytes": 0,
+        "nm_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "nm_stdout_bytes": 4120,
+        "nm_stdout_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "phase": "complete",
+        "scope": "correctness only; no performance timing or benchmark gate approval",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_eof": true,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdin_closed": true,
+        "stdout_bytes": 1249,
+        "stdout_eof": true,
+        "stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5"
+      },
+      "recipe_sha256": "2ea5c4ef8524a268d4db13daf3c51212c034af8bffa0132cc8ef45b5823743a5",
+      "records": [
+        {
+          "class": 0,
+          "exact": [
+            0,
+            16384,
+            16384,
+            1743465141652726617,
+            4427793668959187670,
+            1883597520762318010,
+            1,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "eager-index-count",
+          "physical": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "1"
+            ],
+            [
+              "C",
+              "3",
+              "1"
+            ]
+          ]
+        },
+        {
+          "class": 1,
+          "exact": [
+            1,
+            28672,
+            28672,
+            2135934331657133817,
+            13118579215187645802,
+            15135775301970614258,
+            3,
+            0,
+            0,
+            49152,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "factorized-star-count",
+          "physical": [
+            2,
+            28672,
+            28,
+            100240,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "3"
+            ],
+            [
+              "C",
+              "3",
+              "3"
+            ]
+          ]
+        },
+        {
+          "class": 2,
+          "exact": [
+            2,
+            16384,
+            16384,
+            1743465141652726617,
+            14282569400992093849,
+            17180117430440125905,
+            0,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            1,
+            16384,
+            16,
+            57282,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ]
+          ]
+        },
+        {
+          "class": 3,
+          "exact": [
+            3,
+            3586,
+            3584,
+            2678686849323453175,
+            6085076930974917688,
+            20392799980281297,
+            0,
+            1,
+            6144,
+            6144,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            2,
+            3584,
+            4,
+            10640,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ],
+            [
+              "B",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "2",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "6",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "7",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "8",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "11",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ]
+          ]
+        }
+      ],
+      "status": "PASS",
+      "zip_sha256": "6b7ce3eb95a895722201e2e2e07d35fb596d98defc0ec9c1a51014cccbc3e078"
+    },
+    {
+      "actual_helper_nm_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+      "actual_provider_conclusion": "success",
+      "artifact": 18258433525,
+      "canonical_sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+      "cell": "01",
+      "members": [
+        "SHA256SUMS",
+        "abi.json",
+        "canonical.json",
+        "compile_commands.json",
+        "compiler.sha256",
+        "compiler.txt",
+        "helper-nm.stderr",
+        "helper-undefined-symbols.txt",
+        "raw.stderr",
+        "raw.txt",
+        "receiver.json",
+        "source.txt",
+        "workflow-phase.json"
+      ],
+      "native_stderr_text": "",
+      "native_stdout_text": "B1_WORKLOAD_READY_V1\nSCOPE PHYSICAL-BC-RESIDENT-DIAGNOSTIC-V1\nTRACE 0 0 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nTRACE 0 1 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nCASE 0 16384 16384 1743465141652726617 4427793668959187670 1883597520762318010 1 0 0 16384 1 1 1 8 0 0 0 0 0 0 0 0 0 0 0 eager-index-count\nTRACE 1 0 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nTRACE 1 1 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nCASE 1 28672 28672 2135934331657133817 13118579215187645802 15135775301970614258 3 0 0 49152 1 1 1 8 2 28672 28 100240 0 0 0 0 0 0 0 factorized-star-count\nTRACE 2 0 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nTRACE 2 1 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nCANCEL 2 0 1\nCASE 2 16384 16384 1743465141652726617 14282569400992093849 17180117430440125905 0 0 0 16384 1 1 1 8 1 16384 16 57282 0 0 0 0 0 0 0 -\nTRACE 3 0 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nTRACE 3 1 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nCANCEL 3 0 1\nCASE 3 3586 3584 2678686849323453175 6085076930974917688 20392799980281297 0 1 6144 6144 1 1 1 8 2 3584 4 10640 0 0 0 0 0 0 0 -\nDONE 4 8 4\n",
+      "phase": {
+        "bc": "01",
+        "phase": "complete",
+        "scope": "diagnostic correctness only, no performance timing",
+        "shell_exit": 0
+      },
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+      "receiver": {
+        "bits": "001",
+        "capture_truncated": false,
+        "cleanup_error": null,
+        "error": null,
+        "grant_written": true,
+        "kind": "physical-bc-resident-diagnostic-receiver-v2",
+        "marker_exact": true,
+        "native_returncode": 0,
+        "native_started": true,
+        "nm_capture_truncated": false,
+        "nm_returncode": 0,
+        "nm_stderr_bytes": 0,
+        "nm_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "nm_stdout_bytes": 4120,
+        "nm_stdout_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "phase": "complete",
+        "scope": "correctness only; no performance timing or benchmark gate approval",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_eof": true,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdin_closed": true,
+        "stdout_bytes": 1249,
+        "stdout_eof": true,
+        "stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5"
+      },
+      "recipe_sha256": "2ea5c4ef8524a268d4db13daf3c51212c034af8bffa0132cc8ef45b5823743a5",
+      "records": [
+        {
+          "class": 0,
+          "exact": [
+            0,
+            16384,
+            16384,
+            1743465141652726617,
+            4427793668959187670,
+            1883597520762318010,
+            1,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "eager-index-count",
+          "physical": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "1"
+            ],
+            [
+              "C",
+              "3",
+              "1"
+            ]
+          ]
+        },
+        {
+          "class": 1,
+          "exact": [
+            1,
+            28672,
+            28672,
+            2135934331657133817,
+            13118579215187645802,
+            15135775301970614258,
+            3,
+            0,
+            0,
+            49152,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "factorized-star-count",
+          "physical": [
+            2,
+            28672,
+            28,
+            100240,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "3"
+            ],
+            [
+              "C",
+              "3",
+              "3"
+            ]
+          ]
+        },
+        {
+          "class": 2,
+          "exact": [
+            2,
+            16384,
+            16384,
+            1743465141652726617,
+            14282569400992093849,
+            17180117430440125905,
+            0,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            1,
+            16384,
+            16,
+            57282,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ]
+          ]
+        },
+        {
+          "class": 3,
+          "exact": [
+            3,
+            3586,
+            3584,
+            2678686849323453175,
+            6085076930974917688,
+            20392799980281297,
+            0,
+            1,
+            6144,
+            6144,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            2,
+            3584,
+            4,
+            10640,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ],
+            [
+              "B",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "2",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "6",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "7",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "8",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "11",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ]
+          ]
+        }
+      ],
+      "status": "PASS",
+      "zip_sha256": "5bb07d96e57cadfc2a21b721e844abeb573cb804e665cc15f6b2d40948e91f08"
+    },
+    {
+      "actual_helper_nm_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+      "actual_provider_conclusion": "success",
+      "artifact": 18258447101,
+      "canonical_sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+      "cell": "10",
+      "members": [
+        "SHA256SUMS",
+        "abi.json",
+        "canonical.json",
+        "compile_commands.json",
+        "compiler.sha256",
+        "compiler.txt",
+        "helper-nm.stderr",
+        "helper-undefined-symbols.txt",
+        "raw.stderr",
+        "raw.txt",
+        "receiver.json",
+        "source.txt",
+        "workflow-phase.json"
+      ],
+      "native_stderr_text": "",
+      "native_stdout_text": "B1_WORKLOAD_READY_V1\nSCOPE PHYSICAL-BC-RESIDENT-DIAGNOSTIC-V1\nTRACE 0 0 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nTRACE 0 1 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nCASE 0 16384 16384 1743465141652726617 4427793668959187670 1883597520762318010 1 0 0 16384 1 1 1 8 0 0 0 0 0 0 0 0 0 0 0 eager-index-count\nTRACE 1 0 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nTRACE 1 1 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nCASE 1 28672 28672 2135934331657133817 13118579215187645802 15135775301970614258 3 0 0 49152 1 1 1 8 2 28672 28 100240 0 0 0 0 0 0 0 factorized-star-count\nTRACE 2 0 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nTRACE 2 1 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nCANCEL 2 0 1\nCASE 2 16384 16384 1743465141652726617 14282569400992093849 17180117430440125905 0 0 0 16384 1 1 1 8 1 16384 16 57282 0 0 0 0 0 0 0 -\nTRACE 3 0 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nTRACE 3 1 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nCANCEL 3 0 1\nCASE 3 3586 3584 2678686849323453175 6085076930974917688 20392799980281297 0 1 6144 6144 1 1 1 8 2 3584 4 10640 0 0 0 0 0 0 0 -\nDONE 4 8 4\n",
+      "phase": {
+        "bc": "10",
+        "phase": "complete",
+        "scope": "diagnostic correctness only, no performance timing",
+        "shell_exit": 0
+      },
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+      "receiver": {
+        "bits": "010",
+        "capture_truncated": false,
+        "cleanup_error": null,
+        "error": null,
+        "grant_written": true,
+        "kind": "physical-bc-resident-diagnostic-receiver-v2",
+        "marker_exact": true,
+        "native_returncode": 0,
+        "native_started": true,
+        "nm_capture_truncated": false,
+        "nm_returncode": 0,
+        "nm_stderr_bytes": 0,
+        "nm_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "nm_stdout_bytes": 4120,
+        "nm_stdout_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "phase": "complete",
+        "scope": "correctness only; no performance timing or benchmark gate approval",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_eof": true,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdin_closed": true,
+        "stdout_bytes": 1249,
+        "stdout_eof": true,
+        "stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5"
+      },
+      "recipe_sha256": "2ea5c4ef8524a268d4db13daf3c51212c034af8bffa0132cc8ef45b5823743a5",
+      "records": [
+        {
+          "class": 0,
+          "exact": [
+            0,
+            16384,
+            16384,
+            1743465141652726617,
+            4427793668959187670,
+            1883597520762318010,
+            1,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "eager-index-count",
+          "physical": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "1"
+            ],
+            [
+              "C",
+              "3",
+              "1"
+            ]
+          ]
+        },
+        {
+          "class": 1,
+          "exact": [
+            1,
+            28672,
+            28672,
+            2135934331657133817,
+            13118579215187645802,
+            15135775301970614258,
+            3,
+            0,
+            0,
+            49152,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "factorized-star-count",
+          "physical": [
+            2,
+            28672,
+            28,
+            100240,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "3"
+            ],
+            [
+              "C",
+              "3",
+              "3"
+            ]
+          ]
+        },
+        {
+          "class": 2,
+          "exact": [
+            2,
+            16384,
+            16384,
+            1743465141652726617,
+            14282569400992093849,
+            17180117430440125905,
+            0,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            1,
+            16384,
+            16,
+            57282,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ]
+          ]
+        },
+        {
+          "class": 3,
+          "exact": [
+            3,
+            3586,
+            3584,
+            2678686849323453175,
+            6085076930974917688,
+            20392799980281297,
+            0,
+            1,
+            6144,
+            6144,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            2,
+            3584,
+            4,
+            10640,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ],
+            [
+              "B",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "2",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "6",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "7",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "8",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "11",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ]
+          ]
+        }
+      ],
+      "status": "PASS",
+      "zip_sha256": "c5f58a098ba0603c724f58b2ac862a372a139e02af50d4d055b20a1e2c57c8f4"
+    },
+    {
+      "actual_helper_nm_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+      "actual_provider_conclusion": "success",
+      "artifact": 18259201210,
+      "canonical_sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+      "cell": "11",
+      "members": [
+        "SHA256SUMS",
+        "abi.json",
+        "canonical.json",
+        "compile_commands.json",
+        "compiler.sha256",
+        "compiler.txt",
+        "helper-nm.stderr",
+        "helper-undefined-symbols.txt",
+        "raw.stderr",
+        "raw.txt",
+        "receiver.json",
+        "source.txt",
+        "workflow-phase.json"
+      ],
+      "native_stderr_text": "",
+      "native_stdout_text": "B1_WORKLOAD_READY_V1\nSCOPE PHYSICAL-BC-RESIDENT-DIAGNOSTIC-V1\nTRACE 0 0 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nTRACE 0 1 3 B,0,0,0,0,0,0,0,0,0 C,0,1 C,3,1\nCASE 0 16384 16384 1743465141652726617 4427793668959187670 1883597520762318010 1 0 0 16384 1 1 1 8 0 0 0 0 0 0 0 0 0 0 0 eager-index-count\nTRACE 1 0 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nTRACE 1 1 3 B,0,0,0,0,0,0,0,0,0 C,0,3 C,3,3\nCASE 1 28672 28672 2135934331657133817 13118579215187645802 15135775301970614258 3 0 0 49152 1 1 1 8 2 28672 28 100240 0 0 0 0 0 0 0 factorized-star-count\nTRACE 2 0 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nTRACE 2 1 3 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0\nCANCEL 2 0 1\nCASE 2 16384 16384 1743465141652726617 14282569400992093849 17180117430440125905 0 0 0 16384 1 1 1 8 1 16384 16 57282 0 0 0 0 0 0 0 -\nTRACE 3 0 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nTRACE 3 1 9 B,0,0,0,0,0,0,0,0,0 C,0,0 C,3,0 B,1,0,0,0,0,0,0,0,0 B,2,0,0,0,0,0,0,0,0 B,6,6,6,0,1,0,2,2,2 B,7,6,6,0,1,0,0,0,0 B,8,6,6,6,1,1,2,2,2 B,11,6,6,6,1,1,2,2,2\nCANCEL 3 0 1\nCASE 3 3586 3584 2678686849323453175 6085076930974917688 20392799980281297 0 1 6144 6144 1 1 1 8 2 3584 4 10640 0 0 0 0 0 0 0 -\nDONE 4 8 4\n",
+      "phase": {
+        "bc": "11",
+        "phase": "complete",
+        "scope": "diagnostic correctness only, no performance timing",
+        "shell_exit": 0
+      },
+      "raw_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+      "receiver": {
+        "bits": "011",
+        "capture_truncated": false,
+        "cleanup_error": null,
+        "error": null,
+        "grant_written": true,
+        "kind": "physical-bc-resident-diagnostic-receiver-v2",
+        "marker_exact": true,
+        "native_returncode": 0,
+        "native_started": true,
+        "nm_capture_truncated": false,
+        "nm_returncode": 0,
+        "nm_stderr_bytes": 0,
+        "nm_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "nm_stdout_bytes": 4120,
+        "nm_stdout_sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "phase": "complete",
+        "scope": "correctness only; no performance timing or benchmark gate approval",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_eof": true,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdin_closed": true,
+        "stdout_bytes": 1249,
+        "stdout_eof": true,
+        "stdout_sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5"
+      },
+      "recipe_sha256": "2ea5c4ef8524a268d4db13daf3c51212c034af8bffa0132cc8ef45b5823743a5",
+      "records": [
+        {
+          "class": 0,
+          "exact": [
+            0,
+            16384,
+            16384,
+            1743465141652726617,
+            4427793668959187670,
+            1883597520762318010,
+            1,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "eager-index-count",
+          "physical": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "1"
+            ],
+            [
+              "C",
+              "3",
+              "1"
+            ]
+          ]
+        },
+        {
+          "class": 1,
+          "exact": [
+            1,
+            28672,
+            28672,
+            2135934331657133817,
+            13118579215187645802,
+            15135775301970614258,
+            3,
+            0,
+            0,
+            49152,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "factorized-star-count",
+          "physical": [
+            2,
+            28672,
+            28,
+            100240,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "3"
+            ],
+            [
+              "C",
+              "3",
+              "3"
+            ]
+          ]
+        },
+        {
+          "class": 2,
+          "exact": [
+            2,
+            16384,
+            16384,
+            1743465141652726617,
+            14282569400992093849,
+            17180117430440125905,
+            0,
+            0,
+            0,
+            16384,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            1,
+            16384,
+            16,
+            57282,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ]
+          ]
+        },
+        {
+          "class": 3,
+          "exact": [
+            3,
+            3586,
+            3584,
+            2678686849323453175,
+            6085076930974917688,
+            20392799980281297,
+            0,
+            1,
+            6144,
+            6144,
+            1,
+            1,
+            1,
+            8
+          ],
+          "label": "-",
+          "physical": [
+            2,
+            3584,
+            4,
+            10640,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "trace": [
+            [
+              "B",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "0",
+              "0"
+            ],
+            [
+              "C",
+              "3",
+              "0"
+            ],
+            [
+              "B",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "2",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "6",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "7",
+              "6",
+              "6",
+              "0",
+              "1",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "B",
+              "8",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ],
+            [
+              "B",
+              "11",
+              "6",
+              "6",
+              "6",
+              "1",
+              "1",
+              "2",
+              "2",
+              "2"
+            ]
+          ]
+        }
+      ],
+      "status": "PASS",
+      "zip_sha256": "c66e19e402846d4961033c38a66cbdab5f56b77110cd2fa583c4b442cb075d58"
+    }
+  ],
+  "head": "02b76687fcb2f418876d650a6fd3803d06e1a31f",
+  "run": 52792906487,
+  "scope": "actual resident diagnostic correctness only, no timing or performance claim"
+}

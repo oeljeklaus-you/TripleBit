@@ -1,0 +1,1440 @@
+{
+  "52681428756": [
+    {
+      "conclusion": "success",
+      "id": 163036180438,
+      "name": "kernel-exit-stop-benign",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact reviewed separate source branch",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Authenticate exact harmless compiler-only artifact; no execution",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Prepare exact pinned isolated Linux image",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "One harmless kernel-exit-stop gate; no product or privilege change",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Preserve independent harmless gate evidence including HOLD",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    }
+  ],
+  "52775566581": [
+    {
+      "conclusion": "success",
+      "id": 163351117470,
+      "name": "focused (001, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117721,
+      "name": "focused (010, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117768,
+      "name": "focused (011, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117788,
+      "name": "focused (101, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117801,
+      "name": "focused (010, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117812,
+      "name": "focused (000, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117819,
+      "name": "focused (100, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117824,
+      "name": "focused (111, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117832,
+      "name": "focused (001, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117907,
+      "name": "focused (111, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117909,
+      "name": "focused (111, 0, 1)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117967,
+      "name": "focused (101, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351117972,
+      "name": "focused (100, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351118011,
+      "name": "focused (110, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351118046,
+      "name": "focused (000, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351118056,
+      "name": "focused (110, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163351118093,
+      "name": "focused (011, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source, three inverse proofs and candidate pins",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Exact nohook or independent diagnostic switch state correctness",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    }
+  ],
+  "52778798675": [
+    {
+      "conclusion": "success",
+      "id": 163362080587,
+      "name": "old-off-objects",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Compile only old and candidate OFF at identical absolute paths",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    }
+  ],
+  "52778798678": [
+    {
+      "conclusion": "success",
+      "id": 163362078895,
+      "name": "full-correctness (linux-default-pair, ubuntu-24.04, default-pair)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint compatibility",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    },
+    {
+      "conclusion": "failure",
+      "id": 163362079185,
+      "name": "full-correctness (linux-b1-combo-sanitizer-stock, ubuntu-24.04, sanitize)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "failure",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint compatibility",
+          "completed",
+          "skipped",
+          5
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163362079195,
+      "name": "full-correctness (linux-b1-pair, ubuntu-24.04, b1-pair)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint compatibility",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    }
+  ],
+  "52781586741": [
+    {
+      "conclusion": "success",
+      "id": 163371586891,
+      "name": "full-correctness (linux-b1-combo-sanitizer-stock, ubuntu-24.04, sanitize)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact prior candidate and isolated missing sanitizer only",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          12
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          13
+        ]
+      ]
+    }
+  ],
+  "52792906487": [
+    {
+      "conclusion": "success",
+      "id": 163410508107,
+      "name": "bc-diagnostic (11)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact resident-only source and independent oracle before compiling",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          8
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          9
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163410508492,
+      "name": "bc-diagnostic (10)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact resident-only source and independent oracle before compiling",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          8
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          9
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163410508588,
+      "name": "bc-diagnostic (01)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact resident-only source and independent oracle before compiling",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          8
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          9
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163410508679,
+      "name": "bc-diagnostic (00)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact resident-only source and independent oracle before compiling",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          8
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          9
+        ]
+      ]
+    }
+  ],
+  "52795973850": [
+    {
+      "conclusion": "success",
+      "id": 163421049173,
+      "name": "build-only",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify fixed source-only helper, independent receipts and build exact old OFF ON pair (never execute helper)",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          8
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          9
+        ]
+      ]
+    }
+  ]
+}

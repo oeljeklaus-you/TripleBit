@@ -1,0 +1,171 @@
+{
+  "allocator": "single-arena",
+  "benign_build_expires_utc": "2026-12-31T02:46:10Z",
+  "classes": 4,
+  "controller_model_sha256": "29fa5e99ce0f995a238041e20be527e1420246a51c00bed45762cb1bce8e25b3",
+  "decision": {
+    "max_adverse_aggregate_rss_pct": 5,
+    "max_adverse_api_qps_loss_pct": 5,
+    "max_adverse_p95_pct": 5,
+    "max_adverse_p99_pct": 5,
+    "max_adverse_wall_qps_loss_pct": 5,
+    "minimum_api_ns_each_class_each_arm": 100000000,
+    "minimum_wall_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true
+  },
+  "diagnostic_canonical_sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+  "diagnostic_pins_sha256": "30f8a21f13345958f251bf746e3ea7b7b3e75d99f495d9f513f3e3ad45000db2",
+  "diagnostic_proof_sha256": "9047309b3465e932646fae4d897800f1d2ead067d0a1decf1e4a329ac3cd7956",
+  "direct_wall_receipts": 4,
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "explicit_root_review": true,
+  "frames_per_bundle": 259,
+  "job_bundles": {
+    "bc-resident": 0
+  },
+  "kind": "physical-bc-resident-reviewed-kernel-exit-v2",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "linux_proofs": {
+    "focused": "d94b54c009d2661a7178f0790a648c606b1d38fc577462ee7cd041a0f607e636",
+    "full_release": "0d6ddc667c988efbe73bdc0fcb6c3e50d55a0aaec64b00c9dd0c4f1ea3dca2d1",
+    "oldoff_and_original_san_failure": "aaf4e7b2e0dece40b0a6f5b7df680008c7235e7d71e010532d6ebe42118314eb",
+    "original_san_failure": 163362079185,
+    "scoped_stock_san": "065ef08e9b8cff8a60b09853c81e9865c31ce5987f548d313cd0c1085538281b"
+  },
+  "pair": {
+    "artifact_id": 18260356690,
+    "artifact_name": "physical-bc-resident-abba-matched-build-only-4ac20df9581918e1bbee77a1528f24207bbe7b9d",
+    "head": "4ac20df9581918e1bbee77a1528f24207bbe7b9d",
+    "independent_proof_sha256": "2e59e48889f46fb3519f8d42e4c7560aae9671ec83dc2b2402d71a71d58a302c",
+    "job": 163421049173,
+    "manifest_sha256": "6d8b9a1272a92e661f455178c8031f8cdf2d2eff158431b8043480b4eaa6cf7d",
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "9af92cdc70343bc933f46b569267ce0bd68e819e47e08254a23339304a0d3403",
+        "size": 261
+      },
+      "manifest.json": {
+        "sha256": "6d8b9a1272a92e661f455178c8031f8cdf2d2eff158431b8043480b4eaa6cf7d",
+        "size": 51084
+      },
+      "physical-bc-resident-off": {
+        "sha256": "65875e86fc6c2e11b47b4028fbe5efe73cb2f7931a2d9cb9933d204dcae7b6af",
+        "size": 2835144
+      },
+      "physical-bc-resident-on": {
+        "sha256": "eada2816c66ad16b35da016a50d9e49382dbd613e0b1c72118c4d31372b32522",
+        "size": 2835872
+      }
+    },
+    "parent": "6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a",
+    "run": 52795973850,
+    "tree": "69b757fda951bf3457eb0b3b42c9efcb7c6258b8",
+    "zip_sha256": "c805e7c87a7c2c0e08c257052953ba98dbcf2271136b174aba6167809ae2e1bc",
+    "zip_size": 2298903
+  },
+  "pair_expires_utc": "2026-12-31T16:54:57Z",
+  "parser_sha256": "5f59739402f23f25964f26b6019bf8eb15d85be96ce6db5c7b06ad2f01af051b",
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "prior_kernel_pins_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "prior_kernel_summary_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "product_guard_sha256": "55602d98c8e69a37e022f2d35cf4007262c8b7572903c48fa15d1dc3e1dce162",
+  "product_oracle_sha256": "a1e48e07c8bfc4071a9b4ad5132ad4b0dc0b79132ef2bb31ba42098566959140",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "runs": {
+    "build": {
+      "branch": "validation/physical-bc-resident-abba-build-only-20261231",
+      "conclusion": "success",
+      "head": "4ac20df9581918e1bbee77a1528f24207bbe7b9d",
+      "parent": "6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a",
+      "path": ".github/workflows/physical-bc-resident-abba-build-only.yml",
+      "run": 52795973850,
+      "tree": "69b757fda951bf3457eb0b3b42c9efcb7c6258b8",
+      "workflow": 474623935
+    },
+    "diagnostic": {
+      "branch": "validation/physical-bc-resident-diagnostic-20261230",
+      "conclusion": "success",
+      "head": "02b76687fcb2f418876d650a6fd3803d06e1a31f",
+      "parent": "6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a",
+      "path": ".github/workflows/physical-bc-resident-diagnostic.yml",
+      "run": 52792906487,
+      "tree": "cb5bda904b715b5f036301ced880ace94876182c",
+      "workflow": 474604656
+    },
+    "focused": {
+      "branch": "validation/physical-plan-v1a-v1b-v1c1-focused-20261230",
+      "conclusion": "success",
+      "head": "6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/physical-plan-combined-focused.yml",
+      "run": 52775566581,
+      "tree": "7f08e2bdca5cbf8e42587b7511fe4bfdda0de209",
+      "workflow": 474492241
+    },
+    "full": {
+      "branch": "validation/physical-plan-v1a-v1b-v1c1-full-linux-20261230",
+      "conclusion": "failure",
+      "head": "f52ee94cfd9c81782b4c735b95f5c3eaf4371694",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/physical-plan-combined-full-linux.yml",
+      "run": 52778798678,
+      "tree": "d86dd01b9ebc1479aab0414d7bf86eac31157cba",
+      "workflow": 474514502
+    },
+    "kernel": {
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "conclusion": "success",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "run": 52681428756,
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "workflow": 473896720
+    },
+    "oldoff": {
+      "branch": "validation/physical-plan-v1a-v1b-v1c1-full-linux-20261230",
+      "conclusion": "success",
+      "head": "f52ee94cfd9c81782b4c735b95f5c3eaf4371694",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/physical-plan-combined-old-off-linux.yml",
+      "run": 52778798675,
+      "tree": "d86dd01b9ebc1479aab0414d7bf86eac31157cba",
+      "workflow": 474514501
+    },
+    "sanitize": {
+      "branch": "validation/physical-plan-triple-sanitizer-driver-fix-20261230",
+      "conclusion": "success",
+      "head": "2dd0e8bee82658548de5fa75a068b66033ece430",
+      "parent": "f52ee94cfd9c81782b4c735b95f5c3eaf4371694",
+      "path": ".github/workflows/physical-plan-combined-san-driver-fix.yml",
+      "run": 52781586741,
+      "tree": "8ebb85f8fbf564bb6057d7278ee7336c78a52095",
+      "workflow": 474533617
+    }
+  },
+  "samples_per_bundle": 66176,
+  "scope": "Separate resident BC00 versus BC11 combined architecture overhead only; no factorial, synergy, main, or broad performance claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source_jobs_sha256": "23a054c0a62d526eaf8935921b5f81d03b831268087576c03ab0aaefdf2cfa3a",
+  "wire_bound_per_bundle": 343520
+}

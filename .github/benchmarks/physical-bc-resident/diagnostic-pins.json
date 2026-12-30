@@ -1,0 +1,266 @@
+{
+  "00": {
+    "artifact_name": "physical-bc-resident-diagnostic-00-02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "cell": "00",
+    "conclusion": "success",
+    "expires_at": "2026-12-31T16:35:34Z",
+    "head": "02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "id": 18257284215,
+    "job": 163410508679,
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "f09fb5a96527940b4162e29a2eefd6b7d2e60750235b38e7d16cab3f08b262ad",
+        "size": 977
+      },
+      "abi.json": {
+        "sha256": "8b75d4803aef014e84502787ff79505601204e9a83ea32150664b6a8319bf54f",
+        "size": 12309
+      },
+      "canonical.json": {
+        "sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+        "size": 1291
+      },
+      "compile_commands.json": {
+        "sha256": "18913aa3363f0df7979f00816d6e98bf281858efccb37f98644a1cd65cb133dd",
+        "size": 16478
+      },
+      "compiler.sha256": {
+        "sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+        "size": 99
+      },
+      "compiler.txt": {
+        "sha256": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+        "size": 266
+      },
+      "helper-nm.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "helper-undefined-symbols.txt": {
+        "sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "size": 4120
+      },
+      "raw.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "raw.txt": {
+        "sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+        "size": 1249
+      },
+      "receiver.json": {
+        "sha256": "5077f8091a176be021912885cd81439d684447d2125d98dfa155ea123c49d7a8",
+        "size": 947
+      },
+      "source.txt": {
+        "sha256": "7f96e164e3277f36cad6e4029f98155543d9474d56eb5611062823e9780189f7",
+        "size": 164
+      },
+      "workflow-phase.json": {
+        "sha256": "d9488370710a50e415ad353e6588d555d2995a3b331b70539941c123a72e0014",
+        "size": 107
+      }
+    },
+    "run": 52792906487,
+    "sha256": "6b7ce3eb95a895722201e2e2e07d35fb596d98defc0ec9c1a51014cccbc3e078",
+    "size": 6507
+  },
+  "01": {
+    "artifact_name": "physical-bc-resident-diagnostic-01-02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "cell": "01",
+    "conclusion": "success",
+    "expires_at": "2026-12-31T16:35:43Z",
+    "head": "02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "id": 18258433525,
+    "job": 163410508588,
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "4ec5568a1d2b39cfba44bd68aa423920a099cea3a08729fd6b49b9001973362f",
+        "size": 977
+      },
+      "abi.json": {
+        "sha256": "8eb56e51219918441fccd21e771219e74b01d882bbb9004daf9ffd19bcb066c6",
+        "size": 12309
+      },
+      "canonical.json": {
+        "sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+        "size": 1291
+      },
+      "compile_commands.json": {
+        "sha256": "3cf37acc040354d2720f8711452fbf64a2891b275c0777fa7ba759fc9bf9bbbd",
+        "size": 17766
+      },
+      "compiler.sha256": {
+        "sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+        "size": 99
+      },
+      "compiler.txt": {
+        "sha256": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+        "size": 266
+      },
+      "helper-nm.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "helper-undefined-symbols.txt": {
+        "sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "size": 4120
+      },
+      "raw.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "raw.txt": {
+        "sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+        "size": 1249
+      },
+      "receiver.json": {
+        "sha256": "0cda8b13e3a7227376f33377ca6e3eb81f92c98640ba89c48a9dedba0ba10286",
+        "size": 947
+      },
+      "source.txt": {
+        "sha256": "7f96e164e3277f36cad6e4029f98155543d9474d56eb5611062823e9780189f7",
+        "size": 164
+      },
+      "workflow-phase.json": {
+        "sha256": "b0669bb6282beca231f45c7dd84d590099d518f58fabb4f618ab343790c184a5",
+        "size": 107
+      }
+    },
+    "run": 52792906487,
+    "sha256": "5bb07d96e57cadfc2a21b721e844abeb573cb804e665cc15f6b2d40948e91f08",
+    "size": 6527
+  },
+  "10": {
+    "artifact_name": "physical-bc-resident-diagnostic-10-02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "cell": "10",
+    "conclusion": "success",
+    "expires_at": "2026-12-31T16:35:57Z",
+    "head": "02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "id": 18258447101,
+    "job": 163410508492,
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "bd47ab7b3b646d1ae8ac0dc74c8edaa00ad395a4ad94e9b2b3d3d80af311e72f",
+        "size": 977
+      },
+      "abi.json": {
+        "sha256": "8286214c42170cb92b01a697e57f8104398fe8ce4461aaadb8ff47fb0a63693e",
+        "size": 12309
+      },
+      "canonical.json": {
+        "sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+        "size": 1291
+      },
+      "compile_commands.json": {
+        "sha256": "a92c7720d89a35c3b9ac9293147c5e025af90c4079d54f70d2756318d4af0387",
+        "size": 17794
+      },
+      "compiler.sha256": {
+        "sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+        "size": 99
+      },
+      "compiler.txt": {
+        "sha256": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+        "size": 266
+      },
+      "helper-nm.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "helper-undefined-symbols.txt": {
+        "sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "size": 4120
+      },
+      "raw.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "raw.txt": {
+        "sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+        "size": 1249
+      },
+      "receiver.json": {
+        "sha256": "36a4ebd519a716f1edcb605e1daae216261a4773070c29e872561fb02671f3bd",
+        "size": 947
+      },
+      "source.txt": {
+        "sha256": "7f96e164e3277f36cad6e4029f98155543d9474d56eb5611062823e9780189f7",
+        "size": 164
+      },
+      "workflow-phase.json": {
+        "sha256": "295fc2ab0cf3638a6c8f96f4663a0f27a3e515bb20aea0c63d93609c34390a8c",
+        "size": 107
+      }
+    },
+    "run": 52792906487,
+    "sha256": "c5f58a098ba0603c724f58b2ac862a372a139e02af50d4d055b20a1e2c57c8f4",
+    "size": 6522
+  },
+  "11": {
+    "artifact_name": "physical-bc-resident-diagnostic-11-02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "cell": "11",
+    "conclusion": "success",
+    "expires_at": "2026-12-31T16:35:24Z",
+    "head": "02b76687fcb2f418876d650a6fd3803d06e1a31f",
+    "id": 18259201210,
+    "job": 163410508107,
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "05b37d19b641c07d4635a3fc72c34bad36db4b958b25ffc99c951d2113754ed4",
+        "size": 977
+      },
+      "abi.json": {
+        "sha256": "82888aae143a53db6f6d42708154597f614a4459ca400b6b1652c7eaa808ac5b",
+        "size": 12309
+      },
+      "canonical.json": {
+        "sha256": "54b78104f4a5e868b325f0f39995604b6a6ddc2d3a5447e3a45c3114a389b968",
+        "size": 1291
+      },
+      "compile_commands.json": {
+        "sha256": "4e11bd2e332a04e7ac76f5f6c5b77ad3333d7167545eb114515dd170672e5a97",
+        "size": 19082
+      },
+      "compiler.sha256": {
+        "sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+        "size": 99
+      },
+      "compiler.txt": {
+        "sha256": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+        "size": 266
+      },
+      "helper-nm.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "helper-undefined-symbols.txt": {
+        "sha256": "5c7815f928645722a811b51147839c14640866fe0fa880386c82297456b20123",
+        "size": 4120
+      },
+      "raw.stderr": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "raw.txt": {
+        "sha256": "b1332715f320c30d564c119d2570798091801184842bff34e07601c329f62bf5",
+        "size": 1249
+      },
+      "receiver.json": {
+        "sha256": "5f58875c8d470067d60627bbd0a93ecc98c49cafeab62c90f58450bac3640253",
+        "size": 947
+      },
+      "source.txt": {
+        "sha256": "7f96e164e3277f36cad6e4029f98155543d9474d56eb5611062823e9780189f7",
+        "size": 164
+      },
+      "workflow-phase.json": {
+        "sha256": "f3828df845b6326623db031553882b1d263ddac25e92d79ee6b3a35fd7ebcfd6",
+        "size": 107
+      }
+    },
+    "run": 52792906487,
+    "sha256": "c66e19e402846d4961033c38a66cbdab5f56b77110cd2fa583c4b442cb075d58",
+    "size": 6534
+  }
+}
