@@ -1,0 +1,1506 @@
+{
+  "52688103636": {
+    "runs": {
+      "run": 52688103636,
+      "workflow": 435844491,
+      "path": ".github/workflows/ci.yml",
+      "head": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "branch": "main",
+      "event": "push",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 163058014973,
+        "name": "release-artifacts",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Run actions/setup-python@v5",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Set up the wheel build tools",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Run set -euo pipefail",
+            "completed",
+            "success",
+            5
+          ],
+          [
+            "Verify offline doctor and distribution metadata fixtures",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Rebuild twice and compare release bytes",
+            "completed",
+            "success",
+            7
+          ],
+          [
+            "Exercise the complete release asset inventory without publishing",
+            "completed",
+            "success",
+            8
+          ],
+          [
+            "Rehearse the resident preview upgrade from published v0.6.0",
+            "completed",
+            "success",
+            9
+          ],
+          [
+            "Verify deployment, migration, backup and restoration from the release",
+            "completed",
+            "success",
+            10
+          ],
+          [
+            "Rehearse managed upgrade from the published v0.1.0 artifacts",
+            "completed",
+            "success",
+            11
+          ],
+          [
+            "Rehearse managed upgrade from the published v0.3.0 artifacts",
+            "completed",
+            "skipped",
+            12
+          ],
+          [
+            "Rehearse managed upgrade from the published v0.4.0 artifacts",
+            "completed",
+            "skipped",
+            13
+          ],
+          [
+            "Rehearse managed upgrade from the published v0.5.0 artifacts",
+            "completed",
+            "skipped",
+            14
+          ],
+          [
+            "Rehearse managed upgrade from the published v0.12.0 artifacts",
+            "completed",
+            "skipped",
+            15
+          ],
+          [
+            "Verify installed release wheel with and without the RDF extra",
+            "completed",
+            "success",
+            16
+          ],
+          [
+            "Prepare the Java SDK Maven cache input",
+            "completed",
+            "skipped",
+            17
+          ],
+          [
+            "Run actions/setup-java@v4",
+            "completed",
+            "skipped",
+            18
+          ],
+          [
+            "Test and package the Java SDK from the release revision",
+            "completed",
+            "skipped",
+            19
+          ],
+          [
+            "Stage exactly the verified release assets",
+            "completed",
+            "skipped",
+            20
+          ],
+          [
+            "Run actions/upload-artifact@v4",
+            "completed",
+            "success",
+            21
+          ],
+          [
+            "Post Run actions/setup-python@v5",
+            "completed",
+            "success",
+            41
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            42
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            43
+          ]
+        ]
+      },
+      {
+        "id": 163058015251,
+        "name": "build (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Run cmake --build build --parallel",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Run ctest --test-dir build --output-on-failure",
+            "completed",
+            "success",
+            5
+          ],
+          [
+            "Check private pilot input preflight in normal and optimized Python",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Smoke-test managed maintenance resource probe",
+            "completed",
+            "success",
+            7
+          ],
+          [
+            "Rehearse managed backup and restore with an installed CLI",
+            "completed",
+            "success",
+            8
+          ],
+          [
+            "Run actions/setup-java@v4",
+            "completed",
+            "success",
+            9
+          ],
+          [
+            "Exercise release dependency cache validation",
+            "completed",
+            "success",
+            10
+          ],
+          [
+            "Restore pinned v0.13.0 Java runtime",
+            "completed",
+            "success",
+            11
+          ],
+          [
+            "Prepare and verify pinned v0.13.0 Java runtime",
+            "completed",
+            "success",
+            12
+          ],
+          [
+            "Save verified v0.13.0 Java runtime",
+            "completed",
+            "skipped",
+            13
+          ],
+          [
+            "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+            "completed",
+            "success",
+            14
+          ],
+          [
+            "Verify opt-in resident source install and disk-only restart",
+            "completed",
+            "success",
+            15
+          ],
+          [
+            "Rehearse v0.4.0 upgrade into an opt-in resident install",
+            "completed",
+            "success",
+            16
+          ],
+          [
+            "Verify the clean operator install from source",
+            "completed",
+            "success",
+            17
+          ],
+          [
+            "Run python3 tests/lubm.py build/triplebit",
+            "completed",
+            "success",
+            18
+          ],
+          [
+            "Run python3 tests/http_service.py build/triplebit",
+            "completed",
+            "success",
+            19
+          ],
+          [
+            "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+            "completed",
+            "success",
+            20
+          ],
+          [
+            "Run python3 tests/recorded_write_races.py build/triplebit",
+            "completed",
+            "success",
+            21
+          ],
+          [
+            "Run python3 tests/managed_default_read_cache.py build/triplebit",
+            "completed",
+            "success",
+            22
+          ],
+          [
+            "Run python3 tests/python_shortest_path.py build/triplebit",
+            "completed",
+            "success",
+            23
+          ],
+          [
+            "Run python3 tests/dataset_cli.py build/triplebit",
+            "completed",
+            "success",
+            24
+          ],
+          [
+            "Run python3 tests/offline_batch_verify.py",
+            "completed",
+            "success",
+            25
+          ],
+          [
+            "Run python3 tests/offline_batch_receive.py build/triplebit",
+            "completed",
+            "success",
+            26
+          ],
+          [
+            "Run python3 tests/offline_batch_build.py build/triplebit",
+            "completed",
+            "success",
+            27
+          ],
+          [
+            "Run python3 tests/offline_source_record.py build/triplebit",
+            "completed",
+            "success",
+            28
+          ],
+          [
+            "Run python3 tests/offline_replay_resume.py build/triplebit",
+            "completed",
+            "success",
+            29
+          ],
+          [
+            "Run python3 tests/offline_catch_up.py build/triplebit",
+            "completed",
+            "success",
+            30
+          ],
+          [
+            "Run python3 tests/offline_read_handoff.py build/triplebit",
+            "completed",
+            "success",
+            31
+          ],
+          [
+            "Run python3 tests/bounded_result_export.py build/triplebit",
+            "completed",
+            "success",
+            32
+          ],
+          [
+            "Check version-pinned local bulk TSV export",
+            "completed",
+            "success",
+            33
+          ],
+          [
+            "Verify the Python SDK version-pinned bulk TSV export",
+            "completed",
+            "success",
+            34
+          ],
+          [
+            "Check managed RDF export formats and workspace",
+            "completed",
+            "success",
+            35
+          ],
+          [
+            "Round-trip Turtle, N-Quads and TriG",
+            "completed",
+            "success",
+            36
+          ],
+          [
+            "Exercise the installed graph workbench in Chrome",
+            "completed",
+            "success",
+            37
+          ],
+          [
+            "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+            "completed",
+            "success",
+            38
+          ],
+          [
+            "Run python3 tests/optimizer.py build/triplebit",
+            "completed",
+            "success",
+            39
+          ],
+          [
+            "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+            "completed",
+            "success",
+            40
+          ],
+          [
+            "Compare concurrent query workers and bounded readers",
+            "completed",
+            "success",
+            41
+          ],
+          [
+            "Check vector recall against exact cosine search",
+            "completed",
+            "success",
+            42
+          ],
+          [
+            "Fetch pinned W3C SPARQL fixtures",
+            "completed",
+            "success",
+            43
+          ],
+          [
+            "Check pinned W3C result formats through CLI and HTTP",
+            "completed",
+            "success",
+            44
+          ],
+          [
+            "Check pinned W3C indirect Graph Store request sequences",
+            "completed",
+            "success",
+            45
+          ],
+          [
+            "Check pinned W3C direct Graph Store request sequences",
+            "completed",
+            "success",
+            46
+          ],
+          [
+            "Check pinned W3C SPARQL Protocol request sequences",
+            "completed",
+            "success",
+            47
+          ],
+          [
+            "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+            "completed",
+            "success",
+            48
+          ],
+          [
+            "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+            "completed",
+            "success",
+            49
+          ],
+          [
+            "Verify real filesystem ENOSPC recovery in an isolated volume",
+            "completed",
+            "success",
+            50
+          ],
+          [
+            "Verify late disk exhaustion after syncing transaction components",
+            "completed",
+            "success",
+            51
+          ],
+          [
+            "Verify installed HTTP ENOSPC and receipt recovery",
+            "completed",
+            "success",
+            52
+          ],
+          [
+            "Verify checkpoint overlapping reads and writes",
+            "completed",
+            "success",
+            53
+          ],
+          [
+            "Verify bounded disk queries above the memory budget",
+            "completed",
+            "success",
+            54
+          ],
+          [
+            "Run actions/setup-node@v4",
+            "completed",
+            "success",
+            55
+          ],
+          [
+            "Compile the strict TypeScript SDK fixture",
+            "completed",
+            "success",
+            56
+          ],
+          [
+            "Verify the Node.js reader against a real managed dataset",
+            "completed",
+            "success",
+            57
+          ],
+          [
+            "Verify the unmodified RDF4J Java client",
+            "completed",
+            "success",
+            58
+          ],
+          [
+            "Cache the pinned Apache Jena distribution",
+            "completed",
+            "success",
+            59
+          ],
+          [
+            "Verify and unpack the pinned Apache Jena distribution",
+            "completed",
+            "success",
+            60
+          ],
+          [
+            "Compare LUBM and RDF semantics with Jena TDB2",
+            "completed",
+            "success",
+            61
+          ],
+          [
+            "Cache the exact pinned W3C SHACL fixture subset",
+            "completed",
+            "success",
+            62
+          ],
+          [
+            "Check out pinned W3C SHACL fixture source on cache miss",
+            "completed",
+            "skipped",
+            63
+          ],
+          [
+            "Prepare and verify all pinned SHACL fixtures",
+            "completed",
+            "success",
+            64
+          ],
+          [
+            "Compare pinned W3C SHACL fixtures with Apache Jena",
+            "completed",
+            "success",
+            65
+          ],
+          [
+            "Compare pinned W3C SHACL path reports with Apache Jena",
+            "completed",
+            "success",
+            66
+          ],
+          [
+            "Compare managed CLI and HTTP formats with Jena TDB2",
+            "completed",
+            "success",
+            67
+          ],
+          [
+            "Check skewed predicate binding fixture with Apache Jena",
+            "completed",
+            "success",
+            68
+          ],
+          [
+            "Post Cache the exact pinned W3C SHACL fixture subset",
+            "completed",
+            "success",
+            131
+          ],
+          [
+            "Post Cache the pinned Apache Jena distribution",
+            "completed",
+            "success",
+            132
+          ],
+          [
+            "Post Run actions/setup-node@v4",
+            "completed",
+            "success",
+            133
+          ],
+          [
+            "Post Fetch pinned W3C SPARQL fixtures",
+            "completed",
+            "success",
+            134
+          ],
+          [
+            "Post Run actions/setup-java@v4",
+            "completed",
+            "success",
+            135
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            136
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            137
+          ]
+        ]
+      },
+      {
+        "id": 163058015363,
+        "name": "build (macos-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Run cmake --build build --parallel",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Run ctest --test-dir build --output-on-failure",
+            "completed",
+            "success",
+            5
+          ],
+          [
+            "Check private pilot input preflight in normal and optimized Python",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Smoke-test managed maintenance resource probe",
+            "completed",
+            "skipped",
+            7
+          ],
+          [
+            "Rehearse managed backup and restore with an installed CLI",
+            "completed",
+            "success",
+            8
+          ],
+          [
+            "Run actions/setup-java@v4",
+            "completed",
+            "skipped",
+            9
+          ],
+          [
+            "Exercise release dependency cache validation",
+            "completed",
+            "skipped",
+            10
+          ],
+          [
+            "Restore pinned v0.13.0 Java runtime",
+            "completed",
+            "skipped",
+            11
+          ],
+          [
+            "Prepare and verify pinned v0.13.0 Java runtime",
+            "completed",
+            "skipped",
+            12
+          ],
+          [
+            "Save verified v0.13.0 Java runtime",
+            "completed",
+            "skipped",
+            13
+          ],
+          [
+            "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+            "completed",
+            "skipped",
+            14
+          ],
+          [
+            "Verify opt-in resident source install and disk-only restart",
+            "completed",
+            "success",
+            15
+          ],
+          [
+            "Rehearse v0.4.0 upgrade into an opt-in resident install",
+            "completed",
+            "success",
+            16
+          ],
+          [
+            "Verify the clean operator install from source",
+            "completed",
+            "success",
+            17
+          ],
+          [
+            "Run python3 tests/lubm.py build/triplebit",
+            "completed",
+            "success",
+            18
+          ],
+          [
+            "Run python3 tests/http_service.py build/triplebit",
+            "completed",
+            "success",
+            19
+          ],
+          [
+            "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+            "completed",
+            "success",
+            20
+          ],
+          [
+            "Run python3 tests/recorded_write_races.py build/triplebit",
+            "completed",
+            "success",
+            21
+          ],
+          [
+            "Run python3 tests/managed_default_read_cache.py build/triplebit",
+            "completed",
+            "success",
+            22
+          ],
+          [
+            "Run python3 tests/python_shortest_path.py build/triplebit",
+            "completed",
+            "success",
+            23
+          ],
+          [
+            "Run python3 tests/dataset_cli.py build/triplebit",
+            "completed",
+            "success",
+            24
+          ],
+          [
+            "Run python3 tests/offline_batch_verify.py",
+            "completed",
+            "success",
+            25
+          ],
+          [
+            "Run python3 tests/offline_batch_receive.py build/triplebit",
+            "completed",
+            "success",
+            26
+          ],
+          [
+            "Run python3 tests/offline_batch_build.py build/triplebit",
+            "completed",
+            "success",
+            27
+          ],
+          [
+            "Run python3 tests/offline_source_record.py build/triplebit",
+            "completed",
+            "success",
+            28
+          ],
+          [
+            "Run python3 tests/offline_replay_resume.py build/triplebit",
+            "completed",
+            "success",
+            29
+          ],
+          [
+            "Run python3 tests/offline_catch_up.py build/triplebit",
+            "completed",
+            "success",
+            30
+          ],
+          [
+            "Run python3 tests/offline_read_handoff.py build/triplebit",
+            "completed",
+            "success",
+            31
+          ],
+          [
+            "Run python3 tests/bounded_result_export.py build/triplebit",
+            "completed",
+            "success",
+            32
+          ],
+          [
+            "Check version-pinned local bulk TSV export",
+            "completed",
+            "skipped",
+            33
+          ],
+          [
+            "Verify the Python SDK version-pinned bulk TSV export",
+            "completed",
+            "skipped",
+            34
+          ],
+          [
+            "Check managed RDF export formats and workspace",
+            "completed",
+            "success",
+            35
+          ],
+          [
+            "Round-trip Turtle, N-Quads and TriG",
+            "completed",
+            "success",
+            36
+          ],
+          [
+            "Exercise the installed graph workbench in Chrome",
+            "completed",
+            "skipped",
+            37
+          ],
+          [
+            "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+            "completed",
+            "success",
+            38
+          ],
+          [
+            "Run python3 tests/optimizer.py build/triplebit",
+            "completed",
+            "success",
+            39
+          ],
+          [
+            "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+            "completed",
+            "success",
+            40
+          ],
+          [
+            "Compare concurrent query workers and bounded readers",
+            "completed",
+            "success",
+            41
+          ],
+          [
+            "Check vector recall against exact cosine search",
+            "completed",
+            "success",
+            42
+          ],
+          [
+            "Fetch pinned W3C SPARQL fixtures",
+            "completed",
+            "success",
+            43
+          ],
+          [
+            "Check pinned W3C result formats through CLI and HTTP",
+            "completed",
+            "success",
+            44
+          ],
+          [
+            "Check pinned W3C indirect Graph Store request sequences",
+            "completed",
+            "success",
+            45
+          ],
+          [
+            "Check pinned W3C direct Graph Store request sequences",
+            "completed",
+            "success",
+            46
+          ],
+          [
+            "Check pinned W3C SPARQL Protocol request sequences",
+            "completed",
+            "success",
+            47
+          ],
+          [
+            "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+            "completed",
+            "success",
+            48
+          ],
+          [
+            "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+            "completed",
+            "success",
+            49
+          ],
+          [
+            "Verify real filesystem ENOSPC recovery in an isolated volume",
+            "completed",
+            "skipped",
+            50
+          ],
+          [
+            "Verify late disk exhaustion after syncing transaction components",
+            "completed",
+            "skipped",
+            51
+          ],
+          [
+            "Verify installed HTTP ENOSPC and receipt recovery",
+            "completed",
+            "skipped",
+            52
+          ],
+          [
+            "Verify checkpoint overlapping reads and writes",
+            "completed",
+            "skipped",
+            53
+          ],
+          [
+            "Verify bounded disk queries above the memory budget",
+            "completed",
+            "skipped",
+            54
+          ],
+          [
+            "Run actions/setup-node@v4",
+            "completed",
+            "success",
+            55
+          ],
+          [
+            "Compile the strict TypeScript SDK fixture",
+            "completed",
+            "success",
+            56
+          ],
+          [
+            "Verify the Node.js reader against a real managed dataset",
+            "completed",
+            "success",
+            57
+          ],
+          [
+            "Verify the unmodified RDF4J Java client",
+            "completed",
+            "skipped",
+            58
+          ],
+          [
+            "Cache the pinned Apache Jena distribution",
+            "completed",
+            "skipped",
+            59
+          ],
+          [
+            "Verify and unpack the pinned Apache Jena distribution",
+            "completed",
+            "skipped",
+            60
+          ],
+          [
+            "Compare LUBM and RDF semantics with Jena TDB2",
+            "completed",
+            "skipped",
+            61
+          ],
+          [
+            "Cache the exact pinned W3C SHACL fixture subset",
+            "completed",
+            "skipped",
+            62
+          ],
+          [
+            "Check out pinned W3C SHACL fixture source on cache miss",
+            "completed",
+            "skipped",
+            63
+          ],
+          [
+            "Prepare and verify all pinned SHACL fixtures",
+            "completed",
+            "skipped",
+            64
+          ],
+          [
+            "Compare pinned W3C SHACL fixtures with Apache Jena",
+            "completed",
+            "skipped",
+            65
+          ],
+          [
+            "Compare pinned W3C SHACL path reports with Apache Jena",
+            "completed",
+            "skipped",
+            66
+          ],
+          [
+            "Compare managed CLI and HTTP formats with Jena TDB2",
+            "completed",
+            "skipped",
+            67
+          ],
+          [
+            "Check skewed predicate binding fixture with Apache Jena",
+            "completed",
+            "skipped",
+            68
+          ],
+          [
+            "Post Run actions/setup-node@v4",
+            "completed",
+            "success",
+            134
+          ],
+          [
+            "Post Fetch pinned W3C SPARQL fixtures",
+            "completed",
+            "success",
+            135
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            136
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            137
+          ]
+        ]
+      },
+      {
+        "id": 163058015505,
+        "name": "sanitizer",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Run make test CXX=clang++ CXXFLAGS=\"-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer\"",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            7
+          ]
+        ]
+      },
+      {
+        "id": 163058015537,
+        "name": "container",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Build a digest-pinned standalone image from this revision",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Verify the isolated single-node container and persistent volumes",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Rehearse a v0.4.0 release backup in a fresh Docker volume",
+            "completed",
+            "success",
+            5
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            10
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            11
+          ]
+        ]
+      },
+      {
+        "id": 163068167388,
+        "name": "publish-release",
+        "status": "completed",
+        "conclusion": "skipped",
+        "steps": []
+      }
+    ]
+  },
+  "52688103675": {
+    "runs": {
+      "run": 52688103675,
+      "workflow": 473772327,
+      "path": ".github/workflows/volatile-endpoint.yml",
+      "head": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "branch": "main",
+      "event": "push",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 163058014742,
+        "name": "combo-sanitizer",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Sanitize both optional features ON with ordinary make test",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            7
+          ]
+        ]
+      },
+      {
+        "id": 163058015039,
+        "name": "combo-on (macos-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Build uniform optional feature combination",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Full regression with both optional features ON",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            8
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            9
+          ]
+        ]
+      },
+      {
+        "id": 163058015123,
+        "name": "combo-on (ubuntu-latest)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Build uniform optional feature combination",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Full regression with both optional features ON",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            8
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            9
+          ]
+        ]
+      }
+    ]
+  },
+  "52688103733": {
+    "runs": {
+      "run": 52688103733,
+      "workflow": 467826196,
+      "path": ".github/workflows/macos-package.yml",
+      "head": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "branch": "main",
+      "event": "push",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 163058015426,
+        "name": "select",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@v4",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Select explicit qualification or published-tag attachment",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            7
+          ]
+        ]
+      },
+      {
+        "id": 163058065427,
+        "name": "qualify-arm64",
+        "status": "completed",
+        "conclusion": "skipped",
+        "steps": []
+      },
+      {
+        "id": 163058067023,
+        "name": "attach-published-release",
+        "status": "completed",
+        "conclusion": "skipped",
+        "steps": []
+      }
+    ]
+  },
+  "52800314195": {
+    "runs": {
+      "run": 52800314195,
+      "workflow": 474651536,
+      "path": ".github/workflows/density-correctness-build-only.yml",
+      "head": "1dfbe38138f57048a71b82499a21a41f2d9564bf",
+      "branch": "validation/density-correctness-build-only-20261231",
+      "event": "push",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 163435816324,
+        "name": "build-only",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Verify unchanged source and compile isolated density helper only",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "completed",
+            "success",
+            8
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            9
+          ]
+        ]
+      }
+    ]
+  },
+  "52681428756": {
+    "runs": {
+      "run": 52681428756,
+      "workflow": 473896720,
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "event": "push",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 163036180438,
+        "name": "kernel-exit-stop-benign",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "completed",
+            "success",
+            1
+          ],
+          [
+            "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "completed",
+            "success",
+            2
+          ],
+          [
+            "Verify exact reviewed separate source branch",
+            "completed",
+            "success",
+            3
+          ],
+          [
+            "Authenticate exact harmless compiler-only artifact; no execution",
+            "completed",
+            "success",
+            4
+          ],
+          [
+            "Prepare exact pinned isolated Linux image",
+            "completed",
+            "success",
+            5
+          ],
+          [
+            "One harmless kernel-exit-stop gate; no product or privilege change",
+            "completed",
+            "success",
+            6
+          ],
+          [
+            "Preserve independent harmless gate evidence including HOLD",
+            "completed",
+            "success",
+            7
+          ],
+          [
+            "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "completed",
+            "success",
+            14
+          ],
+          [
+            "Complete job",
+            "completed",
+            "success",
+            15
+          ]
+        ]
+      }
+    ]
+  }
+}
