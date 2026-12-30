@@ -158,6 +158,47 @@ struct PostingRankTestAccess {
 #else
         check(tagged==0 && sparse>0 && untagged>0,"default unchanged");
 #endif
+#ifdef TRIPLEBIT_TEST_POSTING_WORK_COUNTERS
+        {
+            Graph::Posting p;
+            for (unsigned i=0;i<1024;++i) p.entries.emplace_back(7*(i+8)+1,i+1);
+            p.seal();
+            check(!p.bits.empty(),"work fixture compressed");
+            const auto degree_case=[&](const char* label, Id key, Id want) {
+                Graph::Posting::degree_work={};
+                check(p.degree(key)==want,"work witness exact degree");
+                const auto w=Graph::Posting::degree_work;
+                std::cout<<"SPRC_DEGREE_WORK "<<label<<" sparse "<<w.sparse<<" before "<<w.before_first
+                         <<" linear "<<w.linear<<" prefix "<<w.prefix<<" seek "<<w.seek
+                         <<" footer "<<w.footer<<" group "<<w.checkpoint_group<<" rank "<<w.checkpoint_rank
+                         <<" codes "<<w.codes<<"\n";
+                return w;
+            };
+            const auto before=degree_case("before_first",0,0);
+            check(before.before_first==1&&before.codes==0&&before.footer==0,"before first no access");
+            const auto first=degree_case("first",57,1);
+            const auto last_prefix=degree_case("prefix_last",7*(8+63)+1,64);
+            const auto c1=degree_case("checkpoint1_equal",7*(8+64)+1,65);
+            const auto c1miss=degree_case("checkpoint1_miss",7*(8+64)+2,0);
+            if(enabled) {
+                check(first.prefix==1&&first.codes==1&&first.footer==0&&first.seek==0,"first exact no footer");
+                check(last_prefix.prefix==1&&last_prefix.codes==64&&last_prefix.footer==0&&last_prefix.checkpoint_rank==0,"prefix end no footer");
+                for(const auto& w:{c1,c1miss})check(w.seek==1&&w.footer==1&&w.checkpoint_group>=1&&w.checkpoint_rank==1&&w.codes==1&&w.prefix==0,"strict C1 seek");
+            } else {
+                check(first.linear==1&&first.codes==1&&last_prefix.linear==1&&last_prefix.codes==64,"baseline scan prefix");
+                for(const auto& w:{c1,c1miss})check(w.linear==1&&w.codes==65&&w.footer==0&&w.seek==0,"baseline C1 scan");
+            }
+            Graph::Posting sparse;
+            sparse.entries={{1,2},{99,3}};sparse.seal();
+            Graph::Posting::degree_work={};check(sparse.degree(1)==2,"sparse exact");
+            check(Graph::Posting::degree_work.sparse==1&&Graph::Posting::degree_work.codes==0&&Graph::Posting::degree_work.footer==0,"sparse control work");
+            Graph::Posting short_posting;
+            for(unsigned i=0;i<16;++i) short_posting.entries.emplace_back(7*i+1,i+1);
+            short_posting.seal();Graph::Posting::degree_work={};
+            check(short_posting.degree(7*15+1)==16,"untagged exact");
+            check(Graph::Posting::degree_work.linear==1&&Graph::Posting::degree_work.codes==16&&Graph::Posting::degree_work.footer==0,"untagged control no footer");
+        }
+#endif
         // Exercise actual graph construction and both directions, not just
         // direct Posting internals. 2,048 predicates with unique interspersed
         // terms make a long realistic posting and exact variable-predicate scan.

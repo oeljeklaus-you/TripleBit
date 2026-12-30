@@ -726,8 +726,15 @@ void Graph::Posting::seal() {
     std::vector<std::pair<Id, Id>>{}.swap(entries);
 }
 
+#ifdef TRIPLEBIT_TEST_POSTING_WORK_COUNTERS
+thread_local Graph::Posting::DegreeWork Graph::Posting::degree_work;
+#define SPRC_DEGREE_WORK(field) (++degree_work.field)
+#else
+#define SPRC_DEGREE_WORK(field) ((void)0)
+#endif
 Id Graph::Posting::degree(Id predicate) const {
     if (bits.empty()) {
+        SPRC_DEGREE_WORK(sparse);
         const auto entry = std::lower_bound(entries.begin(), entries.end(), predicate,
             [](const auto& item, Id id) { return item.first < id; });
         return entry == entries.end() || entry->first != predicate ? 0 : entry->second;
@@ -735,32 +742,53 @@ Id Graph::Posting::degree(Id predicate) const {
     const std::uint64_t target = predicate / 7U;
     const auto bit = predicate % 7U;
 #ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
-    auto group = first_group & ~posting_rank_tag;
-    if (target < group) return 0;
-    std::size_t rank = 0, offset = 0;
-    const auto end = posting_stream_end(bits, first_group);
-    if (first_group & posting_rank_tag) {
-        const auto records = (end - 1) / posting_rank_stride + 1;
-        std::size_t lo = 0, hi = records;
-        while (lo < hi) {
-            const auto mid = lo + (hi - lo) / 2;
-            const auto checkpoint = posting_read_u32(bits, end + mid * posting_rank_record_bytes);
-            if (checkpoint <= target) lo = mid + 1;
-            else hi = mid;
+    const bool tagged = (first_group & posting_rank_tag) != 0;
+    auto group = tagged ? first_group & ~posting_rank_tag : first_group;
+    if (target < group) { SPRC_DEGREE_WORK(before_first); return 0; }
+    std::size_t rank = 0, offset = 0, end = bits.size();
+    if (tagged) {
+        // A canonical code advances at least one group. A tagged stream
+        // contains at least posting_rank_min_stream >= posting_rank_stride
+        // original codes, so this prefix never reaches the trailer. If the
+        // target is fewer than one stride of groups from first, its rank or
+        // absence is resolved within that prefix, without reading the footer.
+        static_assert(posting_rank_min_stream >= posting_rank_stride);
+        if (target - group < posting_rank_stride) {
+            end = posting_rank_stride;
+            SPRC_DEGREE_WORK(prefix);
+        } else {
+            end = posting_stream_end(bits, first_group);
+            SPRC_DEGREE_WORK(footer);
+            SPRC_DEGREE_WORK(seek);
+            const auto records = (end - 1) / posting_rank_stride + 1;
+            std::size_t lo = 0, hi = records;
+            while (lo < hi) {
+                const auto mid = lo + (hi - lo) / 2;
+                const auto checkpoint = posting_read_u32(bits, end + mid * posting_rank_record_bytes);
+                SPRC_DEGREE_WORK(checkpoint_group);
+                if (checkpoint <= target) lo = mid + 1;
+                else hi = mid;
+            }
+            const auto record = lo - 1;
+            offset = record * posting_rank_stride;
+            group = posting_read_u32(bits, end + record * posting_rank_record_bytes);
+            SPRC_DEGREE_WORK(checkpoint_group);
+            rank = posting_read_u32(bits, end + record * posting_rank_record_bytes + 4);
+            SPRC_DEGREE_WORK(checkpoint_rank);
         }
-        const auto record = lo - 1; // first checkpoint <= target
-        offset = record * posting_rank_stride;
-        group = posting_read_u32(bits, end + record * posting_rank_record_bytes);
-        rank = posting_read_u32(bits, end + record * posting_rank_record_bytes + 4);
+    } else {
+        SPRC_DEGREE_WORK(linear);
     }
     for (; offset < end; ++offset) {
         const unsigned byte = bits[offset];
 #else
-    if (target < first_group) return 0;
+    if (target < first_group) { SPRC_DEGREE_WORK(before_first); return 0; }
+    SPRC_DEGREE_WORK(linear);
     auto group = first_group;
     std::size_t rank = 0;
     for (const unsigned byte : bits) {
 #endif
+        SPRC_DEGREE_WORK(codes);
         if (byte < 0x80U) {
             if (target == group) {
                 const auto mask = 1U << bit;
@@ -780,6 +808,7 @@ Id Graph::Posting::degree(Id predicate) const {
     }
     return 0;
 }
+#undef SPRC_DEGREE_WORK
 
 Id Graph::Posting::Iterator::next(const Posting& posting) {
     if (posting.bits.empty()) {

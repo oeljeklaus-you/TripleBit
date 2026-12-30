@@ -180,6 +180,13 @@ private:
         void seal();
         std::size_t size() const { return bits.empty() ? entries.size() : counts.size(); }
         Id degree(Id predicate) const;
+#ifdef TRIPLEBIT_TEST_POSTING_WORK_COUNTERS
+        struct DegreeWork {
+            std::size_t sparse=0, before_first=0, linear=0, prefix=0, seek=0;
+            std::size_t footer=0, checkpoint_group=0, checkpoint_rank=0, codes=0;
+        };
+        static thread_local DegreeWork degree_work;
+#endif
     };
     using Postings = std::unordered_map<Id, Posting>;
 
