@@ -1,0 +1,30 @@
+name: Density exact eight shapes compile only
+on:
+  push:
+    branches: [validation/density-correctness-build-only-20261231]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/density-correctness-build-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify unchanged source and compile isolated density helper only
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 4d7860a354e37d213365dffb3d5e0d6cb7449ada32c73797b9d331c1f656fd8e tests/density_pilot/build_only.py | sha256sum -c -
+          python3 -B tests/density_pilot/build_only.py
+          (cd "$RUNNER_TEMP/density-correctness-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: density-correctness-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/density-correctness-build-only/
+          retention-days: 1
+          if-no-files-found: error

@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/density-correctness-build-only-20261231]
   pull_request:
 
 jobs:

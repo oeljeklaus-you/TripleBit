@@ -426,3 +426,9 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only resident density correctness helper; never run by default.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(triplebit_density_correctness EXCLUDE_FROM_ALL tests/density_pilot/density_correctness.cpp)
+    target_link_libraries(triplebit_density_correctness PRIVATE triplebit_core)
+endif()
