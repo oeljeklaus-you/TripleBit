@@ -1,0 +1,56 @@
+{
+  "allocator": "single-arena",
+  "artifact": {
+    "artifact_id": 18205748548,
+    "checksums_sha256": "fec492bf89115bda5d39cc57015817d3c606f41bffff61062a135aa649b38ad8",
+    "manifest_sha256": "c78aeff8fba730c78fa52ba21ecf486365019890e9812947cc20f12687d2eb50",
+    "zip_sha256": "eb97b232cc795a0bda91fbe62466cc8a6520e9636939a99611a413d170266753",
+    "zip_size": 3782259
+  },
+  "authorization_ref": "independent-linux-ci-samegraph-prework-corefix-n4-n8-v1",
+  "benign_build_artifact": 18205038239,
+  "comparison_allowed": false,
+  "dedicated_job_id": 162992653416,
+  "dedicated_run_id": 52668169318,
+  "first_attempt_only": true,
+  "kind": "samegraph-prework-corefix-runtime-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "native_authorized": true,
+  "no_main_release": true,
+  "ordinary_ci_verified": true,
+  "ordinary_run_id": 52668169312,
+  "ordinary_sha256": "fd474419817e5b416ed8c2fc7f389bdbd61d9513d244f8f629309975d7298173",
+  "prior_harmless_gate": {
+    "artifact_id": 18206681837,
+    "job_id": 162993665462,
+    "observed_sha256": "72b010c29f7cefa97ce8ceeb6511c44b4b2ebbb59736e737553bffd67ced24ec",
+    "run_id": 52668475350,
+    "zip_sha256": "fe541946acfcedba7a626922527bff5fe429612f0f5a60f0a22b114c7580ded3"
+  },
+  "protocol": "samegraph-main-entry-grant-eof-v1",
+  "same_job_sg_standalone_required": true,
+  "schedule": [
+    "above-controls-n1-frozen-off",
+    "above-controls-n1-frozen-on",
+    "above-grid-n4-frozen-off",
+    "above-grid-n4-frozen-on",
+    "above-grid-n8-frozen-off-after-both-N4-pass",
+    "above-grid-n8-frozen-on-after-both-N4-pass"
+  ],
+  "scope": "samegraph above-shape same-256MiB single-arena feasibility diagnostic; controls then N4 both then N8 both; no timing comparison",
+  "source": "56d857a00d673b7aa3d4e8cd7f0aaa4a89d561fb",
+  "synthetic_only": true,
+  "tree": "3a80f96e1a6064f2f223bc318471ef66af1eab33"
+}
