@@ -36,6 +36,8 @@ if(NOT APPLE)
     target_link_libraries(triplebit_core PRIVATE OpenSSL::Crypto)
 endif()
 target_compile_features(triplebit_core PUBLIC cxx_std_20)
+# Default eager SP/OP degree reduction; linked tests use the same policy.
+target_compile_definitions(triplebit_core PUBLIC TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1)
 target_include_directories(triplebit_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -148,6 +150,12 @@ if(BUILD_TESTING)
     target_link_libraries(triplebit_exact_pair_replay_test PRIVATE triplebit_core)
     add_test(NAME exact_pair_replay COMMAND triplebit_exact_pair_replay_test)
     set_tests_properties(exact_pair_replay PROPERTIES TIMEOUT 90)
+    # Independent experimental qualification target (not a production flag).
+    add_executable(triplebit_domain_degree_test tests/domain_degree.cpp)
+    target_include_directories(triplebit_domain_degree_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_domain_degree_test PRIVATE triplebit_core)
+    add_test(NAME domain_degree_exact COMMAND triplebit_domain_degree_test)
+    set_tests_properties(domain_degree_exact PROPERTIES TIMEOUT 180)
     add_executable(triplebit_eager_factorized_star_test tests/eager_factorized_star.cpp)
     target_link_libraries(triplebit_eager_factorized_star_test PRIVATE triplebit_core)
     add_test(NAME eager_factorized_star COMMAND triplebit_eager_factorized_star_test)

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Eager in-memory semijoin domain reduction uses exact subject/predicate and
+  object/predicate degrees for existential checks when the opposite endpoint
+  is unconstrained and does not already have a candidate domain. Repeated
+  variables, fixed opposite endpoints, variable predicates and disk/WAL
+  views retain the existing scan path for those checks. In one controlled
+  synthetic single-reader ABBA, eligible SO/OS queries gained 57–69% timed
+  throughput and reduced P95 by 35–39%; all four adverse/control shapes
+  stayed within the predeclared 5% P95/throughput regression threshold in
+  both order pairs. See the [long interleaved qualification](docs/benchmarks/domain-degree-long-abba.md)
+  for exact scope, raw metrics, P99 observations and limitations. This is not
+  a claim about HTTP, persistence, writes, concurrency or production traffic.
+
 ## 0.15.0 (Preview)
 
 **Preview milestone.** The Linux-only volatile memory session is experimental;

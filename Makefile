@@ -1,6 +1,8 @@
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++20 -Wall -Wextra -Wpedantic
 CPPFLAGS += -Iinclude
+# Default eager SP/OP degree reduction (also used by sanitizer and container).
+CPPFLAGS += -DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1
 CPPFLAGS += -pthread
 LDLIBS += -pthread
 ifneq ($(shell uname -s),Darwin)
