@@ -1,0 +1,132 @@
+name: BGP chunk envelope exact untimed Linux qualification
+on:
+  push:
+    branches: [validation/bgp-chunk-envelope-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bgp-chunk-envelope-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {bce: 'off', hooks: 'on', sanitizer: 'off'}
+          - {bce: 'on', hooks: 'on', sanitizer: 'off'}
+          - {bce: 'off', hooks: 'off', sanitizer: 'off'}
+          - {bce: 'on', hooks: 'off', sanitizer: 'off'}
+          - {bce: 'on', hooks: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact clean architecture source plus BCE
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/bgp-chunk-envelope-qualification.yml .github/workflows/ci.yml CMakeLists.txt src/query/aggregate_producer_test.hpp src/query/algebra.cpp src/query/basic_root_test.hpp src/query/chunk_envelope_test.hpp src/query/execution.cpp src/storage/graph.hpp src/storage/ordered_probe_test.hpp src/storage/scan.cpp tests/aggregate_producer.cpp tests/bgp_chunk_envelope_expected.json tests/bgp_chunk_envelope_verify.py tests/chunk_envelope.cpp tests/physical_basic_root.cpp tests/physical_ordered_pair.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD:src/query/chunk_envelope_test.hpp)" = f5dc04e713f1be91276f57884215f72a831a1a52
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 9fffcaf5b01b00c951e5158c3f963e6497638ac0
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = d7e9109675be1a4d60ff0bbf843de251cef30cbf
+          test "$(git rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 446e5826d9971111fa1e3416b374dc6cc9910628
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_expected.json)" = cf3796bbe1e35ef1a2e6c63525df5df4e436a683
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_verify.py)" = 6bfb7e349ca8e6e5f39ea97c19c64db551ae4764
+          test "$(git rev-parse HEAD:tests/chunk_envelope.cpp)" = 26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4
+          test "$(git rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/bce-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/bce-proof/source-tree.txt"
+      - name: Compile exact uniform architecture and BCE flags
+        shell: bash
+        env:
+          BCE: ${{ matrix.bce }}
+          HOOKS: ${{ matrix.hooks }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"
+          compiler="$(command -v c++)"
+          build_type=Release
+          linker=
+          bce=0; diag=0; san=0
+          if [[ "$BCE" == on ]]; then bce=1; flags+=" -DTRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE=1"; fi
+          if [[ "$HOOKS" == on ]]; then diag=1; flags+=" -DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS=1 -DTRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE=1"; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$BCE" = on && test "$HOOKS" = on
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            build_type=Debug
+            san=1
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"
+          fi
+          test -x "$compiler"
+          evidence="$RUNNER_TEMP/bce-proof"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n' "$compiler" > "$evidence/compiler.driver.txt"
+          printf '%s\n' "$resolved" > "$evidence/compiler.resolved.txt"
+          sha256sum "$resolved" | tee "$evidence/compiler.sha256"
+          "$compiler" --version | tee "$evidence/compiler.version"
+          b="$RUNNER_TEMP/bce-build"
+          cmake -S . -B "$b" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=ON -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp "$b/compile_commands.json" "$evidence/"
+          python3 -B tests/bgp_chunk_envelope_verify.py abi --bce "$bce" --diag "$diag" --san "$san" --compiler "$compiler" --out "$evidence" --expected-sha256 c8c09d81d1c92732aff0876edb3e45001252b8275b5e3c627db97cc06a538e95
+          cmake --build "$b" --target triplebit_chunk_envelope_test triplebit_physical_basic_root_test triplebit_physical_ordered_pair_test triplebit_aggregate_producer_test --parallel 2
+      - name: Exact untimed BCE and prior architecture correctness
+        shell: bash
+        env:
+          BCE: ${{ matrix.bce }}
+          HOOKS: ${{ matrix.hooks }}
+          SANITIZER: ${{ matrix.sanitizer }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/bce-build"
+          evidence="$RUNNER_TEMP/bce-proof"
+          bce=0; diag=0; san=0
+          if [[ "$BCE" == on ]]; then bce=1; fi
+          if [[ "$HOOKS" == on ]]; then diag=1; fi
+          if [[ "$SANITIZER" == on ]]; then san=1; fi
+          compiler="$(cat "$evidence/compiler.driver.txt")"
+          test "$(readlink -f "$compiler")" = "$(cat "$evidence/compiler.resolved.txt")"
+          sha256sum -c "$evidence/compiler.sha256"
+          regex='^(bgp_chunk_envelope_exact|physical_basic_root|physical_ordered_pair_exact|aggregate_producer_exact)$'
+          ctest --test-dir "$b" --show-only=json-v1 > "$evidence/ctest-inventory.json"
+          set +e
+          ctest --test-dir "$b" --no-tests=error --output-on-failure --output-junit "$evidence/ctest.junit.xml" --parallel 1 -R "$regex" | tee "$evidence/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          if [[ -f "$b/Testing/Temporary/LastTest.log" ]]; then cp "$b/Testing/Temporary/LastTest.log" "$evidence/last-test.log"; fi
+          test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/bgp_chunk_envelope_verify.py receipt --bce "$bce" --diag "$diag" --san "$san" --compiler "$compiler" --out "$evidence" --expected-sha256 c8c09d81d1c92732aff0876edb3e45001252b8275b5e3c627db97cc06a538e95
+          sha256sum -c "$evidence/compiler.sha256"
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bce-${{ matrix.bce }}-hooks-${{ matrix.hooks }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bce-proof/
+          if-no-files-found: error
+          retention-days: 7

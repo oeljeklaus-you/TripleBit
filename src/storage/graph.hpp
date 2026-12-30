@@ -281,6 +281,11 @@ public:
     };
     bool next_batch(Batch& batch, std::size_t limit);
     bool next(Triple& triple);
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE
+    // Before the first row only, initialize a fixed-predicate resident input.
+    std::optional<std::pair<Id, Id>> prepare_hub_envelope();
+    bool restrict_hub_envelope(Id low, Id high);
+#endif
     // Ordered exact-key probes for one fixed predicate in an immutable
     // disk base. Caller resets with both endpoints unbound and selects the
     // desired S/O order. Each subsequent key must be strictly increasing;

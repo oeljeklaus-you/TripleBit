@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/bgp-chunk-envelope-linux-first-20261230]
   pull_request:
 
 jobs:

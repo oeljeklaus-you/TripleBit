@@ -1,6 +1,7 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
+#include "query/chunk_envelope_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -144,6 +145,55 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
         other = candidates == subjects ? objects : subjects;
     }
 }
+
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE
+std::optional<std::pair<Id, Id>> Graph::Cursor::prepare_hub_envelope() {
+    if (!graph_ || graph_->disk_ || filter[0] || !filter[1] || filter[2] ||
+        subjects || objects || candidates || other || direction || predicate ||
+        row || end || block_index || block_end)
+        throw std::logic_error("invalid hub envelope preflight");
+    if (!next_bucket()) return {};
+    if (!direction || direction->blocks.empty() || key_filter || value_filter ||
+        block_index || block_end != direction->blocks.size() || reversed != object_order)
+        throw std::logic_error("invalid resident hub direction");
+    const auto low = direction->blocks.front().min_key;
+    const auto high = direction->blocks.back().max_key;
+    if (!low || low > high) throw std::logic_error("invalid resident hub extrema");
+#ifdef TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE
+    observe_chunk_envelope({ChunkEnvelopeStage::Prepared, block_end, block_end});
+#endif
+    return std::pair{low, high};
+}
+
+bool Graph::Cursor::restrict_hub_envelope(Id low, Id high) {
+    if (!graph_ || graph_->disk_ || !direction || !low || low > high ||
+        filter[0] || !filter[1] || filter[2] || key_filter || value_filter ||
+        row || end || block_index || block_end != direction->blocks.size() || !block_end)
+        throw std::logic_error("invalid hub envelope restriction");
+    const auto& blocks = direction->blocks;
+    const bool trim_low = blocks.front().max_key < low;
+    const bool trim_high = blocks.back().min_key > high;
+    // One existing learned boundary search per narrowed side. Small
+    // directions use the same exact header comparisons as chunk_range().
+    const auto boundary = [&](std::uint64_t key, bool max_key) {
+        if (!direction->index.empty())
+            return direction->index[max_key ? 0 : 1].lower_bound(blocks, key, max_key);
+        const auto field = max_key ? &Block::max_key : &Block::min_key;
+        return static_cast<std::size_t>(std::lower_bound(blocks.begin(), blocks.end(), key,
+            [field](const Block& block, std::uint64_t value) { return block.*field < value; }) - blocks.begin());
+    };
+    const auto first = trim_low ? boundary(low, true) : block_index;
+    const auto last = trim_high ? boundary(std::uint64_t{high} + 1, false) : block_end;
+    if (first > last || last > block_end) throw std::logic_error("invalid resident hub chunk bounds");
+#ifdef TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE
+    observe_chunk_envelope({ChunkEnvelopeStage::Restricted, block_end, last - first,
+                            trim_low, trim_high});
+#endif
+    block_index = first;
+    block_end = last;
+    return first != last;
+}
+#endif
 
 bool Graph::Cursor::next(Triple& triple) {
     const auto* disk = graph_->disk_.get();
