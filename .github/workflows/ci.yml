@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/spm-genuine-resident-first-20261231]
   pull_request:
 
 jobs:
