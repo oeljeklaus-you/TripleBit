@@ -1,0 +1,344 @@
+name: SPRC fused range actual B1 lossless read and independent controls build only
+on:
+  push:
+    branches: [validation/sprc-adaptive-b1-fused-range-read-pair-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: sprc-fused-range-read-pair-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/sprc-adaptive-b1-fused-range-read-pair-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact qualified source and fixed static oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/validation/sprc-adaptive-b1-fused-range-read-pair-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 3c8f9b8fd56628b1614b847117354ca2480466c4
+          test "$(git rev-parse HEAD^^{tree})" = f0c8eb28b61393e16d8afff2e83ed2a8383a1cc3
+          test "$(git show -s --format=%P HEAD | wc -w)" = 1
+          git diff --check HEAD^ HEAD
+          diff -u <(printf '%s\n' .github/workflows/ci.yml .github/workflows/sprc-adaptive-fused-range-read-pair.yml CMakeLists.txt tests/{benchmark_sprc_adaptive_buffered.cpp,benchmark_sprc_adaptive_buffer_receipts.py,benchmark_sprc_fused_controls.cpp,benchmark_sprc_fused_control_receipts.py} | LC_ALL=C sort) <(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 5bb499d947bda777c018a7ef122d80777c596949
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = dbc88519f787a7c8c691d77b8de3c835e2d7be82
+          diff -u <(git show HEAD^:CMakeLists.txt) <(head -n "$(git show HEAD^:CMakeLists.txt | wc -l)" CMakeLists.txt)
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 4f44f6185020b2437c455da202ad2343d032a7c0
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 2abbf18ecc7793378b4754585e86c54ec0484c96
+          test "$(git rev-parse HEAD:tests/posting_rank.cpp)" = ff37427802f8274e8513aeb1917433d10dd3a572
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(grep -c '^#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION$' src/storage/snapshot.cpp)" = 4
+          test ! -e "$RUNNER_TEMP/sprc-adaptive-source-stock-ci"
+          git show HEAD^:.github/workflows/ci.yml | sed 's@validation/sprc-adaptive-b1-fused-range-full-20261230]@validation/sprc-adaptive-b1-fused-range-full-20261230, validation/sprc-adaptive-b1-fused-range-read-pair-20261230]@' > "$RUNNER_TEMP/sprc-adaptive-source-stock-ci"
+          cmp "$RUNNER_TEMP/sprc-adaptive-source-stock-ci" .github/workflows/ci.yml
+          printf '%s  %s\n' \
+            719e5c87b4d1c63b51d4bf0562785b768dd506a620541e76b3b59814962a695f tests/benchmark_sprc_adaptive_buffered.cpp \
+            b574e92aad3670c112d14369071b7f6110fa2fef505d033d181f07f8a98a11bc tests/benchmark_sprc_adaptive_buffer_receipts.py \
+            50f5bbc3cdb75b104f906f236fc68425a6201d21d494c3be85d04f9be9fe9de7 tests/benchmark_sprc_fused_controls.cpp \
+            f3074b0c08d695913a5a09a79091afd78d940a641c204e2eb7a81e61612cc0c3 tests/benchmark_sprc_fused_control_receipts.py \
+            4fbf4659e33b8a2f61bfd136f453b39912ba17e6b6957492b534040100468cf5 CMakeLists.txt | sha256sum -c -
+          grep -F 'B1_WORKLOAD_READY_V1' tests/benchmark_sprc_adaptive_buffered.cpp
+          grep -F 'No diagnostic timing hooks' tests/benchmark_sprc_adaptive_buffered.cpp
+          grep -F 'B1_WORKLOAD_READY_V1' tests/benchmark_sprc_fused_controls.cpp
+          grep -F 'No diagnostic timing hooks' tests/benchmark_sprc_fused_controls.cpp
+          test ! -e "$RUNNER_TEMP/sprc-adaptive-buffered-artifact"
+          mkdir "$RUNNER_TEMP/sprc-adaptive-buffered-artifact"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/sprc-adaptive-buffered-artifact/source.txt"
+          python3 -B tests/benchmark_sprc_adaptive_buffer_receipts.py > "$RUNNER_TEMP/sprc-adaptive-buffered-artifact/model.json"
+          printf '%s  %s\n' c602c5453eff62d095e6175d9842334e08037d2b1bae5ff8f493f82455397a89 "$RUNNER_TEMP/sprc-adaptive-buffered-artifact/model.json" | sha256sum -c -
+          python3 -B tests/benchmark_sprc_fused_control_receipts.py > "$RUNNER_TEMP/sprc-adaptive-buffered-artifact/control-model.json"
+          printf '%s  %s\n' b4095fd4fa900b515298de1dd4b6038612a7c04dabe0f166c4df37a03ae9ed31 "$RUNNER_TEMP/sprc-adaptive-buffered-artifact/control-model.json" | sha256sum -c -
+      - name: Compile exact OFF and ON pair without launching either executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler=/usr/bin/g++
+          test "$(command -v g++)" = "$compiler"
+          python3 -B - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          configured=Path('/usr/bin/g++')
+          resolved=configured.resolve(strict=True)
+          with resolved.open('rb') as f:sha=hashlib.file_digest(f,'sha256').hexdigest()
+          version=subprocess.check_output([str(configured),'--version'],text=True)
+          assert version.splitlines()[0]=='g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0',version
+          proof={'configured':str(configured),'resolved':str(resolved),'sha256':sha,'version':version}
+          out=Path(os.environ['RUNNER_TEMP'])/'sprc-adaptive-buffered-artifact'
+          (out/'compiler-start.json').write_text(json.dumps(proof,sort_keys=True,separators=(',',':'))+'\n')
+          PY
+          test ! -e "$RUNNER_TEMP/sprc-adaptive-buffered-off"
+          test ! -e "$RUNNER_TEMP/sprc-adaptive-buffered-on"
+          for mode in off on; do
+            flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+            if [[ "$mode" == on ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY=1"; fi
+            dir="$RUNNER_TEMP/sprc-adaptive-buffered-$mode"
+            cmake -S . -B "$dir" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags"
+            cmake --build "$dir" --target triplebit_sprc_adaptive_buffered_bench triplebit_sprc_fused_controls_bench --parallel 2
+          done
+          # Identity only: read ELF bytes and build metadata, never run product binary.
+          python3 -B - <<'PY'
+          import hashlib,json,os,re,shlex,shutil,subprocess
+          from pathlib import Path
+          root=Path.cwd().resolve()
+          temp=Path(os.environ['RUNNER_TEMP']).resolve()
+          out=temp/'sprc-adaptive-buffered-artifact'
+          macro='-DTRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY=1'
+          common=['-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1','-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1','-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1']
+          expected_sources=[
+              'src/retrieval/hybrid.cpp','src/retrieval/text.cpp','src/retrieval/vector.cpp',
+              'src/rdf/regex.cpp','src/rdf/digest.cpp','src/rdf/rdf_value.cpp','src/rdf/shacl.cpp',
+              'src/sparql/syntax.cpp','src/sparql/sparql_update.cpp',
+              'src/query/algebra.cpp','src/query/execution.cpp','src/query/explore.cpp',
+              'src/query/parallel/parallel_scan.cpp','src/query/parallel/query_workers.cpp',
+              'src/storage/storage.cpp','src/storage/wal_changes.cpp','src/storage/wal_dictionary.cpp',
+              'src/storage/scan.cpp','src/storage/snapshot.cpp','src/storage/dataset_backup.cpp','src/storage/dataset_vacuum.cpp']
+          expected_objects=[x+'.o' for x in expected_sources]
+          expected_members=[Path(x).name for x in expected_objects]
+          assert len(expected_sources)==len(set(expected_sources))==len(set(expected_members))==21
+          compiler_start=json.loads((out/'compiler-start.json').read_text())
+          compiler_path=Path(compiler_start['configured'])
+          compiler_real=compiler_path.resolve(strict=True)
+          assert str(compiler_real)==compiler_start['resolved']
+          helper_rel='CMakeFiles/triplebit_sprc_adaptive_buffered_bench.dir/tests/benchmark_sprc_adaptive_buffered.cpp.o'
+          binary_rel='triplebit_sprc_adaptive_buffered_bench'
+          control_rel='CMakeFiles/triplebit_sprc_fused_controls_bench.dir/tests/benchmark_sprc_fused_controls.cpp.o'
+          control_binary_rel='triplebit_sprc_fused_controls_bench'
+          core_rel='libtriplebit_core.a'
+          ar=Path('/usr/bin/ar').resolve(strict=True)
+          def sha(p):
+              with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          def canon(x):return json.dumps(x,sort_keys=True,separators=(',',':')).encode()
+          def gp(*args):return subprocess.check_output(['git',*args],text=True).strip()
+          assert sha(compiler_real)==compiler_start['sha256']
+          assert subprocess.check_output([str(compiler_path),'--version'],text=True)==compiler_start['version']
+          ar_proof={'resolved':str(ar),'sha256':sha(ar),'version':subprocess.check_output([str(ar),'--version'],text=True)}
+          def same_flags(args,on):
+              assert args[0]==str(compiler_path) and Path(args[0]).resolve(strict=True)==compiler_real,args[0]
+              hits=[t for t in args if 'TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY' in t]
+              assert hits==([macro] if on else []),hits
+              for flag in common:assert [t for t in args if flag[2:].split('=')[0] in t]==[flag]
+              assert not any(('TRIPLEBIT_PRIVATE_MEMORY_' in t and t not in common) or any(k in t for k in ('TRIPLEBIT_TEST_POSTING_WORK_COUNTERS','TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT','TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS','TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK','TRIPLEBIT_FORCE_SCALAR_ID_DECODE','TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS','TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS')) or t.startswith('@') for t in args),args
+          def norm(args,bd):return [x.replace(str(bd),'<build>').replace(str(root),'<source>') for x in args if x!=macro]
+          proofs={}; normalized={};links={}; control_links={}
+          for mode in ('off','on'):
+              bd=temp/('sprc-adaptive-buffered-'+mode);on=mode=='on'
+              db=json.loads((bd/'compile_commands.json').read_text());entries=[]
+              assert db
+              core_tus=[];helper_tus=[];control_tus=[]
+              for entry in db:
+                  args=entry.get('arguments') or shlex.split(entry['command'])
+                  same_flags(args,on)
+                  source=str(Path(entry['file']).resolve().relative_to(root))
+                  assert Path(entry['directory']).resolve()==bd
+                  assert args.count('-o')==1,args
+                  output=(bd/args[args.index('-o')+1]).resolve().relative_to(bd).as_posix()
+                  if output.startswith('CMakeFiles/triplebit_core.dir/'):
+                      assert output=='CMakeFiles/triplebit_core.dir/'+source+'.o',(source,output)
+                      core_tus.append(source)
+                  if output==helper_rel:helper_tus.append(source)
+                  if output==control_rel:control_tus.append(source)
+                  entries.append((source,norm(args,bd)))
+              assert sorted(core_tus)==sorted(expected_sources) and helper_tus==['tests/benchmark_sprc_adaptive_buffered.cpp'] and control_tus==['tests/benchmark_sprc_fused_controls.cpp']
+              normalized[mode]=sorted(entries)
+              # Actual core objects from the built target; same source set exactly.
+              obj_root=bd/'CMakeFiles/triplebit_core.dir'
+              objects={p.relative_to(obj_root).as_posix():sha(p) for p in sorted(obj_root.rglob('*.cpp.o'))}
+              assert sorted(objects)==sorted(expected_objects)
+              dependency_sets={}
+              for object_rel in objects:
+                  dep_path=obj_root/(object_rel+'.d')
+                  flattened=dep_path.read_text().replace(chr(92)+chr(10),' ')
+                  deps=shlex.split(flattened.split(':',1)[1])
+                  repo=sorted({x[len(str(root))+1:] for x in deps if x.startswith(str(root)+'/')})
+                  assert repo and object_rel[:-2] in repo,(object_rel,repo)
+                  dependency_sets[object_rel]=repo
+              (out/(mode+'-core-dependencies.json')).write_bytes(canon(dependency_sets)+b'\n')
+              core=bd/core_rel
+              members=subprocess.check_output([str(ar),'t',str(core)],text=True).splitlines()
+              assert members==expected_members,(members,expected_members)
+              member_hashes={}
+              for object_rel,member in zip(expected_objects,members,strict=True):
+                  payload=subprocess.check_output([str(ar),'p',str(core),member])
+                  digest=hashlib.sha256(payload).hexdigest()
+                  assert digest==objects[object_rel],(member,digest,objects[object_rel])
+                  member_hashes[member]=digest
+              (out/(mode+'-archive-members.json')).write_bytes(canon(dict(order=members,hashes=member_hashes))+b'\n')
+              helper_object=bd/helper_rel
+              dep=helper_object.with_name(helper_object.name+'.d')
+              dep_raw=dep.read_bytes()
+              # Make continuation syntax only; repository filenames contain no spaces.
+              flattened=dep_raw.decode('utf-8').replace(chr(92)+chr(10),' ')
+              deps=shlex.split(flattened.split(':',1)[1])
+              repo_deps=sorted({x[len(str(root))+1:] for x in deps if x.startswith(str(root)+'/')})
+              assert {'tests/benchmark_sprc_adaptive_buffered.cpp','src/storage/graph.hpp','include/triplebit.hpp','src/storage/dataset_blanks.hpp','src/storage/wal_dictionary.hpp','src/storage/wal_changes.hpp','src/storage/overlay_estimates.hpp'}<=set(repo_deps),repo_deps
+              shutil.copy2(dep,out/(mode+'-helper-dependency.d'))
+              binary=bd/binary_rel
+              link=shlex.split((bd/'CMakeFiles/triplebit_sprc_adaptive_buffered_bench.dir/link.txt').read_text())
+              same_flags(link,on);links[mode]=norm(link,bd)
+              assert link.count('-o')==1 and link[link.index('-o')+1]==binary_rel
+              assert link.count(helper_rel)==1 and link.count(core_rel)==1
+              paths=[x for i,x in enumerate(link) if i and not x.startswith('-') and link[i-1]!='-o']
+              expected_libs=['/usr/lib/x86_64-linux-gnu/libpcre2-8.so','/usr/lib/x86_64-linux-gnu/libcrypto.so']
+              assert paths==[helper_rel,core_rel,*expected_libs],paths
+              libs={p:{'resolved':str(Path(p).resolve(strict=True)),'sha256':sha(Path(p).resolve(strict=True))} for p in expected_libs}
+              with binary.open('rb') as f:
+                  head=f.read(20)
+              assert head[:4]==b'\x7fELF' and head[4]==2 and head[5]==1 and int.from_bytes(head[18:20],'little')==62,head.hex()
+              target=out/('sprc-adaptive-buffered-'+mode);shutil.copy2(binary,target);assert target.stat().st_mode&0o111
+              assert sha(binary)==sha(target)
+              proofs[mode]={'binary':{'file':target.name,'bytes':target.stat().st_size,'sha256':sha(target)},
+               'core_archive_sha256':sha(core),'core_objects':objects,'helper_object_sha256':sha(helper_object),
+               'helper_dependency_sha256':sha(dep),'repo_dependencies':repo_deps,
+               'core_repo_dependency_sets_sha256':sha(out/(mode+'-core-dependencies.json')),
+               'archive_members_sha256':sha(out/(mode+'-archive-members.json')),'archive_member_count':len(members),
+               'link_inputs':paths,'link_libraries':libs,
+               'compiled_entries':len(entries),'compile_tokens_sha256':hashlib.sha256(canon(normalized[mode])).hexdigest(),
+               'link_tokens_sha256':hashlib.sha256(canon(links[mode])).hexdigest()}
+              shutil.copy2(bd/'compile_commands.json',out/(mode+'-compile_commands.json'))
+              (out/(mode+'-link.txt')).write_text(' '.join(link)+'\n')
+              control_obj=bd/control_rel
+              control_dep=control_obj.with_name(control_obj.name+'.d')
+              cdeps=shlex.split(control_dep.read_text().replace(chr(92)+chr(10),' ').split(':',1)[1])
+              crepo=sorted({x[len(str(root))+1:] for x in cdeps if x.startswith(str(root)+'/')})
+              assert {'tests/benchmark_sprc_fused_controls.cpp','src/storage/graph.hpp','include/triplebit.hpp','src/storage/dataset_blanks.hpp','src/storage/wal_dictionary.hpp','src/storage/wal_changes.hpp','src/storage/overlay_estimates.hpp'}<=set(crepo)
+              shutil.copy2(control_dep,out/(mode+'-control-helper-dependency.d'))
+              clink=shlex.split((bd/'CMakeFiles/triplebit_sprc_fused_controls_bench.dir/link.txt').read_text())
+              same_flags(clink,on);control_links[mode]=norm(clink,bd)
+              assert clink.count('-o')==1 and clink[clink.index('-o')+1]==control_binary_rel
+              assert clink.count(control_rel)==1 and clink.count(core_rel)==1
+              cpaths=[x for i,x in enumerate(clink) if i and not x.startswith('-') and clink[i-1]!='-o']
+              assert cpaths==[control_rel,core_rel,*expected_libs]
+              cb=bd/control_binary_rel
+              chead=cb.read_bytes()[:20]
+              assert chead[:6]==b'\x7fELF\x02\x01' and int.from_bytes(chead[18:20],'little')==62
+              ct=out/('sprc-fused-controls-'+mode);shutil.copy2(cb,ct)
+              assert ct.stat().st_mode&0o111 and sha(ct)==sha(cb)
+              proofs[mode]['controls']={'binary':{'file':ct.name,'bytes':ct.stat().st_size,'sha256':sha(ct)},
+                 'helper_object_sha256':sha(control_obj),'helper_dependency_sha256':sha(control_dep),'repo_dependencies':crepo,
+                 'link_inputs':cpaths,'link_libraries':libs,'link_tokens_sha256':hashlib.sha256(canon(control_links[mode])).hexdigest()}
+              (out/(mode+'-control-link.txt')).write_text(' '.join(clink)+'\n')
+          assert normalized['off']==normalized['on'] and links['off']==links['on'] and control_links['off']==control_links['on'],'nonmacro compiler/link mismatch'
+          assert proofs['off']['link_libraries']==proofs['on']['link_libraries']
+          assert sha(compiler_real)==compiler_start['sha256']
+          assert subprocess.check_output([str(compiler_path),'--version'],text=True)==compiler_start['version']
+          assert sha(ar)==ar_proof['sha256']
+          assert set(proofs['off']['core_objects'])==set(proofs['on']['core_objects'])
+          assert proofs['off']['core_repo_dependency_sets_sha256']==proofs['on']['core_repo_dependency_sets_sha256']
+          assert proofs['off']['repo_dependencies']==proofs['on']['repo_dependencies']
+          assert proofs['off']['controls']['repo_dependencies']==proofs['on']['controls']['repo_dependencies']
+          assert proofs['off']['controls']['binary']['sha256']!=proofs['on']['controls']['binary']['sha256']
+          assert proofs['off']['binary']['sha256']!=proofs['on']['binary']['sha256']
+          different=sorted(k for k in proofs['off']['core_objects'] if proofs['off']['core_objects'][k]!=proofs['on']['core_objects'][k])
+          assert different==['src/storage/storage.cpp.o'],'adaptive nohook Iterator ABI unchanged; unexpected core object change HOLD'
+          # Exact previously measured OFF comparator object pins, not assumed
+          # compiler equivalence; fail closed for any unexpected OFF delta.
+          prior_off={'src/query/algebra.cpp.o': '902996d8ee5c8658590c79d9d6a38c847318a892ee192b59fe90e2770405a0ba', 'src/query/execution.cpp.o': '9c859b0962362d766feb675b0bc7f4f837c23d3deb4d85c511e50e2589d3cc7b', 'src/query/explore.cpp.o': '58705c3b4899b2a82105cc1891f6b58679c7d9029212bfd1d7d2363f06afbad2', 'src/query/parallel/parallel_scan.cpp.o': 'be82029f78bc62b09dd6dff8cbce951367e7ff3f362d4d82b741ac34458483fa', 'src/query/parallel/query_workers.cpp.o': '0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24', 'src/rdf/digest.cpp.o': 'a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5', 'src/rdf/rdf_value.cpp.o': '1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389', 'src/rdf/regex.cpp.o': '7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49', 'src/rdf/shacl.cpp.o': 'd2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340', 'src/retrieval/hybrid.cpp.o': 'eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f', 'src/retrieval/text.cpp.o': 'fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54', 'src/retrieval/vector.cpp.o': 'b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b', 'src/sparql/sparql_update.cpp.o': '67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1', 'src/sparql/syntax.cpp.o': 'debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab', 'src/storage/dataset_backup.cpp.o': '883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19', 'src/storage/dataset_vacuum.cpp.o': '80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61', 'src/storage/scan.cpp.o': 'a6c324e9dd4840318da34f9af7fe8be509c46628df954fe17b266472239aef72', 'src/storage/snapshot.cpp.o': '219b268f14da1b4f5c90c12cb31a8e2ba357c69a090e9a2907d9b07589761d99', 'src/storage/storage.cpp.o': '48f8b960aee562270a7a0ca479710aeb5fc046bb2421741acd9fcf0e125a1ac9', 'src/storage/wal_changes.cpp.o': '947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878', 'src/storage/wal_dictionary.cpp.o': '33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b'}
+          assert proofs['off']['core_objects']==prior_off,'fused OFF core objects differ from prior exact OFF HOLD'
+          assert proofs['off']['helper_object_sha256']=='66b7930bb9773346614b04b6cba2d819f8ba1ed968b87d505e506fa8663ff262','original A/B OFF helper compiler result changed HOLD'
+          # Static object disassembly only. No executable is launched. Report
+          # both exact machine-code fingerprints and address-relative normalized
+          # instruction/relocation tokens; any inequality requires root review.
+          nm=Path('/usr/bin/nm').resolve(strict=True)
+          objdump=Path('/usr/bin/objdump').resolve(strict=True)
+          filt=Path('/usr/bin/c++filt').resolve(strict=True)
+          codegen={}
+          for mode in ('off','on'):
+              obj=temp/('sprc-adaptive-buffered-'+mode)/'CMakeFiles/triplebit_core.dir/src/storage/storage.cpp.o'
+              symbols=subprocess.check_output([str(nm),'--defined-only','--format=posix','-S',str(obj)],text=True).splitlines()
+              codegen[mode]={}
+              for label,needle in [('iterator','Posting8Iterator4next'),('enum','eager_predicate_counts'),('degree','Posting6degree')]:
+                  found=[]
+                  for line in symbols:
+                      cols=line.split()
+                      if len(cols)!=4 or needle not in cols[0] or cols[1] not in ('t','T'):continue
+                      demangled=subprocess.check_output([str(filt),cols[0]],text=True).strip()
+                      if '[clone' not in demangled and ((label=='iterator' and 'Graph::Posting::Iterator::next(' in demangled) or (label=='enum' and 'Graph::eager_predicate_counts(' in demangled) or (label=='degree' and 'Graph::Posting::degree(' in demangled)):
+                          found.append((cols[0],int(cols[2],16),int(cols[3],16),demangled))
+                  assert len(found)==1,(label,found)
+                  sym,start,size,demangled=found[0]
+                  dump=subprocess.check_output([str(objdump),'-drw','--insn-width=16','--disassemble='+sym,str(obj)],text=True)
+                  rawfile=out/(mode+'-'+label+'.asm')
+                  rawfile.write_text(dump)
+                  machine=bytearray();tokens=[];relocations=[]
+                  for line in dump.splitlines():
+                      relocation=re.search(r'\b([0-9a-f]+):\s+(R_X86_64_\w+)\s+(.+)$',line)
+                      if relocation:
+                          address=int(relocation[1],16)
+                          if start<=address<start+size:
+                              relocations.append([address-start,relocation[2],relocation[3].strip()])
+                          line=line[:relocation.start()]
+                      match=re.match(r'^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2}\s+)+)(.*)$',line)
+                      if match:
+                          address=int(match[1],16)
+                          if not start<=address<start+size:continue
+                          data=bytes.fromhex(match[2]);machine+=data
+                          inst=match[3].strip()
+                          # Keep symbol/relative branch identity; strip only the
+                          # object-layout address prefix before a symbolic target.
+                          normalized_inst=re.sub(r'\b[0-9a-f]+\s+(?=<)','',inst)
+                          normalized_inst=re.sub(r'\s+',' ',normalized_inst)
+                          tokens.append([address-start,normalized_inst])
+                  assert len(machine)==size and tokens,(label,len(machine),size)
+                  tokenfile=out/(mode+'-'+label+'-tokens.json')
+                  tokenfile.write_bytes(canon(dict(instructions=tokens,relocations=relocations))+b'\n')
+                  codegen[mode][label]={'symbol':sym,'demangled':demangled,'size':size,'machine_sha256':hashlib.sha256(machine).hexdigest(),'normalized_tokens_sha256':sha(tokenfile),'raw_disassembly_sha256':sha(rawfile)}
+          codegen_comparison={}
+          for label in ('iterator','enum','degree'):
+              a,b=codegen['off'][label],codegen['on'][label]
+              codegen_comparison[label]={'exact_machine':a['size']==b['size'] and a['machine_sha256']==b['machine_sha256'],
+                 'normalized_tokens_equal':a['normalized_tokens_sha256']==b['normalized_tokens_sha256']}
+          assert all(codegen_comparison[x]=={'exact_machine':True,'normalized_tokens_equal':True} for x in ('iterator','enum')),'unchanged raw iterator/enum machine proof required'
+          # Link-layout diagnostic only. Same cursor source/scan.cpp.o may
+          # have different linked addresses; this cannot assign timing causality.
+          linked={}
+          for mode in ('off','on'):
+              exe=out/('sprc-adaptive-buffered-'+mode)
+              rows=subprocess.check_output([str(nm),'--defined-only','--format=posix','-S',str(exe)],text=True).splitlines()
+              linked[mode]={}
+              for label,needle in [('reset','Cursor5reset'),('next','Cursor4next'),('next_bucket','Cursor11next_bucket')]:
+                  found=[]
+                  for line in rows:
+                      cols=line.split()
+                      if len(cols)!=4 or needle not in cols[0] or cols[1] not in ('t','T'):continue
+                      d=subprocess.check_output([str(filt),cols[0]],text=True).strip()
+                      if '[clone' not in d and ('Graph::Cursor::'+label+'(') in d:
+                          found.append({'symbol':cols[0],'demangled':d,'address':int(cols[2],16),'size':int(cols[3],16)})
+                  assert found,(mode,label)
+                  linked[mode][label]=sorted(found,key=lambda x:x['symbol'])
+          for label in ('reset','next','next_bucket'):
+              assert [(x['symbol'],x['size']) for x in linked['off'][label]]==[(x['symbol'],x['size']) for x in linked['on'][label]],'unexpected linked cursor symbol identity/size delta HOLD'
+          (out/'linked-cursor-layout.json').write_bytes(canon({'modes':linked,'static_only':True,'causality_not_established':True})+b'\n')
+          (out/'codegen.json').write_bytes(canon({'modes':codegen,'comparison':codegen_comparison,'tools':{p.name:{'sha256':sha(p),'resolved':str(p)} for p in (nm,objdump,filt)},'static_only':True,'review_before_runtime':True})+b'\n')
+          assert not gp('status','--porcelain','--untracked-files=no'),'tracked products changed'
+          manifest={'kind':'sprc-fused-range-current-b1-exact-nohook-pair-build-v1','source_commit':gp('rev-parse','HEAD'),'source_tree':gp('rev-parse','HEAD^{tree}'),
+           'parent':gp('rev-parse','HEAD^'),'parent_tree':gp('rev-parse','HEAD^^{tree}'),'run_id':os.environ['GITHUB_RUN_ID'],
+           'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'job':os.environ['GITHUB_JOB'],
+           'compiler':compiler_start,'archiver':ar_proof,'expected_core_sources':expected_sources,
+           'macro_off':common,'macro_on':common+[macro],'different_core_objects':different,'pair':proofs,
+           'helper_source_sha256':sha(root/'tests/benchmark_sprc_adaptive_buffered.cpp'),
+           'model_source_sha256':sha(root/'tests/benchmark_sprc_adaptive_buffer_receipts.py'),
+           'model_result_sha256':sha(out/'model.json'),'control_model_result_sha256':sha(out/'control-model.json'),'control_helper_source_sha256':sha(root/'tests/benchmark_sprc_fused_controls.cpp'),'control_model_source_sha256':sha(root/'tests/benchmark_sprc_fused_control_receipts.py'),'prior_off_pair_proof_sha256':'d432de4d0adee54cefba4530dfdc164badcc3e2590901e9b69b7fc93c846f39e','prior_off_all_21_core_objects_exact':True,'prior_ab_off_helper_object_exact':True,
+           'prework':{'marker_hex':'42315f574f524b4c4f41445f52454144595f56310a','grant_hex':'47','require_eof':True,'protocol':'B1 exact main-entry G+EOF'},
+           'native_executions':0,'source_full_run':52741578074,'source_full_independent_proof_sha256':'5a57a7e6d2005549131180ffcead965d874a91adae32b63b3cbbdce9e7360c3b','codegen_report_sha256':sha(out/'codegen.json'),'linked_cursor_layout_sha256':sha(out/'linked-cursor-layout.json'),'codegen_review_required':True}
+          (out/'manifest.json').write_bytes(canon(manifest)+b'\n')
+          (out/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.name}\n' for p in sorted(out.iterdir()) if p.is_file()))
+          print(json.dumps({'source':manifest['source_commit'],'different_core_objects':different,'pair':{x:proofs[x]['binary'] for x in proofs},'native_executions':0},sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sprc-fused-range-exact-pair-build-${{ github.sha }}
+          path: ${{ runner.temp }}/sprc-adaptive-buffered-artifact/
+          retention-days: 2
+          if-no-files-found: error
