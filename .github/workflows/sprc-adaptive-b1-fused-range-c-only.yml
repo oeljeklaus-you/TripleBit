@@ -1,0 +1,126 @@
+name: SPRC fused range current B1 C-only protected control compensation
+on:
+  push:
+    branches: [validation/sprc-adaptive-b1-fused-range-c-only-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-sprc-adaptive-b1-fused-range-c-only-20261230
+  cancel-in-progress: false
+jobs:
+  sprc-c:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/sprc-adaptive-b1-fused-range-c-only-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact branch and reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=056ac1f9e5d4f72f397412633ed272592d6b7974
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 0ff4841acd5061df58acb73e8af8506d7e96bb45
+          CODE=.github/benchmarks/sprc
+          printf '%s  %s\n' 77464f16e31592d47c74f74ee2df32168138cdb900648bd94b32b62921b29f43 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact current full source CI, compile-only pair and benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/sprc-provider"
+          BENCH="$RUNNER_TEMP/sprc-bounded"
+          INPUT="$RUNNER_TEMP/sprc-immutable-input"
+          ZIP="$INPUT/pair.zip"
+          BZIP="$RUNNER_TEMP/sprc-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$INPUT" && test ! -e "$BZIP"
+          mkdir -m 700 "$META" "$BENCH" "$META/benign" "$INPUT" "$INPUT/provider"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/sprc
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize "$3" "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52665442608" "$META/benign/run.json" 1048576
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$META/benign/jobs.json" 1048576
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$META/benign/artifacts.json" 1048576
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$META/benign/commit.json" 1048576
+          fetch "$API/actions/artifacts/18205206873/zip" "$BZIP" 1048576
+          for key in full build; do
+            case "$key" in
+              full) run=52741578074 ;;
+              build) run=52747368827 ;;
+            esac
+            fetch "$API/actions/runs/$run" "$INPUT/provider/$key-run.json" 1048576
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$INPUT/provider/$key-jobs.json" 1048576
+          done
+          fetch "$API/actions/runs/52741578074/artifacts?per_page=100" "$INPUT/provider/full-artifacts.json" 1048576
+          fetch "$API/actions/runs/52747368827/artifacts?per_page=100" "$INPUT/provider/build-artifacts.json" 1048576
+          fetch "$API/git/commits/cf67bdd97ee1461572a377c22a016c91c30948d1" "$INPUT/provider/build-commit.json" 1048576
+          fetch "$API/git/commits/3c8f9b8fd56628b1614b847117354ca2480466c4" "$INPUT/provider/qualified-commit.json" 1048576
+          fetch "$API/actions/artifacts/18240155336/zip" "$ZIP" 33554432
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$META/benign" --zip "$BZIP" --workspace "$BENCH" > "$META/benign-verification.json"
+          python3 -B "$CODE/prepare_sprc_provider.py" --metadata "$INPUT/provider" --zip "$ZIP" > "$INPUT/provider/verification.json"
+          cp "$INPUT/provider/verification.json" "$META/sprc-verification.json"
+      - name: Prepare pinned isolated runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/sprc
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-sprc-runtime:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-sprc-runtime:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'SPRC_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Record same runner host context outside timed workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          { uname -a; printf 'logical_cpu_count='; nproc; lscpu --json; df -h "$RUNNER_TEMP"; } > "$RUNNER_TEMP/sprc-provider/host-context.txt"
+          test "$(wc -c < "$RUNNER_TEMP/sprc-provider/host-context.txt")" -le 65536
+      - name: Same-job standalone harmless prework proof then four exact SPRC arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/sprc,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/sprc-bounded,dst=/bench" \
+            --mount "type=bind,src=$RUNNER_TEMP/sprc-immutable-input,dst=/bench-input,readonly" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$SPRC_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve bounded proof and actual timings only including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sprc-fused-range-b1-c-only-lossless-C-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sprc-provider/host-context.txt
+            ${{ runner.temp }}/sprc-provider/benign-verification.json
+            ${{ runner.temp }}/sprc-provider/sprc-verification.json
+            ${{ runner.temp }}/sprc-bounded/prework-probe-proof/
+            ${{ runner.temp }}/sprc-bounded/prework-probe-run1/
+            ${{ runner.temp }}/sprc-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/sprc-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/sprc-bounded/sprc-proof/
+            ${{ runner.temp }}/sprc-bounded/sprc-result/
+            ${{ runner.temp }}/sprc-bounded/sprc-summary.json
+            ${{ runner.temp }}/sprc-bounded/sprc-hold.json
+          if-no-files-found: warn
+          retention-days: 7

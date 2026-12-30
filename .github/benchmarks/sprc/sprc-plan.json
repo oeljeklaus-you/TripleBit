@@ -13,7 +13,7 @@
     "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
     "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
     "pair-proof.json": "f13c5308baa7e5b848c21ae695609758a3095e31a47a78ced4dd5a8a06761aba",
-    "prepare_approval.py": "951f50b2534bc62f30830000054297eb7005a0a83f3186382b808d97fa77d4f9",
+    "prepare_approval.py": "7d87e1bb82d665f820a00b04885c8984b67af418f69279dbdcaeb6c44e3525bb",
     "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
     "prepare_sprc_provider.py": "f9c8dad36d3c44dc00b85762aee65974acffd868b226c8e250c84e5857f686f2",
     "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
@@ -23,8 +23,15 @@
     "samegraph_parent_observer.py": "bc1ce6a68fc80c1fcf284e4f0701f968ba43762dd386ca55dc5cf53e26faa162",
     "source-full-proof.json": "5a57a7e6d2005549131180ffcead965d874a91adae32b63b3cbbdce9e7360c3b",
     "source-jobs.json": "4c246016299b89b1757e1dc94f6c7f690a570a30227f008572a88c9689559e29",
-    "sprc_runtime.py": "2cd94330b42c20fad221a4996f26dd2ac22fbf809ecb5211ca6877b81d502e69",
+    "sprc_runtime.py": "dd813248fa48df1a00c2d2c73bfd6b97a1843861cd62b87dc30282b82013646f",
     "terminal_verify.py": "5c51b3042c96c308baf1da67bcbc4b71c22e43991a18c064d7d8ddd0b84f1d70"
+  },
+  "compensation_c_only": {
+    "new_job": "sprc-c",
+    "original_failure_proof_sha256": "779e260a7529a77a2cf67988a964a1e0286d8075ce4efcc50812c5eae169af80",
+    "original_job": 163262565768,
+    "original_no_native": true,
+    "original_run": 52749488724
   },
   "files": {
     "SHA256SUMS": {
@@ -230,7 +237,7 @@
     "on",
     "off"
   ],
-  "scope": "Exact current fused range adaptive source with B1/P1/frozen common. Three independent synthetic lossless A/B original and C added controls, OFF ON ON OFF per same host. All34 fixed classes and 2170880 complete invocations per matched mode-arm across separate cohorts; no chronology, no cross-host ratio. Separate maintenance/build/write/RSS and independent BAAB confirmation required.",
+  "scope": "C-only first distinct protected comparison after prior wrong approval whitelist stopped before harmless or native. Original A/B remain independent prior job results, never repeated or pooled. Same fixed C samples, 6 classes 196608 calls per arm and unchanged caps, no timing from previous C.",
   "source": {
     "head": "cf67bdd97ee1461572a377c22a016c91c30948d1",
     "parent": "3c8f9b8fd56628b1614b847117354ca2480466c4",

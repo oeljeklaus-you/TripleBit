@@ -16,14 +16,16 @@ HEAD='cf67bdd97ee1461572a377c22a016c91c30948d1';TREE='97a10bf6c02016fb74e002d90b
 QUAL='3c8f9b8fd56628b1614b847117354ca2480466c4'
 need=g.need
 def group():
-    job=normal.ci_context()['job'];need(job in ('sprc-a','sprc-b','sprc-c'),'three explicit distinct job IDs only')
-    return {'sprc-a':'A','sprc-b':'B','sprc-c':'C'}[job]
+    from prepare_approval import intended_ci
+    intended_ci(normal.ci_context())
+    return 'C'
 def schedule(grp):return controls.expected() if grp=="C" else oracle.schedule(grp)
 def group_bounds(grp):return controls.bounds() if grp=="C" else oracle.bounds(grp)
 def plan(digest):
     need(CODE.resolve(strict=True)==CODE and os.statvfs(CODE).f_flag&os.ST_RDONLY,'exact readonly reviewed code')
     raw=g.read_regular(CODE/'sprc-plan.json',g.MIB,digest);p=g.unique_json(raw)
     need(p['kind']=='sprc-fused-range-current-b1-lossless-three-group-runtime-v1' and p['source']['head']==HEAD and p['source']['tree']==TREE and p['qualified']['head']==QUAL and p['source']['parent']==QUAL and p['protocol']==h.PREWORK_PROTOCOL and p['limits']==normal.LIMITS and p['allocator']=='single-arena' and p['schedule']==list(SEQ) and p['synthetic_only'] is True and p['no_main_release'] is True and p['same_job_harmless_required'] is True,'exact fixed source scope and unchanged guard')
+    need(p['compensation_c_only']=={'original_run':52749488724,'original_job':163262565768,'original_failure_proof_sha256':'779e260a7529a77a2cf67988a964a1e0286d8075ce4efcc50812c5eae169af80','original_no_native':True,'new_job':'sprc-c'},'exact original no-native HOLD and C-only scope')
     b=group_bounds(group());a=p['groups'][normal.ci_context()['job']]
     need(a=={'group':group(),'classes':b['classes'],'calls':b['all_calls'],'max_stdout':b['bounded_ascii_receipt_bytes']},'exact distinct job fixed group and capacity')
     need(set(p['groups'])=={'sprc-a','sprc-b','sprc-c'} and sum(q['calls'] for q in p['groups'].values())==2170880 and sum(q['classes'] for q in p['groups'].values())==34,'all fixed original work')

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/sprc-adaptive-b1-current-main-focused-20261230, validation/sprc-adaptive-b1-current-main-full-20261230, validation/sprc-adaptive-b1-fused-range-focused-20261230, validation/sprc-adaptive-b1-fused-range-full-20261230, validation/sprc-adaptive-b1-fused-range-read-pair-20261230, validation/sprc-adaptive-b1-fused-range-runtime-20261230]
+    branches-ignore: [validation/sprc-adaptive-b1-current-main-focused-20261230, validation/sprc-adaptive-b1-current-main-full-20261230, validation/sprc-adaptive-b1-fused-range-focused-20261230, validation/sprc-adaptive-b1-fused-range-full-20261230, validation/sprc-adaptive-b1-fused-range-read-pair-20261230, validation/sprc-adaptive-b1-fused-range-runtime-20261230, validation/sprc-adaptive-b1-fused-range-c-only-20261230]
   pull_request:
 
 jobs:

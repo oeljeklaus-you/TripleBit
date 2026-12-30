@@ -7,8 +7,13 @@ import prework_probe as p
 import prepare_benign_input as provider
 LAUNCHER_SHA='7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d'
 OBSERVER_SHA='d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775'
+def intended_ci(ci):
+    # Pure scope check; actual ci_context() still enforces process identity,
+    # no capabilities, NoNewPrivs and isolated loopback before this check.
+    g.need(normal.valid_ci(ci) and ci['job']=='sprc-c','exact reviewed isolated C-only benign job')
+    return ci
 def main():
-    ci=normal.ci_context();g.need(ci['job'] in ('sprc-a','sprc-b'),'exact reviewed isolated benign job')
+    ci=intended_ci(normal.ci_context())
     w=p.Paths.from_arg('/bench');g.need(p.source_pins(LAUNCHER_SHA) is True and not w.proof.exists() and not w.output.exists() and not w.lock.exists(),'exact source and fresh one-time scope')
     fd=os.open(p.BINARY,os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW)
     try:
