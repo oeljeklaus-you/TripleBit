@@ -1,0 +1,70 @@
+{
+  "artifact": 18270344137,
+  "expanded": {
+    "artifact": 18270219520,
+    "complete_text": false,
+    "members": {
+      "off.json": {
+        "sha256": "a024fbdc239de722d13df97b7a575bff0cf1dc3d0dfb8b316acfd8bcfda25d63",
+        "size": 492
+      },
+      "old.json": {
+        "sha256": "07c76771cb5fbd8892bd538192263579bfcb964da43064f9d1f63870e9f880a0",
+        "size": 492
+      },
+      "on.json": {
+        "sha256": "252f5cec2c5344ae1751fd8bc88f23e10991b540fcf0e53f25f006966685c9c0",
+        "size": 491
+      }
+    },
+    "object_sha256": "d1c9416919b5af61dab4fa14d9e3fd5d677b8df4858ac5d791da52ff3f7c82d5",
+    "section_witness_sha256": "fa14fc6e929aa2c915212adcba14f9f4e85b72d5be172d494a6ad35cad8fb8d5",
+    "zip_sha256": "9396957055849b35ba35ff97576a2b95f582c8d4196d87b2f4061014a824dbad",
+    "zip_size": 1270
+  },
+  "independent_proof_sha256": "581b1478eedaf4064df3de77d400e89f405f31ca182ad969f98fefbb81bbb4f9",
+  "job": 163510820884,
+  "members": {
+    "SHA256SUMS": {
+      "sha256": "443fd5f4a291064b598d8019a1d7b02b9a8dae55edbae58286c12b25985a5986",
+      "size": 487
+    },
+    "helper-nm.txt": {
+      "sha256": "49a15c8cad91922f17915eb94411f8ab457bcceb847f17389d79226110b083eb",
+      "size": 5996
+    },
+    "helper.d": {
+      "sha256": "cd55df6e189e36b2771f934e8b6930cce590d50af64e1736330318e3e6a651c4",
+      "size": 13898
+    },
+    "helper.o": {
+      "sha256": "d1c9416919b5af61dab4fa14d9e3fd5d677b8df4858ac5d791da52ff3f7c82d5",
+      "size": 149136
+    },
+    "manifest.json": {
+      "sha256": "d6cd817a3cf0b0c32e2d13671f466f7763b09523aa6774946c28771ce8333b57",
+      "size": 289252
+    },
+    "spm-primary-select-off": {
+      "sha256": "8408163b742bfaa20079daf455701ee576901dff2cf69214268061cc04cea042",
+      "size": 2851352
+    },
+    "spm-primary-select-on": {
+      "sha256": "45d2abadebc987b93ecba2cad27d65d6aea1879f99563251370fe2d40d4f73a0",
+      "size": 2851376
+    }
+  },
+  "modes": {
+    "OFF": {
+      "sha256": "8408163b742bfaa20079daf455701ee576901dff2cf69214268061cc04cea042",
+      "size": 2851352
+    },
+    "ON": {
+      "sha256": "45d2abadebc987b93ecba2cad27d65d6aea1879f99563251370fe2d40d4f73a0",
+      "size": 2851376
+    }
+  },
+  "run": 52822296523,
+  "zip_sha256": "805990dcb0f02cf5bad773d64ec459929c4baeac244d5fe00f376072262d4a1d",
+  "zip_size": 2393790
+}

@@ -1,0 +1,119 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-spm-primary-kernel-exit-abba-v1",
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "bee6d11cece6ad02337cef535c61754b54088b3eb6c8f78ce20e327f2d64ecc2",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "838a9879e4532200876ca9ce263aa737796cc788b892c445df3dca1fbfe02b7b",
+    "prepare_approval.py": "e6e224473df6ce9a575e2aee3314d68d1f616f2f3647c8bef03e37a90bdd3007",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "spm-build-manifest.json": "d6cd817a3cf0b0c32e2d13671f466f7763b09523aa6774946c28771ce8333b57",
+    "spm-build-pins.json": "2ba128c5ee533f47e41ba9698d30b2af488499f27e4e0ab5d38e6589d6e92c4a",
+    "spm_adapter.py": "05acf21fa8d904cdb30281d69ee74f297f0f29d1ab8734700b1d17be3821cb83",
+    "spm_admission.py": "9bee686127ada11dbc97afc36e838f7d1c88fd818065fb3d6dae3689ddeb9f6e",
+    "spm_kernel_exit_observer.py": "89369484529248554797f032fe8bf800926f808404925d97af122bf6dc7d4983",
+    "spm_observe.py": "a81f1c3e1d5ca021c8a4c837968d96f4817f2a587ad61582fe51b94a4c50bc0c",
+    "spm_primary_select_receipts.py": "ae65100e0943b6c9dd2b652f1f1dc3b57b0202cf3849318d4f9e7374e9f8f154",
+    "spm_provider.py": "e391aa25ae1415494a5476afb3f06f64d801df1b3396bd4e2c3583cfc46e2cde",
+    "spm_trace_prework_guard.py": "38f0c77b6a7214ed3d9e64e710ecc0dc442f88731f4c321178455a630c1d89e7",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "full_commit": "79fcdaf0d570196528aacc75b2ba0e2a6175104e",
+  "full_tree": "5761591d2c32164bf6063d81ebb3f6ee61e06906",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "spm-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "pair_commit": "d9361aead930fe81b56ce132e2320fbe540780a9",
+  "pair_pins_sha256": "2ba128c5ee533f47e41ba9698d30b2af488499f27e4e0ab5d38e6589d6e92c4a",
+  "pair_tree": "5c020fc8bcbd62e108c2986094bd38f1d5abe3e3",
+  "performance_decision": {
+    "all_both_pairs_p50_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_qps_ratio_at_least": [
+      19,
+      20
+    ],
+    "all_both_pairs_rss_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_wall_qps_ratio_at_least": [
+      19,
+      20
+    ],
+    "all_primary_required": true,
+    "min_direct_wall_ns_each_class_each_arm": 100000000,
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      21,
+      20
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_qps_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      0,
+      1
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_failed_commit": "cdf9db3596e9f9dc917ac298816d8a9247d63cb4",
+  "prior_failed_tree": "324cebc17d31fa83adc0b6c2a0925087d289e2c3",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "38f0c77b6a7214ed3d9e64e710ecc0dc442f88731f4c321178455a630c1d89e7",
+  "product_oracle_sha256": "89369484529248554797f032fe8bf800926f808404925d97af122bf6dc7d4983",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "SPM genuine resident public SELECT single-worker ABBA, 7 fixed classes 2560 exact lexical bag samples per arm canonical-uleb128-v1, no durable/HTTP or universal throughput claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "3c1c02652fe14f5c49665e30985d15d63897b876",
+  "source_tree": "59a754166248fea3f14e2fb14e8b3ec3a51344a8",
+  "synthetic_only": true
+}
