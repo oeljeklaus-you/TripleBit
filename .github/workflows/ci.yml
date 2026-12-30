@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/sepe-physical-plan-focused-20261230]
   pull_request:
 
 jobs:
