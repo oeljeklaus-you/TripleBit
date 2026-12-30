@@ -12,6 +12,15 @@
 #include <memory_resource>
 #include <unordered_map>
 
+// Adaptive typed directories and tagged streams are separate experiments.
+#if defined(TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY) && \
+    (defined(TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS) || defined(TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK))
+#error incompatible posting representation experiments
+#endif
+#if defined(TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT) && !defined(TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY)
+#error adaptive fault witness requires the adaptive mode
+#endif
+
 namespace triplebit::detail {
 
 struct Snapshot;
@@ -100,6 +109,7 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+    friend struct PostingRankTestAccess;
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;
@@ -167,12 +177,18 @@ private:
         };
 
         std::uint64_t total = 0;
+        // Sparse: predicate/count pairs. Adaptive compressed mode only:
+        // optional typed (group, prefix rank) directory; bits stays raw.
         std::vector<std::pair<Id, Id>> entries;
         std::uint64_t first_group = 0;
         std::vector<std::uint8_t> bits;
         std::vector<Id> counts;
 
         void seal();
+#if defined(TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY) && defined(TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT)
+        // Test-only, does not change object layout or the no-hook binary.
+        static thread_local bool fail_directory_allocation;
+#endif
         std::size_t size() const { return bits.empty() ? entries.size() : counts.size(); }
         Id degree(Id predicate) const;
     };
