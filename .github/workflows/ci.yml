@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/sprc-long-read-pair-compile-20261230]
+    branches-ignore: [validation/sprc-long-read-pair-compile-20261230, validation/sprc-long-read-timing-runtime-20261230]
   pull_request:
 
 jobs:
