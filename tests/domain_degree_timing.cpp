@@ -71,7 +71,10 @@ static bool prework_barrier() noexcept {
   return k==0;
 }
 
-constexpr unsigned repeats=1024, warmups=16;
+constexpr unsigned rounds=256, warmups=64;
+constexpr std::array<unsigned,6> block_sizes{32,32,16,128,16,16};
+constexpr unsigned total_samples=61440;
+static_assert(rounds*(32+32+16+128+16+16)==total_samples);
 // Canonical supplementary fingerprint. Exact equality to the independent
 // string multiset is checked on EVERY warmup/sample, not hash-only.
 std::uint64_t fingerprint(const Rows& rows){
@@ -81,34 +84,53 @@ std::uint64_t fingerprint(const Rows& rows){
         for(unsigned char c:row.front())byte(c);byte(0);}
     return h;
 }
-void run_class(unsigned cls,const Store& store,const Query& q,const Rows& expected){
-    const auto expected_hash=fingerprint(expected);
-    // Independently confirm the production planner actually reaches SemiJoin.
+void prepare_class(unsigned cls,const Store& store,const Query& q,const Rows& expected){
     Rows plan_rows;
-    const auto plan=store.profile_runtime(q,[&](const Store::Row& x){plan_rows.emplace_back(x.begin(),x.end());});
+    const auto profile=store.profile_runtime(q,[&](const Store::Row& x){plan_rows.emplace_back(x.begin(),x.end());});
     std::sort(plan_rows.begin(),plan_rows.end());
-    require(plan_rows==expected&&plan.actual_strategy==triplebit::QueryPlan::Strategy::SemiJoin,
+    require(plan_rows==expected&&profile.actual_strategy==triplebit::QueryPlan::Strategy::SemiJoin,
             "normal SemiJoin and exact warm profile");
-    std::cout<<"CLASS "<<cls<<" "<<expected.size()<<" "<<expected_hash<<" "<<warmups<<" "<<repeats<<" "<<plan.patterns.at(2).reduction.opens<<"\n";
-    for(unsigned i=0;i<warmups+repeats;++i){
+    require(profile.patterns.size()==q.patterns.size(),"exact profile pattern inventory");
+    const auto hash=fingerprint(expected);
+    std::cout<<"CLASS "<<cls<<" "<<expected.size()<<" "<<hash<<" "<<warmups
+             <<" "<<(rounds*block_sizes.at(cls))<<" "<<profile.patterns.size()<<"\n";
+    for(unsigned p=0;p<profile.patterns.size();++p){
+        const auto& stat=profile.patterns[p].reduction;
+        std::cout<<"P "<<cls<<" "<<p<<" "<<stat.opens<<" "<<stat.decoded_bytes<<"\n";
+    }
+    for(unsigned i=0;i<warmups;++i){
+        Rows actual;
+        store.select(q,[&](const Store::Row& x){actual.emplace_back(x.begin(),x.end());});
+        std::sort(actual.begin(),actual.end());
+        require(actual==expected,"exact warmup projected multiset");
+    }
+}
+
+void run_block(unsigned round,unsigned cls,const Store& store,const Query& q,const Rows& expected){
+    std::array<std::uint64_t,128> timings{};
+    const auto count=block_sizes.at(cls);
+    for(unsigned i=0;i<count;++i){
         Rows actual;
         const auto start=std::chrono::steady_clock::now();
         store.select(q,[&](const Store::Row& x){actual.emplace_back(x.begin(),x.end());});
         const auto end=std::chrono::steady_clock::now();
-        // Sort and check outside timer; output materialization is inside timer.
         std::sort(actual.begin(),actual.end());
         require(actual==expected,"exact complete projected multiset");
-        if(i<warmups)continue;
         const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
-        require(ns>0&&ns<10000000000LL,"bounded positive sample time");
-        std::cout<<"S "<<cls<<" "<<(i-warmups)<<" "<<ns<<" "<<actual.size()<<" "<<expected_hash<<"\n";
+        // Fixed 9-digit duration bound keeps maximum output below 1 MiB.
+        require(ns>0&&ns<1000000000LL,"bounded positive sample time");
+        timings[i]=static_cast<std::uint64_t>(ns);
     }
+    std::cout<<"B "<<round<<" "<<cls<<" "<<(round*count)<<" "<<count<<" "
+             <<expected.size()<<" "<<fingerprint(expected);
+    for(unsigned i=0;i<count;++i)std::cout<<" "<<timings[i];
+    std::cout<<"\n";
 }
 
 int main(){
     if(!prework_barrier())return 2;
     try {
-        std::cout<<"DEGREE V1\n";
+        std::cout<<"DEGREE LONG V1\n";
         Set triples;
         for(unsigned i=0;i<128;++i){
             auto a=term("a",i);triples.insert({a,"<urn:seed>","<urn:yes>"});
@@ -131,11 +153,22 @@ int main(){
             prefix+"?a <urn:p> <urn:b0> }",prefix+"?a <urn:p> ?a }",
             prefix+"?a ?p ?b }",prefix+"?a <urn:p> ?b . ?b <urn:tail> <urn:yes> }"};
         const auto wall=std::chrono::steady_clock::now();
+        std::vector<Query> parsed;
+        std::vector<Rows> expected;
         for(unsigned i=0;i<queries.size();++i){
-            const auto q=parse(queries[i]);run_class(i,store,q,oracle(triples,q));
+            parsed.push_back(parse(queries[i]));
+            expected.push_back(oracle(triples,parsed.back()));
+            prepare_class(i,store,parsed.back(),expected.back());
         }
+        // Predeclared rotation distributes short control blocks throughout
+        // each arm, including the repeated-variable focus. Identical both arms.
+        for(unsigned round=0;round<rounds;++round)
+            for(unsigned step=0;step<queries.size();++step){
+                const unsigned cls=(round+step)%queries.size();
+                run_block(round,cls,store,parsed[cls],expected[cls]);
+            }
         const auto wall_ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-wall).count();
         require(wall_ns>0,"positive total wall");
-        std::cout<<"DONE 6 "<<(6*repeats)<<" "<<wall_ns<<"\n";return std::cout?0:2;
+        std::cout<<"DONE 6 "<<total_samples<<" "<<wall_ns<<"\n";return std::cout?0:2;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}
 }

@@ -1,0 +1,53 @@
+name: Domain degree longer interleaved no-hook timing pair build-only
+on:
+  push:
+    branches: [validation/domain-degree-long-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-long-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact source branch before compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA a99f9a7ca9a0936939989107537d2da537bdec54"
+          test "$(git rev-parse HEAD^^{tree})" = "bca339ee06c3c52a1c0908f6cf80ef0239e34a9b"
+          test -z "$(git status --porcelain)"
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/domain-degree-long-build.yml tests/domain_degree_timing.cpp tests/domain_degree_timing_build.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = "8ff8457afb8a5f52da18783651df23c880281528"
+      - name: Compile OFF release without counters
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          b="$RUNNER_TEMP/domain-degree-timing"
+          cmake -S . -B "$b" -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER=/usr/bin/c++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_TESTING=OFF -DTRIPLEBIT_BUILD_DOMAIN_DEGREE_TIMING=ON -DTRIPLEBIT_DOMAIN_DEGREE_TIMING_ON=OFF -DCMAKE_CXX_FLAGS=
+          cmake --build "$b" --target triplebit_domain_degree_timing --parallel 2
+          python3 -B tests/domain_degree_timing_build.py "$PWD" "$b" "$RUNNER_TEMP/domain-degree-pair" off
+      - name: Compile feature-only ON, verify exact object and link pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          b="$RUNNER_TEMP/domain-degree-timing"
+          cmake -S . -B "$b" -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER=/usr/bin/c++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_TESTING=OFF -DTRIPLEBIT_BUILD_DOMAIN_DEGREE_TIMING=ON -DTRIPLEBIT_DOMAIN_DEGREE_TIMING_ON=ON -DCMAKE_CXX_FLAGS=
+          cmake --build "$b" --target triplebit_domain_degree_timing --parallel 2
+          python3 -B tests/domain_degree_timing_build.py "$PWD" "$b" "$RUNNER_TEMP/domain-degree-pair" on
+      - name: Upload build-only binary pair and proof
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: domain-degree-long-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/domain-degree-pair/
+          retention-days: 1
+          if-no-files-found: error

@@ -20,10 +20,10 @@ CORE = (
 HELPER="tests/domain_degree_timing.cpp"
 TARGET="triplebit_domain_degree_timing"
 FEATURE="-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1"
-BASE="065b40da38e0e3c14460c249d7cabfb03a42ff19"
-BASE_TREE="b63ad59bb38fb4b88b7738085856f474f149a2b7"
-FILES={"CMakeLists.txt","tests/domain_degree_timing.cpp","tests/domain_degree_timing_build.py",
-       ".github/workflows/ci.yml",".github/workflows/domain-degree-timing-build.yml"}
+BASE="a99f9a7ca9a0936939989107537d2da537bdec54"
+BASE_TREE="bca339ee06c3c52a1c0908f6cf80ef0239e34a9b"
+FILES={"tests/domain_degree_timing.cpp","tests/domain_degree_timing_build.py",
+       ".github/workflows/ci.yml",".github/workflows/domain-degree-long-build.yml"}
 
 def need(condition,message):
     if not condition: raise RuntimeError(message)
@@ -46,9 +46,9 @@ def prove_source(src):
                       "tests/domain_degree.cpp":"29dff10e4cd0a64cd6fb0cf35f85cdb3db1486b4"}.items():
         need(git(src,"rev-parse","HEAD:"+path)==blob,"exact qualified product/fixture path")
     old=run("git","show","HEAD^:CMakeLists.txt",cwd=src)
-    need((src/"CMakeLists.txt").read_bytes().startswith(old),"CMake append only")
+    need((src/"CMakeLists.txt").read_bytes()==old,"exact unchanged pair CMake")
     ci=run("git","show","HEAD^:.github/workflows/ci.yml",cwd=src)
-    need((src/".github/workflows/ci.yml").read_bytes()==ci.replace(b"  push:\n",b"  push:\n    branches-ignore: [validation/domain-degree-timing-build-20261230]\n",1),"CI branch isolation only")
+    need((src/".github/workflows/ci.yml").read_bytes()==ci.replace(b"branches-ignore: [validation/domain-degree-timing-build-20261230]",b"branches-ignore: [validation/domain-degree-timing-build-20261230, validation/domain-degree-long-build-20261230]",1),"CI branch isolation only")
     return {"head":head,"parent":BASE,"parent_tree":BASE_TREE,"tree":git(src,"rev-parse","HEAD^{tree}"),
             "changed_files":{n:filehash(src/n) for n in sorted(FILES)}}
 
@@ -92,7 +92,7 @@ def capture(src,build,out,mode):
     need(link.count("CMakeFiles/"+TARGET+".dir/"+HELPER+".o")==1,"exact helper link")
     needed=re.findall(r"Shared library: \[([^\]]+)\]",run("readelf","-d",str(binary)).decode())
     need(all(re.fullmatch(r"[A-Za-z0-9_.+-]+",x) for x in needed),"bounded dynamic dependency names")
-    proof={"kind":"domain-degree-exact-pair-build-only-v1","mode":mode,"source":source,
+    proof={"kind":"domain-degree-long-pair-build-only-v1","mode":mode,"source":source,
         "compiler_version":run(str(compiler),"--version").decode().splitlines()[0],"compiler_sha256":filehash(compiler),
         "compile_controls":controls,"link_controls":[x.replace(str(src),"<SOURCE>").replace(str(build),"<BUILD>") for x in link],
         "core_object_sha256":object_hashes,"helper_object_sha256":filehash(helper_obj),
@@ -112,7 +112,7 @@ def capture(src,build,out,mode):
         need(set(proof["core_object_sha256"])==set(off["core_object_sha256"])==set(CORE),"core object set")
         need({k for k in CORE if proof["core_object_sha256"][k]!=off["core_object_sha256"][k]}=={"src/query/execution.cpp"},"only exact feature object differs")
         need(proof["binary_sha256"]!=off["binary_sha256"],"binary feature difference")
-        (out/"pair.json").write_text(canonical({"kind":"domain-degree-exact-pair-build-only-v1",
+        (out/"pair.json").write_text(canonical({"kind":"domain-degree-long-pair-build-only-v1",
          "source":source,"off_manifest_sha256":filehash(out/"off/manifest.json"),
          "on_manifest_sha256":filehash(out/"on/manifest.json"),"sole_differing_core_object":"src/query/execution.cpp",
          "runtime_executed":False})+"\n")
