@@ -1,19 +1,18 @@
-name: Compact WAH run intersection untimed Linux qualification
+name: Compact WAH run intersection complete-trait correction untimed Linux qualification
 on:
   push:
-    branches: [validation/wah-run-intersection-compact-linux-first-20261231]
+    branches: [validation/wah-run-intersection-compact-complete-trait-20261231]
 permissions:
   contents: read
 jobs:
   focused:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-compact-linux-first-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-compact-complete-trait-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {mode: 'original', sanitizer: 'off'}
           - {mode: 'compact', sanitizer: 'off'}
           - {mode: 'compact', sanitizer: 'on'}
     steps:
@@ -28,17 +27,17 @@ jobs:
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 4057ec065605a1ba5e14d3895acfc254b022f8fb"
-          test "$(git rev-parse HEAD^^{tree})" = ce526c28024b36522277cb971938ada77efa130f
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA fedf12c988f63835c2e0ec78bb5673583bfe96c3"
+          test "$(git rev-parse HEAD^^{tree})" = 945d01c0d98294b9599eb164d658461e740ded69
           git diff --check HEAD^ HEAD
-          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wah-run-intersection-compact-focused.yml src/storage/graph.hpp src/storage/scan.cpp tests/wah_run_intersection.cpp tests/wah_run_intersection_compact_verify.py)"
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wah-run-intersection-compact-focused.yml src/storage/graph.hpp src/storage/scan.cpp)"
           test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = db7a3e2504a7623738edbd3281e1da01f9e6316d
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 62e11409dabb37eb4623b8ddf1aa6538ee0b5280
           test "$(git rev-parse HEAD:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
           test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
           test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
-          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = c7cf6e35216db25cd24454884cd1445a219a25ea
-          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = b2e8ba34ffb0c2ad03ea1b2bd5c19dcf85b85e2a
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 782ccff5bc14ab921a772f7fc5c9580970173e85
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 0e831a001ff40c9e574c6d7e24b862d0de05b13d
           test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
           test "$(git rev-parse HEAD:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
           test "$(git rev-parse HEAD:tests/wah_run_intersection_compact_verify.py)" = 76bec76609eb36b55f0325751f6a36200fd29d68

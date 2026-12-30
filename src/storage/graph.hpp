@@ -347,7 +347,6 @@ private:
                   std::is_trivially_copy_assignable_v<Traversal> &&
                   std::is_trivially_move_assignable_v<Traversal> &&
                   std::is_trivially_destructible_v<Traversal>);
-    static_assert(std::is_nothrow_default_constructible_v<WriState>);
     Traversal traversal_{};
     bool next_wri(Id& predicate, bool& reverse);
     bool wri_cover(WriSpan& span, const Posting& posting);

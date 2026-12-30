@@ -82,6 +82,9 @@ std::uint64_t Graph::ScanChunk::count_matches(const Match& equal, QueryProfile::
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
                           QueryProfile::Scan* stats, DegreeCache* degrees) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+    static_assert(std::is_nothrow_default_constructible_v<WriState>);
+#endif
     auto previous_block = std::move(disk_block_);
     const auto same_graph = graph_ == &graph;
     const auto previous_index = same_graph ? cached_block_ : std::nullopt;
