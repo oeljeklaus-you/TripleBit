@@ -1,0 +1,59 @@
+{
+  "artifact": 18211780596,
+  "fd_exit_path_exercised": false,
+  "fd_exit_revision": "owned-fd-eacces-immediate-pidfd-zombie-v1",
+  "head_sha": "903d783f955954135348a82c481547784eabf94f",
+  "job": 163028494136,
+  "kind": "independent-fd-exit-benign-qualification-v1",
+  "members": {
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "sha256": "976dc40057c514da06afaf8e869d9ded383634286abf8fca85d141592b437063",
+      "size": 1482
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "sha256": "976dc40057c514da06afaf8e869d9ded383634286abf8fca85d141592b437063",
+      "size": 1482
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "sha256": "f97a8581a73b729ca4b26c28bb855d3e9e4b39ef68dd039b5c610da9937ec193",
+      "size": 1901
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "sha256": "977392df5e7fb31e8efd8d7f44d81d6368720f756e8ff6ca96d0797eae5bf4cc",
+      "size": 302
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "sha256": "e6761c7fdb682fb98fef1a5189945580b103e31b1d3f248aed07c267dcc44a38",
+      "size": 158
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "sha256": "9b0d7877e4e3540737e451a12056eb60c02f06d1d5664a6919ec81d85110e0b9",
+      "size": 47
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "sha256": "ecec438cec2872e3948bcf86e359962f2069502a5f4336103d7a40c2d49dc95b",
+      "size": 1298
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "sha256": "60fc8ab66add60d6083cb6cd2fb8709dd8236472d42c37e7fa1f4af93fbf317d",
+      "size": 4795
+    },
+    "prework-benign-provider/verification.json": {
+      "sha256": "9aa6d75b945f8bad40c9e4f1c79f211540a4ae437d4fb66592acfa2a95ff5624",
+      "size": 640
+    }
+  },
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "run": 52679073810,
+  "tree": "fd19d0fa67e488c4c8f22135245e34160fd9a6e9",
+  "zip_sha256": "95f6c53544a09ee97df1ff7365f1788f9811fcdca61b20f9e6d29c4247ae3664",
+  "zip_size": 8258
+}
