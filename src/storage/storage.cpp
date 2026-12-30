@@ -776,20 +776,28 @@ Id Graph::Posting::degree(Id predicate) const {
     }
     const std::uint64_t target = predicate / 7U;
     const auto bit = predicate % 7U;
-    if (target < first_group) return 0;
 #ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
-    // A group span >=64 is necessary, not sufficient: fills can advance
-    // many groups in one code. Use the exact second checkpoint as well.
-    if (target-first_group >= adaptive_stride && !entries.empty() && target >= entries[1].first) {
-        const auto after = std::upper_bound(entries.begin()+1, entries.end(), target,
-            [](std::uint64_t value, const AdaptiveEntry& checkpoint) { return value < checkpoint.first; });
-        const auto checkpoint = after-1;
-        const auto record = static_cast<std::size_t>(checkpoint-entries.begin());
-        // Construction proves record*stride < bits.size(); no unchecked
-        // index from external or persisted bytes is used here.
-        return adaptive_suffix_degree(bits, counts, record*adaptive_stride,
-            checkpoint->first, checkpoint->second, target, bit);
+    // Both groups originate from 32-bit unsigned Id / 7. Unsigned wrap
+    // for a target before first_group is necessarily >= stride, so valid
+    // near groups need just this one range check and no directory lookup.
+    static_assert(!std::numeric_limits<Id>::is_signed && std::numeric_limits<Id>::digits == 32);
+    if (target - first_group >= adaptive_stride) {
+        if (target < first_group) return 0;
+        // Fills can advance many groups in one code: retain the exact
+        // second checkpoint check rather than using the group span alone.
+        if (!entries.empty() && target >= entries[1].first) {
+            const auto after = std::upper_bound(entries.begin()+1, entries.end(), target,
+                [](std::uint64_t value, const AdaptiveEntry& checkpoint) { return value < checkpoint.first; });
+            const auto checkpoint = after-1;
+            const auto record = static_cast<std::size_t>(checkpoint-entries.begin());
+            // Construction proves record*stride < bits.size(); no unchecked
+            // index from external or persisted bytes is used here.
+            return adaptive_suffix_degree(bits, counts, record*adaptive_stride,
+                checkpoint->first, checkpoint->second, target, bit);
+        }
     }
+#else
+    if (target < first_group) return 0;
 #endif
     auto group = first_group;
     std::size_t rank = 0;

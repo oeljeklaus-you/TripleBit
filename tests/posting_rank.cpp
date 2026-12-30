@@ -74,6 +74,105 @@ struct PostingRankTestAccess {
         std::cout<<"ADAPTIVE_B1_ELIGIBLE_GEOMETRY "<<so<<" "<<os<<" predicates 2049 bucket 8192\n";
     }
 #endif
+    // Exact focused fused-range witness, independent of the previous
+    // randomized inventory or the adaptive directory's search routine.
+    static void fused_range_boundaries() {
+        using Entry = std::pair<Id,Id>;
+        constexpr std::uint64_t last = std::numeric_limits<Id>::max();
+        constexpr std::uint64_t high = last/7U;
+        static_assert(!std::numeric_limits<Id>::is_signed && std::numeric_limits<Id>::digits == 32);
+        std::size_t cases=0, probes=0, raw=0, sparse=0, dirs=0;
+        auto exact=[&](const std::vector<Entry>& want, bool compressed, [[maybe_unused]] bool eligible,
+                       std::uint64_t near_first, std::uint64_t next_group) {
+            Graph::Posting p;
+            p.entries=want;
+            for(auto x:want) p.total+=x.second;
+            p.seal();
+            check(!p.bits.empty()==compressed, "fused range exact raw/sparse representation");
+            if(compressed) {
+                ++raw;
+                check(p.first_group==near_first, "fused range actual first group");
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+                check(!p.entries.empty()==eligible, "fused range actual typed eligibility");
+                if(eligible) {
+                    ++dirs;
+                    check(p.entries.size()>=4 && p.entries[1].first==next_group,
+                          "fused range actual second checkpoint group");
+                }
+#else
+                check(p.entries.empty(), "fused range OFF raw entries empty");
+#endif
+            } else {
+                ++sparse;
+                check(p.entries==want, "fused range sparse exact sorted entries");
+            }
+            auto one=[&](std::uint64_t n) {
+                if(n>last)return;
+                auto at=std::lower_bound(want.begin(),want.end(),n,
+                    [](auto item,std::uint64_t id){return item.first<id;});
+                const Id answer=at!=want.end()&&at->first==n?at->second:Id{};
+                check(p.degree(static_cast<Id>(n))==answer, "fused range exact reference degree");
+                ++probes;
+            };
+            // Explicit before-first, near(63), threshold(64), far(65),
+            // second checkpoint both sides, and unsigned ID maximum.
+            for(auto delta:{std::int64_t{-65},std::int64_t{-64},std::int64_t{-1},
+                            std::int64_t{0},std::int64_t{1},std::int64_t{63},
+                            std::int64_t{64},std::int64_t{65},std::int64_t{127}}) {
+                const auto group=static_cast<std::int64_t>(near_first)+delta;
+                if(group<0) continue;
+                for(unsigned bit=0;bit<7;++bit)one(static_cast<std::uint64_t>(group)*7U+bit);
+            }
+            if(next_group>0)for(auto group:{next_group-1,next_group,next_group+1})
+                for(unsigned bit=0;bit<7;++bit)one(group*7U+bit);
+            one(0);one(last);
+            Graph::Posting::Iterator it;
+            for(auto [id,count]:want) {
+                check(it.next(p)==id,"fused range exact ascending iteration");
+                one(id);
+                if(id>0)one(id-1);
+                if(id<last)one(static_cast<std::uint64_t>(id)+1);
+            }
+            check(it.next(p)==0,"fused range iterator ends");
+            const auto copy=p;
+            // Old pin and identical raw/typed representation survive copy.
+            check(copy.bits==p.bits&&copy.entries==p.entries&&copy.counts==p.counts&&
+                  copy.first_group==p.first_group,"fused range retained copy exact");
+            for(auto [id,count]:want)check(copy.degree(id)==count,"fused range retained copy degree");
+            ++cases;
+        };
+        const auto literal=[&](std::uint64_t first,unsigned n) {
+            std::vector<Entry> row;
+            for(unsigned i=0;i<n;++i)row.emplace_back(static_cast<Id>((first+i)*7U+1U),i+1);
+            return row;
+        };
+        exact(literal(0,512),true,true,0,64);
+        exact(literal(1024,512),true,true,1024,1088);
+        exact(literal(high-512,512),true,true,high-512,high-448);
+        exact(literal(4096,128),true,false,4096,0);
+        std::vector<Entry> dense;
+        for(unsigned i=0;i<512;++i)for(unsigned bit=0;bit<7;++bit)
+            dense.emplace_back(static_cast<Id>((2048U+i)*7U+bit),i+bit+1);
+        exact(dense,true,false,2048,0);
+        std::vector<Entry> gap;
+        for(unsigned i=0;i<320;++i)gap.emplace_back(static_cast<Id>((8192U+i*63U)*7U+1U),i+1);
+        // One literal, then one zero-fill of 62 groups; each 64 codes
+        // advance 32*63 groups. Group 64 is far but before second cp.
+        exact(gap,true,true,8192,8192+32*63U);
+        std::vector<Entry> sparse_entries;
+        // Same ten predicates spaced 1700 IDs as sparse_variable timing
+        // shape: raw WAH exceeds budget; sparse sorted search stays active.
+        for(unsigned i=0;i<10;++i)sparse_entries.emplace_back(4097U+i*1700U,i+1);
+        exact(sparse_entries,false,false,4097U/7U,0);
+        check(cases==7&&raw==6&&sparse==1&&probes==17252,"fused exact fixture/probe inventory");
+#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY
+        check(dirs==4,"fused exact eligible directory inventory");
+#else
+        check(dirs==0,"fused OFF directory inventory");
+#endif
+        std::cout<<"SPRC_FUSED_RANGE_EXACT "<<cases<<" probes "<<probes
+                 <<" raw "<<raw<<" sparse "<<sparse<<" directories "<<dirs<<"\n";
+    }
     static void run() {
         using Entry = std::pair<Id,Id>;
         constexpr Id max=std::numeric_limits<Id>::max();
@@ -469,6 +568,7 @@ int main(int argc,char** argv) {
         if(argc==3&&std::string_view(argv[1])=="--read-checkpoint") {read_checkpoint(argv[2],adaptive_fixture().second);return 0;}
         need(argc==1,"exact direct or cross-mode test invocation");
         triplebit::detail::PostingRankTestAccess::run();
+        triplebit::detail::PostingRankTestAccess::fused_range_boundaries();
         generations();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
         b1_combined_generations();

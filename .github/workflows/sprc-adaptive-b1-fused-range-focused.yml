@@ -1,0 +1,207 @@
+name: SPRC adaptive fused range actual B1 focused correctness
+on:
+  push:
+    branches:
+      - 'validation/sprc-adaptive-b1-fused-range-focused-20261230'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sprc-adaptive-b1-fused-range-focused-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  exact-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/sprc-adaptive-b1-fused-range-focused-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [release-pair, sanitizer-nohook]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact parent, source, and ordinary CI scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/validation/sprc-adaptive-b1-fused-range-focused-20261230"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = 4e750a258ec733096a979198856ee3ded275b685
+          test "$(git rev-parse HEAD^^{tree})" = 7654e495393f14d7d93df56a2e40cc9bce170cca
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^:src/storage/graph.hpp)" = 4f44f6185020b2437c455da202ad2343d032a7c0
+          test "$(git rev-parse HEAD^:src/storage/storage.cpp)" = 23422ef164ce1703656167626dd2d7130eb45649
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 5bb499d947bda777c018a7ef122d80777c596949
+          test "$(git rev-parse HEAD^:tests/posting_rank.cpp)" = 1980f10294b2141a7ccd9a2d3060386947a52800
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 4f44f6185020b2437c455da202ad2343d032a7c0
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 2abbf18ecc7793378b4754585e86c54ec0484c96
+          test "$(git rev-parse HEAD:tests/posting_rank.cpp)" = ff37427802f8274e8513aeb1917433d10dd3a572
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 5bb499d947bda777c018a7ef122d80777c596949
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/storage/memory_session.hpp)" = 737b1a4e8b785c4593fdc9994386dd67ab719414
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD^:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD^:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(grep -c '^#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION$' src/storage/snapshot.cpp)" = 4
+          git diff --check HEAD^ HEAD
+          mkdir -p evidence
+          git rev-parse HEAD HEAD^{tree} HEAD^ | tee evidence/source.txt
+          git diff --name-only HEAD^ HEAD | tee evidence/changed.txt
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/sprc-adaptive-b1-fused-range-focused.yml src/storage/storage.cpp tests/posting_rank.cpp | LC_ALL=C sort > evidence/expected-paths.txt
+          LC_ALL=C sort evidence/changed.txt > evidence/actual-paths.txt
+          diff -u evidence/expected-paths.txt evidence/actual-paths.txt
+          git show HEAD^:.github/workflows/ci.yml | sed 's@validation/sprc-adaptive-b1-current-main-full-20261230]@validation/sprc-adaptive-b1-current-main-full-20261230, validation/sprc-adaptive-b1-fused-range-focused-20261230]@' > evidence/expected-ci.yml
+          cmp evidence/expected-ci.yml .github/workflows/ci.yml
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          python3 - <<'PY'
+          import pathlib,subprocess
+          old=subprocess.check_output(['git','show','HEAD^:src/storage/storage.cpp']).decode()
+          new=pathlib.Path('src/storage/storage.cpp').read_text()
+          # Only one compressed degree dispatch interval may differ.
+          def split(s):
+              i=s.index('    const auto bit = predicate % 7U;\n',s.index('Id Graph::Posting::degree'))
+              a=i+len('    const auto bit = predicate % 7U;\n')
+              b=s.index('    auto group = first_group;',a)
+              return s[:a],s[a:b],s[b:]
+          oa,ob,oc=split(old);na,nb,nc=split(new)
+          assert oa==na and oc==nc,'raw encoder/decoder, directory builder, iterator and all other code unchanged'
+          assert ob.split('#ifdef TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY\n')[0]==nb.split('#else\n')[1].split('#endif\n')[0]=='    if (target < first_group) return 0;\n'
+          # Compare the exact existing directory body after removing only the
+          # additional indentation; no new rank/index or decoder arithmetic.
+          o=ob[ob.index('        const auto after = '):ob.rindex('    }\n#endif')]
+          n=nb[nb.index('            const auto after = '):nb.rindex('        }\n    }\n#else')]
+          assert o==''.join(line[4:] for line in n.splitlines(keepends=True))
+          print('FUSED_RANGE_SOURCE_OFF_IDENTICAL AND RAW_LAYOUT_AND_LATE_BODY_UNCHANGED')
+          PY
+          sha256sum CMakeLists.txt include/triplebit.hpp src/storage/{graph.hpp,storage.cpp,snapshot.cpp,memory_session.hpp} tests/{posting_rank.cpp,frozen_dictionary.cpp} .github/workflows/ci.yml .github/workflows/sprc-adaptive-b1-fused-range-focused.yml | tee evidence/sha256.txt
+      - name: Compile independent modes and run exact native focused tests
+        shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(readlink -f /usr/bin/c++)"
+          test -f "$compiler" && test -x "$compiler"
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          printf '%s\n' "$compiler" > evidence/compiler.path
+          case "$LANE" in
+            release-pair) modes=(off on) ;;
+            sanitizer-nohook) modes=(sanitize) ;;
+            *) exit 1 ;;
+          esac
+          regex='^(posting_rank_exact|posting_rank_exact_scalar|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+            linker=""
+            build_type=Release
+            if [[ "$mode" != off ]]; then
+              flags="$flags -DTRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY=1"
+            fi
+            if [[ "$mode" == sanitize ]]; then
+              flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+              linker="-fsanitize=address,undefined"
+              build_type=Debug
+            fi
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$build_type" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+            python3 - "$build" "$mode" "$compiler" <<'PY'
+          import json,pathlib,shlex,sys
+          build,mode,compiler=sys.argv[1:]
+          rows=json.load(open(build+"/compile_commands.json"))
+          assert rows
+          adaptive="-DTRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY=1"
+          base=["TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY","TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA","TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION"]
+          fault="-DTRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT=1"
+          forbidden=("TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS","TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK","TRIPLEBIT_TEST_POSTING_WORK_COUNTERS","TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS","TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS","TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS","TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE","TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT")
+          args=[r.get("arguments") or shlex.split(r["command"]) for r in rows]
+          for a in args:
+              assert pathlib.Path(a[0]).resolve()==pathlib.Path(compiler)
+              assert a.count(adaptive)==int(mode!="off") and a.count(fault)==0
+              assert all([v for v in a if v=="-D"+k or v.startswith("-D"+k+"=") or v=="-U"+k]==["-D"+k+"=1"] for k in base)
+              assert not any(any(q in x for q in forbidden) for x in a)
+              assert not any("ADAPTIVE_POSTING_DIRECTORY" in x and x!=adaptive for x in a)
+              assert not any("ADAPTIVE_DIRECTORY_FAULT" in x for x in a)
+              assert ("-fsanitize=address,undefined" in a)==(mode=="sanitize")
+              if mode!="sanitize":
+                  assert not any(x.startswith("-fsanitize=") for x in a)
+          assert any(pathlib.Path(r["file"]).name=="storage.cpp" and "-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1" in a for r,a in zip(rows,args))
+          assert sum(pathlib.Path(r["file"]).name=="storage.cpp" and "-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1" in a for r,a in zip(rows,args))==2
+          assert sum(pathlib.Path(r["file"]).name=="posting_rank.cpp" for r in rows)==2
+          print("uniform all-TU exact B1 frozen P1 and adaptive mode, no hooks",mode,"entries",len(rows))
+          PY
+            cp "$build/compile_commands.json" "$out/"
+            grep -E '^(CMAKE_CXX_FLAGS|CMAKE_EXE_LINKER_FLAGS|CMAKE_BUILD_TYPE):STRING=' "$build/CMakeCache.txt" | tee "$out/policy.txt"
+            cmake --build "$build" --parallel 2 --target triplebit_posting_rank_test triplebit_posting_rank_scalar_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_tests
+            ctest --test-dir "$build" --show-only=json-v1 -R "$regex" > "$out/ctest-inventory.json"
+            python3 - "$out/ctest-inventory.json" <<'PY'
+          import json,sys
+          names=[x["name"] for x in json.load(open(sys.argv[1]))["tests"]]
+          expected={"posting_rank_exact","posting_rank_exact_scalar","swar_decode_default","swar_decode_scalar","checked_cursor_interior","exact_pair_replay","eager_factorized_star","frozen_dictionary_generations","memory_session_generations","memory_generation_owner","engine"}
+          assert len(names)==11 and set(names)==expected,(names,expected)
+          PY
+            ctest --test-dir "$build" --output-on-failure -V -R "$regex" | tee "$out/ctest.txt"
+            python3 - "$out/ctest.txt" "$mode" <<'PY'
+          import re,sys
+          text=open(sys.argv[1]).read()
+          mode=sys.argv[2]
+          assert "100% tests passed, 0 tests failed out of 11" in text
+          rows=re.findall(r"POSTING_RANK_EXACT (\d+) compressed (\d+) tagged (\d+) sparse (\d+) untagged (\d+)",text)
+          assert len(rows)==2 and all(int(c)>0 and int(t)==0 and int(s)>0 and int(u)>0 for _,c,t,s,u in rows)
+          dirs=[tuple(map(int,x)) for x in re.findall(r"SPRC_ADAPTIVE_DIRECTORY (\d+) records (\d+)",text)]
+          assert len(dirs)==2 and all((n==0 and r==0) if mode=="off" else (n>0 and r>=4*n) for n,r in dirs)
+          fused=[tuple(map(int,x)) for x in re.findall(r"SPRC_FUSED_RANGE_EXACT (\d+) probes (\d+) raw (\d+) sparse (\d+) directories (\d+)",text)]
+          assert fused==[(7,17252,6,1,0 if mode=="off" else 4)]*2
+          assert text.count("SPRC_ADAPTIVE_GENERATIONS_EXACT 3")==2
+          assert text.count("ADAPTIVE_B1_ELIGIBLE_GEOMETRY 0 0 predicates 2049 bucket 8192")==2
+          assert text.count("ADAPTIVE_B1_COMBINED_SEMANTICS_EXACT 12288 swaps 2")==2
+          assert text.count("PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta, block pair and durable roundtrip")==1
+          print("exact direct+scalar B1-eligible geometry and combination semantics; no branch invocation counter",mode,dirs)
+          PY
+            sha256sum -c evidence/compiler.sha256
+          done
+      - name: Cross-build legacy checkpoint exact compatibility
+        if: ${{ matrix.lane == 'release-pair' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir cross
+          # The fixed synthetic producer verifies its own saved checkpoint.
+          # Opposite build verifies persisted metadata and exact eager/disk RDF.
+          # Capture fingerprints for each object separately, not bytes equality
+          # between independently created snapshot identities.
+          (
+            set -x
+            build-off/triplebit_posting_rank_test --write-checkpoint cross/off.tb
+            build-on/triplebit_posting_rank_test --write-checkpoint cross/on.tb
+            test -f cross/off.tb && test ! -L cross/off.tb
+            test -f cross/on.tb && test ! -L cross/on.tb
+            sha256sum cross/off.tb cross/on.tb > evidence/cross-before.sha256
+            build-on/triplebit_posting_rank_test --read-checkpoint cross/off.tb
+            build-off/triplebit_posting_rank_test --read-checkpoint cross/on.tb
+            sha256sum -c evidence/cross-before.sha256
+            stat -c '%n %s' cross/off.tb cross/on.tb
+            printf '%s\n' 'ADAPTIVE_B1_CROSS_CHECKPOINT_EXACT OFF->ON ON->OFF 4096'
+          ) 2>&1 | tee evidence/cross.txt
+          grep -Fxq 'ADAPTIVE_B1_CROSS_CHECKPOINT_EXACT OFF->ON ON->OFF 4096' evidence/cross.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sprc-adaptive-b1-fused-range-focused-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14
