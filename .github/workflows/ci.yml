@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/dcc-inline64-linux-first-20261230, validation/dcc-inline64-full-nohook-20261230]
+    branches-ignore: [validation/dcc-inline64-linux-first-20261230, validation/dcc-inline64-full-nohook-20261230, validation/dcc-inline64-mac-off-default-compensation-20261230]
   pull_request:
 
 jobs:
