@@ -1,0 +1,552 @@
+{
+  "52681428756": [
+    {
+      "conclusion": "success",
+      "id": 163036180438,
+      "name": "kernel-exit-stop-benign",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Verify exact reviewed separate source branch",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Authenticate exact harmless compiler-only artifact; no execution",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Prepare exact pinned isolated Linux image",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "One harmless kernel-exit-stop gate; no product or privilege change",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Preserve independent harmless gate evidence including HOLD",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    }
+  ],
+  "52795251551": [
+    {
+      "conclusion": "success",
+      "id": 163418570696,
+      "name": "focused (max-on-sanitizer, 111, 1, 1)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean union and additive resident API inverse",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Actual named resident API and prior canonical ABC correctness (no timing)",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163418571117,
+      "name": "focused (default-off, 000, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean union and additive resident API inverse",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Actual named resident API and prior canonical ABC correctness (no timing)",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163418571258,
+      "name": "focused (default-on, 111, 0, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean union and additive resident API inverse",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Actual named resident API and prior canonical ABC correctness (no timing)",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163418571284,
+      "name": "focused (max-on, 111, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean union and additive resident API inverse",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Actual named resident API and prior canonical ABC correctness (no timing)",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163418571287,
+      "name": "focused (max-off, 000, 1, 0)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean union and additive resident API inverse",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Actual named resident API and prior canonical ABC correctness (no timing)",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          10
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          11
+        ]
+      ]
+    }
+  ],
+  "52798135819": [
+    {
+      "conclusion": "success",
+      "id": 163428405597,
+      "name": "full-correctness (linux-b1-combo-sanitizer-stock, ubuntu-24.04, sanitize)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint compatibility",
+          "completed",
+          "skipped",
+          5
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "success",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163428406057,
+      "name": "full-correctness (linux-default-pair, ubuntu-24.04, default-pair)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint compatibility",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    },
+    {
+      "conclusion": "success",
+      "id": 163428406247,
+      "name": "full-correctness (linux-b1-pair, ubuntu-24.04, b1-pair)",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact clean source and three inverses",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Full no-hook matrix, exact named native inventory and maintenance",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Opposite build legacy checkpoint compatibility",
+          "completed",
+          "success",
+          5
+        ],
+        [
+          "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "completed",
+          "skipped",
+          6
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          7
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          14
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          15
+        ]
+      ]
+    }
+  ],
+  "52805012231": [
+    {
+      "conclusion": "success",
+      "id": 163451904017,
+      "name": "compile",
+      "status": "completed",
+      "steps": [
+        [
+          "Set up job",
+          "completed",
+          "success",
+          1
+        ],
+        [
+          "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          2
+        ],
+        [
+          "Exact source and fixed independent pure model; compile only",
+          "completed",
+          "success",
+          3
+        ],
+        [
+          "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "completed",
+          "success",
+          4
+        ],
+        [
+          "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "completed",
+          "success",
+          8
+        ],
+        [
+          "Complete job",
+          "completed",
+          "success",
+          9
+        ]
+      ]
+    }
+  ]
+}

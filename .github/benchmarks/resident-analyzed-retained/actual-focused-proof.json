@@ -1,0 +1,232 @@
+[
+  {
+    "compiler": "/usr/bin/x86_64-linux-gnu-g++-13",
+    "core": 21,
+    "driver_links": 0,
+    "id": 18259846939,
+    "member_sha256": {
+      "CMakeCXXCompiler.cmake": "365aaa50b71b1eb4a8160fb85ebad8adbf1ba90f276b03f2b74ce26e7f042e8c",
+      "compile_commands.json": "6ac40ddb6c3c9c215d066199ae4ca4ff20a405bc02f55e40155090cc520d0619",
+      "compiler.driver": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.version": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+      "ctest-inventory.json": "84f1562cb3abad9983a2b550090bb3d8fb0ee24e443d32cd440c30649fa0354f",
+      "ctest.junit.xml": "d2635e41bfb87b41850a62ebff11e77d92088cab5a6c1fae3d5107c51d167e8d",
+      "ctest.pipe-status": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "ctest.txt": "96ea1edc1865c2df867eea65bfa04b54db645a33c7d464318eb8faa9243b6e3a",
+      "last-test.log": "669ce77fa453495346509609ef4daca14a61922eb48558a08c01b557fc5843db",
+      "result.json": "8605783cf7d6a10ce4023117ff13478db37b24a70b2b4b407c372b20353cb7d9",
+      "source.txt": "36f04a063e5d372026c48146797709830c92a700c4ebb570b7097d70d91001ae"
+    },
+    "name": "resident-analyzed-build-default-on",
+    "names": [
+      "aggregate_producer_exact",
+      "physical_basic_root",
+      "physical_ordered_pair_exact",
+      "resident_analyzed_build"
+    ],
+    "objects": 66,
+    "prior": [
+      22,
+      35,
+      13
+    ],
+    "registry": 78,
+    "resident4": [
+      "RESIDENT_ANALYZED empty PASS",
+      "RESIDENT_ANALYZED cross-block/cap/cancellation PASS",
+      "RESIDENT_ANALYZED mode-tie/orientations/old-pin/update PASS",
+      "RESIDENT_ANALYZED_BUILD PASS"
+    ],
+    "scalar": 2,
+    "sources": 63,
+    "zip_sha": "sha256:e639a080367b8648b204324aa44f4b4b1e3fe91fbb319ce326f2a92cb31354e5"
+  },
+  {
+    "compiler": "/usr/bin/x86_64-linux-gnu-g++-13",
+    "core": 21,
+    "driver_links": 0,
+    "id": 18259124240,
+    "member_sha256": {
+      "CMakeCXXCompiler.cmake": "365aaa50b71b1eb4a8160fb85ebad8adbf1ba90f276b03f2b74ce26e7f042e8c",
+      "compile_commands.json": "a3a557e7cb6c56c40901ef5a19cc259ab41d27ca7e9498c32137e78c32cde162",
+      "compiler.driver": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.version": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+      "ctest-inventory.json": "84f1562cb3abad9983a2b550090bb3d8fb0ee24e443d32cd440c30649fa0354f",
+      "ctest.junit.xml": "764d0c618addcbb0b5ed76bdb454c077375c43b6f8d19c2a6f284ee36d01f66a",
+      "ctest.pipe-status": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "ctest.txt": "bc06668b093d47a49f5ce11b87c78cd13adf941c8bca741b45c850881c573bb8",
+      "last-test.log": "466e8d62757fb57cd78181d05e4d132efb6dfb1a4d6ba58b8ea7cbaeef528a4d",
+      "result.json": "8605783cf7d6a10ce4023117ff13478db37b24a70b2b4b407c372b20353cb7d9",
+      "source.txt": "36f04a063e5d372026c48146797709830c92a700c4ebb570b7097d70d91001ae"
+    },
+    "name": "resident-analyzed-build-default-off",
+    "names": [
+      "aggregate_producer_exact",
+      "physical_basic_root",
+      "physical_ordered_pair_exact",
+      "resident_analyzed_build"
+    ],
+    "objects": 66,
+    "prior": [
+      22,
+      35,
+      13
+    ],
+    "registry": 78,
+    "resident4": [
+      "RESIDENT_ANALYZED empty PASS",
+      "RESIDENT_ANALYZED cross-block/cap/cancellation PASS",
+      "RESIDENT_ANALYZED mode-tie/orientations/old-pin/update PASS",
+      "RESIDENT_ANALYZED_BUILD PASS"
+    ],
+    "scalar": 2,
+    "sources": 63,
+    "zip_sha": "sha256:149f10aa78aef5c127954dd2df36e2bb3acf14a3312d21b646d76b06dd92c7be"
+  },
+  {
+    "compiler": "/usr/bin/x86_64-linux-gnu-g++-13",
+    "core": 21,
+    "driver_links": 0,
+    "id": 18258119451,
+    "member_sha256": {
+      "CMakeCXXCompiler.cmake": "365aaa50b71b1eb4a8160fb85ebad8adbf1ba90f276b03f2b74ce26e7f042e8c",
+      "compile_commands.json": "9affafa697a60958928c79b63aeaedd8950c8a0ee892cba805adf903c18f0f8c",
+      "compiler.driver": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.version": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+      "ctest-inventory.json": "84f1562cb3abad9983a2b550090bb3d8fb0ee24e443d32cd440c30649fa0354f",
+      "ctest.junit.xml": "4f7b7a2e1c61db3e2f199a6c6a158f94d8d92074b4af100a7bfaebb46ef46162",
+      "ctest.pipe-status": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "ctest.txt": "6b7d34ce6efa012ce4b3784ddcd97a017c0886c0186a1e99d08868d0175406d1",
+      "last-test.log": "9586e6245ff9b9c24b10b8223cc4ee21937997a36aa0a81c317ada6f309b079a",
+      "result.json": "8605783cf7d6a10ce4023117ff13478db37b24a70b2b4b407c372b20353cb7d9",
+      "source.txt": "36f04a063e5d372026c48146797709830c92a700c4ebb570b7097d70d91001ae"
+    },
+    "name": "resident-analyzed-build-max-off",
+    "names": [
+      "aggregate_producer_exact",
+      "physical_basic_root",
+      "physical_ordered_pair_exact",
+      "resident_analyzed_build"
+    ],
+    "objects": 66,
+    "prior": [
+      22,
+      35,
+      13
+    ],
+    "registry": 78,
+    "resident4": [
+      "RESIDENT_ANALYZED empty PASS",
+      "RESIDENT_ANALYZED cross-block/cap/cancellation PASS",
+      "RESIDENT_ANALYZED mode-tie/orientations/old-pin/update PASS",
+      "RESIDENT_ANALYZED_BUILD PASS"
+    ],
+    "scalar": 2,
+    "sources": 63,
+    "zip_sha": "sha256:26badb23c18035cdce9066c1b1e45922a392c838f6de1e943beea4ab2800abce"
+  },
+  {
+    "compiler": "/usr/bin/x86_64-linux-gnu-g++-13",
+    "core": 21,
+    "driver_links": 0,
+    "id": 18258063741,
+    "member_sha256": {
+      "CMakeCXXCompiler.cmake": "365aaa50b71b1eb4a8160fb85ebad8adbf1ba90f276b03f2b74ce26e7f042e8c",
+      "compile_commands.json": "58f24e84e984a57e8f518a7b25ac993cb34490e3c07a73b9d888b9dba9126b29",
+      "compiler.driver": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved": "f7a6144c8c789c9bcc8c4453008a7c1e2e95a9002039e11840175972d4bc081d",
+      "compiler.resolved.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.sha256": "520eb2bf5712c3e4f7d54fb4a9e50b15450c3f15aceeeb9404fae6a8f3ea6df4",
+      "compiler.version": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+      "ctest-inventory.json": "84f1562cb3abad9983a2b550090bb3d8fb0ee24e443d32cd440c30649fa0354f",
+      "ctest.junit.xml": "3f4d8e6e895fd578485741fff594a29368740a9e36c43357a93f208cf02b0c69",
+      "ctest.pipe-status": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "ctest.txt": "267e3f885070473dbf3dec06b4b16908ca3c8c996e8c5c48ed780f9ebbdbbe6d",
+      "last-test.log": "9e6eedb573e9169bec0ce84636b6eb2e9398ac39b0b44f74c1fb752b30759a8b",
+      "result.json": "8605783cf7d6a10ce4023117ff13478db37b24a70b2b4b407c372b20353cb7d9",
+      "source.txt": "36f04a063e5d372026c48146797709830c92a700c4ebb570b7097d70d91001ae"
+    },
+    "name": "resident-analyzed-build-max-on",
+    "names": [
+      "aggregate_producer_exact",
+      "physical_basic_root",
+      "physical_ordered_pair_exact",
+      "resident_analyzed_build"
+    ],
+    "objects": 66,
+    "prior": [
+      22,
+      35,
+      13
+    ],
+    "registry": 78,
+    "resident4": [
+      "RESIDENT_ANALYZED empty PASS",
+      "RESIDENT_ANALYZED cross-block/cap/cancellation PASS",
+      "RESIDENT_ANALYZED mode-tie/orientations/old-pin/update PASS",
+      "RESIDENT_ANALYZED_BUILD PASS"
+    ],
+    "scalar": 2,
+    "sources": 63,
+    "zip_sha": "sha256:c107a78138c26a2f1c06a4e4de6d781534f28f50207b18f516fb3b60458c5983"
+  },
+  {
+    "compiler": "/usr/bin/clang++",
+    "core": 21,
+    "driver_links": 8,
+    "id": 18260070969,
+    "member_sha256": {
+      "CMakeCXXCompiler.cmake": "5adb8906188bcfc3a0a2cd279df93ea96d8862f1c20f3c7ba3fc2eb2290081b1",
+      "compile_commands.json": "e3bc733fe0b0ece041e37fd6c6ce1701493c6e4394f25c3b737f442a99223383",
+      "compiler.driver": "9d520d533d8de7013ce6631e5a5e6b8a5a131aa79854e8d303aaed9a25201344",
+      "compiler.resolved": "1da9887b3324b9bb678ab1713e8bf8d1f2759a47508c291e0e8a3f8341d67c96",
+      "compiler.resolved.sha256": "f64676611cdfa0b5043e41f72c583628363f7f4294d80a7e04876689784cce5b",
+      "compiler.sha256": "fa3bdee0e007767747e440c6d6380f497b591e26f4cba91d332b86fedaabe14d",
+      "compiler.version": "3635b8631d4ebcd8ed7586f4e01e7a6b44407de9d38db6e01daca9c242ed7a53",
+      "ctest-inventory.json": "d5fef87a2c1e46c2ddf26bd03c43f5a90271e281a0ed8a8ed0b31cba59f48590",
+      "ctest.junit.xml": "d48ef8e8aa41fe906a2f2ffc9ec6f5ba3da1b9ec82e0c541403e18485090f407",
+      "ctest.pipe-status": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "ctest.txt": "980374504c455b7a6323bf7a55e4231bc883cde2b2caa1e2783f1dff01b24775",
+      "driver-links.json": "1a2cda05c20b115fcb838a161217513005feab77e4800e2d03d6e6edc4dfc082",
+      "last-test.log": "9c0362282383abd215771dfce4dc74cf6943f269aa45b7a79483dce267e28dbe",
+      "result.json": "a4ffa199967bf480ebe18ad6cf11d9e4d7894aa73459d9eb6a66b89a737a5c0f",
+      "source.txt": "36f04a063e5d372026c48146797709830c92a700c4ebb570b7097d70d91001ae"
+    },
+    "name": "resident-analyzed-build-max-on-sanitizer",
+    "names": [
+      "aggregate_producer_exact",
+      "engine",
+      "frozen_dictionary_generations",
+      "memory_generation_owner",
+      "memory_session_generations",
+      "physical_basic_root",
+      "physical_ordered_pair_exact",
+      "resident_analyzed_build"
+    ],
+    "objects": 66,
+    "prior": [
+      22,
+      35,
+      13
+    ],
+    "registry": 78,
+    "resident4": [
+      "RESIDENT_ANALYZED empty PASS",
+      "RESIDENT_ANALYZED cross-block/cap/cancellation PASS",
+      "RESIDENT_ANALYZED mode-tie/orientations/old-pin/update PASS",
+      "RESIDENT_ANALYZED_BUILD PASS"
+    ],
+    "scalar": 2,
+    "sources": 63,
+    "zip_sha": "sha256:f1b0176ec785af33f196ed17ad9d7d63d02e9a7ed0442d30111da66515c42585"
+  }
+]

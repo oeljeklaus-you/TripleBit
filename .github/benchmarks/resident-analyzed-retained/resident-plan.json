@@ -1,0 +1,192 @@
+{
+  "allocator": "single-arena",
+  "benign_build_expires_utc": "2026-12-31T02:46:10Z",
+  "decision": {
+    "minimum_api_ns_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "no_percentile": true,
+    "rss_hwm_review_pct": 5
+  },
+  "distinct_rows": 65536,
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "explicit_root_review": true,
+  "fixed_stack": "ABC000 nohook production default",
+  "job_bundles": {
+    "group-0": 0,
+    "group-1": 1,
+    "group-2": 2
+  },
+  "kind": "resident-analyzed-retained-reviewed-kernel-exit-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_cross_host_pooling": true,
+  "no_teardown_or_leak_correctness_claim": true,
+  "one_build_per_arm": true,
+  "ordinary_proofs": {
+    "actual-focused-proof.json": "05bb5d9dfdfb9293f0d54d80450dcc8875c2a54f09f92197053460f9fb294557",
+    "actual-full-default-proof.json": "7eef38237d79778c3cd5f02e8a2cfd72d21b4420c9e3edfd650ab5ab25d80501",
+    "actual-full-max-san-proof.json": "f5ee3705f9e9fd4d10f5667fd00fde39d3b7102ff436bb2c868ac79998079d01"
+  },
+  "pair": {
+    "artifact_id": 18263782207,
+    "artifact_name": "resident-analyzed-retained-build-only-1b167d0cde3a8d5b1f7b78ae6d271beb72a20645",
+    "head": "1b167d0cde3a8d5b1f7b78ae6d271beb72a20645",
+    "independent_proof_sha256": "a8eb6aa8531013b954371342ec06bffbf76c8a8837675e76f1dff697995bde01",
+    "job": 163451904017,
+    "manifest_sha256": "e6f3d65cb0fe00ec989ecf87b5bd3754b24d2976d226a2e840ab82dabc3d1b29",
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "b0f52bbe78dadc4a88928a2fdebe8b0a9c888d5d6f75b2ff008d330752f9677b",
+        "size": 1140
+      },
+      "compile-commands.normalized.json": {
+        "sha256": "e47b663762c984651aa97ac135b0534449a635210d5fac6adbf57b944e5a4d09",
+        "size": 24556
+      },
+      "compiler.log": {
+        "sha256": "557f1e33b5c75e923f0b9ee784d10d3f8b1e057c52c0f57542daf08dcb9143ad",
+        "size": 5929
+      },
+      "core-archive-members.json": {
+        "sha256": "306028ec995e99201e8f6aca26c9a34e945eaf4c6a5bbe0d923813b8d69ce27c",
+        "size": 4066
+      },
+      "elf-dynamic.txt": {
+        "sha256": "ee02b2fd7cd03419e95a50a96059fd94db50275fb2e6384d3e9f586914a84548",
+        "size": 1826
+      },
+      "elf-headers.txt": {
+        "sha256": "83189a625aa63ca1139a6f116737c0beb4e4fc596e8d6c3b55f820c46543beaf",
+        "size": 3835
+      },
+      "helper-dependencies.json": {
+        "sha256": "ea359a541c4ebc9208b7cc9c38e379d05beddf50fdcf501db02a7542a4241854",
+        "size": 13831
+      },
+      "helper-undefined-symbols.json": {
+        "sha256": "a97c177c2521da0f94a4757fe84061fcad77a5f93a280d8385ed006cbafea1fa",
+        "size": 9906
+      },
+      "helper-undefined.nm.txt": {
+        "sha256": "387c61f81705ad60c39942f20dda62e1306ce9127108e308ecd86876283e9b61",
+        "size": 2824
+      },
+      "helper.cpp.o": {
+        "sha256": "9e9fb70f5a06f2256100571ca4083368f1f3d4eaf4994e9891af4cd1103b9bda",
+        "size": 61744
+      },
+      "helper.cpp.o.d": {
+        "sha256": "6eb270d98acb7413e7e0169eae4e12edd1b1fc32523e939b9727287d59264350",
+        "size": 13812
+      },
+      "libtriplebit_core.a": {
+        "sha256": "d1492d20f912d0c09b33342405685318d2e1f4783e458bbb2846cb1a147e54c9",
+        "size": 5387046
+      },
+      "manifest.json": {
+        "sha256": "e6f3d65cb0fe00ec989ecf87b5bd3754b24d2976d226a2e840ab82dabc3d1b29",
+        "size": 25944
+      },
+      "triplebit_resident_analyzed_retained": {
+        "sha256": "b97dcddbc9f7b32f45d861222eba7834a4c3a20d497fa59ec1bd7acbcf699abf",
+        "size": 2789912
+      }
+    },
+    "parent": "31f0396dec210999e364791f17ea14d15220bd72",
+    "run": 52805012231,
+    "tree": "d47057b92c5d98480d67bd85c7a21eaebfe61cae",
+    "zip_sha256": "e63de8075404e4e99c4cb83c7b2c5b6e8ca196417b6f83bde3527a45ef2b36e7",
+    "zip_size": 2763168
+  },
+  "pair_expires_utc": "2027-01-06T17:43:13Z",
+  "parser_sha256": "79ac46063b37d5c70ffc892f745b26f1c82da336d18042ce3b2f80ccaa3d5b29",
+  "prior_failures": {
+    "first_compile_init": 52803670802,
+    "focused_eof": 52793509689
+  },
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "prior_kernel_pins_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "prior_kernel_summary_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "product_guard_sha256": "daba4871779610aa911930d5fbb0b788b1c0e3a55cb4c80c5dd194e27b8528fd",
+  "product_oracle_sha256": "47603ce1a82723a4846930bef52969143fd641284d9e0e08b9aca34c5b651d28",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "runs": {
+    "build": {
+      "branch": "validation/resident-analyzed-build-retained-iostream-init-fix-20261231",
+      "conclusion": "success",
+      "head": "1b167d0cde3a8d5b1f7b78ae6d271beb72a20645",
+      "parent": "31f0396dec210999e364791f17ea14d15220bd72",
+      "path": ".github/workflows/resident-analyzed-build-retained-build-only.yml",
+      "run": 52805012231,
+      "tree": "d47057b92c5d98480d67bd85c7a21eaebfe61cae",
+      "workflow": 474672898
+    },
+    "focused": {
+      "branch": "validation/resident-analyzed-build-focused-eof-fix-20261231",
+      "conclusion": "success",
+      "head": "c62361b1df43fcc7b4ac3824256c920283a20d43",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/resident-analyzed-build-focused.yml",
+      "run": 52795251551,
+      "tree": "b73c5e1044a5c473af0ec03e44046fa314a34916",
+      "workflow": 474608244
+    },
+    "full": {
+      "branch": "validation/resident-analyzed-build-full-linux-20261231",
+      "conclusion": "success",
+      "head": "31f0396dec210999e364791f17ea14d15220bd72",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/resident-analyzed-build-full-linux.yml",
+      "run": 52798135819,
+      "tree": "5c3357f51e8e04a24d7afc6478ea899c6f3d2315",
+      "workflow": 474637402
+    },
+    "kernel": {
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "conclusion": "success",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "run": 52681428756,
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "workflow": 473896720
+    }
+  },
+  "scope": "Same-binary resident analyzed public build and retained external process RSS only; Linux nohook default stack; no merge/default or query speed claim",
+  "sequence": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "shapes": [
+    [
+      4,
+      16384
+    ],
+    [
+      256,
+      256
+    ],
+    [
+      4096,
+      16
+    ]
+  ],
+  "source_artifacts_sha256": "90924a3ac24b94541436edd8a8441f020183395ca064586dd9f71802a65b3731",
+  "source_jobs_sha256": "f56801c9af23d62ce966683387de14203c323faba3d63f42b4db0fdcd02bfb95"
+}
