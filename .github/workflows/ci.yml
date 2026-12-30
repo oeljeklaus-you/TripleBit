@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/domain-degree-b1-min8-focused-fixturefix-20261230, validation/domain-degree-b1-min8-buffered-build-20261230]
+    branches-ignore: [validation/domain-degree-b1-min8-focused-fixturefix-20261230, validation/domain-degree-b1-min8-buffered-build-20261230, validation/domain-degree-b1-min8-max-buffered-runtime-20261230]
   pull_request:
 
 jobs:
