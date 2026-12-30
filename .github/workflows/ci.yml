@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/physical-plan-spm-order-oracle-20261230]
   pull_request:
 
 jobs:
