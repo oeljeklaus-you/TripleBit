@@ -1,0 +1,152 @@
+{
+  "actual_diff_core_objects": [
+    "src/query/algebra.cpp.o",
+    "src/query/execution.cpp.o",
+    "src/query/parallel/parallel_scan.cpp.o",
+    "src/storage/scan.cpp.o",
+    "src/storage/snapshot.cpp.o",
+    "src/storage/storage.cpp.o"
+  ],
+  "dependency_scope": "exact checked source tree, actual compiler dependency files and macro/compile/link TUs, binary hashes",
+  "elf": {
+    "off": {
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "machine": 62,
+      "type": 3
+    },
+    "on": {
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "machine": 62,
+      "type": 3
+    }
+  },
+  "manifest": {
+    "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "different_core_objects": [
+      "src/query/algebra.cpp.o",
+      "src/query/execution.cpp.o",
+      "src/query/parallel/parallel_scan.cpp.o",
+      "src/storage/scan.cpp.o",
+      "src/storage/snapshot.cpp.o",
+      "src/storage/storage.cpp.o"
+    ],
+    "helper_source_sha256": "16716fe29f54da655d32b938d31a99ec5091c218ad70bb4433379298098a8aba",
+    "job": "build-pair",
+    "kind": "psdc-a1-exact-pair-build-v1",
+    "macro_off": [],
+    "macro_on": [
+      "-DTRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS=1"
+    ],
+    "model_result_sha256": "6fd9745789b8dcb67b7ac8bc420f6717fdf26cd5e6692e03035071d6da2b8275",
+    "model_source_sha256": "58fc375b5e5b456e31dc08b24dcd88886b0f1c29d529a2ced7f2ce2ae8bcf456",
+    "native_executions": 0,
+    "pair": {
+      "off": {
+        "binary": {
+          "bytes": 2853424,
+          "file": "psdc-a1-off",
+          "sha256": "41aadeef84851c6434be6f5a0f09750df743a160fe6cdb4cc18f0c3d73f86b30"
+        },
+        "compile_tokens_sha256": "472a969b750c0b3e3033c2223fdb203509feb48f293a74e029fcda6bc5e61e2b",
+        "compiled_entries": 28,
+        "core_archive_sha256": "10aa9b7c46fde63112d31bffc2652e7088734d1306391ae13c044835337967b8",
+        "core_objects": {
+          "src/query/algebra.cpp.o": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234",
+          "src/query/execution.cpp.o": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b",
+          "src/query/explore.cpp.o": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a",
+          "src/query/parallel/parallel_scan.cpp.o": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411",
+          "src/query/parallel/query_workers.cpp.o": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "src/rdf/digest.cpp.o": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "src/rdf/rdf_value.cpp.o": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "src/rdf/regex.cpp.o": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "src/rdf/shacl.cpp.o": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "src/retrieval/hybrid.cpp.o": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "src/retrieval/text.cpp.o": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "src/retrieval/vector.cpp.o": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "src/sparql/sparql_update.cpp.o": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "src/sparql/syntax.cpp.o": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "src/storage/dataset_backup.cpp.o": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "src/storage/dataset_vacuum.cpp.o": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "src/storage/scan.cpp.o": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6",
+          "src/storage/snapshot.cpp.o": "f678e29264e8b4272d7db5bcc6bd8a550a1afcd53028c92fbea0a27a36fdb531",
+          "src/storage/storage.cpp.o": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3",
+          "src/storage/wal_changes.cpp.o": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "src/storage/wal_dictionary.cpp.o": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+        },
+        "helper_dependency_sha256": "f2f64f3bfeeb6d58a561a0853820098dc845dcb2a2d373cdccd8f1da64cf1368",
+        "helper_object_sha256": "33fde7bee2e7d097c5e095ca4123922695d7a6aa38e87367a9feca4273a90ecf",
+        "link_tokens_sha256": "8392222b23d069d8eb658ecc96f1a9a17725bb804fa0d2cde76e70c99e36e563",
+        "repo_dependencies": [
+          "include/triplebit.hpp",
+          "src/storage/memory_generation.hpp",
+          "src/storage/memory_session.hpp",
+          "tests/private_psdc_a1_pair/bench.cpp"
+        ]
+      },
+      "on": {
+        "binary": {
+          "bytes": 2856248,
+          "file": "psdc-a1-on",
+          "sha256": "91a3efb601ea5be57617ba8db6334cbbd122a2b238c1777dfd019d60b51bf993"
+        },
+        "compile_tokens_sha256": "472a969b750c0b3e3033c2223fdb203509feb48f293a74e029fcda6bc5e61e2b",
+        "compiled_entries": 28,
+        "core_archive_sha256": "9c7f668a23087667c8850f4182ea15c55d3a5724899e6446436023f96925cea8",
+        "core_objects": {
+          "src/query/algebra.cpp.o": "4c6dba3297b54bf5de783f922f2abdc19e766d292737e27f736f03099c5fadd9",
+          "src/query/execution.cpp.o": "c6eb052e5b9c10e10ba9a297d11da7e6075dfb514b81b1a13c2d5c8415bf019d",
+          "src/query/explore.cpp.o": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a",
+          "src/query/parallel/parallel_scan.cpp.o": "2e658475bedf1ae35f9960c9d16f43a566208436669399f84f6b683fd7f68d46",
+          "src/query/parallel/query_workers.cpp.o": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "src/rdf/digest.cpp.o": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "src/rdf/rdf_value.cpp.o": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "src/rdf/regex.cpp.o": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "src/rdf/shacl.cpp.o": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "src/retrieval/hybrid.cpp.o": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "src/retrieval/text.cpp.o": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "src/retrieval/vector.cpp.o": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "src/sparql/sparql_update.cpp.o": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "src/sparql/syntax.cpp.o": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "src/storage/dataset_backup.cpp.o": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "src/storage/dataset_vacuum.cpp.o": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "src/storage/scan.cpp.o": "f6c631f9b46d3ff4a3bec440d6aa72a6a7fc99969c31eb5cf31e8d64bf8b5276",
+          "src/storage/snapshot.cpp.o": "a6cd71ef998e61d75fcaa7db60a7a591528a2fe7861298ee31e8ff1f4e993f26",
+          "src/storage/storage.cpp.o": "949a6af4874f3a92419d25db9b373fe77956272fde1bfbd75750e50ac6d62d1e",
+          "src/storage/wal_changes.cpp.o": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "src/storage/wal_dictionary.cpp.o": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+        },
+        "helper_dependency_sha256": "f2f64f3bfeeb6d58a561a0853820098dc845dcb2a2d373cdccd8f1da64cf1368",
+        "helper_object_sha256": "aa9ab3644bd53a6b631c522873da9610a6c5f5950a5c337804982e38b2f05bc5",
+        "link_tokens_sha256": "8392222b23d069d8eb658ecc96f1a9a17725bb804fa0d2cde76e70c99e36e563",
+        "repo_dependencies": [
+          "include/triplebit.hpp",
+          "src/storage/memory_generation.hpp",
+          "src/storage/memory_session.hpp",
+          "tests/private_psdc_a1_pair/bench.cpp"
+        ]
+      }
+    },
+    "parent": "5e15046e0be5546d3573b103ca7501d9df6f5122",
+    "parent_tree": "d98aa2d7508112c39899de9b666368cfe7cbf0f2",
+    "prework": {
+      "grant_hex": "47",
+      "marker_hex": "53475f574f524b4c4f41445f52454144595f56310a",
+      "protocol": "samegraph-main-entry-grant-eof-v1",
+      "require_eof": true
+    },
+    "run_attempt": "1",
+    "run_id": "52680353666",
+    "source_commit": "5835989207f40e846f0c9dfd3ec82c1e105eee93",
+    "source_tree": "d599511bc0cabac4cdfcb7ce53c92c605b4301c7"
+  },
+  "manifest_sha256": "ed04932499a010cef2a3fd3bb117452808c6fee8141262a4caaae2f5d19b78ef",
+  "member_count": 12,
+  "mode_helper_diff": true,
+  "native_executions": 0,
+  "provider_artifact": 18212315783,
+  "source": "5835989207f40e846f0c9dfd3ec82c1e105eee93",
+  "sums_sha256": "6aca064653908de7abcbc8703a7d3f2b35786011a06aacc2fbbeba533316c414",
+  "tree": "d599511bc0cabac4cdfcb7ce53c92c605b4301c7",
+  "zip_bytes": 2329326,
+  "zip_sha256": "cb38f84b5c0cd6ebc3a3c3b7821068c03ae615b4ac3d9ecbb3166d4214b8e66c"
+}

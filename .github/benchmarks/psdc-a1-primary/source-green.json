@@ -1,0 +1,323 @@
+{
+  "head": "5e15046e0be5546d3573b103ca7501d9df6f5122",
+  "kind": "psdc-a1-linux-actual-correctness-v1",
+  "linux": [
+    {
+      "artifact": {
+        "digest": "sha256:87d19a87da15b1444aa6b265ee06ff055c74a6fffd7276585f4762972ff6224f",
+        "expires_at": "2027-01-06T04:21:54Z",
+        "id": 18209084688,
+        "size": 49256
+      },
+      "conclusion": "success",
+      "job_id": 163023847300,
+      "name": "correctness (linux-release-off, ubuntu-24.04, off, false)",
+      "result": {
+        "compressed_stream_bytes": 51328,
+        "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+        "mode": "off",
+        "old_rows": 8713,
+        "sanitizer": false,
+        "sealed": 0,
+        "shared_payloads": 0,
+        "shared_rows": 0,
+        "shared_stream_bytes": 0,
+        "tests_passed": 75,
+        "total_payloads": 8
+      }
+    },
+    {
+      "artifact": {
+        "digest": "sha256:f989e50638b07833b31979815c58a3eb89e1f5ed0e298f7d9cf5c3a33d1a3516",
+        "expires_at": "2027-01-06T04:23:15Z",
+        "id": 18211101541,
+        "size": 49510
+      },
+      "conclusion": "success",
+      "job_id": 163023847167,
+      "name": "correctness (linux-release-on, ubuntu-24.04, on, false)",
+      "result": {
+        "compressed_stream_bytes": 51328,
+        "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+        "mode": "on",
+        "old_rows": 8713,
+        "sanitizer": false,
+        "sealed": 8,
+        "shared_payloads": 7,
+        "shared_rows": 7624,
+        "shared_stream_bytes": 44913,
+        "tests_passed": 75,
+        "total_payloads": 8
+      }
+    },
+    {
+      "artifact": {
+        "digest": "sha256:820fb6afd95afdef8281935a0970dc8444a04ac740fe410c3fa95c45d4ff19c2",
+        "expires_at": "2027-01-06T04:22:54Z",
+        "id": 18211590010,
+        "size": 49734
+      },
+      "conclusion": "success",
+      "job_id": 163023847133,
+      "name": "correctness (linux-release-combo, ubuntu-24.04, combo, false)",
+      "result": {
+        "compressed_stream_bytes": 51328,
+        "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+        "mode": "combo",
+        "old_rows": 8713,
+        "sanitizer": false,
+        "sealed": 8,
+        "shared_payloads": 7,
+        "shared_rows": 7624,
+        "shared_stream_bytes": 44913,
+        "tests_passed": 75,
+        "total_payloads": 8
+      }
+    },
+    {
+      "artifact": {
+        "digest": "sha256:72f2b8627ea6d333df234a751a62231e45adfcfa59dd9d614e142664f22c8f99",
+        "expires_at": "2027-01-06T04:22:43Z",
+        "id": 18210289494,
+        "size": 16130
+      },
+      "conclusion": "success",
+      "job_id": 163023847220,
+      "name": "correctness (linux-asan-ubsan-on, ubuntu-24.04, on, true)",
+      "result": {
+        "compressed_stream_bytes": 51328,
+        "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+        "mode": "on",
+        "old_rows": 8713,
+        "sanitizer": true,
+        "sealed": 8,
+        "shared_payloads": 7,
+        "shared_rows": 7624,
+        "shared_stream_bytes": 44913,
+        "tests_passed": 10,
+        "total_payloads": 8
+      }
+    }
+  ],
+  "linux_measurement_only": true,
+  "mac_integration_required": true,
+  "portable": {
+    "historical_cancelled_mac26_on_job": 163072418693,
+    "kind": "psdc-a1-three-actual-portable-lines-exact-source-v1",
+    "pair_cmake_base_exact": true,
+    "portable": {
+      "combo": {
+        "abi": {
+          "compile_entries": 58,
+          "flags": {
+            "TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA": true,
+            "TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY": true,
+            "TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS": true
+          },
+          "mode": "combo",
+          "native_bucket_oracle": 1,
+          "sanitizer": false,
+          "scalar_alternate": 1
+        },
+        "artifact_id": 18219020077,
+        "compile_commands_sha256": "cd1c0630557c338f5f33cb628052d34da266ab07fd3025ef3462377b2a7bc14e",
+        "head": "d6dd171a2fc9b93e6a4836fee0c11ac2ff8eae59",
+        "job_id": 163072418637,
+        "junit_sha256": "240c9657872cf0f7ef7ecdde7aa76a95d31b1e87ea509b23fa131c7aa3071a8b",
+        "result": {
+          "compressed_stream_bytes": 51328,
+          "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+          "mode": "combo",
+          "old_rows": 8713,
+          "sanitizer": false,
+          "sealed": 8,
+          "shared_payloads": 7,
+          "shared_rows": 7624,
+          "shared_stream_bytes": 44913,
+          "tests_passed": 65,
+          "total_payloads": 8
+        },
+        "run_id": 52692521744,
+        "test_inventory_sha256": "6be84d7f79ade0ce993ddd480f0e7f5a95074e71a37325b1f8bb860e84724237",
+        "tree": "6b4723c0802520689632a0d0b3f215cd30231f28",
+        "zip_bytes": 48348,
+        "zip_sha256": "77c256d42aac3e4422579cb398e49b2c734704499a6bf1839042517abe41c39b"
+      },
+      "off": {
+        "abi": {
+          "compile_entries": 58,
+          "flags": {
+            "TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA": false,
+            "TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY": false,
+            "TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS": false
+          },
+          "mode": "off",
+          "native_bucket_oracle": 1,
+          "sanitizer": false,
+          "scalar_alternate": 1
+        },
+        "artifact_id": 18217708393,
+        "compile_commands_sha256": "c1d7a2c76c85855a0c63289eaf17b9c4bbdfdec1aae7876cd31ef0a1325efdb3",
+        "head": "d6dd171a2fc9b93e6a4836fee0c11ac2ff8eae59",
+        "job_id": 163072418223,
+        "junit_sha256": "184b837748aeea8f0f4bf9b8b6586be0add03c0eb4085031f650886067175313",
+        "result": {
+          "compressed_stream_bytes": 51328,
+          "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+          "mode": "off",
+          "old_rows": 8713,
+          "sanitizer": false,
+          "sealed": 0,
+          "shared_payloads": 0,
+          "shared_rows": 0,
+          "shared_stream_bytes": 0,
+          "tests_passed": 65,
+          "total_payloads": 8
+        },
+        "run_id": 52692521744,
+        "test_inventory_sha256": "6be84d7f79ade0ce993ddd480f0e7f5a95074e71a37325b1f8bb860e84724237",
+        "tree": "6b4723c0802520689632a0d0b3f215cd30231f28",
+        "zip_bytes": 48286,
+        "zip_sha256": "71b370ee18b9dbad22b243a908ee0944bd129d1789216bebdb3fb5ccfd72fd44"
+      },
+      "on": {
+        "abi": {
+          "compile_entries": 58,
+          "flags": {
+            "TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA": false,
+            "TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY": false,
+            "TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS": true
+          },
+          "mode": "on",
+          "native_bucket_oracle": 1,
+          "sanitizer": false,
+          "scalar_alternate": 1
+        },
+        "artifact_id": 18224535294,
+        "compile_commands_sha256": "442be3d8e5d4d4823e91e257e2dac7a4b38d089757614c40fc6cffc3a720b490",
+        "head": "19d7fdc69b4ea38da76827345c7ceabceed1cc52",
+        "job_id": 163109767031,
+        "junit_sha256": "f93cd453635fb88f19f3be7ea269657403088d4b421b30cb6b047ddd8a66f695",
+        "result": {
+          "compressed_stream_bytes": 51328,
+          "metric_scope": "logical compressed stream identity, not RSS or measured speed",
+          "mode": "on",
+          "old_rows": 8713,
+          "sanitizer": false,
+          "sealed": 8,
+          "shared_payloads": 7,
+          "shared_rows": 7624,
+          "shared_stream_bytes": 44913,
+          "tests_passed": 65,
+          "total_payloads": 8
+        },
+        "run_id": 52703948895,
+        "test_inventory_sha256": "6be84d7f79ade0ce993ddd480f0e7f5a95074e71a37325b1f8bb860e84724237",
+        "tree": "03dfbc80cf4a01ece3b80181bf81751c04548b39",
+        "zip_bytes": 48375,
+        "zip_sha256": "0e9584668f89bef4fe449bcce16535e699cebb412d26cea492ecdfd4e03bafeb"
+      }
+    },
+    "product_test_pins": {
+      "CMakeLists.txt": {
+        "blob": "680d1974e8382be6416d8ba49a2e1d34f9c5ab30",
+        "sha256": "b413dacb158b87efa72687b088d6811c2946d659699ed28eebc0e4113cf2323f"
+      },
+      "src/storage/graph.hpp": {
+        "blob": "458d5f57cda795d370d9bb085c7ed8629d5ab34d",
+        "sha256": "deef641b15e4c2b269344cbb61b6b19a966d06487031af4d164aa1e6df9ee2e7"
+      },
+      "src/storage/memory_session.hpp": {
+        "blob": "126c7d8b6443f19d41cd85091c7c030d5fe4f1d8",
+        "sha256": "5c164b8ed1f563c4ff7ba32d536a539329bd6b445624e91fb7eb2b1a093b9e4e"
+      },
+      "src/storage/scan.cpp": {
+        "blob": "f5b8871b59591461ded1d564756bbb24b44b7b63",
+        "sha256": "d8acda1dbd3560689b4a3de3c17fce42470dc48c5485dd41e823e3174766451e"
+      },
+      "src/storage/snapshot.cpp": {
+        "blob": "73fced743fd6a0c2559e159e0770554e112a4b08",
+        "sha256": "0eba423477760dfc20ec824d39672ef47f58eaec939aaae98636c032bb8e5ec9"
+      },
+      "src/storage/storage.cpp": {
+        "blob": "18898f54c4a5ef576ce902575c06faa3a66b6655",
+        "sha256": "31e5e1066076ea65a9f7553d682f5f7b0f0668e2aff4f691352cd1c80590f37f"
+      },
+      "tests/shared_buckets.cpp": {
+        "blob": "2b3e091f6d13158b8394eba3ff5b059aad643538",
+        "sha256": "c4e57d4e2b4b177835d7b1371078af23f3c57e1067736c1db7f4c7b02cba4bed"
+      }
+    },
+    "qualification": "actual source Linux four success + separately verified exact Mac OFF/ON/combo; original source run/first Mac run not reclassified success; compile-only pair exact source parent; performance not tested",
+    "same_source_bytes": true,
+    "test_inventory": [
+      "audit_rollover",
+      "avg_error_http",
+      "avg_error_semantics",
+      "blank_namespace_verify",
+      "catalog_identity_verify",
+      "checked_cursor_interior",
+      "checkpoint_buffered_wal",
+      "checkpoint_spill_order",
+      "command_surface",
+      "dataset_create_atomic",
+      "disk_term_pages",
+      "eager_factorized_star",
+      "embedded_graph_write_admission",
+      "engine",
+      "exact_pair_replay",
+      "frozen_dictionary_generations",
+      "iri_percent_lexical",
+      "live_wal_verify",
+      "local_recovery_report_json",
+      "lubm_scale_correctness",
+      "managed_contention",
+      "managed_http_fixed_load",
+      "managed_http_maintenance_recovery",
+      "managed_http_mixed_workload",
+      "managed_http_transport_accounting",
+      "managed_http_wal_matched_load",
+      "managed_join_degree_cache",
+      "managed_recovery_rounds",
+      "managed_vacuum_prepare",
+      "managed_wal_selectivity",
+      "managed_write_admission",
+      "memory_http_worker_test",
+      "memory_metrics_test",
+      "memory_named_graph_test",
+      "memory_predicate_subset_test",
+      "memory_version_switch_test",
+      "overlay_estimates",
+      "partial_group_counts",
+      "personalized_rank",
+      "personalized_rank_cli",
+      "personalized_rank_http",
+      "receipt_archive",
+      "receipt_cold_vacuum",
+      "receipt_identity_verify",
+      "receipt_page",
+      "receipt_policy",
+      "receipt_rotation",
+      "recorded_storage_reserve",
+      "recorded_write_phases",
+      "recorded_write_phases_collision",
+      "recorded_write_phases_paged",
+      "runtime_multibgp_reference",
+      "sequence_zero_length_domain",
+      "shared_bucket_generations",
+      "static_backup_verify",
+      "static_copy_verify",
+      "static_verify",
+      "sum_error_http",
+      "sum_error_semantics",
+      "supply_chain_demo",
+      "supply_chain_query_only",
+      "swar_decode_default",
+      "swar_decode_scalar",
+      "vacuum_verify",
+      "worker_deadline"
+    ]
+  },
+  "run_id": 52677669399,
+  "tree": "d98aa2d7508112c39899de9b666368cfe7cbf0f2"
+}
