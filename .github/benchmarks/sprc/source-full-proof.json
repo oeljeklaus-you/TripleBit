@@ -1,0 +1,456 @@
+{
+  "actual_nohook_full_gate": true,
+  "actual_release_named_CTests": 568,
+  "actual_release_stock_maintenance_modes": 8,
+  "actual_sanitized_named_CTests": 11,
+  "actual_stock_sanitizer_invocations": 15,
+  "actual_two_way_cross_host_pairs": 4,
+  "b1_path_counter": false,
+  "head": "4e750a258ec733096a979198856ee3ded275b685",
+  "lanes": {
+    "linux-b1-combo-sanitizer-stock": {
+      "artifact_id": 18230344617,
+      "cross_4096_exact": false,
+      "cross_unchanged_sha256": null,
+      "modes": {
+        "sanitize": {
+          "receipts": [
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": 36,
+          "stock_maintenance": false,
+          "stock_sanitizer_invocations": 15,
+          "tests": 11
+        }
+      },
+      "proof_sha256": "e295734b616f4ac2f2853ba5649e54a6de90300f2f27c4026f38df22837b72d6",
+      "zip_sha256": "e6b8a38aaaa867938d3f827e9d43c8c6f452c58acbfdba996b338f50bb740e7e",
+      "zip_size": 20338
+    },
+    "linux-b1-pair": {
+      "artifact_id": 18231961556,
+      "cross_4096_exact": true,
+      "cross_unchanged_sha256": {
+        "cross/b1.tb": "414fed716152104ec4eb0754867a4ae3b8d17cd8acaf83e669aa2c6764837bde",
+        "cross/combo.tb": "d2528a98b616844eb603ac2f5773b894d2fc6eb808df63d4c85c46a2c2b7759b"
+      },
+      "modes": {
+        "b1": {
+          "receipts": [
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 76
+        },
+        "combo": {
+          "receipts": [
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 76
+        }
+      },
+      "proof_sha256": "5fe005ce227fc7ec8ce7e2342456c85e1116dc15587842d0e388d77644181d9b",
+      "zip_sha256": "53a4c926ba74706a00317e468af440ecaa4aeecf917a3cb26839dfc23cc7d1fb",
+      "zip_size": 99432
+    },
+    "linux-default-pair": {
+      "artifact_id": 18230339392,
+      "cross_4096_exact": true,
+      "cross_unchanged_sha256": {
+        "cross/off.tb": "9ff76973261ef923449ce257aec9947ede862ef5fb385dd3881e5ee80bc82104",
+        "cross/on.tb": "3c82f162fa0f8701532729607ef1bf10416b265a7a9b0ee5ee05996a3787e402"
+      },
+      "modes": {
+        "off": {
+          "receipts": [
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 76
+        },
+        "on": {
+          "receipts": [
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 76
+        }
+      },
+      "proof_sha256": "ec2261eb3185dd1e1293691764bb17f3ca95760a2dda69d7317dc0d005407bfd",
+      "zip_sha256": "a5637d6a1b56871631ad14b28e38d9cd9720998643b95997fd592a1ee71b6e2d",
+      "zip_size": 98836
+    },
+    "mac-b1-pair": {
+      "artifact_id": 18232825631,
+      "cross_4096_exact": true,
+      "cross_unchanged_sha256": {
+        "cross/b1.tb": "b955abfe763c0d7552b5ff338e6c91ca27bf63ef47119100315e75e5dc088b05",
+        "cross/combo.tb": "99466eb07684c0a8682b232e8653c4dc41986933d6a23fb8c454fef0bbe0c422"
+      },
+      "modes": {
+        "b1": {
+          "receipts": [
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 66
+        },
+        "combo": {
+          "receipts": [
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": true,
+              "b1_geometry": true,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 66
+        }
+      },
+      "proof_sha256": "6367a86a5a848d752bfebbeab31b9345aa59fcd4dd761484d0ef9ec88cd0dab9",
+      "zip_sha256": "4a5f145fde98fc0ca84627559b97f2e6714515891747649d7da87bae388c50da",
+      "zip_size": 92799
+    },
+    "mac-default-pair": {
+      "artifact_id": 18232690541,
+      "cross_4096_exact": true,
+      "cross_unchanged_sha256": {
+        "cross/off.tb": "fcc8c0efdb23424749fc12c69ac1e644adea779e06d87e4adc024d0d4441b116",
+        "cross/on.tb": "a7b554638e2c5604f11a3a7a709665b7424aaa24ef588efbbf9f91fa4a47447d"
+      },
+      "modes": {
+        "off": {
+          "receipts": [
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                0,
+                0
+              ],
+              "generations": 3,
+              "rank": [
+                454762,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 66
+        },
+        "on": {
+          "receipts": [
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            },
+            {
+              "b1_combined": false,
+              "b1_geometry": false,
+              "b1_path_counter": false,
+              "directory": [
+                153,
+                1875
+              ],
+              "generations": 3,
+              "rank": [
+                462248,
+                334,
+                0,
+                2,
+                334
+              ]
+            }
+          ],
+          "stock_compile_entries": null,
+          "stock_maintenance": true,
+          "stock_sanitizer_invocations": 0,
+          "tests": 66
+        }
+      },
+      "proof_sha256": "c42b81ca600069fd45fbf35e667daf732d2b17cf8b4174fdda79272e7d3c930c",
+      "zip_sha256": "86ec44f7da98abf20ed884068fe1f993eb09373f27d0774631a3fe7573d38027",
+      "zip_size": 92099
+    }
+  },
+  "no_timing": true,
+  "overall": "success",
+  "run": 52726842287,
+  "tree": "7654e495393f14d7d93df56a2e40cc9bce170cca"
+}

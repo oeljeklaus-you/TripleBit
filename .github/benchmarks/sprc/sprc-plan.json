@@ -1,0 +1,206 @@
+{
+  "allocator": "single-arena",
+  "artifact": {
+    "id": 18233433798,
+    "name": "sprc-adaptive-buffered-exact-pair-build-ded37e265ef860e195d06293a51d12a9065b43b4",
+    "sha256": "e8fa63841f04c533fce31155a0c300710f8b2f849393d6650dafa35ee2584487",
+    "size": 2394838
+  },
+  "code": {
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "pair-proof.json": "d432de4d0adee54cefba4530dfdc164badcc3e2590901e9b69b7fc93c846f39e",
+    "prepare_approval.py": "951f50b2534bc62f30830000054297eb7005a0a83f3186382b808d97fa77d4f9",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prepare_sprc_provider.py": "bf5ce676ccade327a609253b1d03c7fb0abd236b907cf6c60208991ca9cc1377",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "receipt_oracle.py": "b574e92aad3670c112d14369071b7f6110fa2fef505d033d181f07f8a98a11bc",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "samegraph_parent_observer.py": "bc1ce6a68fc80c1fcf284e4f0701f968ba43762dd386ca55dc5cf53e26faa162",
+    "source-full-proof.json": "dad883851caee23cf94769319c800c1ad9cfea50397533a3a83751a4bf593057",
+    "source-jobs.json": "0a0f129059f623e4f43d5cd5dec5d17aef2124a74b29f06dba16a06ea6448fae",
+    "sprc_runtime.py": "fa4d627df3c7f4737f2ca14b62bc9c0460df60a855bc825e347543f319170e49",
+    "terminal_verify.py": "5c51b3042c96c308baf1da67bcbc4b71c22e43991a18c064d7d8ddd0b84f1d70"
+  },
+  "files": {
+    "SHA256SUMS": {
+      "sha256": "b3f96b81a833e56f0fd2c7f2e75c47e14c642e27a3d59d72620073e340b676f8",
+      "size": 2145
+    },
+    "codegen.json": {
+      "sha256": "36a1b8d8ed500b086723fe8f5e45c90edb646143f87e18daf15046cd30a970ef",
+      "size": 2606
+    },
+    "compiler-start.json": {
+      "sha256": "0c73dc5bb6db10985efc6c896556ff0dee0de4f87656664e14e1a99b013430c7",
+      "size": 416
+    },
+    "manifest.json": {
+      "sha256": "0b1c23441474d7741c16f783ade54a7ade6128dde9bf252351456c05c755abee",
+      "size": 10389
+    },
+    "model.json": {
+      "sha256": "c602c5453eff62d095e6175d9842334e08037d2b1bae5ff8f493f82455397a89",
+      "size": 6372
+    },
+    "off-archive-members.json": {
+      "sha256": "51bde2bdd924b8cdc6fe1f3c57c2e95bab4a65f0db8ca52be59337fc101a580b",
+      "size": 2170
+    },
+    "off-compile_commands.json": {
+      "sha256": "cc303aa784e2e25f63142671fdbe7c540ff7f6f2816b85a749e2634b86787cdf",
+      "size": 17774
+    },
+    "off-core-dependencies.json": {
+      "sha256": "8322efdee0c37a2fe1721825893cdc3a049ff8aa32788ebc678a6cb91dfe1672",
+      "size": 5740
+    },
+    "off-enum-tokens.json": {
+      "sha256": "798688f77647b86d2272acbad744f380ef23a571c51d5ce1fcb04ac119620f9f",
+      "size": 21228
+    },
+    "off-enum.asm": {
+      "sha256": "9564b5d0d362e9c00308e2e1a7b060fb058f6a1acc7e0808950760f65e341c10",
+      "size": 56305
+    },
+    "off-helper-dependency.d": {
+      "sha256": "55fc7eb22ca9c7693e7efafe7edc895eea39c0918af509bbd29108957ad858bc",
+      "size": 14418
+    },
+    "off-iterator-tokens.json": {
+      "sha256": "49a893b6f3f284ea2021963acbd8ec0d2f89680c46392f1c0b741a0f80adf1f7",
+      "size": 2721
+    },
+    "off-iterator.asm": {
+      "sha256": "ac0b35cf1d1053996f04510c97489620b75ade2e9793f9e99593a4042ed00e1a",
+      "size": 16038
+    },
+    "off-link.txt": {
+      "sha256": "9af854fb3635d95d7f3f3d9a69b96a417c3ee3a794aa01f47f60311965e07952",
+      "size": 490
+    },
+    "on-archive-members.json": {
+      "sha256": "3018435ac258cbf039f74d411c119eeb9df6bd907db7cef7bedeca1db605afb8",
+      "size": 2170
+    },
+    "on-compile_commands.json": {
+      "sha256": "1ca45473cf9bbb117f060ec7d545e182061211cdf4831b6501ebc63270604352",
+      "size": 19258
+    },
+    "on-core-dependencies.json": {
+      "sha256": "8322efdee0c37a2fe1721825893cdc3a049ff8aa32788ebc678a6cb91dfe1672",
+      "size": 5740
+    },
+    "on-enum-tokens.json": {
+      "sha256": "798688f77647b86d2272acbad744f380ef23a571c51d5ce1fcb04ac119620f9f",
+      "size": 21228
+    },
+    "on-enum.asm": {
+      "sha256": "2d82ed84f72552569eafcc9c1898eb818590bc2ebd0830f602d3d47a69c03655",
+      "size": 56378
+    },
+    "on-helper-dependency.d": {
+      "sha256": "55fc7eb22ca9c7693e7efafe7edc895eea39c0918af509bbd29108957ad858bc",
+      "size": 14418
+    },
+    "on-iterator-tokens.json": {
+      "sha256": "49a893b6f3f284ea2021963acbd8ec0d2f89680c46392f1c0b741a0f80adf1f7",
+      "size": 2721
+    },
+    "on-iterator.asm": {
+      "sha256": "b76d2f0c5bbe8cbd3d6657ea94744f40fa359ae87924118e3a3f95467b119404",
+      "size": 16111
+    },
+    "on-link.txt": {
+      "sha256": "86f11151270fe5e86bbacdbf82ac81e261a2eab826720f53628c4a48f34f7a86",
+      "size": 544
+    },
+    "source.txt": {
+      "sha256": "8e115104a257cfd107cecae91ed9cca9202fcf965123930ebb072ffce1c74945",
+      "size": 123
+    },
+    "sprc-adaptive-buffered-off": {
+      "sha256": "99924e47353ae0fb6f9e53665df3fb9d14fa9383c4236d63c8ef0f49b6fd188c",
+      "size": 2882856
+    },
+    "sprc-adaptive-buffered-on": {
+      "sha256": "9b492f3fd356968efcb7ff79499f6e28fc6f3afc72753f5912cf17d45f36a220",
+      "size": 2887000
+    }
+  },
+  "groups": {
+    "sprc-a": {
+      "calls": 1395712,
+      "classes": 12,
+      "group": "A",
+      "max_stdout": 1023192
+    },
+    "sprc-b": {
+      "calls": 578560,
+      "classes": 16,
+      "group": "B",
+      "max_stdout": 1016956
+    }
+  },
+  "kind": "sprc-adaptive-current-b1-lossless-two-group-runtime-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "native_executions_build": 0,
+  "no_main_release": true,
+  "pair_proof_sha256": "d432de4d0adee54cefba4530dfdc164badcc3e2590901e9b69b7fc93c846f39e",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "qualified": {
+    "head": "4e750a258ec733096a979198856ee3ded275b685",
+    "parent": "67e3ca58626e256ae3cd36283aeb7cba0cba6b6d",
+    "tree": "7654e495393f14d7d93df56a2e40cc9bce170cca"
+  },
+  "same_job_harmless_required": true,
+  "schedule": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "scope": "Exact actual current source adaptive SPRC with B1/P1/frozen common; two independent synthetic lossless read groups A/B, OFF ON ON OFF each. All 28 fixed classes and 1974272 calls; no chronology or cross-host ratio; separate maintenance and independent BAAB confirmation required.",
+  "source": {
+    "head": "ded37e265ef860e195d06293a51d12a9065b43b4",
+    "parent": "4e750a258ec733096a979198856ee3ded275b685",
+    "parent_tree": "7654e495393f14d7d93df56a2e40cc9bce170cca",
+    "tree": "9452249e75ed728f04128f5d176722047cc6dac0"
+  },
+  "source_full_proof_sha256": "dad883851caee23cf94769319c800c1ad9cfea50397533a3a83751a4bf593057",
+  "source_jobs_sha256": "0a0f129059f623e4f43d5cd5dec5d17aef2124a74b29f06dba16a06ea6448fae",
+  "synthetic_only": true,
+  "thresholds": {
+    "all_four_per_class_api_and_wall_required": true,
+    "confirmation": "independent BAAB and separate build/write/RSS gate and integration review; no automatic merge",
+    "max_adverse_p95_regression_pct": 5,
+    "max_adverse_qps_loss_pct": 5,
+    "min_class_each_arm_ns": 100000000,
+    "raw_p99_regression_review_pct": 20,
+    "rss_growth_bytes_floor": 8388608,
+    "rss_growth_fraction": 0.1,
+    "strict_adoption_p99_review_pct": 5,
+    "target_p95_reduction_pct": 10,
+    "target_qps_gain_pct": 10,
+    "targeted_classes": [
+      "OS_late_hit",
+      "OS_late_miss",
+      "SO_late_hit",
+      "SO_late_miss"
+    ]
+  }
+}
