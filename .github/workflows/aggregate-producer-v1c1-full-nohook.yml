@@ -1,0 +1,208 @@
+name: Aggregate producer V1c1 full no-hook correctness
+on:
+  push:
+    branches: [validation/aggregate-producer-v1c1-full-nohook-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/aggregate-producer-v1c1-full-nohook-linux-20261230' && github.run_attempt == 1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        agg: ['off', 'on']
+        stack: ['default', 'max']
+        sanitizer: ['off']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Admit exact focused Aggregate producer V1c1 qualified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA f8b1ef11ea88e9fe8ac2df87977b6d17ad015728"
+          test "$(git rev-parse HEAD^^{tree})" = ff6a62464b49a91cb043f9c8a2233a4e68c6ca1b
+          expected="$(printf '%s\n' .github/workflows/aggregate-producer-v1c1-full-nohook.yml .github/workflows/ci.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = bf43aefcab210eee22742e7c28989b35f4ef7669
+          test -z "$(git status --porcelain)"
+      - name: Build exact default/max optional stack, no-hook aggregate producer V1c1 variant
+        shell: bash
+        env:
+          AGG: ${{ matrix.agg }}
+          STACK: ${{ matrix.stack }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags=""
+          if [[ "$AGG" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"; fi
+          if [[ "$STACK" != default ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"; fi
+          if [[ "$STACK" == endpoint || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
+          if [[ "$STACK" == b1 || "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          compiler=c++
+          build_type=Release
+          if [[ "$SANITIZER" == on ]]; then
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/aggregate-producer-full-nohook"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          assert rows
+          wanted={
+            '-DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1':os.environ['AGG']=='on',
+            '-DTRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS=1':False,
+            '-DTRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64=1':False,
+            '-DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1':False,
+            '-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1':os.environ['STACK']!='default',
+            '-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1':os.environ['STACK'] in ('endpoint','max'),
+            '-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1':os.environ['STACK'] in ('b1','max'),
+          }
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          for r in rows:
+              p=os.path.realpath(r['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=r.get('arguments') or shlex.split(r['command'])
+              for flag,on in wanted.items():
+                  pre=flag.split('=')[0]
+                  matches=[x for x in argv if x==pre or x.startswith(pre+'=') or x=='-U'+pre[2:] or x.startswith('-U'+pre[2:]+'=')]
+                  assert matches==([flag] if on else []),(p,flag,matches)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE' in x or 'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK' in x for x in argv),p
+              assert not any('WORK_COUNTERS' in x for x in argv),p
+              assert ('-fsanitize=address,undefined' in argv)==(os.environ['SANITIZER']=='on'),p
+          required={'src/query/algebra.cpp','src/query/parallel/parallel_scan.cpp','src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','src/storage/snapshot.cpp','tests/aggregate_producer.cpp','tests/frozen_dictionary.cpp','tests/checked_cursor_interior.cpp','tests/exact_pair_replay.cpp'}
+          if sys.platform.startswith('linux'):required.add('tests/memory_generation.cpp')
+          assert required<=seen,required-seen
+          print('Exact no-hook uniform compile flags across',len(rows),'translation units')
+          PY
+          cmake --build "$b" --parallel 2
+      - name: Run full no-hook CTest with exact required optional regressions
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/aggregate-producer-full-nohook"
+          ctest --test-dir "$b" --show-only=json-v1 > "$RUNNER_TEMP/aggregate-producer-ctest-inventory.json"
+          python3 - "$RUNNER_TEMP/aggregate-producer-ctest-inventory.json" <<'PY'
+          import json,sys
+          tests=json.load(open(sys.argv[1]))['tests']; names=[x['name'] for x in tests]
+          need={"aggregate_producer_exact","frozen_dictionary_generations","checked_cursor_interior","exact_pair_replay"}
+          if sys.platform.startswith("linux"):need.add("memory_generation_owner")
+          assert need<=set(names) and len(names)==len(set(names)),need-set(names)
+          expected=set(["aggregate_producer_exact","audit_rollover","avg_error_http","avg_error_semantics","blank_namespace_verify","catalog_identity_verify","checked_cursor_interior","checkpoint_buffered_wal","checkpoint_spill_order","command_surface","dataset_create_atomic","disk_term_pages","eager_factorized_star","embedded_graph_write_admission","engine","exact_pair_replay","explain_sdk","frozen_dictionary_generations","guarded_recorded_limit","guarded_write_process","iri_percent_lexical","live_wal_verify","local_recovery_report_json","lubm_scale_correctness","managed_contention","managed_http_fixed_load","managed_http_maintenance_recovery","managed_http_mixed_workload","managed_http_transport_accounting","managed_http_wal_matched_load","managed_join_degree_cache","managed_recovery_rounds","managed_vacuum_prepare","managed_wal_selectivity","managed_write_admission","memory_generation_owner","memory_http_worker_test","memory_metrics_test","memory_named_graph_test","memory_predicate_subset_test","memory_session_generations","memory_session_protocol","memory_version_switch_test","overlay_estimates","partial_group_counts","personalized_rank","personalized_rank_cli","personalized_rank_http","post_publish_fsync","receipt_archive","receipt_cold_vacuum","receipt_identity_verify","receipt_page","receipt_policy","receipt_rotation","recorded_append_http","recorded_append_sdk","recorded_storage_reserve","recorded_write_phases","recorded_write_phases_collision","recorded_write_phases_paged","runtime_multibgp_reference","sequence_zero_length_domain","static_backup_verify","static_copy_verify","static_verify","sum_error_http","sum_error_semantics","supply_chain_demo","supply_chain_query_only","swar_decode_default","swar_decode_scalar","update_preview_limit","vacuum_verify","worker_deadline"])
+          assert set(names)==expected and len(names)==75,(sorted(expected-set(names)),sorted(set(names)-expected))
+          print(json.dumps({'complete_test_inventory':names},sort_keys=True))
+          PY
+          ctest --test-dir "$b" --no-tests=error --output-on-failure | tee "$RUNNER_TEMP/aggregate-producer-ctest-result.txt"
+          python3 - "$RUNNER_TEMP/aggregate-producer-ctest-inventory.json" "$RUNNER_TEMP/aggregate-producer-ctest-result.txt" <<'PY'
+          import json,sys,re
+          expected={x['name'] for x in json.load(open(sys.argv[1]))['tests']}
+          rows=re.findall(r'^\s*\d+/\d+\s+Test\s+#\d+:\s+(\S+)\s+\.{2,}\s+Passed\s+',open(sys.argv[2]).read(),re.M)
+          assert len(rows)==len(expected) and set(rows)==expected,(sorted(expected-set(rows)),len(rows))
+          print(json.dumps({'exact_full_named_passes':len(rows),'tests':sorted(rows)},sort_keys=True))
+          PY
+  old-off-object-proof:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/aggregate-producer-v1c1-full-nohook-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Admit exact focused Aggregate producer V1c1 qualified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA f8b1ef11ea88e9fe8ac2df87977b6d17ad015728"
+          test "$(git rev-parse HEAD^^{tree})" = ff6a62464b49a91cb043f9c8a2233a4e68c6ca1b
+          expected="$(printf '%s\n' .github/workflows/aggregate-producer-v1c1-full-nohook.yml .github/workflows/ci.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = bf43aefcab210eee22742e7c28989b35f4ef7669
+          test -z "$(git status --porcelain)"
+      - name: Compile original and candidate OFF at identical source and build paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$(git rev-parse HEAD^^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          root="$(mktemp -d "$RUNNER_TEMP/v1c1-off-proof.XXXXXXXX")"
+          src="$root/source"
+          build="$root/build"
+          c++ --version
+          cmake --version
+          compile_core() {
+            local revision="$1" expected_algebra="$2"
+            mkdir "$src"
+            git archive "$revision" | tar -xf - -C "$src"
+            test "$(git hash-object "$src/src/query/algebra.cpp")" = "$expected_algebra"
+            cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=c++ -DBUILD_TESTING=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS=""
+            cmake --build "$build" --target triplebit_core --parallel 2
+          }
+          compile_core c488ccf8c06819e51d739878225f368909c0ad56 75e0698d0219202fc8224f30b7c150a4bb46d258
+          mv "$src" "$root/old-source"
+          mv "$build" "$root/old-build"
+          compile_core "$GITHUB_SHA" ff211b2f0a289254dc98c41dee3e9cae16811607
+          python3 - "$root" <<'PY'
+          import hashlib,json,os,pathlib,shlex,sys
+          root=pathlib.Path(sys.argv[1])
+          def inspect(build):
+              db=json.load(open(build/'compile_commands.json'));recipes={}
+              for r in db:
+                  argv=r.get('arguments') or shlex.split(r['command'])
+                  assert '-o' in argv
+                  out=pathlib.Path(argv[argv.index('-o')+1])
+                  if out.is_absolute():out=out.relative_to(root/'build')
+                  key=out.as_posix()
+                  if not key.startswith('CMakeFiles/triplebit_core.dir/'):continue
+                  assert key not in recipes
+                  assert not any('TRIPLEBIT_EXPERIMENTAL' in x or 'WORK_COUNTERS' in x or '-fsanitize=' in x or 'TRIPLEBIT_PRIVATE_MEMORY_' in x for x in argv)
+                  recipes[key]=r
+              files={p.relative_to(build).as_posix() for p in (build/'CMakeFiles/triplebit_core.dir').rglob('*.o')}
+              assert files==set(recipes) and len(files)==21,(files-set(recipes),len(files))
+              hashes={key:hashlib.sha256((build/key).read_bytes()).hexdigest() for key in sorted(files)}
+              return recipes,hashes
+          old,old_hash=inspect(root/'old-build')
+          new,new_hash=inspect(root/'build')
+          assert old==new,'same source/build path compiler recipes differ'
+          assert old_hash==new_hash,sorted(k for k in old_hash if old_hash[k]!=new_hash[k])
+          assert 'CMakeFiles/triplebit_core.dir/src/query/algebra.cpp.o' in old_hash
+          print(json.dumps({'exact_off_core_objects':len(old_hash),'recipes_identical':True,'sha256':old_hash,'native_execution':False},sort_keys=True))
+          PY
