@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using Store=triplebit::Store;
@@ -108,7 +109,88 @@ int main(){
         check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> <urn:b0> }",0);
         check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?a }",0);
         check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a ?p ?b }",0);
-        check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?b . ?b <urn:tail> <urn:yes> }",2);
+        check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?b . ?b <urn:tail> <urn:yes> }",0);
+        // Independent exact magnitude boundary. Fixed seed estimate n,
+        // hundreds of unrelated target rows prevent target from becoming seed.
+        for(unsigned n : {1u,2u,7u,8u,9u,128u}){
+            Set data;
+            for(unsigned i=0;i<n;++i){
+                const auto a=term("bound",i);
+                data.insert({a,"<urn:seed>","<urn:yes>"});
+                if(i+1<n){
+                    data.insert({a,"<urn:p>","<urn:b0>"});
+                    data.insert({a,"<urn:p>","<urn:b1>"});
+                    data.insert({"<urn:b0>","<urn:q>",a});
+                    data.insert({"<urn:b1>","<urn:q>",a});
+                }
+            }
+            for(unsigned i=0;i<256;++i){
+                const auto other=term("unseeded",i);
+                data.insert({other,"<urn:p>","<urn:filler>"});
+                data.insert({"<urn:filler>","<urn:q>",other});
+            }
+            std::istringstream fixture(serialize(data));const auto boundary=Store::build(fixture);
+            for(const auto& text:{so,os}){
+                const auto profile=check(boundary,data,text,n>=8?n:0);
+                const auto& target=profile.patterns.at(1).reduction;
+                if(enabled&&n>=8)require(target.opens==0&&target.decoded_bytes==0,"boundary exact degree opens/decode absent");
+                else require(target.opens==n,"boundary exact legacy probe count");
+                auto ordered=parse(text+" ORDER BY ?a LIMIT 3");
+                Rows actual;boundary.select(ordered,[&](const Store::Row& row){actual.emplace_back(row.begin(),row.end());});
+                auto expected=oracle(data,parse(text));
+                // ORDER BY compares the RDF IRI lexical value, not the
+                // surrounding serialization brackets (bound1 < bound10).
+                const auto iri=[](const Rows::value_type& row){
+                    require(row.size()==1&&row[0].size()>=2&&row[0].front()=='<'&&row[0].back()=='>',"one exact projected IRI");
+                    return std::string_view(row[0]).substr(1,row[0].size()-2);
+                };
+                std::sort(expected.begin(),expected.end(),[&](const auto& lhs,const auto& rhs){return iri(lhs)<iri(rhs);});
+                if(expected.size()>3)expected.resize(3);
+                require(actual==expected,"exact RDF IRI lexical ORDER BY LIMIT including duplicates across threshold");
+            }
+            check(boundary,data,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> <urn:b0> }",0);
+            check(boundary,data,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?a }",0);
+            check(boundary,data,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a ?p ?b }",0);
+            std::stop_source stopped;stopped.request_stop();std::size_t rows=0;bool cancelled=false;
+            try{boundary.profile_join(parse(so),Store::JoinAlgorithm::Candidate,[&](const Store::Row&){++rows;},stopped.get_token());}
+            catch(const std::runtime_error& e){cancelled=std::string(e.what())=="query cancelled";}
+            require(cancelled&&rows==0,"boundary pre-cancellation preserves no output");
+        }
+        // Exact previously guarded six-class NATURAL timing fixture (no timing).
+        // Seed-prefix physical work must remain legacy for every class;
+        // only the two 128-candidate positive target checks may change.
+        {
+            Set natural_data=triples;
+            natural_data.insert({"<urn:yes>","<urn:end>","<urn:ok>"});
+            std::istringstream ni(serialize(natural_data));const auto natural=Store::build(ni);
+            const std::string prefix="SELECT ?a { ?a <urn:seed> ?c . ?c <urn:end> <urn:ok> . ";
+            const std::array<std::string,6> queries{
+                prefix+"?a <urn:p> ?b }",prefix+"?b <urn:q> ?a }",
+                prefix+"?a <urn:p> <urn:b0> }",prefix+"?a <urn:p> ?a }",
+                prefix+"?a ?p ?b }",prefix+"?a <urn:p> ?b . ?b <urn:tail> <urn:yes> }"};
+            const std::array<std::vector<std::uint64_t>,6> baseline_opens{{
+                {2,1,128},{2,1,128},{97,1,1},{2,1,128},{2,1,128},{2,1,130,1}}};
+            const std::array<std::vector<std::uint64_t>,6> baseline_decode{{
+                {329,4,6504},{329,4,5718},{5505,4,272},{329,4,3127},{329,4,6994},{329,4,6578,4}}};
+            for(unsigned c=0;c<queries.size();++c){
+                const auto q=parse(queries[c]);Rows actual;
+#ifdef TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS
+                Hook hook;
+#endif
+                const auto profile=natural.profile_runtime(q,[&](const Store::Row& row){actual.emplace_back(row.begin(),row.end());});
+                std::sort(actual.begin(),actual.end());
+                require(actual==oracle(natural_data,q),"natural original exact BGP bag");
+                require(profile.actual_strategy==triplebit::QueryPlan::Strategy::SemiJoin&&profile.patterns.size()==baseline_opens[c].size(),"natural actual semijoin and full profile");
+                for(unsigned k=0;k<profile.patterns.size();++k){
+                    const auto& r=profile.patterns[k].reduction;
+                    const bool target=enabled&&c<2&&k==2;
+                    require(r.opens==(target?0:baseline_opens[c][k])&&r.decoded_bytes==(target?0:baseline_decode[c][k]),"target-only change and tiny prefix exact legacy physical profile");
+                }
+#ifdef TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS
+                require(degree_probes==(enabled&&c<2?128:0),"only large natural target admitted, no tiny prefix probe");
+#endif
+            }
+        }
         // Disabled or enabled: pre-cancel and no output.
         {
             std::stop_source stop;stop.request_stop();std::size_t rows=0;bool cancelled=false;
