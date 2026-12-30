@@ -1,0 +1,358 @@
+name: RSBV missing Mac maximum pair portable qualification
+on:
+  push:
+    branches: ['validation/rsbv-string-order-mac-max-20261230']
+permissions:
+  contents: read
+concurrency:
+  group: rsbv-string-order-mac-max-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/rsbv-string-order-mac-max-20261230' && github.run_attempt == 1 }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: mac-b1-pair
+            os: macos-latest
+            schedule: b1-pair
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact focused qualified source and isolated first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY_SOURCE'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          def git(*args):return subprocess.check_output(['git',*args])
+          parent='acb3df4077d860e41036985291bb259b9dbf492f'
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/rsbv-string-order-mac-max-20261230'
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          head=git('rev-parse','HEAD').decode().strip()
+          assert head==os.environ['GITHUB_SHA']
+          assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='1dd9eba6018f23189bfce473d269183968b09513'
+          subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
+          changed=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
+          assert sorted(changed)==['.github/workflows/ci.yml','.github/workflows/rsbv-string-order-mac-max.yml']
+          fixed={
+              'src/rdf/rdf_value.cpp':'0d3c1c9344be4665f4e84f796f17fdb73c4d4ad4',
+              'src/rdf/rdf_value.hpp':'fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7',
+              'tests/rsbv_order.cpp':'22a7b69ec517f16d34f1728a4e02fe22c0e5586e',
+              'src/query/algebra.cpp':'75e0698d0219202fc8224f30b7c150a4bb46d258',
+              'tests/engine.cpp':'8f16790a5ae9194ece70a8399c080198bc77d4a0',
+              'tests/frozen_dictionary.cpp':'1f72e860398275eb287d5f201c4d1ca1fbd67fea',
+              'src/storage/scan.cpp':'57f1d8f80a81c98c6dbd8db47a265d57da942c16',
+              'src/storage/snapshot.cpp':'fc8329302a1c93db32e651ebcd4153dcadd6b75b',
+              'src/storage/memory_session.hpp':'737b1a4e8b785c4593fdc9994386dd67ab719414',
+              'include/triplebit.hpp':'9356be6b7a1e97e1f7d1a83572253cb3c1820241',
+              'CMakeLists.txt':'3f04a21bfc8ec0bd1d16cfb7f5e0128dce53db73',
+              'Makefile':'9cb93b692eba07601417ad96d8c69cdb70fa46ba',
+              'src/rdf/UNICODE-LICENSE.txt':'1f96dd24ed629bea36ffe96b01d15d4c280408c8',
+              'tests/p0_managed_maintenance_resources.py':'b306a59795efdc321614c24dbe6eb333628d3328',
+              'tests/p0_maintenance_restricted_procfs.py':'99d4b819ca7ed9ffb13f8e395ce466accaff1087',
+              'tests/managed_recovery.py':'b0b6e54124f9234e87b50907a631413481cd7124',
+              'tests/backup_read_takeover.py':'8c40489aa8ad1b878366708c047f1ed83117d6f9',
+              'tests/pilot_input_test.py':'83f226cd96d2f37ab74afb79cc35b728e6dae334',
+              'tests/pilot_run_test.py':'af82aac74710eecf20deae19145a75e14f527e63'}
+          for name,pin in fixed.items():
+              data=Path(name).read_bytes()
+              assert git('rev-parse','HEAD:'+name).decode().strip()==pin
+              assert git('rev-parse','HEAD^:'+name).decode().strip()==pin
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==pin
+          assert Path('src/storage/snapshot.cpp').read_text().count('#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION')==4
+          old=git('show','HEAD^:.github/workflows/ci.yml')
+          line=b'validation/rsbv-string-order-full-20261230]'
+          assert old.count(line)==1
+          assert Path('.github/workflows/ci.yml').read_bytes()==old.replace(line,b'validation/rsbv-string-order-full-20261230, validation/rsbv-string-order-mac-max-20261230]')
+          record=dict(head=head,parent=parent,parent_tree='1dd9eba6018f23189bfce473d269183968b09513',tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=fixed,focused_run=52753406847,prior_full_run=52756221002,prior_missing_job=163285244041,mac_default_capacity_run=52764365655,mac_default_capacity_job=163312891061)
+          Path('evidence/source.json').write_text(json.dumps(record,sort_keys=True)+'\n')
+          PY_SOURCE
+      - name: Verify actual prior-qualified Apple toolchain and C++20 capability
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'runner_os=%s runner_arch=%s image_os=%s image_version=%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-}" "${ImageVersion:-}"
+            /usr/bin/uname -m
+            /usr/bin/sw_vers
+            /usr/bin/xcode-select -p
+            /usr/bin/c++ --version
+            /usr/bin/xcrun --show-sdk-path
+          } | tee evidence/mac-toolchain.txt
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(/usr/bin/uname -m)" = arm64
+          test "$(/usr/bin/sw_vers -productVersion)" = 26.7.3
+          test "$(/usr/bin/sw_vers -buildVersion)" = 25G342
+          test "$(/usr/bin/xcode-select -p)" = /Applications/Xcode_26.6.app/Contents/Developer
+          test "$(command -v c++)" = /usr/bin/c++
+          cat > evidence/mac-capability.cpp <<'CPP'
+          #include <stop_token>
+          #include <thread>
+          #include <type_traits>
+          #include <utility>
+          #if !defined(__apple_build_version__) || __apple_build_version__ != 21000101
+          #error "expected prior-qualified AppleClang build"
+          #endif
+          static_assert(__clang_major__==21 && __clang_minor__==0 && __clang_patchlevel__==0);
+          static_assert(std::is_same_v<decltype(std::declval<std::stop_source>().get_token()),std::stop_token>);
+          void capability() {
+              std::stop_source source;
+              std::stop_callback notify(source.get_token(), []{});
+              std::jthread worker([](std::stop_token token){(void)token.stop_requested();});
+              (void)source.request_stop();
+          }
+          CPP
+          # Syntax-only capability; no executable or native workload.
+          /usr/bin/c++ -std=c++20 -fsyntax-only evidence/mac-capability.cpp
+          printf 'PASS prior-qualified macOS 26.7.3 arm64 AppleClang 21.0.0.21000101 C++20 stop_token/jthread\n' | tee evidence/mac-capability.txt
+      - name: Full no-hook matrix, exact named native inventory and maintenance
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = macOS
+          test "$SCHEDULE" = b1-pair
+          case "$SCHEDULE" in
+            default-pair) modes=(off on) ;;
+            b1-pair) modes=(b1 combo) ;;
+            sanitize) modes=(sanitize) ;;
+            *) exit 1 ;;
+          esac
+
+          combo='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          sanregex='^(rsbv_string_order|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags=''
+            linker=''
+            typ=Release
+            enable=OFF
+            compiler=/usr/bin/c++
+            case "$mode" in
+              off) ;;
+              on) enable=ON ;;
+              b1) flags="$combo" ;;
+              combo) enable=ON; flags="$combo" ;;
+              sanitize)
+                test "$RUNNER_OS" = Linux
+                compiler="$(command -v clang++)"
+                enable=ON
+                flags="$combo -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+                linker='-fsanitize=address,undefined'
+                typ=Debug
+                ;;
+              *) exit 1 ;;
+            esac
+            "$compiler" --version > "$out/compiler.txt"
+            shasum -a 256 "$compiler" > "$out/compiler.sha256"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_EXPERIMENTAL_RSBV="$enable" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler"
+            cp "$build/compile_commands.json" "$out/"
+            python3 - "$build" "$mode" "$compiler" "$out" <<'PY_ABI'
+          import json,os,shlex,sys
+          from pathlib import Path
+          build,mode,compiler,out=sys.argv[1:]
+          entries=json.loads(Path(build+'/compile_commands.json').read_text())
+          enabled={'TRIPLEBIT_EXPERIMENTAL_ADAPTIVE_POSTING_DIRECTORY':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY':mode in ('b1','combo','sanitize'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION':mode in ('b1','combo','sanitize'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':mode in ('b1','combo','sanitize'),
+                   'TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS':False,
+                   'TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK':False,
+                   'TRIPLEBIT_TEST_POSTING_WORK_COUNTERS':False,
+                   'TRIPLEBIT_TEST_ADAPTIVE_DIRECTORY_FAULT':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE':False}
+          assert entries
+          scalar=0;rsbv_test=0;core=0
+          for entry in entries:
+              args=entry.get('arguments') or shlex.split(entry['command'])
+              assert Path(args[0]).resolve()==Path(compiler).resolve(),args[0]
+              is_core='CMakeFiles/triplebit_core.dir/' in entry['command']
+              is_rsbv=entry['file'].endswith('/tests/rsbv_order.cpp')
+              core+=is_core;rsbv_test+=is_rsbv
+              expected_rsbv=mode in ('on','combo','sanitize') and (is_core or is_rsbv)
+              assert [x for x in args if 'TRIPLEBIT_EXPERIMENTAL_RSBV' in x]==(['-DTRIPLEBIT_EXPERIMENTAL_RSBV=1'] if expected_rsbv else [])
+              for name,active in enabled.items():
+                  defs=[x for x in args if x=='-D'+name or x.startswith('-D'+name+'=') or x=='-U'+name]
+                  assert defs==(['-D'+name+'=1'] if active else []),(entry['file'],name,defs)
+              assert ('-fsanitize=address,undefined' in args)==(mode=='sanitize')
+              assert not any('FAULT' in f or 'WORK_COUNTERS' in f for f in args if f.startswith('-DTRIPLEBIT_'))
+              if entry['file'].endswith('/src/storage/storage.cpp') and '-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1' in args:scalar+=1
+          assert scalar==1 and rsbv_test==1 and core==21,(scalar,rsbv_test,core)
+          if os.environ['RUNNER_OS']=='macOS':
+              files=list(Path(build+'/CMakeFiles').glob('*/CMakeCXXCompiler.cmake'))
+              assert len(files)==1,files
+              info=files[0].read_text()
+              assert 'set(CMAKE_CXX_COMPILER "/usr/bin/c++")' in info
+              assert 'set(CMAKE_CXX_COMPILER_ID "AppleClang")' in info
+              assert 'set(CMAKE_CXX_COMPILER_VERSION "21.0.0.21000101")' in info
+              Path(out+'/mac-cmake-compiler.txt').write_text(info)
+          Path(out+'/abi.json').write_text(json.dumps(dict(mode=mode,entries=len(entries),flags=enabled,scalar_storage=scalar,rsbv_test=rsbv_test,core=core,rsbv=mode in ("on","combo","sanitize")),sort_keys=True)+'\n')
+          PY_ABI
+            if [[ "$mode" == sanitize ]]; then
+              cmake --build "$build" --parallel 2 --target triplebit_rsbv_order_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_tests
+            else
+              cmake --build "$build" --parallel 2
+            fi
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/ctest-inventory.json"
+            python3 - "$out" <<'PY_INVENTORY'
+          import json,os,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          linux=['worker_deadline', 'memory_session_generations', 'memory_generation_owner', 'memory_session_protocol', 'frozen_dictionary_generations', 'receipt_policy', 'receipt_page', 'receipt_archive', 'dataset_create_atomic', 'receipt_rotation', 'receipt_cold_vacuum', 'managed_vacuum_prepare', 'overlay_estimates', 'checked_cursor_interior', 'exact_pair_replay', 'eager_factorized_star', 'swar_decode_default', 'swar_decode_scalar', 'engine', 'managed_recovery_rounds', 'managed_contention', 'managed_write_admission', 'recorded_write_phases', 'recorded_write_phases_paged', 'recorded_write_phases_collision', 'personalized_rank', 'embedded_graph_write_admission', 'lubm_scale_correctness', 'recorded_storage_reserve', 'receipt_identity_verify', 'catalog_identity_verify', 'blank_namespace_verify', 'static_verify', 'static_backup_verify', 'static_copy_verify', 'live_wal_verify', 'checkpoint_buffered_wal', 'checkpoint_spill_order', 'vacuum_verify', 'runtime_multibgp_reference', 'personalized_rank_cli', 'personalized_rank_http', 'sum_error_semantics', 'sum_error_http', 'avg_error_semantics', 'avg_error_http', 'iri_percent_lexical', 'sequence_zero_length_domain', 'audit_rollover', 'command_surface', 'post_publish_fsync', 'update_preview_limit', 'guarded_recorded_limit', 'guarded_write_process', 'recorded_append_http', 'recorded_append_sdk', 'explain_sdk', 'supply_chain_demo', 'supply_chain_query_only', 'disk_term_pages', 'partial_group_counts', 'managed_join_degree_cache', 'managed_wal_selectivity', 'local_recovery_report_json', 'managed_http_transport_accounting', 'managed_http_mixed_workload', 'managed_http_fixed_load', 'managed_http_maintenance_recovery', 'managed_http_wal_matched_load', 'memory_http_worker_test', 'memory_version_switch_test', 'memory_named_graph_test', 'memory_predicate_subset_test', 'memory_metrics_test', 'rsbv_string_order']
+          mac=['worker_deadline', 'frozen_dictionary_generations', 'receipt_policy', 'receipt_page', 'receipt_archive', 'dataset_create_atomic', 'receipt_rotation', 'receipt_cold_vacuum', 'managed_vacuum_prepare', 'overlay_estimates', 'checked_cursor_interior', 'exact_pair_replay', 'eager_factorized_star', 'swar_decode_default', 'swar_decode_scalar', 'engine', 'managed_recovery_rounds', 'managed_contention', 'managed_write_admission', 'recorded_write_phases', 'recorded_write_phases_paged', 'recorded_write_phases_collision', 'personalized_rank', 'embedded_graph_write_admission', 'lubm_scale_correctness', 'recorded_storage_reserve', 'receipt_identity_verify', 'catalog_identity_verify', 'blank_namespace_verify', 'static_verify', 'static_backup_verify', 'static_copy_verify', 'live_wal_verify', 'checkpoint_buffered_wal', 'checkpoint_spill_order', 'vacuum_verify', 'runtime_multibgp_reference', 'personalized_rank_cli', 'personalized_rank_http', 'sum_error_semantics', 'sum_error_http', 'avg_error_semantics', 'avg_error_http', 'iri_percent_lexical', 'sequence_zero_length_domain', 'audit_rollover', 'command_surface', 'supply_chain_demo', 'supply_chain_query_only', 'disk_term_pages', 'partial_group_counts', 'managed_join_degree_cache', 'managed_wal_selectivity', 'local_recovery_report_json', 'managed_http_transport_accounting', 'managed_http_mixed_workload', 'managed_http_fixed_load', 'managed_http_maintenance_recovery', 'managed_http_wal_matched_load', 'memory_http_worker_test', 'memory_version_switch_test', 'memory_named_graph_test', 'memory_predicate_subset_test', 'memory_metrics_test', 'rsbv_string_order']
+          assert os.environ['RUNNER_OS'] in ('Linux','macOS')
+          expected=mac if os.environ['RUNNER_OS']=='macOS' else linux
+          names=[t['name'] for t in json.loads((out/'ctest-inventory.json').read_text())['tests']]
+          assert len(names)==len(set(names))==len(expected) and set(names)==set(expected),(sorted(set(expected)-set(names)),sorted(set(names)-set(expected)))
+          (out/'expected-tests.json').write_text(json.dumps(sorted(expected))+'\n')
+          PY_INVENTORY
+            opts=(--parallel 1)
+            if [[ "$mode" == sanitize ]]; then opts+=(-R "$sanregex"); fi
+            ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$PWD/$out/ctest.junit.xml" "${opts[@]}" | tee "$out/ctest.txt"
+            cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"
+            python3 - "$out" "$mode" <<'PY_RESULT'
+          import json,re,sys,xml.etree.ElementTree as ET
+          from pathlib import Path
+          out=Path(sys.argv[1]);mode=sys.argv[2]
+          names=set(json.loads((out/'expected-tests.json').read_text()))
+          if mode=='sanitize':names=set('rsbv_string_order frozen_dictionary_generations memory_session_generations memory_generation_owner swar_decode_default swar_decode_scalar checked_cursor_interior exact_pair_replay eager_factorized_star engine'.split())
+          cases=list(ET.parse(out/'ctest.junit.xml').getroot().iter('testcase'))
+          assert len(cases)==len(names) and {c.attrib['name'] for c in cases}==names
+          assert all(c.attrib.get('status')=='run' and not list(c.iter('failure')) and not list(c.iter('error')) and not list(c.iter('skipped')) for c in cases)
+          def stdout(name):return ''.join(x.text or '' for c in cases if c.attrib['name']==name for x in c.iter('system-out'))
+          native=stdout('rsbv_string_order')
+          direct=re.findall(r'^RSBV-DIRECT pairs=(\d+) plain=(\d+) fallback=(\d+) reference_alloc=(\d+) reference_bytes=(\d+) actual_alloc=(\d+) actual_bytes=(\d+) long_alloc=(\d+) long_bytes=(\d+)$',native,re.M)
+          query=re.findall(r'^RSBV-QUERY rows=(\d+) spill_runs=(\d+) workspace=(\d+)$',native,re.M)
+          assert len(direct)==len(query)==1
+          p,plain,fallback,ra,rb,aa,ab,la,lb=map(int,direct[0]);rows,spills,workspace=map(int,query[0])
+          assert (p,plain,fallback)==(3844,676,3168) and rows==4096 and spills>1 and 0<workspace<=262144
+          if mode in ('off','b1'):assert (ra,rb)==(aa,ab) and la>=2 and lb>=282
+          else:assert aa<ra and ab<rb and la==lb==0
+          receipts=dict(pairs=p,plain=plain,fallback=fallback,reference_alloc=ra,reference_bytes=rb,actual_alloc=aa,actual_bytes=ab,long_alloc=la,long_bytes=lb,query_rows=rows,spill_runs=spills,workspace_bytes=workspace)
+          assert re.search(r'^PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta, block pair and durable roundtrip$',stdout('frozen_dictionary_generations'),re.M)
+          for name in ('swar_decode_default','swar_decode_scalar'):
+              assert re.search(r'^PASS (?:default-word|portable-scalar|forced-scalar) cases=106368 accepted=\d+ rejected=\d+ SO=2051 OS=2051$',stdout(name),re.M)
+          (out/'result.json').write_text(json.dumps(dict(mode=mode,tests=sorted(names),receipts=receipts,no_timing=True),sort_keys=True)+'\n')
+          PY_RESULT
+            shasum -a 256 -c "$out/compiler.sha256"
+            if [[ "$mode" != sanitize ]]; then
+              (
+                set -x
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                if [[ "$RUNNER_OS" == Linux ]]; then
+                  python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                  python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                fi
+                cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-rsbv-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-rsbv-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-rsbv-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-rsbv-$mode/bin/triplebit"
+                printf '%s\n' "RSBV_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "RSBV_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Opposite build legacy checkpoint compatibility
+        if: ${{ matrix.schedule == 'default-pair' || matrix.schedule == 'b1-pair' }}
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          case "$SCHEDULE" in
+            default-pair) before=off; after=on ;;
+            b1-pair) before=b1; after=combo ;;
+            *) exit 1 ;;
+          esac
+          mkdir cross
+          python3 - "$before" "$after" <<'PY_CROSS' | tee evidence/cross.txt
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          before,after=sys.argv[1:]
+          old=json.loads((Path('evidence')/before/'result.json').read_text())['receipts']
+          new=json.loads((Path('evidence')/after/'result.json').read_text())['receipts']
+          assert (old['reference_alloc'],old['reference_bytes'])==(new['reference_alloc'],new['reference_bytes'])
+          assert new['actual_alloc']<old['actual_alloc'] and new['actual_bytes']<old['actual_bytes']
+          assert old['long_alloc']>=2 and new['long_alloc']==new['long_bytes']==0
+          n=4096;prefix='x'*139
+          data=''.join(f'<urn:item:{i}> <urn:key> "{prefix}{10000+i}" .\n' for i in range(n-1,-1,-1)).encode()
+          expected=''.join(f'<urn:item:{i}>\n' for i in range(n)).encode()
+          query=b'SELECT ?s { ?s <urn:key> ?k } ORDER BY ?k'
+          def invoke(mode,*args,data):
+              p=subprocess.run([f'build-{mode}/triplebit',*args],input=data,capture_output=True,check=True,timeout=120)
+              return p.stdout
+          records={}
+          for mode in (before,after):
+              path=Path('cross')/(mode+'.tb')
+              invoke(mode,'build','-',str(path),data=data)
+              assert path.is_file() and not path.is_symlink()
+              records[mode]=hashlib.sha256(path.read_bytes()).hexdigest()
+          for writer,reader in ((before,after),(after,before)):
+              path=Path('cross')/(writer+'.tb')
+              assert invoke(reader,'query',str(path),'-','--memory-mib','1',data=query)==expected
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==records[writer]
+          print('RSBV_CROSS_EXACT',before+'->'+after,after+'->'+before,n,hashlib.sha256(expected).hexdigest(),records)
+          PY_CROSS
+      - name: Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)
+        if: ${{ matrix.schedule == 'sanitize' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          compiler="$(command -v clang++)"
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_RSBV=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          make -j2 test BUILD=build-stock-sanitize CXX="$compiler" "CXXFLAGS=$flags" | tee evidence/stock-sanitizer.log
+          python3 - <<'PY_STOCK'
+          import collections,re,shlex
+          from pathlib import Path
+          s=Path('evidence/stock-sanitizer.log').read_text()
+          expected=collections.Counter('triplebit_frozen_dictionary_test triplebit_receipt_page_test triplebit_vacuum_prepare triplebit_tests triplebit_recovery_rounds triplebit_contention triplebit_contention triplebit_embedded_admission triplebit_personalized_rank_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_memory_generation_test'.split())
+          actual=collections.Counter()
+          for line in s.splitlines():
+              m=re.fullmatch(r'(?:ASAN_OPTIONS=\S+ UBSAN_OPTIONS=\S+ )?build-stock-sanitize/(triplebit_\w+)(?: --smoke --(?:phases|admission))?',line)
+              if m:actual[m.group(1)]+=1
+          assert actual==expected,(actual,expected)
+          flags=['TRIPLEBIT_EXPERIMENTAL_RSBV','TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY','TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA','TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION']
+          commands=[]
+          for line in s.splitlines():
+              if ' -MMD -MP -c ' not in line:continue
+              a=shlex.split(line);commands.append(a)
+              assert all(a.count('-D'+k+'=1')==1 for k in flags),line
+              assert '-fsanitize=address,undefined' in a
+              assert not any(any(f in x for f in ('POSTING_RANK_CHECKPOINTS','DENSE_PREDICATE_RANK','WORK_COUNTERS','ADAPTIVE_DIRECTORY_FAULT','ADAPTIVE_POSTING_DIRECTORY','SHARED_BUCKETS','C1_BLOCK_PAYLOADS','BKR_KEY_REBASE')) for x in a)
+          assert commands
+          print('RSBV_STOCK_SANITIZER_EXACT',sum(actual.values()),'compile_commands',len(commands))
+          PY_STOCK
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rsbv-string-order-mac-max-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14
