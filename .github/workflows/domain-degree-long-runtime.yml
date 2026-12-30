@@ -1,0 +1,118 @@
+name: Combined domain pair guarded degree interleaved ABBA
+on:
+  push:
+    branches: [validation/domain-degree-chunk-combined-degree-profile-fix-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-domain-combined-degree-profile-fix-20261230
+  cancel-in-progress: false
+jobs:
+  degree-runtime:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-chunk-combined-degree-profile-fix-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact branch and reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=b102e054cd9d320e6118bde37a7e621073902ab8
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 5792091241354abdff4ebd913e8689f2b6f983c5
+          CODE=.github/benchmarks/domain-degree
+          printf '%s  %s\n' d12bd48f359e6ea890919046148095230577fb95534bfed149c9884342e3d261 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact compile-only benign and degree artifacts and green original CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/degree-provider"
+          BENCH="$RUNNER_TEMP/degree-bounded"
+          ZIP="$RUNNER_TEMP/degree-pair.zip"
+          BZIP="$RUNNER_TEMP/degree-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP" && test ! -e "$BZIP"
+          mkdir -m 700 "$META" "$BENCH" "$META/benign" "$META/product"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/domain-degree
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize "$3" "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52665442608" "$META/benign/run.json" 1048576
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$META/benign/jobs.json" 1048576
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$META/benign/artifacts.json" 1048576
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$META/benign/commit.json" 1048576
+          fetch "$API/actions/artifacts/18205206873/zip" "$BZIP" 1048576
+          for key in ordinary dedicated build; do
+            case "$key" in
+              ordinary) run=52683585801 ;;
+              dedicated) run=52684791258 ;;
+              build) run=52684402531 ;;
+            esac
+            fetch "$API/actions/runs/$run" "$META/product/$key-run.json" 1048576
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/product/$key-jobs.json" 1048576
+          done
+          fetch "$API/actions/runs/52684402531/artifacts?per_page=100" "$META/product/build-artifacts.json" 1048576
+          fetch "$API/git/commits/b102e054cd9d320e6118bde37a7e621073902ab8" "$META/product/build-commit.json" 1048576
+          fetch "$API/git/commits/736b13e195a85200999d856921a8232d01556d56" "$META/product/diagnostic-commit.json" 1048576
+          fetch "$API/git/commits/95cf445c08372fdc112e3509e359bb1f613ec011" "$META/product/qualified-commit.json" 1048576
+          fetch "$API/actions/artifacts/18213991049/zip" "$ZIP" 33554432
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$META/benign" --zip "$BZIP" --workspace "$BENCH" > "$META/benign-verification.json"
+          python3 -B "$CODE/prepare_degree_provider.py" --metadata "$META/product" --zip "$ZIP" --workspace "$BENCH" > "$META/degree-verification.json"
+          cp "$META/degree-verification.json" "$BENCH/degree-provider-verified.json"
+          chmod 0400 "$BENCH/degree-provider-verified.json"
+      - name: Prepare pinned isolated runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/domain-degree
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-degree-runtime:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-degree-runtime:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'DEGREE_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-job standalone harmless prework proof then four exact degree arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/domain-degree,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/degree-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$DEGREE_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve bounded proof and actual timings only including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: combined-degree-long-abba-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/degree-provider/benign-verification.json
+            ${{ runner.temp }}/degree-provider/degree-verification.json
+            ${{ runner.temp }}/degree-bounded/prework-probe-proof/
+            ${{ runner.temp }}/degree-bounded/prework-probe-run1/
+            ${{ runner.temp }}/degree-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/degree-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/degree-bounded/degree-proof/
+            ${{ runner.temp }}/degree-bounded/degree-result/
+            ${{ runner.temp }}/degree-bounded/degree-summary.json
+          if-no-files-found: warn
+          retention-days: 7
