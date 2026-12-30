@@ -1,0 +1,126 @@
+name: PSDC C1 isolated matched six-cohort ABBA
+on:
+  push:
+    branches: [validation/psdc-c1-runtime-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: psdc-c1-runtime-abba
+  cancel-in-progress: false
+jobs:
+  psdc-c1-abba:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/psdc-c1-runtime-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cohort: [single-write, small-write, single-point1, single-point8, single-scan1, single-scan8]
+    env:
+      PSDC_C1_COHORT: ${{ matrix.cohort }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source and every staged code pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c8b5931285917ffabf1f66733afa4e9776368ca0
+          CODE=.github/benchmarks/psdc-c1-runtime
+          test "$GITHUB_REF" = refs/heads/validation/psdc-c1-runtime-abba-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 0a5ea8d0024b665fd223a9effacc2caf49573856
+          printf '%s  %s\n' 563a70e41b82e229cc883753b627aaaa7b48f0ed51e7d2ba301ef835fa1f61d9 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact completed Linux+Mac correctness, compile-only pair and harmless SG artifact; no native
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          BENCH="$RUNNER_TEMP/psdc-c1-bounded"
+          INPUT="$RUNNER_TEMP/psdc-c1-input"
+          PROOF="$RUNNER_TEMP/psdc-c1-provider"
+          BMETA="$RUNNER_TEMP/psdc-c1-benign-provider"
+          BZIP="$RUNNER_TEMP/psdc-c1-benign.zip"
+          test ! -e "$BENCH" && test ! -e "$INPUT" && test ! -e "$PROOF" && test ! -e "$BMETA" && test ! -e "$BZIP"
+          mkdir -m 700 "$BENCH" "$INPUT" "$PROOF" "$BMETA"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52691873594" "$PROOF/focused-run.json"
+          fetch "$API/actions/runs/52691873594/jobs?per_page=100" "$PROOF/focused-jobs.json"
+          fetch "$API/actions/runs/52691873594/artifacts?per_page=100" "$PROOF/focused-artifacts.json"
+          fetch "$API/git/commits/cc92ad4367d86ae2ddf3dcb7c40c6f6c624758ea" "$PROOF/focused-commit.json"
+          fetch "$API/actions/runs/52693124407" "$PROOF/full-run.json"
+          fetch "$API/actions/runs/52693124407/jobs?per_page=100" "$PROOF/full-jobs.json"
+          fetch "$API/actions/runs/52693124407/artifacts?per_page=100" "$PROOF/full-artifacts.json"
+          fetch "$API/git/commits/c85164f60cb2d49364fc6f8f5b67eb31b48f93a5" "$PROOF/full-commit.json"
+          fetch "$API/actions/runs/52696985617" "$PROOF/pair-run.json"
+          fetch "$API/actions/runs/52696985617/jobs?per_page=100" "$PROOF/pair-jobs.json"
+          fetch "$API/actions/runs/52696985617/artifacts?per_page=100" "$PROOF/pair-artifacts.json"
+          fetch "$API/git/commits/c8b5931285917ffabf1f66733afa4e9776368ca0" "$PROOF/pair-commit.json"
+          fetch "$API/actions/runs/52667005266" "$BMETA/run.json"
+          fetch "$API/actions/runs/52667005266/jobs?per_page=100" "$BMETA/jobs.json"
+          fetch "$API/actions/runs/52667005266/artifacts?per_page=100" "$BMETA/artifacts.json"
+          fetch "$API/git/commits/4451be52e68f5c2aa08fb4dbb4a6462f82e72147" "$BMETA/commit.json"
+          python3 -B .github/benchmarks/psdc-c1-runtime/verify_provider.py "$PROOF" > "$PROOF/verification.json"
+          mkdir -m 700 "$INPUT/provider"
+          cp -p "$PROOF/"*.json "$INPUT/provider/"
+          fetch "$API/actions/artifacts/18218446637/zip" "$INPUT/psdc-c1.zip"
+          printf '%s  %s\n' 229728f4a7794686ebc702ba689c6e5dc37fa0fd9c8ea4b79983a1f888d43f8e "$INPUT/psdc-c1.zip" | sha256sum --check
+          test "$(stat -c %s "$INPUT/psdc-c1.zip")" = 2357874
+          fetch "$API/actions/artifacts/18205038239/zip" "$BZIP"
+          unset GH_TOKEN
+          python3 -B .github/benchmarks/psdc-c1-runtime/prepare_benign_input.py --metadata "$BMETA" --zip "$BZIP" --workspace "$BENCH" > "$BMETA/verification.json"
+      - name: Prepare same digest-pinned isolated image, no product build
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_IMAGE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE_IMAGE"
+          docker build --pull=false --build-arg BASE="$BASE_IMAGE" --tag triplebit-psdc-c1-prework:local --file .github/benchmarks/psdc-c1-runtime/Dockerfile .github/benchmarks/psdc-c1-runtime
+          IMAGE_ID="$(docker image inspect triplebit-psdc-c1-prework:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PSDC_C1_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless SG G+EOF gate then fixed four matched cohort arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/psdc-c1-runtime,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/psdc-c1-bounded,dst=/bench" \
+            --mount "type=bind,src=$RUNNER_TEMP/psdc-c1-input,dst=/bench-input,readonly" \
+            -e PSDC_C1_COHORT -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PSDC_C1_IMAGE_ID" /bin/bash /bench-code/run_c1.sh
+      - name: Preserve actual harmless gate, per-arm receipts, aggregate and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: psdc-c1-${{ matrix.cohort }}-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/psdc-c1-provider/verification.json
+            ${{ runner.temp }}/psdc-c1-benign-provider/verification.json
+            ${{ runner.temp }}/psdc-c1-bounded/prework-probe-proof/
+            ${{ runner.temp }}/psdc-c1-bounded/prework-probe-run1/
+            ${{ runner.temp }}/psdc-c1-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/psdc-c1-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/psdc-c1-bounded/c1-admission/
+            ${{ runner.temp }}/psdc-c1-bounded/c1-results/
+            ${{ runner.temp }}/psdc-c1-bounded/c1-complete-summary.json
+            ${{ runner.temp }}/psdc-c1-bounded/c1-hold.json
+          if-no-files-found: warn
+          retention-days: 7

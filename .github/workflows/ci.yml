@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/psdc-c1-nohook-pair-build-20261230]
+    branches-ignore: [validation/psdc-c1-runtime-abba-20261230]
   pull_request:
 
 jobs:
