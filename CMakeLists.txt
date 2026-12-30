@@ -435,3 +435,7 @@ if(BUILD_TESTING)
     add_test(NAME merge_skip_exact COMMAND triplebit_merge_skip_test)
     set_tests_properties(merge_skip_exact PROPERTIES TIMEOUT 180)
 endif()
+
+# Validation-only compile artifact. Never execute during the build job.
+add_executable(triplebit_mjs_timing EXCLUDE_FROM_ALL tests/mjs_timing.cpp)
+target_link_libraries(triplebit_mjs_timing PRIVATE triplebit_core)
