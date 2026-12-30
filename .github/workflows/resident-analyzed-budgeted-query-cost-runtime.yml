@@ -1,0 +1,995 @@
+name: Resident analyzed query cost protected ABBA
+on:
+  push:
+    branches: [validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-resident-budgeted-query-cost-protected-runtime-20261231
+  cancel-in-progress: false
+jobs:
+  group-0:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-1:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-2:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-3:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-4:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-5:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-6:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  group-7:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-query-cost-protected-runtime-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=92d7315f291ee52d0716b3941038b97863875038
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9adc43ff02c6e34fad178663eab839d3e36e2c4a
+          CODE=.github/benchmarks/resident-analyzed-retained
+          printf '%s  %s\n' 3c94d51065b461934c92a977797d7c07fe0f3972495c4ce4d8a53a6a96b1df69 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' d0a6cc831f6b449910f5758352cb339a68647237bf942651dc0dc5864773a678 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident API focused, full, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/retained-provider"
+          BENIGN_META="$RUNNER_TEMP/retained-benign-provider"
+          BENCH="$RUNNER_TEMP/retained-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/retained-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/retained-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/retained-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/resident-analyzed-retained
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52812546728" "$META/focused-run.json"
+          fetch "$API/actions/runs/52812546728/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/git/commits/d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e" "$META/focused-commit.json"
+          fetch "$API/actions/runs/52812546728/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52814838940" "$META/full-run.json"
+          fetch "$API/actions/runs/52814838940/jobs?per_page=100" "$META/full-jobs.json"
+          fetch "$API/git/commits/e3746567dbf75f645d3adcc84350ae9a680279ac" "$META/full-commit.json"
+          fetch "$API/actions/runs/52814838940/artifacts?per_page=100" "$META/full-artifacts.json"
+          fetch "$API/actions/runs/52829166645" "$META/build-run.json"
+          fetch "$API/actions/runs/52829166645/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/92d7315f291ee52d0716b3941038b97863875038" "$META/build-commit.json"
+          fetch "$API/actions/runs/52829166645/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18271339509/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/combo_resident_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" > "$BENCH/resident-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-retained-kernel-exit-abba:local --file .github/benchmarks/resident-analyzed-retained/Dockerfile .github/benchmarks/resident-analyzed-retained
+          IMAGE_ID="$(docker image inspect triplebit-retained-kernel-exit-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RETAINED_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded fixed query ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/resident-analyzed-retained/live_expiry.py --stage batch > "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/retained-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/resident-analyzed-retained,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/retained-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RETAINED_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact query receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: resident-budgeted-query-cost-${{ github.job }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retained-benign-provider/verification.json
+            ${{ runner.temp }}/retained-bounded/expiry-*.json
+            ${{ runner.temp }}/retained-bounded/resident-provider-sha.txt
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/provider.json
+            ${{ runner.temp }}/retained-bounded/physical-combo-provider/kernel-qualification.zip
+            ${{ runner.temp }}/retained-bounded/prework-probe-proof/
+            ${{ runner.temp }}/retained-bounded/prework-probe-run1/
+            ${{ runner.temp }}/retained-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/retained-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/retained-bounded/resident-batch-proof/
+            ${{ runner.temp }}/retained-bounded/resident-batch-return.json
+            ${{ runner.temp }}/retained-bounded/resident-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

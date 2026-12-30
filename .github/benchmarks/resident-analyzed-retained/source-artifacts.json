@@ -1,0 +1,155 @@
+{
+  "benign": [
+    {
+      "digest": "sha256:301eb0a05aaf29b11a2de477bf1f3d8dc55cdb11f71f06a5fe8ab244c8ba2a13",
+      "expired": false,
+      "expires_at": "2026-12-31T02:46:10Z",
+      "id": 18205206873,
+      "name": "b1-prework-benign-build-only-e99a05861144e15dfca458d19d52655bb84757f0",
+      "size_in_bytes": 3872,
+      "workflow_run": {
+        "head_branch": "validation/b1-prework-benign-build-20261230",
+        "head_sha": "e99a05861144e15dfca458d19d52655bb84757f0",
+        "id": 52665442608
+      }
+    }
+  ],
+  "build": [
+    {
+      "digest": "sha256:c2b5c45787cdf439cb8a5b00471c3f5a6cf2162bcdcd9d727c6e4d4a62cb0649",
+      "expired": false,
+      "expires_at": "2027-01-06T20:02:29Z",
+      "id": 18271339509,
+      "name": "resident-analyzed-budgeted-query-cost-build-only-92d7315f291ee52d0716b3941038b97863875038",
+      "size_in_bytes": 2817725,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-query-cost-class-wall-build-only-20261231",
+        "head_sha": "92d7315f291ee52d0716b3941038b97863875038",
+        "id": 52829166645
+      }
+    }
+  ],
+  "focused": [
+    {
+      "digest": "sha256:3c5cc4266e41815beffb1686a720fe5aa0daad7f86ef1673a68d4252822a5e99",
+      "expired": false,
+      "expires_at": "2027-01-06T18:31:19Z",
+      "id": 18265883278,
+      "name": "resident-analyzed-budgeted-max-on-sanitizer",
+      "size_in_bytes": 26061,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-focused-20261231",
+        "head_sha": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+        "id": 52812546728
+      }
+    },
+    {
+      "digest": "sha256:9329c336d02c5f5a6b4444b4e4c055158417c348e39fe6f6dd06ed4d17a3b7ee",
+      "expired": false,
+      "expires_at": "2027-01-06T18:26:19Z",
+      "id": 18266176898,
+      "name": "resident-analyzed-budgeted-max-off",
+      "size_in_bytes": 19057,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-focused-20261231",
+        "head_sha": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+        "id": 52812546728
+      }
+    },
+    {
+      "digest": "sha256:b967cb489720fac27c9bc27851d3c67ae55ea9884fe3be5eeb064e5f641a4cee",
+      "expired": false,
+      "expires_at": "2027-01-06T18:26:28Z",
+      "id": 18266882196,
+      "name": "resident-analyzed-budgeted-max-on",
+      "size_in_bytes": 19441,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-focused-20261231",
+        "head_sha": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+        "id": 52812546728
+      }
+    },
+    {
+      "digest": "sha256:3337724ab967b11fc61ad4692c6eea8d1cf31e22a7dcaf2e68a2b291c184e1a4",
+      "expired": false,
+      "expires_at": "2027-01-06T18:26:18Z",
+      "id": 18266981717,
+      "name": "resident-analyzed-budgeted-default-off",
+      "size_in_bytes": 18440,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-focused-20261231",
+        "head_sha": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+        "id": 52812546728
+      }
+    },
+    {
+      "digest": "sha256:db4bb50dd72e42bd4f587f3bdbd790e55787796560d81cd61aca9e20c8e71340",
+      "expired": false,
+      "expires_at": "2027-01-06T18:26:08Z",
+      "id": 18267340881,
+      "name": "resident-analyzed-budgeted-default-on",
+      "size_in_bytes": 18968,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-focused-20261231",
+        "head_sha": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+        "id": 52812546728
+      }
+    }
+  ],
+  "full": [
+    {
+      "digest": "sha256:e6902081a7f0bc0fdb5c8ee3f6df8c4655c1e6ba4080c8cc1f65fd927f44f6b7",
+      "expired": false,
+      "expires_at": "2027-01-13T18:46:34Z",
+      "id": 18266619804,
+      "name": "resident-analyzed-budgeted-full-linux-linux-default-pair-e3746567dbf75f645d3adcc84350ae9a680279ac",
+      "size_in_bytes": 159208,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-full-linux-20261231",
+        "head_sha": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+        "id": 52814838940
+      }
+    },
+    {
+      "digest": "sha256:b80dc7ab1fc54eb3712127d79834752ab7f348a195412d6d7c2d5b8cdaf8ed35",
+      "expired": false,
+      "expires_at": "2027-01-13T18:47:18Z",
+      "id": 18267987050,
+      "name": "resident-analyzed-budgeted-full-linux-linux-b1-combo-sanitizer-stock-e3746567dbf75f645d3adcc84350ae9a680279ac",
+      "size_in_bytes": 55278,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-full-linux-20261231",
+        "head_sha": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+        "id": 52814838940
+      }
+    },
+    {
+      "digest": "sha256:02d15fbb8a6f885464a7de932c6b4e0313146c1da3d20ef9082f39bd1aa7d38a",
+      "expired": false,
+      "expires_at": "2027-01-13T18:46:52Z",
+      "id": 18268980129,
+      "name": "resident-analyzed-budgeted-full-linux-linux-b1-pair-e3746567dbf75f645d3adcc84350ae9a680279ac",
+      "size_in_bytes": 165624,
+      "workflow_run": {
+        "head_branch": "validation/resident-analyzed-budgeted-full-linux-20261231",
+        "head_sha": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+        "id": 52814838940
+      }
+    }
+  ],
+  "kernel": [
+    {
+      "digest": "sha256:772e0b2a19cf29ab38bb6107f3bc0a38a70d3f49f08601b1829014a1852a014a",
+      "expired": false,
+      "expires_at": "2027-01-06T04:46:14Z",
+      "id": 18210983345,
+      "name": "kernel-exit-stop-benign-qualification-5d3d3e7f4203b77970ab885345fab9d8764ec265-52681428756",
+      "size_in_bytes": 9483,
+      "workflow_run": {
+        "head_branch": "validation/kernel-exit-stop-benign-20261230",
+        "head_sha": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+        "id": 52681428756
+      }
+    }
+  ]
+}

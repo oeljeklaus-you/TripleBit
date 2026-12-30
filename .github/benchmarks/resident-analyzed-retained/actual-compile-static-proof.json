@@ -1,0 +1,700 @@
+{
+  "actual_archive_ordered21": [
+    {
+      "bytes": 157928,
+      "name": "hybrid.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/retrieval/hybrid.cpp.o",
+      "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+    },
+    {
+      "bytes": 183360,
+      "name": "text.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/retrieval/text.cpp.o",
+      "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+    },
+    {
+      "bytes": 181280,
+      "name": "vector.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/retrieval/vector.cpp.o",
+      "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+    },
+    {
+      "bytes": 23224,
+      "name": "regex.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/rdf/regex.cpp.o",
+      "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+    },
+    {
+      "bytes": 8136,
+      "name": "digest.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/rdf/digest.cpp.o",
+      "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+    },
+    {
+      "bytes": 135768,
+      "name": "rdf_value.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/rdf/rdf_value.cpp.o",
+      "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+    },
+    {
+      "bytes": 404328,
+      "name": "shacl.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/rdf/shacl.cpp.o",
+      "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+    },
+    {
+      "bytes": 405680,
+      "name": "syntax.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/sparql/syntax.cpp.o",
+      "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+    },
+    {
+      "bytes": 78976,
+      "name": "sparql_update.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/sparql/sparql_update.cpp.o",
+      "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+    },
+    {
+      "bytes": 779552,
+      "name": "algebra.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/query/algebra.cpp.o",
+      "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+    },
+    {
+      "bytes": 313192,
+      "name": "execution.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/query/execution.cpp.o",
+      "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+    },
+    {
+      "bytes": 168136,
+      "name": "explore.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/query/explore.cpp.o",
+      "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+    },
+    {
+      "bytes": 52888,
+      "name": "parallel_scan.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/query/parallel/parallel_scan.cpp.o",
+      "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+    },
+    {
+      "bytes": 81208,
+      "name": "query_workers.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/query/parallel/query_workers.cpp.o",
+      "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+    },
+    {
+      "bytes": 173304,
+      "name": "storage.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/storage.cpp.o",
+      "sha256": "d389f529d7305333d144a057fba9450864894cd762e8ee2aa10d978d2da62e7b"
+    },
+    {
+      "bytes": 61896,
+      "name": "wal_changes.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/wal_changes.cpp.o",
+      "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+    },
+    {
+      "bytes": 51256,
+      "name": "wal_dictionary.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/wal_dictionary.cpp.o",
+      "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+    },
+    {
+      "bytes": 23704,
+      "name": "scan.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/scan.cpp.o",
+      "sha256": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6"
+    },
+    {
+      "bytes": 1796264,
+      "name": "snapshot.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/snapshot.cpp.o",
+      "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+    },
+    {
+      "bytes": 52792,
+      "name": "dataset_backup.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/dataset_backup.cpp.o",
+      "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+    },
+    {
+      "bytes": 77568,
+      "name": "dataset_vacuum.cpp.o",
+      "object": "CMakeFiles/triplebit_core.dir/src/storage/dataset_vacuum.cpp.o",
+      "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+    }
+  ],
+  "actual_built_objects": 22,
+  "actual_symbol_count": 73,
+  "actual_symbol_digest": "bb53743f355e0912b47c158403072cffd1bb8e516faca0543f243ca28687f6f6",
+  "actual_verbose_compile_recipes": 22,
+  "actual_verbose_link_recipes": 1,
+  "archive": {
+    "bytes": 5400984,
+    "sha256": "7b66fd88730afb3e604fded043e88321e06c7017f66edff3f3db050e971971a3"
+  },
+  "artifact_id": 18271339509,
+  "binary": {
+    "bytes": 2849392,
+    "sha256": "89be36d75aafb8b0520b5d8e2967bb33b5bf74ba4aed1e54d7811b3e0ede72b4"
+  },
+  "compiler": {
+    "bytes": 1027128,
+    "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769"
+  },
+  "compiler_version": "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "configured_objects": 67,
+  "configured_sources": 64,
+  "direct_symbols": [
+    {
+      "category": "isolated-exit",
+      "demangled": "_Exit",
+      "raw": "_Exit",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "_GLOBAL_OFFSET_TABLE_",
+      "raw": "_GLOBAL_OFFSET_TABLE_",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "_Unwind_Resume",
+      "raw": "_Unwind_Resume",
+      "type": "U"
+    },
+    {
+      "category": "public-parse",
+      "demangled": "triplebit::parse_query(std::basic_istream<char, std::char_traits<char> >&)",
+      "raw": "_ZN9triplebit11parse_queryERSi",
+      "type": "U"
+    },
+    {
+      "category": "public-store:build_analyzed",
+      "demangled": "triplebit::Store::build_analyzed(std::basic_istream<char, std::char_traits<char> >&, unsigned long, std::stop_token)",
+      "raw": "_ZN9triplebit5Store14build_analyzedERSimSt10stop_token",
+      "type": "U"
+    },
+    {
+      "category": "public-store:build_analyzed_budgeted",
+      "demangled": "triplebit::Store::build_analyzed_budgeted(std::basic_istream<char, std::char_traits<char> >&, unsigned long, unsigned long, std::stop_token)",
+      "raw": "_ZN9triplebit5Store23build_analyzed_budgetedERSimmSt10stop_token",
+      "type": "U"
+    },
+    {
+      "category": "public-store:build",
+      "demangled": "triplebit::Store::build(std::basic_istream<char, std::char_traits<char> >&)",
+      "raw": "_ZN9triplebit5Store5buildERSi",
+      "type": "U"
+    },
+    {
+      "category": "public-store:profile_runtime",
+      "demangled": "triplebit::Store::profile_runtime(triplebit::Query const&, std::function<void (std::vector<std::basic_string_view<char, std::char_traits<char> >, std::allocator<std::basic_string_view<char, std::char_traits<char> > > > const&)> const&, unsigned long, std::stop_token) const",
+      "raw": "_ZNK9triplebit5Store15profile_runtimeERKNS_5QueryERKSt8functionIFvRKSt6vectorISt17basic_string_viewIcSt11char_traitsIcEESaIS9_EEEEmSt10stop_token",
+      "type": "U"
+    },
+    {
+      "category": "public-store:size",
+      "demangled": "triplebit::Store::size() const",
+      "raw": "_ZNK9triplebit5Store4sizeEv",
+      "type": "U"
+    },
+    {
+      "category": "public-store:select",
+      "demangled": "triplebit::Store::select(triplebit::Query const&, std::function<void (std::vector<std::basic_string_view<char, std::char_traits<char> >, std::allocator<std::basic_string_view<char, std::char_traits<char> > > > const&)> const&) const",
+      "raw": "_ZNK9triplebit5Store6selectERKNS_5QueryERKSt8functionIFvRKSt6vectorISt17basic_string_viewIcSt11char_traitsIcEESaIS9_EEEE",
+      "type": "U"
+    },
+    {
+      "category": "public-store:explain",
+      "demangled": "triplebit::Store::explain(triplebit::Query const&, unsigned long) const",
+      "raw": "_ZNK9triplebit5Store7explainERKNS_5QueryEm",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_istream<char, std::char_traits<char> >::basic_istream(std::basic_streambuf<char, std::char_traits<char> >*)",
+      "raw": "_ZNSiC1EPSt15basic_streambufIcSt11char_traitsIcEE",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >::put(char)",
+      "raw": "_ZNSo3putEc",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >::flush()",
+      "raw": "_ZNSo5flushEv",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >& std::basic_ostream<char, std::char_traits<char> >::_M_insert<bool>(bool)",
+      "raw": "_ZNSo9_M_insertIbEERSoT_",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >& std::basic_ostream<char, std::char_traits<char> >::_M_insert<long>(long)",
+      "raw": "_ZNSo9_M_insertIlEERSoT_",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >& std::basic_ostream<char, std::char_traits<char> >::_M_insert<unsigned long>(unsigned long)",
+      "raw": "_ZNSo9_M_insertImEERSoT_",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::runtime_error::runtime_error(char const*)",
+      "raw": "_ZNSt13runtime_errorC1EPKc",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::runtime_error::~runtime_error()",
+      "raw": "_ZNSt13runtime_errorD1Ev",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::sync()",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE4syncEv",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::imbue(std::locale const&)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE5imbueERKSt6locale",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::uflow()",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE5uflowEv",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::setbuf(char*, long)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE6setbufEPcl",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::xsgetn(char*, long)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE6xsgetnEPcl",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::xsputn(char const*, long)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE6xsputnEPKcl",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::seekoff(long, std::_Ios_Seekdir, std::_Ios_Openmode)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE7seekoffElSt12_Ios_SeekdirSt13_Ios_Openmode",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::seekpos(std::fpos<__mbstate_t>, std::_Ios_Openmode)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE7seekposESt4fposI11__mbstate_tESt13_Ios_Openmode",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::overflow(int)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE8overflowEi",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::pbackfail(int)",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE9pbackfailEi",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::showmanyc()",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE9showmanycEv",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_streambuf<char, std::char_traits<char> >::underflow()",
+      "raw": "_ZNSt15basic_streambufIcSt11char_traitsIcEE9underflowEv",
+      "type": "U"
+    },
+    {
+      "category": "clock",
+      "demangled": "std::chrono::_V2::steady_clock::now()",
+      "raw": "_ZNSt6chrono3_V212steady_clock3nowEv",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::locale::locale()",
+      "raw": "_ZNSt6localeC1Ev",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::locale::~locale()",
+      "raw": "_ZNSt6localeD1Ev",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_replace_cold(char*, unsigned long, char const*, unsigned long, unsigned long)",
+      "raw": "_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE15_M_replace_coldEPcmPKcmm",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::ios_base::ios_base()",
+      "raw": "_ZNSt8ios_baseC2Ev",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::ios_base::~ios_base()",
+      "raw": "_ZNSt8ios_baseD2Ev",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ios<char, std::char_traits<char> >::init(std::basic_streambuf<char, std::char_traits<char> >*)",
+      "raw": "_ZNSt9basic_iosIcSt11char_traitsIcEE4initEPSt15basic_streambufIcS1_E",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >& std::__ostream_insert<char, std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char const*, long)",
+      "raw": "_ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_l",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::__throw_bad_alloc()",
+      "raw": "_ZSt17__throw_bad_allocv",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::__throw_logic_error(char const*)",
+      "raw": "_ZSt19__throw_logic_errorPKc",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::__throw_length_error(char const*)",
+      "raw": "_ZSt20__throw_length_errorPKc",
+      "type": "U"
+    },
+    {
+      "category": "standard-stream-init",
+      "demangled": "std::ios_base_library_init()",
+      "raw": "_ZSt21ios_base_library_initv",
+      "type": "U"
+    },
+    {
+      "category": "standard-stream",
+      "demangled": "std::cerr",
+      "raw": "_ZSt4cerr",
+      "type": "U"
+    },
+    {
+      "category": "standard-stream",
+      "demangled": "std::cout",
+      "raw": "_ZSt4cout",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char const*)",
+      "raw": "_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_PKc",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "std::basic_ostream<char, std::char_traits<char> >& std::operator<< <std::char_traits<char> >(std::basic_ostream<char, std::char_traits<char> >&, char)",
+      "raw": "_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "typeinfo for std::runtime_error",
+      "raw": "_ZTISt13runtime_error",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "typeinfo for std::basic_streambuf<char, std::char_traits<char> >",
+      "raw": "_ZTISt15basic_streambufIcSt11char_traitsIcEE",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "typeinfo for std::exception",
+      "raw": "_ZTISt9exception",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "vtable for __cxxabiv1::__class_type_info",
+      "raw": "_ZTVN10__cxxabiv117__class_type_infoE",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "vtable for __cxxabiv1::__si_class_type_info",
+      "raw": "_ZTVN10__cxxabiv120__si_class_type_infoE",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "vtable for std::basic_istream<char, std::char_traits<char> >",
+      "raw": "_ZTVSi",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "vtable for std::basic_streambuf<char, std::char_traits<char> >",
+      "raw": "_ZTVSt15basic_streambufIcSt11char_traitsIcEE",
+      "type": "U"
+    },
+    {
+      "category": "cxx-rtti",
+      "demangled": "vtable for std::basic_ios<char, std::char_traits<char> >",
+      "raw": "_ZTVSt9basic_iosIcSt11char_traitsIcEE",
+      "type": "U"
+    },
+    {
+      "category": "cxx-allocation",
+      "demangled": "operator delete(void*, unsigned long)",
+      "raw": "_ZdlPvm",
+      "type": "U"
+    },
+    {
+      "category": "cxx-allocation",
+      "demangled": "operator new(unsigned long)",
+      "raw": "_Znwm",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__cxa_allocate_exception",
+      "raw": "__cxa_allocate_exception",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__cxa_begin_catch",
+      "raw": "__cxa_begin_catch",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__cxa_end_catch",
+      "raw": "__cxa_end_catch",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__cxa_free_exception",
+      "raw": "__cxa_free_exception",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__cxa_rethrow",
+      "raw": "__cxa_rethrow",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__cxa_throw",
+      "raw": "__cxa_throw",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__errno_location",
+      "raw": "__errno_location",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__gxx_personality_v0",
+      "raw": "__gxx_personality_v0",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__libc_single_threaded",
+      "raw": "__libc_single_threaded",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "__stack_chk_fail",
+      "raw": "__stack_chk_fail",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "memcmp",
+      "raw": "memcmp",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "memcpy",
+      "raw": "memcpy",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "memmove",
+      "raw": "memmove",
+      "type": "U"
+    },
+    {
+      "category": "gate-io",
+      "demangled": "read",
+      "raw": "read",
+      "type": "U"
+    },
+    {
+      "category": "cxx-runtime",
+      "demangled": "strlen",
+      "raw": "strlen",
+      "type": "U"
+    },
+    {
+      "category": "gate-io",
+      "demangled": "write",
+      "raw": "write",
+      "type": "U"
+    }
+  ],
+  "head": "92d7315f291ee52d0716b3941038b97863875038",
+  "helper_object": {
+    "bytes": 137296,
+    "sha256": "93764251a57ed1b2795b86e0f0add3c7745f6aa094af5ae60c486ecbfc344e6e"
+  },
+  "member_count": 15,
+  "members": {
+    "SHA256SUMS": {
+      "bytes": 1243,
+      "sha256": "32d61d5286884c5997062b98b92f87bab8d45bacdc32ca4a2c1f490226ea53fd"
+    },
+    "compile-commands.normalized.json": {
+      "bytes": 24622,
+      "sha256": "14189e355ac46fa0eb3e8db6b5e10aa954ec5809506434c4632b8de50c175f45"
+    },
+    "compiler.log": {
+      "bytes": 23972,
+      "sha256": "1aa6ad38187e29b514e03d6b8b379e7cdc53f9a3c7bdd9b052de787e21d70abf"
+    },
+    "core-archive-members.json": {
+      "bytes": 4066,
+      "sha256": "8a59e53b6b36c62426385b10d2b6c4f761b35e6d24ca995718db26d8349106d9"
+    },
+    "elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "009d8bae210bc11f741a5c1f9dd86b06900e89b9d3df23dfe2dd1fb84bec7834"
+    },
+    "elf-headers.txt": {
+      "bytes": 3835,
+      "sha256": "a4887aa01bc81643ceaae128b2aef8e4bb3ee2cd92a1b97edd9916f74f2b1561"
+    },
+    "helper-dependencies.json": {
+      "bytes": 13842,
+      "sha256": "e94c77dc75f1872e1dfaafe34565505911585d3d7688a301bec1bf8b8cad2410"
+    },
+    "helper-undefined-raw.json": {
+      "bytes": 9958,
+      "sha256": "243b0001734ee38db1236fc0117e243f21595961d9d407adda09b3a95a20129c"
+    },
+    "helper-undefined-symbols.json": {
+      "bytes": 12005,
+      "sha256": "6fc2b47eff10bbf62120f4a656b3e806e5eed40e977cd2edf00004e9a8a25504"
+    },
+    "helper-undefined.nm.txt": {
+      "bytes": 3371,
+      "sha256": "c08bd0b3aaa26bf50f9bc8dff913c4e155063aa18d4ceac0fd04945ae9da027e"
+    },
+    "helper.cpp.o": {
+      "bytes": 137296,
+      "sha256": "93764251a57ed1b2795b86e0f0add3c7745f6aa094af5ae60c486ecbfc344e6e"
+    },
+    "helper.cpp.o.d": {
+      "bytes": 13867,
+      "sha256": "9f715d248e97db6d6493177df212c880a137f8ab478804244234a0a64628c745"
+    },
+    "libtriplebit_core.a": {
+      "bytes": 5400984,
+      "sha256": "7b66fd88730afb3e604fded043e88321e06c7017f66edff3f3db050e971971a3"
+    },
+    "manifest.json": {
+      "bytes": 28113,
+      "sha256": "106bc2c5f711e07331b9e97d0e95e5cf2ffde41f0e573499691c43a294c7bb9d"
+    },
+    "triplebit_resident_analyzed_budgeted_query_cost": {
+      "bytes": 2849392,
+      "sha256": "89be36d75aafb8b0520b5d8e2967bb33b5bf74ba4aed1e54d7811b3e0ede72b4"
+    }
+  },
+  "needed_ordered": [
+    "libpcre2-8.so.0",
+    "libcrypto.so.3",
+    "libstdc++.so.6",
+    "libm.so.6",
+    "libgcc_s.so.1",
+    "libc.so.6"
+  ],
+  "no_native_execution": true,
+  "parent": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+  "parent_tree": "6a9bfe4b552370852c1594266dab9326b38742d3",
+  "product_pins": {
+    "CMakeLists.txt": "485822e89ccd443a643445cb1552fd931f0a4926",
+    "include/triplebit.hpp": "e4b41cc442c6c1fcf1a9fe2d36f087c22d4bf212",
+    "src/query/aggregate_producer_test.hpp": "c30acf33d95eaaf2ae54719081b4b8aeb1046c92",
+    "src/query/algebra.cpp": "ff211b2f0a289254dc98c41dee3e9cae16811607",
+    "src/query/basic_root_test.hpp": "e00a6feacf80ed23b3528b4e7068875f607cdd01",
+    "src/query/execution.cpp": "2e2961bc2cfc3ab51eebf3bec8c707eafbc2a6da",
+    "src/storage/graph.hpp": "39da06bdff6c13ba880b81d18180640d67d9c736",
+    "src/storage/ordered_probe_test.hpp": "78b0c38cf7880285c7399dedd9b90d36165b81de",
+    "src/storage/storage.cpp": "6d414290cb474d84ce6c06ff569458dc419b3788",
+    "tests/aggregate_producer.cpp": "f25bc08934772c092a45e71c36ecdc3e6e9be5b1",
+    "tests/physical_basic_root.cpp": "05f3275d8c5cede74c948507c263c93908d701c0",
+    "tests/physical_ordered_pair.cpp": "c69f6a2b5153e4612001d8d956d002c43a39390f",
+    "tests/physical_plan_combined_expected.json": "65ad8209449472ab0eda5f262ed84a6613c4cd83",
+    "tests/resident_analyzed_build.cpp": "443ce4f40d56ccfbc901ef98600d619715623e92"
+  },
+  "repository_dependencies": [
+    "tests/resident_analyzed_budgeted_query_cost.cpp",
+    "include/triplebit.hpp"
+  ],
+  "rpath": [],
+  "runpath": [],
+  "system_dependency_count": 317,
+  "tree": "9adc43ff02c6e34fad178663eab839d3e36e2c4a",
+  "zip_bytes": 2817725,
+  "zip_digest": "sha256:c2b5c45787cdf439cb8a5b00471c3f5a6cf2162bcdcd9d727c6e4d4a62cb0649",
+  "provider_job": 163534147111,
+  "provider_run": 52829166645,
+  "provider_log_sha256": "a15d8f58092b4e11184a7dc16e53f6fdb493b0c5b5b01d53f77ea541ed03c60b",
+  "provider_no_helper_launch": true
+}
