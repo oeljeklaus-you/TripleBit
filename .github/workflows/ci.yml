@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/dpr-dense-rank-focused-20261230, validation/dpr-dense-rank-corrected-20261230, validation/dpr-dense-rank-full-20261230]
+    branches-ignore: [validation/dpr-dense-rank-focused-20261230, validation/dpr-dense-rank-corrected-20261230, validation/dpr-dense-rank-full-20261230, validation/dpr-matched-topologyfix-20261230]
   pull_request:
 
 jobs:
