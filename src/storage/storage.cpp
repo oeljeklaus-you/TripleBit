@@ -2,6 +2,9 @@
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+#include "apc_block_codec_reference.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -15,6 +18,7 @@
 
 namespace triplebit::detail {
 
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
 namespace {
 
 void append_id(std::vector<std::uint8_t>& bytes, std::uint64_t value, unsigned role) {
@@ -71,6 +75,7 @@ std::uint64_t read_id(const std::vector<std::uint8_t>& bytes, std::size_t& offse
 }
 
 }  // namespace
+#endif
 
 bool Graph::Block::word_decoder_enabled() noexcept {
 #ifndef TRIPLEBIT_FORCE_SCALAR_ID_DECODE
@@ -81,6 +86,9 @@ bool Graph::Block::word_decoder_enabled() noexcept {
 }
 
 Pair Graph::Block::decode(std::size_t& offset) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+    return apc_block_codec::decode(bytes, offset, object_first);
+#else
     const auto key_role = object_first ? 0x80U : 0U;
     const auto key = read_id(bytes, offset, key_role);
     const auto encoded_delta = read_id(bytes, offset, key_role ^ 0x80U);
@@ -93,6 +101,7 @@ Pair Graph::Block::decode(std::size_t& offset) const {
     const auto value = static_cast<std::int64_t>(key) + delta;
     if (value <= 0 || value > max_id) throw std::runtime_error("invalid Triple Matrix ID delta");
     return {static_cast<Id>(key), static_cast<Id>(value)};
+#endif
 }
 
 Pair Graph::Block::at(std::size_t row, QueryProfile::Scan* stats) const {
@@ -395,6 +404,11 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
         block.max_key = pairs[last - 1].first;
         block.size = last - first;
         block.object_first = object_first;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+        static_assert(Block::restart_interval == 8 && block_rows == apc_block_codec::max_rows);
+        for (auto row = first; row < last; ++row)
+            apc_block_codec::append_row(block.bytes, block.restarts, row - first, pairs[row], object_first);
+#else
         const auto key_role = object_first ? 0x80U : 0U;
         for (auto row = first; row < last; ++row) {
             if ((row - first) % Block::restart_interval == 0) {
@@ -406,6 +420,7 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
             const auto encoded_delta = delta < 0 ? -2 * delta - 1 : 2 * delta;
             append_id(block.bytes, static_cast<std::uint64_t>(encoded_delta), key_role ^ 0x80U);
         }
+#endif
         result.blocks.push_back(std::move(block));
         first = last;
     }

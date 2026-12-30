@@ -30,6 +30,11 @@
 #include <string_view>
 #include <sys/mman.h>
 #include <unistd.h>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+#include "storage/apc_block_codec_reference.hpp"
+#include <algorithm>
+#include <new>
+#endif
 
 namespace triplebit::experimental::apc_pool_reference {
 inline void need(bool x,const char* s){if(!x)throw std::runtime_error(s);}
@@ -87,6 +92,15 @@ public:
         std::size_t offset()const noexcept{return offset_;}
         std::size_t size()const noexcept{return bytes_;}
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+    class CodecSlice {
+        friend class Pool;
+        const Slice slice_;
+        explicit CodecSlice(const Slice& s):slice_(s){}
+    public:
+        CodecSlice(const CodecSlice&)=default;
+    };
+#endif
     class Lease;
     class Ticket {
         friend class Pool;
@@ -108,6 +122,11 @@ public:
         void inject_reset_failure(){need(!published_&&!inject_reset_failure_,"PBP fixed reset fault");inject_reset_failure_=true;}
         Slice allocate(std::size_t n,std::size_t width,std::size_t align){return pool_->allocate(*this,n,width,align);}
         void fill(const Slice& s,unsigned char b){pool_->fill(*this,s,b);}
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+        CodecSlice build_codec(std::span<const Pair> rows,bool object_first,std::stop_token stop={}){
+            return pool_->build_codec(*this,rows,object_first,stop);
+        }
+#endif
         void seal(){pool_->seal(*this);}
         std::shared_ptr<const Lease> publish(){return pool_->publish(*this);}
     };
@@ -122,6 +141,12 @@ public:
         ~Lease(){if(active_)pool_->finish_lease(token_);}
         Token token()const noexcept{return token_;}
         unsigned char read(const Slice& s,std::size_t i)const{return pool_->read(*this,s,i);}
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+        void verify_codec(const CodecSlice& s,std::span<const Pair> rows,bool object_first,
+                          std::span<const std::uint8_t> bytes,std::span<const std::uint16_t> restarts)const{
+            pool_->verify_codec(*this,s,rows,object_first,bytes,restarts);
+        }
+#endif
     };
     static std::shared_ptr<Pool> create(const std::shared_ptr<Outcome>& out,bool exhaust_first_epoch=false){
         need(bool(out),"PBP outcome");
@@ -261,6 +286,45 @@ private:
          if(s.phase!=Phase::Building||!slice_matches(r,t.token_,s))throw Invalid("PBP mismatched building slice");}
         if(r.bytes_)std::memset(reinterpret_cast<void*>(slab_address(t.token_.slot_)+r.offset_),value,r.bytes_);
     }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+    CodecSlice build_codec(Ticket& t,std::span<const Pair> rows,bool object_first,std::stop_token stop){
+        namespace codec=triplebit::detail::apc_block_codec;
+        codec::check_input(rows);
+        if(stop.stop_requested())throw std::runtime_error("query cancelled");
+        // Exactly one actual typed object, no vector then slab copy. The caller
+        // cannot obtain a raw Slice or address from CodecSlice.
+        const auto s=allocate(t,1,sizeof(codec::Payload),alignof(codec::Payload));
+        const auto address=slab_address(t.token_.slot_)+s.offset_;
+        auto* payload=std::construct_at(reinterpret_cast<codec::Payload*>(address));
+        codec::encode(*payload,rows,object_first,stop);
+        return CodecSlice(s);
+    }
+    void verify_codec(const Lease& l,const CodecSlice& c,std::span<const Pair> rows,bool object_first,
+                      std::span<const std::uint8_t> bytes,std::span<const std::uint16_t> restarts)const{
+        namespace codec=triplebit::detail::apc_block_codec;
+        const auto& r=c.slice_;
+        {std::lock_guard lock(mu_);const auto& s=slots_.at(l.token_.slot_);
+         if(!l.active_||s.epoch!=l.token_.epoch_||s.phase!=Phase::Published||
+            !slice_matches(r,l.token_,s)||r.bytes_!=sizeof(codec::Payload))
+            throw Invalid("PBP retained codec identity/bound");}
+        const auto address=slab_address(l.token_.slot_)+r.offset_;
+        if(address%alignof(codec::Payload))throw Invalid("PBP retained codec alignment");
+        // Strong Lease custody throughout; never return a pointer or span.
+        const auto& b=*std::launder(reinterpret_cast<const codec::Payload*>(address));
+        need(!rows.empty()&&b.rows==rows.size()&&b.rows<=codec::max_rows&&
+             b.min_key==rows.front().first&&b.max_key==rows.back().first&&b.object_first==object_first&&
+             b.bytes.used<=codec::max_bytes&&b.restarts.used<=codec::max_restarts&&
+             std::ranges::equal(b.bytes.view(),bytes)&&std::ranges::equal(b.restarts.view(),restarts),
+             "APC bounded codec exact metadata and wire");
+        std::size_t offset=0;
+        for(std::size_t i=0;i<rows.size();++i){
+            if(i%8==0)need(b.restarts.data[i/8]==offset,"APC exact restart offset");
+            need(codec::decode(b.bytes.view(),offset,object_first)==rows[i]&&codec::at(b,i)==rows[i],
+                 "APC exact sequential and restart decode");
+        }
+        need(offset==b.bytes.used,"APC exact byte consumption");
+    }
+#endif
     void seal(Ticket& t){
         const auto i=t.token_.slot_;
         {std::lock_guard lock(mu_);auto& s=ticket_locked(t);
@@ -291,8 +355,14 @@ private:
     }
     void reset_slot(std::size_t i,std::uint64_t epoch,bool published,bool inject,
                     const std::shared_ptr<ResetPause>& pause,std::optional<std::size_t> transient,std::size_t used)noexcept{
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+        // The only additional typed payload is explicitly constructed and
+        // trivially destructible; no destructor callback is required. Storage
+        // is reused only after all prior holders release access.
+#else
         // Payload consists of raw bytes only; no destructors/callbacks. At
         // RESETTING all prior holders have actually released payload access.
+#endif
         // Both protection syscall and maps proof occur outside ledger mutex.
         bool ok=true;
         try{

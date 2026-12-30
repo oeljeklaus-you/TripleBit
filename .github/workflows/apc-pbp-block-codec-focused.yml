@@ -1,0 +1,146 @@
+name: APC private bounded block codec focused correctness
+on:
+  push:
+    branches: [validation/apc-pbp-block-codec-focused-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: apc-pbp-block-codec-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apc-pbp-block-codec-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ["off", "on", "san"]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source-only child and prior owner HOLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:tests/apc_block_codec_verify.py)" = 1aaa45921587e1255595123b4b9ea265e57d2cb2
+          python3 -B tests/apc_block_codec_verify.py source --pins '{"CMakeLists.txt":"23c017c436e63777d3527b3abd39c064abd39a37","src/storage/apc_owner_reference.hpp":"9063f6159d158b232c0c37597a6eddde5981f1dd","src/storage/memory_session.hpp":"a4c2acfccea02fc98ee9384549dab4208286450b","src/storage/snapshot.cpp":"c90195389bac0e379dc1017ae22acfa3e11ee351","tests/tipf_reference.cpp":"8b5f58d32a9a8b7d2da99268b3be7b6319530181","src/storage/graph.hpp":"6bfacfa16ce2592ed4fe94a0a10bcbdacc076554","src/storage/storage.cpp":"d554e9f8c0652c876808aa70ad4330d767750f2d","src/sparql/sparql_update.cpp":"26be0f97d3bad3974512c2dc3974b8e4bed7036d","src/storage/memory_generation.hpp":"46c7eadc03f67af1af05ac0fbec94ea2c8178e10","src/storage/scan.cpp":"9cbfa361af53776c2847481b5521b5c7006a7793","include/triplebit.hpp":"9356be6b7a1e97e1f7d1a83572253cb3c1820241",".github/workflows/ci.yml":"5f56e9d36362b61f3e73028b163f511fba3abe12","tests/apc_payload_pool_reference.hpp":"c3ca46bdf2c4341f6360ca281565fb664a51751d","tests/apc_payload_pool_trial.hpp":"a76f7253b84c4f99753e011cbb20fe9cd8e8acee","src/storage/apc_block_codec_reference.hpp":"80abea07540d3302e6bf29cd86135a59fb189f2a","tests/apc_block_codec_trial.hpp":"cf96c0bbb5a82c96cfd862db9946d05273428194"}'
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          printf '%s\n' 'Stock memory_generation_owner: NOT_RETESTED; prior run 52814169675 remains HOLD. Prior APC BV1 scoped17 and PBP primitive actual scoped20 PASS; private one-block codec only, no actual Owner integration, production publication/timing/aggregate RSS or hard owner physical quota; fixed BV1 input refusal NOT_EXERCISED independently.' > evidence/scope.txt
+      - name: Build actual exact uniform PBP stack and codec OFF/ON
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          test "$(uname -m)" = x86_64
+          case "$MODE" in off|on|san) ;; *) exit 1;; esac
+          flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_PAYLOAD_POOL_REFERENCE=1'
+          if [[ "$MODE" != off ]]; then flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE=1"; fi
+          compiler="$(readlink -f /usr/bin/c++)"; typ=Release; link=
+          if [[ "$MODE" == san ]]; then
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            typ=Debug; link=-fsanitize=address,undefined
+          fi
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          resolved="$(readlink -f "$compiler")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          printf '%s\n' "$compiler" "$resolved" "$ar" "$ranlib" > evidence/tools.driver
+          sha256sum "$compiler" "$resolved" "$ar" "$ranlib" | tee evidence/tools.sha256
+          "$compiler" --version > evidence/compiler.version
+          "$ar" --version > evidence/ar.version
+          "$ranlib" --version > evidence/ranlib.version
+          test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+          set +e
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_TIPF_REFERENCE=ON -DTRIPLEBIT_BUILD_TIPF_PREPARED=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE="$typ" -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link" 2>&1 | tee evidence/configure.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/configure-pipe-status.txt
+          if [[ -f build/compile_commands.json ]]; then cp build/compile_commands.json evidence/; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_block_codec_verify.py abi "$MODE" evidence "$compiler"
+          targets=(triplebit_tipf_reference_test triplebit_frozen_dictionary_test)
+          if [[ "$MODE" != san ]]; then targets+=(triplebit_memory_session_test); fi
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            f="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$f" ]]; then cp "$f" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_block_codec_verify.py links "$MODE" evidence "$compiler" "$ar" "$ranlib"
+          sha256sum -c evidence/tools.sha256
+      - name: Exact bounded private reference and inherited scoped tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^(tipf_reference_exact|memory_session_generations|frozen_dictionary_generations)$'
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then
+            regex='^(tipf_reference_exact|frozen_dictionary_generations)$'
+            caps=() # Existing separate ASan shadow-address scope; finite RLIMIT_AS is incompatible.
+          fi
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          # No allocator override or thread-stack retuning. If provider environment
+          # differs, preserve observation and HOLD instead of adjusting limits.
+          knobs=(MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_THRESHOLD_ MALLOC_MMAP_MAX_ MALLOC_TRIM_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_PERTURB_ MALLOC_CHECK_ GLIBC_TUNABLES)
+          glibc="$(getconf GNU_LIBC_VERSION)"
+          {
+            for k in "${knobs[@]}"; do
+              if [[ -v "$k" ]]; then printf '%s=set\n' "$k"; else printf '%s=unset\n' "$k"; fi
+            done
+            printf 'stack_kib=%s\n' "$(ulimit -s)"
+            printf 'glibc=%s\n' "$glibc"
+          } > evidence/allocator-policy.txt
+          for k in "${knobs[@]}"; do test ! -v "$k"; done
+          test "$(ulimit -s)" = 16384
+          grep -Eq '^Max stack size +16777216 +unlimited +bytes' evidence/actual-process-limits.txt
+          grep -Eq '^glibc=glibc [0-9]+\.[0-9]+$' evidence/allocator-policy.txt
+          for f in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$f ]]; then printf '%s=' "$f"; cat "/sys/fs/cgroup/$f"; else printf '%s=unavailable\n' "$f"; fi
+          done > evidence/observed-cgroup.txt
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt; fi
+          # Individual process/descendant max RSS is retained only as a resource witness.
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_block_codec_verify.py receipt "$MODE" evidence
+          sha256sum -c evidence/tools.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: apc-pbp-block-codec-reference-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7

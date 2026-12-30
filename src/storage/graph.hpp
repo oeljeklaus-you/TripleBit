@@ -106,6 +106,9 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+    friend struct ApcBlockCodecTestAccess;
+#endif
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;

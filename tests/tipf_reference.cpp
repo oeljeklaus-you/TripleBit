@@ -1,6 +1,9 @@
 #include "storage/memory_session.hpp"
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_PAYLOAD_POOL_REFERENCE
 #include "apc_payload_pool_trial.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+#include "apc_block_codec_trial.hpp"
+#endif
 #endif
 #include <iostream>
 #include <set>
@@ -415,6 +418,9 @@ int main(){try{trial(false);trial(true);trial(false,true);negative();
     apc_trial(true,false,false,false,false,true,false,true);
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_PAYLOAD_POOL_REFERENCE
     triplebit::experimental::apc_pool_reference::exact_pool_trial();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+    triplebit::experimental::apc_pool_reference::exact_block_codec_trial();
+#endif
 #endif
 #endif
 #endif
