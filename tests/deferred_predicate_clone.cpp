@@ -124,13 +124,34 @@ void check_case(std::string_view label,const Fixture& f,const Ops& ops,std::stri
     std::cout<<"DPC NOHOOK "<<label<<" "<<expected.deleted<<" "<<expected.inserted<<"\n";
 #endif
 }
+// DELETE DATA is ground plain triples; even shorthand creates a charged
+// Query::Step per row. The original parser charges 4*sizeof(Step) plus
+// lexical and group charges. Its 4 MiB budget cannot admit >=4096 rows
+// when sizeof(Step)>=256, so whole-bucket erase is not a native DPC route.
+void check_erase_rejected(unsigned target,const Fixture& f,const std::vector<Row>& erase){
+    need(erase.size()==4096&&sizeof(triplebit::Query::Step)>=256,"parser Step charge lower bound");
+    const auto text=request({{false,erase}});auto old=f.build();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+    dpc::reset();
+#endif
+    bool rejected=false;
+    try{std::istringstream in(text);(void)MemorySession::stage(old,in,{});}
+    catch(const std::runtime_error& e){rejected=std::string_view(e.what())=="line 1: SPARQL Update request exceeds its parser workspace";}
+    need(rejected&&rows(old)==f.expected&&old.size()==f.expected.size(),"original parser rejected erase with unchanged exact bag");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+    const auto a=dpc::read();
+    need(!a.deferred&&!a.callbacks&&!a.borrowed&&!a.fallback&&!a.empty&&!a.full_copies&&!a.cold_copies&&
+         !a.stream_bytes&&!a.restart_bytes&&!a.blocks&&!a.borrow_rows&&!a.posting_rebuilds,"rejection before DPC stage or postings");
+#endif
+    std::cout<<"DPC ERASE_REJECT erase-"<<target<<" "<<erase.size()<<" "<<sizeof(triplebit::Query::Step)<<" "<<text.size()<<" 0 PASS\n";
+}
 void geometry(){
     for(unsigned n:{4095U,4096U,4097U}){auto f=fixture({n});check_case("threshold-"+std::to_string(n),f,{{false,{edge(0,n-1)}}},p(0),n>=4096,n>=4096,false);}
     for(unsigned target=0;target<3;++target){
         std::vector<unsigned> sizes(3,2048);sizes[target]=4096;auto f=fixture(sizes);
         check_case("half-"+std::to_string(target),f,{{false,{edge(target,0)}}},p(target),true,true,false);
         std::vector<Row> erase;for(unsigned i=0;i<4096;++i)erase.push_back(edge(target,i));
-        check_case("erase-"+std::to_string(target),f,{{false,erase}},p(target),true,true,false);
+        check_erase_rejected(target,f,erase);
     }
     auto less=fixture({4096,4097});check_case("less-half",less,{{false,{edge(0,0)}}},p(0),true,false,false);
     auto dominant=fixture({8192,128,128,128});check_case("hot",dominant,{{false,{edge(0,0)}}},p(0),true,true,false);
@@ -198,6 +219,30 @@ void rollback(){
         auto r=owner.update(request({{true,chunk}}),owner.version());need(r.changes.inserted==chunk.size(),"owner seed");
     }
     const auto ver=owner.version();
+    std::vector<Row> all_target;for(unsigned i=0;i<8192;++i)all_target.push_back(edge(0,i));
+    const auto oversized=request({{false,all_target}});
+    need(oversized.size()<=1024*1024&&sizeof(triplebit::Query::Step)>=256,"original owner input and parser bound");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+    dpc::reset();
+#endif
+    bool owner_rejected=false;
+    try{(void)owner.update(oversized,ver);}catch(const std::runtime_error& e){owner_rejected=std::string_view(e.what())=="line 1: SPARQL Update request exceeds its parser workspace";}
+    need(owner_rejected&&owner.version()==ver,"owner unchanged version after parser rejection");
+    {
+        auto pinned=owner.pin();Rows retained;std::size_t count=0;
+        pinned.select("SELECT ?s ?p ?o WHERE { ?s ?p ?o }",[&](const Store::Row& r){
+            need(r.size()==3,"owner row width");retained.emplace(r[0],r[1],r[2]);++count;
+        });
+        need(pinned.version()==ver&&pinned.size()==f.expected.size()&&count==retained.size()&&retained==f.expected,"owner unchanged exact bag");
+    }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+    {
+        const auto a=dpc::read();
+        need(!a.deferred&&!a.callbacks&&!a.borrowed&&!a.fallback&&!a.empty&&!a.full_copies&&!a.cold_copies&&
+             !a.stream_bytes&&!a.restart_bytes&&!a.blocks&&!a.borrow_rows&&!a.posting_rebuilds,"owner rejection before DPC stage");
+    }
+#endif
+    std::cout<<"DPC OWNER_ERASE_REJECT "<<all_target.size()<<" "<<sizeof(triplebit::Query::Step)<<" "<<oversized.size()<<" 0 PASS\n";
 #if defined(TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST) && defined(TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE)
     dpc::reset();dpc::fault=dpc::Point::ColdCopy;bool owner_fault=false;
     try{(void)owner.update(request({{false,{edge(0,0)}}}),ver);}catch(const std::bad_alloc&){owner_fault=true;}

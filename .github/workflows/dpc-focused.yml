@@ -1,15 +1,15 @@
-name: DPC isolated deferred predicate clone correctness
+name: DPC parser-boundary corrected isolated correctness
 on:
   push:
-    branches: ['validation/dpc-deferred-predicate-clone-focused-20261231']
+    branches: ['validation/dpc-deferred-predicate-clone-boundary-fix-20261231']
 permissions:
   contents: read
 concurrency:
-  group: dpc-focused-20261231
+  group: dpc-boundary-fix-20261231
   cancel-in-progress: false
 jobs:
   correctness:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-focused-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-boundary-fix-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify exact source and isolated first attempt
         shell: bash
@@ -57,22 +57,28 @@ jobs:
           import hashlib,json,os,subprocess
           from pathlib import Path
           def git(*a):return subprocess.check_output(['git',*a])
-          parent='c488ccf8c06819e51d739878225f368909c0ad56'
-          pins={'CMakeLists.txt': 'dd426c48d06ac3552b97db0c647c935385010b81', 'tests/deferred_predicate_clone.cpp': '79c29801083aa98c568923bb6aad8bda956a64ad', '.github/workflows/ci.yml': '2f61b379766f22120419541a812d72c6d9d6c5db', '.github/benchmarks/dpc-focused/verify.py': '17ad8d07fdde9ae795944b8dffcc248190fe1546', 'src/storage/snapshot.cpp': '8ba7b96fa71cf597f9a028ceb8da2896ce21d847', 'src/storage/dpc_test.hpp': '2442047cf266bdad66f37fa35e654cb828cd54d2', 'src/storage/storage.cpp': '0f526840a5da5ca4e931bb7628ab10de19625c6b', 'src/storage/graph.hpp': '5424cdca79e88fd332d66b87e80202e928169f6a', 'src/sparql/sparql_update.cpp': '26be0f97d3bad3974512c2dc3974b8e4bed7036d', 'src/sparql/syntax.hpp': '7d13abf254f94c94fcd13484a94390b337dbf7e9', 'src/storage/memory_generation.hpp': '7d833011c6628cba300053903509950f2e3c89d3', 'src/storage/memory_session.hpp': '737b1a4e8b785c4593fdc9994386dd67ab719414', 'src/rdf/rdf_value.cpp': 'ac1b433bdd6ad177218cdc162ea92965baf5cdf9', 'include/triplebit.hpp': '9356be6b7a1e97e1f7d1a83572253cb3c1820241', 'tests/frozen_dictionary.cpp': '1f72e860398275eb287d5f201c4d1ca1fbd67fea', 'tests/memory_session.cpp': 'a7bc74a8038e2dbeed0a153d824941d3dd03e09f', 'tests/memory_generation.cpp': 'cde8ba009ba7a8af06bde119245760b52e64f1fd', 'tests/swar_decode.cpp': '57b6726dfcbef3f85c703c52741b1d5a494ff893', 'tests/memory_session_protocol.py': 'a77f23ba7a2394e3abc98d82e9f7f8a7a2b34af3'}
-          changed=['.github/benchmarks/dpc-focused/verify.py', '.github/workflows/ci.yml', '.github/workflows/dpc-focused.yml', 'CMakeLists.txt', 'src/storage/dpc_test.hpp', 'src/storage/graph.hpp', 'src/storage/snapshot.cpp', 'src/storage/storage.cpp', 'tests/deferred_predicate_clone.cpp']
-          assert os.environ['GITHUB_REF']=='refs/heads/validation/dpc-deferred-predicate-clone-focused-20261231' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          parent='6314149202db2cc62988618718dea5cc379558d5'
+          base='c488ccf8c06819e51d739878225f368909c0ad56'
+          pins={'CMakeLists.txt': 'dd426c48d06ac3552b97db0c647c935385010b81', 'tests/deferred_predicate_clone.cpp': '297384e7e1fcd70e36a77576255e47dd671292ee', '.github/workflows/ci.yml': '9b8d6ca52ab063a46a115eb01155e709394e81cc', '.github/benchmarks/dpc-focused/verify.py': '4557fc63a9e4a7bd0a7ced1801aef66e9671d470', 'src/storage/snapshot.cpp': '8ba7b96fa71cf597f9a028ceb8da2896ce21d847', 'src/storage/dpc_test.hpp': '2442047cf266bdad66f37fa35e654cb828cd54d2', 'src/storage/storage.cpp': '0f526840a5da5ca4e931bb7628ab10de19625c6b', 'src/storage/graph.hpp': '5424cdca79e88fd332d66b87e80202e928169f6a', 'src/sparql/sparql_update.cpp': '26be0f97d3bad3974512c2dc3974b8e4bed7036d', 'src/sparql/syntax.hpp': '7d13abf254f94c94fcd13484a94390b337dbf7e9', 'src/sparql/syntax.cpp': '66fe7b41a5b37af5ab64cdf0400614d85b6a1ab5', 'src/cli/main.cpp': 'c06acf7c48b83ca1e266696190e04259ab6a95dd', 'src/storage/memory_generation.hpp': '7d833011c6628cba300053903509950f2e3c89d3', 'src/storage/memory_session.hpp': '737b1a4e8b785c4593fdc9994386dd67ab719414', 'src/rdf/rdf_value.cpp': 'ac1b433bdd6ad177218cdc162ea92965baf5cdf9', 'include/triplebit.hpp': '9356be6b7a1e97e1f7d1a83572253cb3c1820241', 'tests/frozen_dictionary.cpp': '1f72e860398275eb287d5f201c4d1ca1fbd67fea', 'tests/memory_session.cpp': 'a7bc74a8038e2dbeed0a153d824941d3dd03e09f', 'tests/memory_generation.cpp': 'cde8ba009ba7a8af06bde119245760b52e64f1fd', 'tests/swar_decode.cpp': '57b6726dfcbef3f85c703c52741b1d5a494ff893', 'tests/memory_session_protocol.py': 'a77f23ba7a2394e3abc98d82e9f7f8a7a2b34af3'}
+          changed=['.github/benchmarks/dpc-focused/verify.py', '.github/workflows/ci.yml', '.github/workflows/dpc-focused.yml', 'tests/deferred_predicate_clone.cpp']
+          base_changed=['.github/benchmarks/dpc-focused/verify.py', '.github/workflows/ci.yml', '.github/workflows/dpc-focused.yml', 'CMakeLists.txt', 'src/storage/dpc_test.hpp', 'src/storage/graph.hpp', 'src/storage/snapshot.cpp', 'src/storage/storage.cpp', 'tests/deferred_predicate_clone.cpp']
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/dpc-deferred-predicate-clone-boundary-fix-20261231' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
           head=git('rev-parse','HEAD').decode().strip()
           assert head==os.environ['GITHUB_SHA']
           assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
-          assert git('rev-parse',parent+'^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
+          assert git('rev-parse',parent+'^{tree}').decode().strip()=='1482e38e7911fdea567ee1bef8549755c8db2c54'
+          assert git('show','-s','--format=%P',parent).decode().strip()==base
+          assert git('rev-parse',base+'^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
           subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
           paths=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
           assert sorted(paths)==changed
+          base_paths=git('diff','--name-only','-z',base,'HEAD').decode().split('\0')[:-1]
+          assert sorted(base_paths)==base_changed
           for path,sha in pins.items():
               b=Path(path).read_bytes()
               assert git('rev-parse','HEAD:'+path).decode().strip()==sha
               assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==sha
-          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=changed,pins=pins),sort_keys=True)+'\n')
+          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,base=base,base_changed=base_changed,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=changed,pins=pins),sort_keys=True)+'\n')
           PY
       - name: Compile uniform exact modes and execute named correctness only
         shell: bash
@@ -96,9 +102,15 @@ jobs:
             link='-fsanitize=address,undefined'
           fi
           names='^(dpc_geometry|dpc_semantics|dpc_rollback|dpc_checkpoint|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|memory_session_protocol|swar_decode_default|swar_decode_scalar|engine|exact_pair_replay|checked_cursor_interior)$'
+          if [[ "$SAN" == 1 ]]; then
+            names='^(dpc_geometry|dpc_semantics|dpc_rollback|dpc_checkpoint|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|engine|exact_pair_replay|checked_cursor_interior)$'
+          fi
           for mode in $modes; do
             out="evidence/$mode"
             mkdir -p "$out"
+            if [[ "$SAN" == 1 ]]; then
+              printf '%s\n' 'memory_session_protocol NOT_RUN_ASAN_VIRTUAL_ADDRESS_LIMIT; original 52802895019 unexpected EOF; 64-bit ASan maps 16+ TB, unchanged 256MiB CLI RLIMIT_AS; stock Release all modes required; exact original stderr unavailable.' | tee "$out/san-protocol.NOT-RUN"
+            fi
             opt=OFF
             if [[ "$mode" == on ]]; then opt=ON; fi
             build="build-$mode"
@@ -159,7 +171,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: dpc-focused-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_id }}
+          name: dpc-boundary-fix-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_id }}
           path: evidence/
           if-no-files-found: error
           retention-days: 7
