@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+#include "eeie_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -81,7 +84,77 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     return rows;
 }
 
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+thread_local detail::EeieCounters eeie_counts_local;
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_ENDPOINT_INCIDENCE
+// Exact subset enumeration of the old exactly-one-shared-endpoint join
+// candidates. No heap, no graph probes, no new ordering or cost arithmetic.
+enum class IncidenceRoute { Legacy, WideSlots, Dense, Identical, Xor };
+template<class Consumer>
+IncidenceRoute incidence_pairs(const std::vector<Pattern>& patterns, Consumer&& consider) {
+    const auto n = patterns.size();
+    if (n < 16 || n > 32) return IncidenceRoute::Legacy;
+    std::uint64_t common = ~std::uint64_t{0};
+    for (const auto& p : patterns) {
+        const auto s = p[0].slot, o = p[2].slot;
+        if (s >= 64 || o >= 64) return IncidenceRoute::WideSlots;
+        if (s == o) return IncidenceRoute::Legacy;
+        common &= (std::uint64_t{1} << s) | (std::uint64_t{1} << o);
+    }
+    // If both endpoints are universal, all pairs share both, which the
+    // old predicate always rejects. A genuine unique-leaf star has every
+    // pair eligible: keep the old enumeration and avoid the 64 masks.
+    if (std::popcount(common) == 2) return IncidenceRoute::Identical;
+    if (std::popcount(common) == 1) {
+        const auto hub = static_cast<std::size_t>(std::countr_zero(common));
+        std::uint64_t opposite = 0;
+        bool unique = true;
+        for (const auto& p : patterns) {
+            const auto slot = p[p[0].slot == hub ? 2 : 0].slot;
+            const auto bit = std::uint64_t{1} << slot;
+            if (opposite & bit) { unique = false; break; }
+            opposite |= bit;
+        }
+        if (unique) return IncidenceRoute::Dense;
+    }
+    std::array<std::uint32_t, 64> incidence{};
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto bit = std::uint32_t{1} << i; // i <= 31
+        incidence[patterns[i][0].slot] |= bit;
+        incidence[patterns[i][2].slot] |= bit;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        // XOR excludes both endpoints and self; the ascending mask excludes
+        // earlier peers and avoids shifting by 32 at the maximum pattern.
+        auto candidates = (incidence[patterns[i][0].slot] ^ incidence[patterns[i][2].slot]) &
+                          (~std::uint32_t{0} << i);
+        while (candidates) {
+            const auto j = static_cast<std::size_t>(std::countr_zero(candidates));
+            candidates &= candidates - 1;
+            consider(i, j);
+        }
+    }
+    return IncidenceRoute::Xor;
+}
+#endif
 std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+    ++eeie_counts_local.calls;
+    // Bound planning work for long machine-generated BGPs. Constants retain
+    // their existing value-specific posting estimates.
+    if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) {
+        ++eeie_counts_local.rejected;
+        return {};
+    }
+    for (const auto& p : patterns) {
+        if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
+            !graph.statistics(p[1].constant)) {
+            ++eeie_counts_local.rejected;
+            return {};
+        }
+    }
+#else
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
     if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
@@ -89,13 +162,69 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
         if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
             !graph.statistics(p[1].constant)) return {};
     }
+#endif
     std::optional<CostedPair> best;
+#ifdef TRIPLEBIT_EXPERIMENTAL_ENDPOINT_INCIDENCE
+    const auto consider = [&](std::size_t i, std::size_t j) {
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+        ++eeie_counts_local.visits;
+#endif
+        const auto& a = patterns[i];
+        const auto& b = patterns[j];
+        const auto common = [&](std::size_t end) { return a[end].slot == b[0].slot || a[end].slot == b[2].slot; };
+        if (common(0) == common(2)) return;  // Need exactly one equijoin key.
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+        ++eeie_counts_local.eligible;
+#endif
+        const bool ao = common(2);
+        const auto slot = a[ao ? 2 : 0].slot;
+        const bool bo = b[2].slot == slot;
+        const auto& left = *graph.statistics(a[1].constant);
+        const auto& right = *graph.statistics(b[1].constant);
+        const auto rows = joined_rows(graph, left, ao, right, bo);
+        const auto& le = ao ? left.objects : left.subjects;
+        const auto& re = bo ? right.objects : right.subjects;
+        const bool reverse = right.rows < left.rows;
+        const long double seed = std::min(left.rows, right.rows);
+        const auto target_keys = reverse ? le.distinct : re.distinct;
+        const auto probes = seed * (1 + std::log2(1.0L + target_keys));
+        const auto merge = static_cast<long double>(left.rows) + right.rows;
+        const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
+        const auto cost = seed + rows;
+        if (!best || cost < best->cost)
+            best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+    };
+    if (!graph.on_disk()) {
+        const auto route = incidence_pairs(patterns, consider);
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+        if (route == IncidenceRoute::Xor) ++eeie_counts_local.xor_calls;
+        else if (route == IncidenceRoute::Identical) ++eeie_counts_local.identical;
+        else if (route == IncidenceRoute::Dense) ++eeie_counts_local.dense;
+        else if (route == IncidenceRoute::WideSlots) ++eeie_counts_local.wide_slots;
+#endif
+        if (route == IncidenceRoute::Xor || route == IncidenceRoute::Identical) return best;
+    }
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+    ++eeie_counts_local.legacy;
+#endif
+    for (std::size_t i = 0; i < patterns.size(); ++i)
+        for (std::size_t j = i + 1; j < patterns.size(); ++j) consider(i, j);
+#else
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+    ++eeie_counts_local.legacy;
+#endif
     for (std::size_t i = 0; i < patterns.size(); ++i) {
         for (std::size_t j = i + 1; j < patterns.size(); ++j) {
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+            ++eeie_counts_local.visits;
+#endif
             const auto& a = patterns[i];
             const auto& b = patterns[j];
             const auto common = [&](std::size_t end) { return a[end].slot == b[0].slot || a[end].slot == b[2].slot; };
             if (common(0) == common(2)) continue;  // Need exactly one equijoin key.
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+            ++eeie_counts_local.eligible;
+#endif
             const bool ao = common(2);
             const auto slot = a[ao ? 2 : 0].slot;
             const bool bo = b[2].slot == slot;
@@ -115,6 +244,7 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
                 best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
         }
     }
+#endif
     return best;
 }
 
@@ -1101,6 +1231,22 @@ void check_workers(std::size_t workers) {
 }
 
 }  // namespace
+#ifdef TRIPLEBIT_ENDPOINT_INCIDENCE_TEST_HOOKS
+void detail::eeie_reset() noexcept { eeie_counts_local = {}; }
+detail::EeieCounters detail::eeie_counts() noexcept { return eeie_counts_local; }
+int detail::eeie_inspect_slots(const std::vector<JoinPattern>& patterns,
+                               std::vector<std::pair<std::size_t, std::size_t>>& pairs) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_ENDPOINT_INCIDENCE
+    return static_cast<int>(incidence_pairs(patterns, [&](std::size_t i, std::size_t j) {
+        pairs.emplace_back(i, j);
+    }));
+#else
+    (void)patterns;
+    (void)pairs;
+    return 0;
+#endif
+}
+#endif
 
 bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
                                 const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
