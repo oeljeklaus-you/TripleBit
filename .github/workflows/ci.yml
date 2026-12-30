@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: ['validation/dpc-deferred-predicate-clone-focused-20261231', 'validation/dpc-deferred-predicate-clone-boundary-fix-20261231', 'validation/dpc-deferred-predicate-clone-full-linux-20261231', 'validation/dpc-deferred-predicate-clone-matched-compile-20261231', 'validation/dpc-deferred-predicate-clone-matched-pathfix-20261231']
+    branches-ignore: ['validation/dpc-deferred-predicate-clone-focused-20261231', 'validation/dpc-deferred-predicate-clone-boundary-fix-20261231', 'validation/dpc-deferred-predicate-clone-full-linux-20261231', 'validation/dpc-deferred-predicate-clone-matched-compile-20261231', 'validation/dpc-deferred-predicate-clone-matched-pathfix-20261231', 'validation/dpc-deferred-predicate-clone-matched-aliasfix-20261231']
   pull_request:
 
 jobs:

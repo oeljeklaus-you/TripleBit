@@ -1,7 +1,8 @@
 """Compiler-only source/paired artifact qualification. Does not execute a native workload."""
 from pathlib import Path,PurePosixPath
 import hashlib,json,os,re,shlex,subprocess,sys,shutil
-ROOT=Path.cwd();PARENT='3a3c1d6ed629614362c5101749d017673d54a194';TREE='8ce334859fee5d8cd47539fd95f267abab4864cb'
+ROOT=Path.cwd();PARENT='a25fe11db03064b19f5208afc703b2bcb9dc2a82';TREE='a5ef34574b1cebdae83ad951777dc2238aa02e29'
+FIRST_FAILED='3a3c1d6ed629614362c5101749d017673d54a194';FIRST_FAILED_TREE='8ce334859fee5d8cd47539fd95f267abab4864cb'
 QUALIFIED='693ee28fde0bc03e0759edac1dd728f849468ef9';QUALIFIED_TREE='6a8a6884e671bfc793f15c026135aba038b42621'
 CORE='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
 COMMON=['-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1','-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1','-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1']
@@ -14,10 +15,11 @@ def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def git(*args):return subprocess.check_output(['git',*args]).decode().strip()
 def canonical(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
 def src_proof(out):
- assert os.environ['GITHUB_REF']=='refs/heads/validation/dpc-deferred-predicate-clone-matched-pathfix-20261231' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+ assert os.environ['GITHUB_REF']=='refs/heads/validation/dpc-deferred-predicate-clone-matched-aliasfix-20261231' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
  head=git('rev-parse','HEAD');assert head==os.environ['GITHUB_SHA']
  assert git('show','-s','--format=%P','HEAD')==PARENT and git('rev-parse',PARENT+'^{tree}')==TREE
- assert git('show','-s','--format=%P',PARENT)==QUALIFIED and git('rev-parse',QUALIFIED+'^{tree}')==QUALIFIED_TREE
+ assert git('show','-s','--format=%P',PARENT)==FIRST_FAILED and git('rev-parse',FIRST_FAILED+'^{tree}')==FIRST_FAILED_TREE
+ assert git('show','-s','--format=%P',FIRST_FAILED)==QUALIFIED and git('rev-parse',QUALIFIED+'^{tree}')==QUALIFIED_TREE
  assert git('show','-s','--format=%P',QUALIFIED)=='2e412d17f80ed1fee37475978d4b50105700744c'
  assert git('rev-parse',QUALIFIED+'^^{tree}')=='b795a9f82fd37da2643208d956397a78063abe6b'
  assert not git('status','--porcelain');assert sorted(git('diff','--name-only','HEAD^','HEAD').splitlines())==EXPECTED_CHANGES
@@ -29,7 +31,7 @@ def src_proof(out):
  assert all(git('rev-parse',PARENT+':'+p)==git('rev-parse','HEAD:'+p) for p in ('CMakeLists.txt','tests/dpc_matched/bench.cpp','tests/dpc_matched/model.py'))
  assert Path('CMakeLists.txt').read_bytes().count(b'add_executable(triplebit_dpc_matched ')==1
  out.mkdir(exist_ok=False)
- (out/'source.json').write_bytes(canonical(dict(head=head,tree=git('rev-parse','HEAD^{tree}'),parent=PARENT,parent_tree=TREE,qualified=QUALIFIED,qualified_tree=QUALIFIED_TREE,first_failed_compile_run=52815106293,files=EXPECTED_CHANGES,pins=PINS)))
+ (out/'source.json').write_bytes(canonical(dict(head=head,tree=git('rev-parse','HEAD^{tree}'),parent=PARENT,parent_tree=TREE,qualified=QUALIFIED,qualified_tree=QUALIFIED_TREE,first_failed_compile_run=52815106293,second_failed_compile_run=52816975716,first_failed=FIRST_FAILED,first_failed_tree=FIRST_FAILED_TREE,files=EXPECTED_CHANGES,pins=PINS)))
 def checkflags(a,on):
  assert all(a.count(f)==1 for f in COMMON)
  assert [x for x in a if x.startswith(('-DTRIPLEBIT_PRIVATE_MEMORY_','-UTRIPLEBIT_PRIVATE_MEMORY_'))]==[x for x in a if x in COMMON+([DPC] if on else [])]
@@ -112,17 +114,40 @@ def undefined_table(raw):
   rows.append((m[1],m[2]))
  assert len(rows)==len(set(rows)) and rows
  return rows
+# Actual Ubuntu binutils 2.42 observed six exact Itanium ABI mangled-name
+# spelling differences, nm -C uses iostream typedef abbreviations while
+# c++filt expands them. This is not a general textual normalization or
+# symbol allowlist change; each exact mangled input, kind and pair of
+# displays must match before replacing only the expected nm comparison name.
+EXACT_DEMANGLER_ALIAS_PRESENTATION = {
+ '_ZN9triplebit11parse_queryERSi': ('U', 'triplebit::parse_query(std::basic_istream<char, std::char_traits<char> >&)', 'triplebit::parse_query(std::istream&)'),
+ '_ZN9triplebit12experimental13MemorySession5stageERKNS_5StoreERSiSt10stop_token': ('U', 'triplebit::experimental::MemorySession::stage(triplebit::Store const&, std::basic_istream<char, std::char_traits<char> >&, std::stop_token)', 'triplebit::experimental::MemorySession::stage(triplebit::Store const&, std::istream&, std::stop_token)'),
+ '_ZN9triplebit5Store5buildERSi': ('U', 'triplebit::Store::build(std::basic_istream<char, std::char_traits<char> >&)', 'triplebit::Store::build(std::istream&)'),
+ '_ZNSo3putEc': ('U', 'std::basic_ostream<char, std::char_traits<char> >::put(char)', 'std::ostream::put(char)'),
+ '_ZNSo5flushEv': ('U', 'std::basic_ostream<char, std::char_traits<char> >::flush()', 'std::ostream::flush()'),
+ '_ZNSo9_M_insertImEERSoT_': ('U', 'std::basic_ostream<char, std::char_traits<char> >& std::basic_ostream<char, std::char_traits<char> >::_M_insert<unsigned long>(unsigned long)', 'std::ostream& std::ostream::_M_insert<unsigned long>(unsigned long)'),
+ }
+def correlate_demangled(r,d,demangled_by_raw):
+ assert len(r)==len(d)==len(demangled_by_raw)
+ pairs=[]; aliases_used=[]
+ for (kind,raw),name in zip(r,demangled_by_raw):
+  if raw in EXACT_DEMANGLER_ALIAS_PRESENTATION:
+   expected_kind,expanded,abbreviated=EXACT_DEMANGLER_ALIAS_PRESENTATION[raw]
+   assert kind==expected_kind and name==expanded,('exact alias presentation differs',raw,kind,name)
+   pairs.append((kind,abbreviated));aliases_used.append(raw)
+  else:pairs.append((kind,name))
+ assert sorted(d)==sorted(pairs)
+ return sorted(aliases_used)
 def scope_symbols(raw,demangled,demangled_by_raw):
  # c++filt of each mangled name independently ties raw and -C records, rather
  # than relying on sort order. Never invoke a native helper to inspect it.
  r=undefined_table(raw);d=undefined_table(demangled)
- assert len(r)==len(d)==len(demangled_by_raw)
- assert sorted(d)==sorted((kind,name) for (kind,_),name in zip(r,demangled_by_raw))
+ aliases_used=correlate_demangled(r,d,demangled_by_raw)
  names={n for _,n in d}
  assert REQUIRED_EXACT<=names and sum(bool(re.fullmatch(SELECT,n)) for n in names)==1,('missing direct scoped API',REQUIRED_EXACT-names)
  bad=[n for n in sorted(names) if FORBIDDEN.search(n) or not(n in EXACT_ALLOWED or any(re.fullmatch(p,n) for p in ALLOW_PATTERNS))]
  assert not bad,('unreviewed direct symbol(s)',bad)
- return {'raw_undefined':len(r),'demangled_undefined':len(d),'symbols':sorted(names),'required_exact':sorted(REQUIRED_EXACT),'forbidden':[]}
+ return {'raw_undefined':len(r),'demangled_undefined':len(d),'symbols':sorted(names),'required_exact':sorted(REQUIRED_EXACT),'forbidden':[],'exact_alias_presentations_used':aliases_used}
 NEEDED={'libcrypto.so.3','libpcre2-8.so.0','libstdc++.so.6','libm.so.6','libgcc_s.so.1','libc.so.6'}
 INTERP='/lib64/ld-linux-x86-64.so.2'
 def elf_scope(dynamic,program,header):
