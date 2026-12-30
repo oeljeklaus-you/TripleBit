@@ -2522,6 +2522,184 @@ std::uint64_t run_factorized_star_count(const Graph& graph,
     return count;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT
+struct FactorizedBridgeCount {
+    // Center always in physical SO orientation; outer roles identify the
+    // matching endpoint as 0 (subject) or 2 (object).
+    std::array<Id, 3> predicates{};
+    std::array<std::size_t, 2> outer_hub{};
+    std::array<std::uint64_t, 3> totals{};
+    bool sparse = false;
+};
+std::optional<FactorizedBridgeCount> plan_factorized_bridge_count(
+        const Graph& graph, const Query::Group& root, const Query& query) {
+    if (graph.on_disk() || graph.has_dataset_blanks() ||
+        query.form != Query::Form::Select || query.has_dataset_clause() ||
+        query.distinct || query.limit || query.offset || !query.order.empty() ||
+        !query.group_by.empty() || !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values ||
+        query.projection.size() != 1 || query.aggregates.size() != 1 ||
+        root.steps.size() != 3 || !root.filters.empty() || root.has_anonymous) return {};
+    const auto& aggregate = query.aggregates.front();
+    if (aggregate.kind != Query::Aggregate::Kind::Count || !aggregate.star ||
+        aggregate.distinct || aggregate.alias.empty()) return {};
+    const bool direct = !aggregate.hidden && query.select_expressions.empty() &&
+        query.projection.front() == aggregate.alias;
+    const auto parsed = [&] {
+        if (!aggregate.hidden || aggregate.alias != "@aggregate:0" ||
+            query.select_expressions.size() != 1 ||
+            query.projection.front().empty() || query.projection.front().starts_with('@') ||
+            aggregate.expression.op != Op::Term || aggregate.expression.term.variable ||
+            !aggregate.expression.term.text.empty() || !aggregate.expression.args.empty() ||
+            aggregate.expression.pattern) return false;
+        const auto& selected = query.select_expressions.front();
+        const auto& expression = selected.expression;
+        return selected.alias == query.projection.front() &&
+            expression.op == Op::Term && expression.term.variable &&
+            expression.term.text == aggregate.alias && expression.args.empty() &&
+            !expression.pattern;
+    }();
+    if (!direct && !parsed) return {};
+    std::array<std::array<std::string_view, 2>, 3> endpoints{};
+    std::array<Id, 3> predicates{};
+    std::array<std::uint64_t, 3> totals{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto& step = root.steps[i];
+        const auto& [s, p, o] = step.pattern;
+        if (step.kind != Query::Step::Kind::Triple || step.has_path() ||
+            p.variable || p.text.size() < 2 || p.text.front() != '<' || p.text.back() != '>' ||
+            !s.variable || !o.variable || s.text.empty() || o.text.empty() || s.text == o.text)
+            return {};
+        endpoints[i] = {s.text, o.text};
+        predicates[i] = graph.lookup(p.text);
+        if (!predicates[i]) return {};
+        for (std::size_t j = 0; j < i; ++j)
+            if (predicates[i] == predicates[j]) return {};
+        totals[i] = graph.eager_count(0, predicates[i], 0);
+        if (!totals[i]) return {};
+    }
+    const auto occurrences = [&](std::string_view v) {
+        unsigned count = 0;
+        for (auto& e : endpoints) for (auto name : e) if (name == v) ++count;
+        return count;
+    };
+    // A unique central edge connects both degree-two variables. A valid
+    // outer edge connects just that hub to a degree-one leaf, not another
+    // parallel bridge or detached component.
+    std::optional<std::size_t> center;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (occurrences(endpoints[i][0]) == 2 && occurrences(endpoints[i][1]) == 2) {
+            if (center) return {};
+            center = i;
+        }
+    if (!center) return {};
+    FactorizedBridgeCount plan;
+    plan.predicates[1] = predicates[*center];plan.totals[1] = totals[*center];
+    std::array<bool, 2> seen{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (i == *center) continue;
+        for (std::size_t h = 0; h < 2; ++h) for (std::size_t d = 0; d < 2; ++d) {
+            if (endpoints[i][d] != endpoints[*center][h]) continue;
+            if (seen[h] || occurrences(endpoints[i][1-d]) != 1) return {};
+            seen[h] = true;
+            plan.predicates[2*h] = predicates[i];plan.totals[2*h] = totals[i];
+            plan.outer_hub[h] = 2*d;
+        }
+    }
+    if (!seen[0] || !seen[1]) return {};
+    const auto max = std::numeric_limits<std::uint64_t>::max();
+    const auto l=plan.totals[0], c=plan.totals[1], r=plan.totals[2];
+    if (l > max / c || r > max / (l*c)) return {};
+    const auto small=std::min(l,r);
+    plan.sparse = c >= 1024 && small <= 64 && small <= c/16;
+    const bool dense = c >= 128 && c <= 65536 && l >= 4*c && r >= 4*c;
+    if (!dense && !plan.sparse) return {};
+    return plan;
+}
+std::optional<std::uint64_t> run_factorized_bridge_count(
+        const Graph& graph, const FactorizedBridgeCount& p,
+        QueryProfile::Scan* stats, std::stop_token stop) {
+    const auto max = std::numeric_limits<std::uint64_t>::max();
+    const auto check = [&] { if (stop.stop_requested()) throw std::runtime_error("query cancelled"); };
+    const auto degree = [&](Id pred, std::size_t role, Id endpoint) {
+        check();
+        if (!endpoint) throw std::logic_error("factorized bridge zero endpoint");
+        return graph.eager_count(role == 0 ? endpoint : 0, pred, role == 2 ? endpoint : 0);
+    };
+    std::uint64_t count=0;
+    const auto accumulate = [&](std::uint64_t a, std::uint64_t b) {
+        if (a && b > max/a) throw std::overflow_error("factorized bridge degree overflow");
+        const auto product=a*b;
+        if (product > max-count) throw std::overflow_error("factorized bridge count overflow");
+        count+=product;
+    };
+    if (p.sparse) {
+        // Discover an entire small side (<=64 rows), never an unbounded
+        // support index. Admit central prefix seeks only after exact preflight.
+        struct Support {Id hub{};std::uint64_t degree{},middle{};};
+        static_assert(sizeof(Graph::Cursor)+sizeof(std::array<Support,64>) <= cursor_reserve,
+                      "bridge fixed cursor and support fit ordinary cursor reserve");
+        std::array<Support,64> support{};
+        const std::size_t left = p.totals[0] <= p.totals[2] ? 0 : 1;
+        const auto opposite=1-left;
+        Graph::Cursor cursor;
+        check();cursor.reset(graph,{0,p.predicates[2*left],0},p.outer_hub[left]==2,stats);
+        Triple row;std::size_t used=0;std::uint64_t discovered=0;
+        while (true) {
+            check();if (!cursor.next(row)) break;
+            const auto hub=row[p.outer_hub[left]];
+            if (!hub || ++discovered>p.totals[2*left] || (used && hub<support[used-1].hub))
+                throw std::logic_error("factorized bridge support cardinality/order");
+            if (!used || hub!=support[used-1].hub) {
+                if (used==support.size()) throw std::logic_error("factorized bridge support capacity");
+                support[used++]={hub,0,0};
+            }
+            ++support[used-1].degree;
+        }
+        if (discovered!=p.totals[2*left]) throw std::logic_error("factorized bridge support total");
+        std::uint64_t middle=0,nonempty=0;
+        for (std::size_t i=0;i<used;++i) {
+            auto& v=support[i];
+            v.middle=degree(p.predicates[1],2*left,v.hub);
+            if(v.middle>p.totals[1]-middle) throw std::logic_error("factorized bridge support overlap");
+            middle+=v.middle;nonempty+=v.middle!=0;
+        }
+        // Overflow-free cost comparison: discovery/lookup/seeks are bounded.
+        const auto allowance=p.totals[1]/4, overhead=discovered+used+32*nonempty;
+        if (overhead>allowance || middle>(allowance-overhead)/2) return {};
+        for (std::size_t i=0;i<used;++i) {
+            const auto& v=support[i]; if (!v.middle) continue;
+            const Triple pattern{left==0?v.hub:0,p.predicates[1],left==1?v.hub:0};
+            check();cursor.reset(graph,pattern,left==1,stats);
+            std::uint64_t observed=0;
+            while (true) {
+                check();if(!cursor.next(row))break;
+                if(row[2*left]!=v.hub || ++observed>v.middle)
+                    throw std::logic_error("factorized bridge middle prefix cardinality");
+                accumulate(v.degree,degree(p.predicates[2*opposite],p.outer_hub[opposite],row[2*opposite]));
+            }
+            if(observed!=v.middle)throw std::logic_error("factorized bridge middle prefix total");
+        }
+        check();return count;
+    }
+    static_assert(sizeof(Graph::Cursor) <= cursor_reserve,
+                  "bridge dense cursor fits ordinary cursor reserve");
+    Graph::Cursor cursor;Triple row;
+    check();cursor.reset(graph,{0,p.predicates[1],0},false,stats);
+    std::uint64_t scanned=0,nonzero=0;
+    while (true) {
+        check();if(!cursor.next(row))break;
+        const auto l=degree(p.predicates[0],p.outer_hub[0],row[0]);
+        const auto r=degree(p.predicates[2],p.outer_hub[1],row[2]);
+        accumulate(l,r); nonzero+=l!=0 && r!=0;
+        if(++scanned==32 && (nonzero<24 || count<512))return {};
+        if(scanned>p.totals[1])throw std::logic_error("factorized bridge middle cardinality");
+    }
+    if(scanned!=p.totals[1])throw std::logic_error("factorized bridge middle total");
+    check();return count;
+}
+#endif
+
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
                   std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
@@ -2600,6 +2778,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     const auto star_count = spillable || parent_memory || source.correlation ||
         !source.scope.empty() || !named.empty() || aggregate_exists
         ? std::nullopt : plan_factorized_star_count(graph, root, query);
+#ifdef TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT
+    // Any explicit finite workspace is spillable, even for a resident graph.
+    // Leave that path and all bounded/nested/correlated work unchanged.
+    const auto bridge_count = skip_solutions || spillable || workspace || parent_memory || source.correlation ||
+        !source.scope.empty() || !named.empty() || aggregate_exists
+        ? std::nullopt : plan_factorized_bridge_count(graph, root, query);
+#endif
     // A single mandatory fixed-predicate triple binds both endpoints in
     // every solution. For non-distinct counts of either endpoint (or *),
     // aggregate exact dictionary IDs before materializing group terms.
@@ -2624,6 +2809,9 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         plan->workers = count_scan ? count_scan->workers : 1;
         if (count_scan) plan->operators.emplace_back(count_scan->metadata ? "eager-index-count" : "count-id-scan");
         if (star_count) plan->operators.emplace_back("factorized-star-count");
+#ifdef TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT
+        if (bridge_count && !profile) plan->operators.emplace_back("factorized-bridge-count-candidate");
+#endif
         if (id_group_candidate) plan->operators.emplace_back("bounded-group-id-count");
         if (!skip_solutions) {
             if (const auto probe = filter_probe(source.graph, root))
@@ -2672,8 +2860,23 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     auto* stats = profile ? &profile->algebra : nullptr;
     Budget local_memory(limit, stats ? &stats->peak_workspace_bytes : nullptr);
     auto& memory = parent_memory ? *parent_memory : local_memory;
+#ifdef TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT
+    std::optional<std::uint64_t> bridge_result;
+    // This is after the ordinary explain-only return and workspace checks,
+    // and only the explicit unbounded top-level resident path can admit.
+    if (bridge_count && !skip_solutions && (!query.limit || *query.limit!=0)) {
+        auto work=clock.measure(Phase::Aggregate);
+        bridge_result=run_factorized_bridge_count(graph,*bridge_count,stats ? &stats->scans : nullptr,stop);
+        if(bridge_result && plan)plan->operators.emplace_back(bridge_count->sparse ?
+            "factorized-bridge-count-sparse" : "factorized-bridge-count");
+    }
+#endif
     std::optional<OperatorTrace> trace;
-    if (operator_details && profile && !spillable && !skip_solutions && !count_scan && !star_count) {
+    if (operator_details && profile && !spillable && !skip_solutions && !count_scan && !star_count
+#ifdef TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT
+        && !bridge_result
+#endif
+    ) {
         trace.emplace(profile->operators);
         trace->add(root);
     }
@@ -3159,6 +3362,19 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     return;
                 }
             }
+#ifdef TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT
+        } else if (bridge_result) {
+            auto work=clock.measure(Phase::Aggregate);
+            if(stats) {
+                stats->aggregate_input_rows=*bridge_result;
+                stats->aggregate_groups=1;
+            }
+            AggregateGroup group(&memory,query.aggregates);
+            group.accumulators.front().add_count(*bridge_result);
+            evaluator.check();
+            work.finish();
+            if(emit_group(group)){finish_graph();return;}
+#endif
         } else if (star_count) {
             auto work = clock.measure(Phase::Aggregate);
             const auto count = run_factorized_star_count(graph, *star_count, stats ? &stats->scans : nullptr, stop);
