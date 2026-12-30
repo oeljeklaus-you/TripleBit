@@ -235,6 +235,83 @@ void tie_and_updates(const Scratch& scratch) {
     f.add(iri("z"),iri("tp"),iri("new"));all(changed.store,f);
     std::cout<<"RESIDENT_ANALYZED mode-tie/orientations/old-pin/update PASS\n";
 }
+Store budgeted(const Fixture& f, std::size_t cap, std::uint64_t minimum, std::stop_token stop={}) {
+    std::istringstream input(f.text);
+    return Store::build_analyzed_budgeted(input,cap,minimum,stop);
+}
+void budgeted_stats() {
+    const auto f=big_fixture();
+    const auto old=plain(f), full=analyzed(f,3);
+    const auto complete=[&]{CollectScope c;auto st=budgeted(f,3,1);
+        need(collected_blocks==14,"budgeted all selected exact work");return st;}();
+    const auto one=[&]{CollectScope c;auto st=budgeted(f,1,1);
+        need(collected_blocks==6,"budgeted max1 tie expected p only");return st;}();
+    const auto two=[&]{CollectScope c;auto st=budgeted(f,10,2600);
+        need(collected_blocks==12,"budgeted inclusive min exact");return st;}();
+    const auto none=[&]{CollectScope c;auto st=budgeted(f,10,2601);
+        need(collected_blocks==0,"budgeted excludes all");return st;}();
+    for(const auto* st:{&complete,&one,&two,&none}) all(*st,f);
+    for(const auto& p:{iri("p"),iri("q"),iri("r")}) {
+        const auto q=query("SELECT ?s ?o WHERE {?s "+p+" ?o}");
+        plan_equal(complete.explain(q),full.explain(q));
+        plan_equal(none.explain(q),old.explain(q));
+        plan_equal(one.explain(q),(p==iri("p")?full:old).explain(q));
+        plan_equal(two.explain(q),(p!=iri("r")?full:old).explain(q));
+        for(const auto* st:{&complete,&one,&two,&none}) need(select(*st,q)==select(old,q),"budgeted exact bag");
+    }
+    const auto join=query("SELECT ?o ?s WHERE {?h <urn:ra:p> ?o . ?s <urn:ra:q> ?h}");
+    need(full.explain(join).estimated_join.has_value(),"full pair estimate exists");
+    plan_equal(two.explain(join),full.explain(join));
+    need(!one.explain(join).estimated_join && !none.explain(join).estimated_join,"missing predicate rejects whole costed pair");
+    Fixture sparse;
+    sparse.add(iri("s"),iri("tiny"),iri("o"));
+    for(unsigned i=0;i<7;++i)sparse.add(iri("s"),iri("zbig"),num("o",i));
+    for(unsigned i=0;i<7;++i)sparse.add(iri("s"),iri("abig"),num("o",i));
+    sparse.add(iri("s"),iri("abig"),num("o",0)); // duplicate not counted
+    const auto sparse_old=plain(sparse), sparse_full=analyzed(sparse,3);
+    const auto sparse_one=[&]{CollectScope c;auto st=budgeted(sparse,1,1);
+        need(collected_blocks==2,"heap replacement and tie collect exactly one predicate");return st;}();
+    all(sparse_one,sparse);
+    for(const auto& p:{iri("tiny"),iri("zbig"),iri("abig")}) {
+        const auto q=query("SELECT ?s ?o WHERE {?s "+p+" ?o}");
+        plan_equal(sparse_one.explain(q),(p==iri("zbig")?sparse_full:sparse_old).explain(q));
+    }
+    const auto small=tie_fixture();
+    const auto small_full=analyzed(small,4),small_partial=budgeted(small,1,1);
+    const auto small_join=query("SELECT ?l ?r WHERE {?h <urn:ra:tp> ?l . ?h <urn:ra:tq> ?r}");
+    need(small_full.explain(small_join).estimated_join && !small_partial.explain(small_join).estimated_join,
+         "small natural costed pair falls back when missing");
+    need(select(small_partial,small_join)==select(small_full,small_join),"partial planner exact bag");
+    const auto filter=query("SELECT ?s ?o WHERE {?s <urn:ra:q> ?o FILTER(sameTerm(?o,<urn:ra:z>))}");
+    need(select(one,filter)==select(full,filter) && select(none,filter)==select(old,filter),"missing filter stats exact bag");
+    for(auto limits:{std::pair<std::size_t,std::uint64_t>{0,1},{1,0}}) {
+        bool invalid=false;std::istringstream input(f.text);
+        try{(void)Store::build_analyzed_budgeted(input,limits.first,limits.second);}
+        catch(const std::invalid_argument&){invalid=true;}
+        need(invalid && input.peek()=='<',"budget invalid before consume");
+    }
+    std::stop_source before;before.request_stop();
+    bool stopped=false;std::istringstream input(f.text);
+    try{(void)Store::build_analyzed_budgeted(input,1,1,before.get_token());}
+    catch(const std::runtime_error& e){stopped=std::string_view(e.what())=="query cancelled";}
+    need(stopped && input.peek()=='<',"budget pre-cancel");
+    std::stop_source during;stopped=false;
+    {CollectScope c(&during);try{(void)budgeted(f,1,1,during.get_token());}
+     catch(const std::runtime_error& e){stopped=std::string_view(e.what())=="query cancelled";}
+     need(stopped && collected_blocks==2,"budget collector cancel");}
+    std::istringstream same("INSERT DATA { <urn:ra:z> <urn:ra:p> <urn:ra:o0> . }");
+    const auto noop=MemorySession::stage(one,same,{});
+    const auto q=query("SELECT ?s ?o WHERE {?s <urn:ra:p> ?o}");
+    need(!noop.changes.inserted && !noop.changes.deleted,"budget no-op");
+    plan_equal(noop.store.explain(q),one.explain(q));
+    std::istringstream edit("INSERT DATA { <urn:ra:z> <urn:ra:p> <urn:ra:new> . }");
+    const auto changed=MemorySession::stage(one,edit,{});
+    need(changed.changes.inserted==1 && !changed.store.explain(q).patterns[0].subjects,"budget changed invalidates");
+    all(one,f);all(noop.store,f);
+    auto expected=f;expected.add(iri("z"),iri("p"),iri("new"));all(changed.store,expected);
+    Fixture empty;all(budgeted(empty,1,1),empty);
+    std::cout<<"RESIDENT_ANALYZED_BUDGETED PASS\n";
+}
 void empty_graph() {
     Fixture f;
     CollectScope c;
@@ -248,7 +325,7 @@ void empty_graph() {
 } // namespace
 
 int main() {
-    try { Scratch scratch;empty_graph();big_and_cap(scratch);tie_and_updates(scratch);
+    try { Scratch scratch;empty_graph();big_and_cap(scratch);tie_and_updates(scratch);budgeted_stats();
           std::cout<<"RESIDENT_ANALYZED_BUILD PASS\n";return 0; }
     catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; }
 }
