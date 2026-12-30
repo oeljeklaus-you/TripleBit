@@ -1,0 +1,149 @@
+name: WRI resident matched compile-only pairs
+on:
+  push:
+    branches: [validation/wri-resident-matched-compile-20261231]
+permissions:
+  contents: read
+jobs:
+  matched-compile:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wri-resident-matched-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default, max]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 6
+          persist-credentials: false
+      - name: Exact qualified source and compile-only change scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 4057ec065605a1ba5e14d3895acfc254b022f8fb"
+          test "$(git rev-parse HEAD^^{tree})" = ce526c28024b36522277cb971938ada77efa130f
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wri-resident-timing-build.yml tests/wri_resident_compile_verify.py tests/wri_resident_receipts.py tests/wri_resident_timing.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 096ef4ff3982897cd53072ac645876bb580d48da
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 098ab7407f3462372dc16c0a263ed28318f68ce6
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 3d4361063ae7c3c4451d5cbd615680fc3c645c76
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
+          test "$(git rev-parse HEAD:tests/wah_run_intersection.cpp)" = b74d5d148691d7af405b4d6ae3651ad37f0e4a35
+          test "$(git rev-parse HEAD:tests/wri_resident_compile_verify.py)" = 7508b93366460b4c3f54b45a668c7b43dff7d56f
+          test "$(git rev-parse HEAD:tests/wri_resident_receipts.py)" = c5550d5874d0f1586a585e7d8b7446190f67c2e2
+          test "$(git rev-parse HEAD:tests/wri_resident_timing.cpp)" = 7457c43b9f39d8f83c1003f4c883d004f8540264
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Same-host same-path clean old OFF ON compile, static proof only
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$STACK" = default || test "$STACK" = max
+          test "$(git rev-parse HEAD^^)" = 43dc76a39e76bfdbe719c328535b1e6a421638a8
+          test "$(git rev-parse HEAD^^^)" = 4ae95e0f2f8958089c4ca58866db6d3cfcd54fa7
+          test "$(git rev-parse HEAD^^^^)" = 33847d626fbf91c907858f067b90eec2bea9447c
+          test "$(git rev-parse HEAD^^^^^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          scratch="$(mktemp -d "$RUNNER_TEMP/wri-timing-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(command -v c++)"
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          test -x "$nm"
+          test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          printf '%s\n' "$compiler" > evidence/compiler.driver.txt
+          printf '%s\n' "$STACK" > evidence/stack.txt
+          flags=""
+          if [[ "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          for mode in old off on; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            export GIT_INDEX_FILE="$scratch/index-$mode"
+            repo="$PWD"
+            git -C "$repo" read-tree c488ccf8c06819e51d739878225f368909c0ad56
+            if [[ "$mode" == old ]]; then
+              expected=109d22dd74be764bb604a05f738b98ec49ecacb1
+            else
+              expected=f4bf10c05bdcf4914632aeb184c46ec3be5f413b
+              git -C "$repo" update-index --add --cacheinfo 100644,750a062ff931ae59056d19e9c89221cf0ca77c80,CMakeLists.txt
+              git -C "$repo" update-index --add --cacheinfo 100644,098ab7407f3462372dc16c0a263ed28318f68ce6,src/storage/graph.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,3d4361063ae7c3c4451d5cbd615680fc3c645c76,src/storage/scan.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,ae7a2c2c39f1ba967c6bda75420723532bc45a0b,src/storage/wah_run_intersection_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,b74d5d148691d7af405b4d6ae3651ad37f0e4a35,tests/wah_run_intersection.cpp
+            fi
+            tree="$(git -C "$repo" write-tree)"
+            test "$tree" = "$expected"
+            printf '%s\n' "$tree" > "$out/clean-tree.txt"
+            git -C "$repo" archive "$tree" | tar -xf - -C "$src"
+            unset GIT_INDEX_FILE
+            cp tests/wri_resident_timing.cpp "$src/tests/wri_resident_timing.cpp"
+            test "$(sha256sum "$src/tests/wri_resident_timing.cpp" | cut -d' ' -f1)" = 6f535560cbd65652c3d75a2dc1d21177048f06eeb5202d307a623eeff6ecf3a7
+            test "$(git hash-object "$src/include/triplebit.hpp")" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+            modeflags="$flags"
+            if [[ "$mode" == on ]]; then modeflags+=" -DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION=1"; fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$modeflags"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 - "$src" "$build" "$out" "$compiler" <<'PY_HELPER'
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler=sys.argv[1:];src,build,out=map(Path,(src,build,out))
+          obj=build/'wri_helper.o';binary=build/'wri_timing'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-MMD','-MP','-MF',str(build/'wri_helper.d'),'-c',str(src/'tests/wri_resident_timing.cpp'),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compile and link only. Never invoke the resulting executable.
+          PY_HELPER
+            cp "$build/wri_helper.d" "$out/"
+            python3 -B tests/wri_resident_compile_verify.py mode --stack "$STACK" --mode "$mode" --src "$src" --build "$build" --out "$out" --compiler "$compiler" --ar "$ar" --ranlib "$ranlib" --nm "$nm" --readelf "$readelf"
+            if [[ "$mode" != old ]]; then cp "$build/wri_timing" "$out/wri_timing"; fi
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B tests/wri_resident_compile_verify.py compare --out "$PWD/evidence"
+          cmp "$scratch/build-old/libtriplebit_core.a" "$scratch/build-off/libtriplebit_core.a"
+          cmp "$scratch/build-old/wri_timing" "$scratch/build-off/wri_timing"
+          cmp "$scratch/build-old/wri_helper.o" "$scratch/build-off/wri_helper.o"
+          cmp "$scratch/build-off/wri_helper.o" "$scratch/build-on/wri_helper.o"
+          sha256sum -c evidence/tools.sha256
+          cp tests/wri_resident_receipts.py evidence/
+          cp tests/wri_resident_timing.cpp evidence/
+          # No product helper, executable, probe, or benchmark is executed.
+          printf '%s\n' "WRI_MATCHED_BUILD_ONLY_STATIC_PASS $STACK" | tee evidence/exact.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wri-resident-matched-build-${{ matrix.stack }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
