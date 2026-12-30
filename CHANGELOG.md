@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Eager in-memory semijoin reduction coalesces eligible candidate keys
+  within compressed predicate chunks when a distinct opposite endpoint
+  already has a nonempty candidate domain. It checks exact witnesses and
+  retains the original point scan for unresolved/rejected clusters and
+  unsupported shapes. The independent prior buffered qualification and
+  limitations, including the adverse result from a separate combined
+  degree+chunk experiment, are documented in
+  [domain–chunk qualification](docs/benchmarks/domain-chunk-buffered-abba.md).
+  No exact-degree shortcut is added by this change.
+
 ## 0.15.0 (Preview)
 
 **Preview milestone.** The Linux-only volatile memory session is experimental;
