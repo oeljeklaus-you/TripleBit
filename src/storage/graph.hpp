@@ -27,6 +27,12 @@ public:
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
     std::string_view term(Id id) const { return dictionary_view()[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    bool apc_read_shell() const noexcept { return bool(apc_read_.root); }
+    void reject_apc_read_mutation() const {
+        if (apc_read_shell()) throw std::invalid_argument("APC read-only reference");
+    }
+#endif
     std::size_t memory_budget() const { return memory_budget_; }
     // Per-query, bounded read-ahead of term descriptors. Payload checksum
     // verification is still performed for every materialized term.
@@ -177,6 +183,31 @@ private:
         Id degree(Id predicate) const;
     };
     using Postings = std::unordered_map<Id, Posting>;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    // Test-only typed borrowed payload pointers; root custody owns all pointers.
+    // The erased strong owner is created only by the exact APC reference friend.
+    struct ApcReadView {
+        struct BucketEntry { Id id{}; const Bucket* bucket{}; };
+        struct IncomingEntry { Id id{}; const Posting* posting{}; };
+        std::shared_ptr<const void> root;
+        const Graph* anchor{};
+        std::array<BucketEntry,2> buckets{};
+        std::array<IncomingEntry,4> incoming{};
+        std::size_t count{};
+    } apc_read_;
+    const Buckets& resident_buckets() const noexcept {
+        return apc_read_shell() ? apc_read_.anchor->buckets_ : buckets_;
+    }
+    const Bucket* resident_bucket(Id p) const {
+        if (apc_read_shell()) {
+            for (std::size_t i=0;i<apc_read_.count;++i)
+                if (apc_read_.buckets[i].id==p) return apc_read_.buckets[i].bucket;
+        }
+        const auto& source=resident_buckets();
+        const auto found=source.find(p);
+        return found==source.end()?nullptr:&found->second;
+    }
+#endif
 
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;

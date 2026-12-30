@@ -200,6 +200,9 @@ Graph Graph::build(std::istream& triples) {
 }
 
 Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
     TripleGroups groups;
     const auto resolve = [&](const std::string& input) {
         std::string encoded;
@@ -250,6 +253,9 @@ Id Graph::lookup(std::string_view term) const {
 }
 
 void Graph::translate_blanks(const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
     materialize_inline_dictionary();
 #endif
@@ -268,6 +274,9 @@ void Graph::translate_blanks(const BlankEncoder& encode) {
 }
 
 void Graph::normalize_terms() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
     if (canonical_terms_) return;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot remap frozen endpoint IDs");
@@ -310,6 +319,9 @@ void Graph::normalize_terms() {
 }
 
 void Graph::read_term(Id id, std::pmr::string& term, TermPages* pages) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    if (apc_read_shell()) throw std::invalid_argument("APC eager reference cannot read disk terms");
+#endif
     const auto base = disk_->count(Disk::Terms);
     if (id <= base) disk_->read_term(id, term, std::numeric_limits<std::size_t>::max(), pages);
     else wal_terms_.read(static_cast<Id>(id - base), term);
@@ -319,6 +331,9 @@ void Graph::read_term(Id id, std::pmr::string& term, TermPages* pages) const {
 
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
 void Graph::freeze_inline_dictionary() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
     if (frozen_dictionary_) return;
     if (disk_ || visible_blanks_ || dictionary_.empty() || !dictionary_.front().empty() ||
         ids_.size() != dictionary_.size() - 1)
@@ -333,6 +348,9 @@ void Graph::freeze_inline_dictionary() {
 }
 
 void Graph::materialize_inline_dictionary() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
     if (!frozen_dictionary_) return;
     // Complete both allocating copies before mutating the private graph.
     // On failure the old immutable owner and both inline fields stay intact.
@@ -345,6 +363,9 @@ void Graph::materialize_inline_dictionary() {
 #endif
 
 Id Graph::intern(const std::string& term) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
     if (frozen_dictionary_) {
         const auto& index = frozen_dictionary_->ids;
@@ -406,6 +427,9 @@ void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postin
 }
 
 void Graph::add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -423,6 +447,9 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
 }
 
 std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -480,6 +507,9 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
 }
 
 void Graph::rebuild_postings() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     frozen_endpoints_.reset();
     incoming_overrides_.clear();
@@ -508,6 +538,9 @@ void Graph::rebuild_postings() {
 }
 
 void Graph::register_bucket(Id predicate, Bucket bucket) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -520,6 +553,9 @@ void Graph::register_bucket(Id predicate, Bucket bucket) {
 
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
 void Graph::freeze_inline_endpoints() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
     if (frozen_endpoints_ || !canonical_terms_ || on_disk() || has_dataset_blanks() ||
         buckets_.size() != 1 || triple_count_ < 4096 || triple_count_ > 65536 ||
         outgoing_.size() + incoming_.size() < 4096) return;
@@ -530,6 +566,9 @@ void Graph::freeze_inline_endpoints() {
 }
 
 bool Graph::stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id inserted) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation(); base.reject_apc_read_mutation();
+#endif
     // Called only after the unchanged DATA parser and original private
     // bucket mutations have reported an exact one-delete/one-insert receipt.
     // No publication or queries against this private Graph have occurred.
@@ -600,6 +639,16 @@ bool Graph::stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id 
 
 #endif
 const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    if (apc_read_shell()) {
+        const auto& anchor=*apc_read_.anchor;
+        if (&postings==&outgoing_) return anchor.posting(anchor.outgoing_,key);
+        if (&postings!=&incoming_) throw std::logic_error("APC read posting direction");
+        for (std::size_t i=0;i<2*apc_read_.count;++i)
+            if(apc_read_.incoming[i].id==key) return apc_read_.incoming[i].posting;
+        return anchor.posting(anchor.incoming_,key);
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) {
         if (&postings == &outgoing_) {
@@ -725,6 +774,9 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
 }
 
 void Graph::seal_indexes() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -734,6 +786,9 @@ void Graph::seal_indexes() {
 }
 
 std::vector<Graph::PredicateStats> Graph::collect_statistics(std::stop_token stop) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    reject_apc_read_mutation();
+#endif
     const auto check = [&] {
         if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     };
@@ -809,13 +864,22 @@ std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
         return predicate ? entry->degree(predicate) : entry->total;
     }
     if (!predicate) return triple_count_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    const auto* entry=resident_bucket(predicate);
+    return entry?entry->size:0;
+#else
     const auto entry = buckets_.find(predicate);
     return entry == buckets_.end() ? 0 : entry->second.size;
+#endif
 }
 
 std::size_t Graph::eager_predicate_count_bound(Id subject, Id object) const {
     if (disk_ || (subject && object)) throw std::logic_error("invalid eager metadata group scope");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    if (!subject && !object) return resident_buckets().size();
+#else
     if (!subject && !object) return buckets_.size();
+#endif
     const auto* entry = subject ? posting(outgoing_, subject) : posting(incoming_, object);
     return entry ? entry->size() : 0;
 }
@@ -831,10 +895,19 @@ std::vector<std::pair<Id, std::uint64_t>> Graph::eager_predicate_counts(
     std::vector<std::pair<Id, std::uint64_t>> result;
     result.reserve(groups);
     if (!subject && !object) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        for (const auto& [predicate, ignored] : resident_buckets()) {
+            (void)ignored; check();
+            const auto* bucket=resident_bucket(predicate);
+            if (!bucket) throw std::logic_error("APC resident bucket missing");
+            if (bucket->size) result.emplace_back(predicate,bucket->size);
+        }
+#else
         for (const auto& [predicate, bucket] : buckets_) {
             check();
             if (bucket.size) result.emplace_back(predicate, bucket.size);
         }
+#endif
     } else if (const auto* entries = subject ? posting(outgoing_, subject) : posting(incoming_, object)) {
         // Posting::seal stores counts in the same ascending predicate order
         // as Iterator::next, so compressed postings need just one pass.
@@ -910,9 +983,15 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
     }
     auto count = triple_count_;
     if (predicate != 0) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        const auto* entry=resident_bucket(predicate);
+        if (!entry) return 0;
+        count=entry->size;
+#else
         const auto entry = buckets_.find(predicate);
         if (entry == buckets_.end()) return 0;
         count = entry->second.size;
+#endif
     }
     const auto bound = [&](const Postings& index, Id id) -> std::uint64_t {
         const auto* entries = posting(index, id);

@@ -160,8 +160,13 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
                 "APC no mutation or premature destruction of materialized oracle pins");
     };
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
+        Session::ApcFault::None,owner_mode,reverse_actor,!owner_mode);
+#else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
         Session::ApcFault::None,owner_mode,reverse_actor);
+#endif
 #else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{});
 #endif
@@ -172,6 +177,18 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
         ok.row_scratch_capacity[i]>=4096*2*sizeof(triplebit::Id)&&ok.row_scratch_capacity[i]<=1024*1024,
         "APC logical vector capacity receipt");
     prove_unchanged();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    // Existing serial fixtures only; qualified owner cases remain unchanged.
+    if(!owner_mode){
+        require(ok.read_roots==5&&ok.read_masks==5*8*2*6&&ok.read_scalar_rows==ok.read_batch_rows&&
+                ok.read_batches>0&&ok.read_metadata==840&&ok.read_chunks==160&&ok.read_queries==60&&
+                ok.read_refusals==5*13&&ok.read_pins==5&&ok.read_row_limit_checks==1&&ok.read_accounting_checks==1,"APC exact serial read shell coverage");
+        std::cout<<"APC_READ_REFERENCE "<<reverse<<' '<<cross<<' '<<absent_post<<' '<<ok.read_roots<<' '
+            <<ok.read_masks<<' '<<ok.read_scalar_rows<<' '<<ok.read_batches<<' '<<ok.read_batch_rows<<' '
+            <<ok.read_metadata<<' '<<ok.read_chunks<<' '<<ok.read_queries<<' '<<ok.read_refusals<<' '
+            <<ok.read_pins<<' '<<ok.read_row_limit_checks<<' '<<ok.read_accounting_checks<<" private serial read only; no concurrent reader or timing\n";
+    }
+#endif
     if(faults){
         const auto invalid=[&](const std::string& other){rejects<std::invalid_argument>([&]{
             (void)Session::apc_reference(base,first,other,serial_first.store,serial_final.store,{});

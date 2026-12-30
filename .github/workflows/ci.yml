@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/tipf-reference-focused-20261231, validation/tipf-prepared-focused-20261231, validation/tipf-prepared-workspace-fix-20261231, validation/apc-immutable-reference-focused-20261231, validation/apc-private-owner-focused-20261231]
+    branches-ignore: [validation/tipf-reference-focused-20261231, validation/tipf-prepared-focused-20261231, validation/tipf-prepared-workspace-fix-20261231, validation/apc-immutable-reference-focused-20261231, validation/apc-private-owner-focused-20261231, validation/apc-read-reference-focused-20261231]
   pull_request:
 
 jobs:

@@ -1,6 +1,11 @@
 #pragma once
 
 #include <triplebit.hpp>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE) || !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)
+#error "APC reader reference requires qualified private owner and frozen dictionary"
+#endif
+#endif
 #if defined(TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE) && !defined(TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE)
 #error "APC owner test requires qualified immutable capsule reference"
 #endif
@@ -49,6 +54,10 @@ public:
         std::size_t owner_overlap{},owner_publications{},owner_first_actor{},owner_retained{},
                     owner_committed_input{},owner_published_logical_credit{},owner_refusals{},
                     owner_credit_checks{},owner_fault_checks{},owner_reclaimed_roots{};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        std::size_t read_roots{},read_masks{},read_scalar_rows{},read_batches{},read_batch_rows{},
+                    read_metadata{},read_chunks{},read_queries{},read_refusals{},read_pins{},read_row_limit_checks{},read_accounting_checks{};
+#endif
 #endif
     };
     // Test-only: independent serial images are supplied by caller; no Store
@@ -57,7 +66,11 @@ public:
         std::string_view second, const Store& independent_first, const Store& independent_final,
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
         std::stop_token stop, ApcFault fault = ApcFault::None,
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        bool owner_mode = false, bool reverse_actor = false, bool read_mode = false);
+#else
         bool owner_mode = false, bool reverse_actor = false);
+#endif
 #else
         std::stop_token stop, ApcFault fault = ApcFault::None);
 #endif

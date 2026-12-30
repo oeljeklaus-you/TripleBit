@@ -2290,6 +2290,9 @@ Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
 
 void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                        Identity identity, bool create_only, bool bounded_checkpoint, Store::CheckpointTiming* timing) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    graph.reject_apc_read_mutation();
+#endif
     TemporaryPath temporary(parent_of(path), create_only ? identity_generation(identity) : std::string{});
     stage_snapshot(graph, temporary, identity, bounded_checkpoint, timing);
     publish_staged(temporary, path, parent_fd, create_only, timing);
@@ -2297,6 +2300,9 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
 
 void Snapshot::stage_snapshot(const Graph& graph, TemporaryPath& temporary, Identity identity,
                               bool bounded_checkpoint, Store::CheckpointTiming* timing, std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    graph.reject_apc_read_mutation();
+#endif
     checkpoint_phase(CheckpointDiagnosticPhase::EncodeSetup);
     const auto begin = checkpoint_mark(timing);
     Descriptor fd(temporary.create(), "create temporary snapshot");
@@ -8489,6 +8495,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     check();
     if (current.graph_->on_disk() || current.graph_->has_dataset_blanks())
         throw std::invalid_argument("memory session requires a standalone eager graph");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    current.graph_->reject_apc_read_mutation();
+#endif
 
     constexpr std::size_t workspace = 4 * 1024 * 1024;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_PREPARED
@@ -8580,6 +8589,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
 }
 experimental::MemorySession::Draft experimental::MemorySession::stage_prepared(
         const Store& current, Prepared&& prepared, std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    current.graph_->reject_apc_read_mutation();
+#endif
     if (!prepared.base_ || prepared.base_ != current.graph_ || prepared.operations_.empty())
         throw std::invalid_argument("TIPF prepared identity or consumed request");
     const auto check = [&] {
@@ -9041,13 +9053,22 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         const Store& current, std::string_view first, std::string_view second,
         const Store& independent_first, const Store& independent_final,
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor, bool read_mode) {
+#else
         std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor) {
+#endif
 #else
         std::stop_token stop, ApcFault fault) {
         constexpr bool owner_mode=false;
 #endif
     // Correctness reference only. Independent serial Stores were constructed
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    // by the caller before entry. No populated Graph or draft is constructed;
+    // the optional serial consumer creates only an empty read shell.
+#else
     // by the caller before entry. This body never stages or constructs a Graph.
+#endif
     using G = detail::Graph;
     const auto check_token = [](std::stop_token token) {
         if (token.stop_requested()) throw std::runtime_error("query cancelled");
@@ -9067,6 +9088,9 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         throw std::length_error("APC reference request bound");
     const auto anchor = current.graph_;
     const auto& base = *anchor;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    base.reject_apc_read_mutation();
+#endif
     if (!base.statistics_.empty()) throw std::invalid_argument("APC statistics root outside scope");
     std::optional<Prepared> pa,pb;
     if(!owner_mode){
@@ -9567,6 +9591,243 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
     evidence.replacement_rows=ca->bucket.size+cb->bucket.size;
     evidence.retained_payload_capacity={ca->retained_capacity,cb->retained_capacity};
     evidence.row_scratch_capacity={ca->row_scratch_capacity,cb->row_scratch_capacity};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    if(read_mode){
+        using Triple=detail::Triple;
+        need(!owner_mode&&fault==ApcFault::None,"APC serial reader scope");
+        const auto read_shell=[&](const std::shared_ptr<const View>& root){
+            need(root&&root->anchor==anchor&&root->count<=2&&!base.apc_read_shell()&&
+                 !base.on_disk()&&!base.has_dataset_blanks()&&base.canonical_terms_&&base.frozen_dictionary_&&
+                 base.statistics_.empty()&&base.dictionary_.empty()&&base.ids_.empty(),
+                 "APC reader concrete frozen anchor scope");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+            need(!base.frozen_endpoints_&&base.incoming_overrides_.empty(),"APC reader inline anchor postings");
+#endif
+            auto shell=std::make_shared<G>();
+            shell->dictionary_.clear();shell->frozen_dictionary_=base.frozen_dictionary_;
+            shell->triple_count_=base.triple_count_;shell->canonical_terms_=base.canonical_terms_;
+            auto& v=shell->apc_read_;
+            v.root=root;v.anchor=root->anchor.get();v.count=root->count;
+            for(std::size_t i=0;i<root->count;++i){
+                const auto& capsule=root->patches[i];
+                need(capsule&&base.buckets_.contains(capsule->scope.predicate),"APC reader exact bucket scope");
+                v.buckets[i]={capsule->scope.predicate,&capsule->bucket};
+                for(std::size_t j=0;j<2;++j){
+                    const auto& x=capsule->incoming[j];
+                    need(x.id!=0,"APC reader incoming identity");
+                    v.incoming[2*i+j]={x.id,x.value?&*x.value:nullptr};
+                }
+            }
+            need(shell->buckets_.empty()&&shell->incoming_.empty()&&shell->outgoing_.empty()&&
+                 shell->dictionary_.empty()&&shell->ids_.empty()&&shell->frozen_dictionary_==base.frozen_dictionary_,
+                 "APC reader no graph payload copy");
+            return std::shared_ptr<const G>(std::move(shell));
+        };
+        const auto text=[&](Id id){return std::string(base.term(id));};
+        const auto lexical_triple=[&](const Scope& scope,Id object){
+            return text(scope.subject)+" "+text(scope.predicate)+" "+text(object);
+        };
+        const auto parse_read=[&](std::string_view request,Query::Form form,std::stop_token token){
+            check_token(token);
+            if(request.empty()||request.size()>1024*1024)throw std::length_error("APC reader request size");
+            std::istringstream in{std::string(request)};auto query=parse_query(in);
+            if(query.form!=form||query.has_dataset_clause()||query.group||
+               query.distinct||query.limit||query.offset||!query.order.empty()||
+               !query.aggregates.empty()||!query.group_by.empty()||!query.group_expressions.empty()||
+               !query.having.empty()||query.trailing_values||!query.select_expressions.empty())
+                throw std::invalid_argument("APC reader supports plain default SELECT and ASK");
+            return query;
+        };
+        const auto account=[](std::size_t& rows,std::size_t& remaining,const Store::Row& row){
+            if(++rows>100000)throw std::length_error("APC reader result row limit");
+            for(const auto term:row){
+                if(!remaining||term.size()>remaining-1)throw std::length_error("APC reader result byte limit");
+                remaining-=term.size()+1;
+            }
+        };
+        const auto bounded_select=[&](const Store& store,std::string_view request,auto&& emit,std::stop_token token){
+            const auto query=parse_read(request,Query::Form::Select,token);
+            std::size_t rows=0,remaining=16*1024*1024;
+            store.select_parallel(query,[&](const Store::Row& row){
+                account(rows,remaining,row);check_token(token);emit(row);
+            },1,token);
+            check_token(token);
+        };
+        // Exact accounting boundary using a small reused lexical view (not
+        // an engine query with 16 MiB materialized or an allocator measurement).
+        {
+            std::size_t rows=0,remaining=16*1024*1024;
+            const std::string token(255,'x');const Store::Row row{std::string_view(token)};
+            for(std::size_t i=0;i<65536;++i){check();account(rows,remaining,row);}
+            need(rows==65536&&!remaining,"APC reader exact byte limit boundary");
+            bool rejected=false;
+            try{account(rows,remaining,row);}catch(const std::length_error& e){rejected=std::string_view(e.what())=="APC reader result byte limit";}
+            need(rejected,"APC reader byte limit one extra row refusal");++evidence.read_accounting_checks;
+        }
+        const auto read_ask=[&](const Store& store,std::string_view request,std::stop_token token){
+            const auto query=parse_read(request,Query::Form::Ask,token);
+            return store.ask_parallel(query,1,token);
+        };
+        const auto& a=ca->scope;const auto& b=cb->scope;
+        Triple cold{};
+        for(const auto& [p,bucket]:base.buckets_){
+            if(p==a.predicate||p==b.predicate)continue;
+            std::size_t offset=0;const auto [s,o]=bucket.so.blocks.front().decode(offset);
+            cold={s,p,o};break;
+        }
+        need(cold[1]!=0,"APC reader cold bucket");
+        const auto missing=std::numeric_limits<Id>::max();
+        const std::array<Triple,6> probes{{
+            {a.subject,a.predicate,a.removed},{a.subject,a.predicate,a.inserted},
+            {b.subject,b.predicate,b.removed},{b.subject,b.predicate,b.inserted},
+            cold,{missing,missing,missing}}};
+        const auto compare_read=[&](const std::shared_ptr<const View>& root,const Store& expected){
+            check();auto shell=read_shell(root);const auto& actual=*shell;const auto& ref=*expected.graph_;
+            need(actual.size()==ref.size()&&actual.has_exact_degrees()&&!actual.has_statistics()&&
+                 actual.lookup("<urn:apc:read:missing>")==0,"APC reader exact graph metadata");
+            for(const auto& original:probes)for(unsigned mask=0;mask<8;++mask)for(bool prefer:{false,true}){
+                check();Triple filter{};
+                for(unsigned i=0;i<3;++i)if(mask&(1u<<i))filter[i]=original[i];
+                need(actual.estimate(filter[0],filter[1],filter[2])==ref.estimate(filter[0],filter[1],filter[2]),
+                     "APC reader exact estimate");
+                ++evidence.read_metadata;
+                G::Cursor left,right;left.reset(actual,filter,prefer);right.reset(ref,filter,prefer);
+                std::size_t scalar=0,batch_rows=0;
+                for(;;){
+                    Triple x{},y{};const bool more=left.next(x);
+                    need(more==right.next(y),"APC reader exact scalar exhaustion");
+                    if(!more)break;
+                    check();need(x==y,"APC reader exact scalar sequence");++scalar;
+                }
+                left.reset(actual,filter,prefer);right.reset(ref,filter,prefer);
+                for(;;){
+                    G::Cursor::Batch x{},y{};const bool more=left.next_batch(x,17);
+                    need(more==right.next_batch(y,17)&&x.size==y.size&&x.selected==y.selected,
+                         "APC reader exact batch shape/exhaustion");
+                    if(!more)break;
+                    for(std::size_t col=0;col<3;++col)for(std::size_t i=0;i<x.size;++i)
+                        need(x.columns[col][i]==y.columns[col][i],"APC reader exact batch sequence");
+                    check();batch_rows+=x.size;++evidence.read_batches;
+                }
+                need(scalar==batch_rows,"APC reader scalar batch reconciliation");
+                evidence.read_scalar_rows+=scalar;evidence.read_batch_rows+=batch_rows;
+                ++evidence.read_masks;
+                if(!filter[0]||!filter[2]){
+                    need(actual.eager_count(filter[0],filter[1],filter[2])==ref.eager_count(filter[0],filter[1],filter[2])&&
+                         actual.eager_predicate_count_bound(filter[0],filter[2])==ref.eager_predicate_count_bound(filter[0],filter[2])&&
+                         actual.eager_predicate_counts(filter[0],filter[2],64,stop)==ref.eager_predicate_counts(filter[0],filter[2],64,stop),
+                         "APC reader exact metadata count/group");
+                    ++evidence.read_metadata;
+                }
+            }
+            const auto compare_chunks=[&](Id predicate){
+                const auto x=actual.scan_chunks(predicate),y=ref.scan_chunks(predicate);
+                need(x.size()==y.size()&&x.size()==actual.scan_chunk_count(predicate)&&
+                     y.size()==ref.scan_chunk_count(predicate),"APC reader exact scan chunk cardinality");
+                for(std::size_t i=0;i<x.size();++i){
+                    check();std::vector<Triple> a_rows,b_rows;
+                    need(x[i].predicate()==y[i].predicate()&&x[i].append_to(a_rows)==y[i].append_to(b_rows)&&a_rows==b_rows,
+                         "APC reader exact scan chunk sequence/framing");
+                    QueryProfile::Scan a_scan{},b_scan{};std::uint64_t ab=0,bb=0;
+                    need(x[i].count_matches({},a_scan,ab)==y[i].count_matches({},b_scan,bb)&&ab==bb,
+                         "APC reader exact scan metadata rows");
+                    ++evidence.read_chunks;
+                }
+            };
+            compare_chunks(0);for(const auto& [p,ignored]:base.buckets_){(void)ignored;compare_chunks(p);}
+            // Reference Store internal only; never returned or passed to an arbitrary callback.
+            const Store reader(shell);
+            const auto bag=[&](const Store& store,const std::string& request){
+                std::vector<std::vector<std::string>> rows;
+                bounded_select(store,request,[&](const Store::Row& row){
+                    auto& output=rows.emplace_back();
+                    for(const auto value:row)output.emplace_back(value);
+                },stop);
+                std::sort(rows.begin(),rows.end());return rows;
+            };
+            const std::array<std::string,7> selects{{
+                "SELECT ?s ?p ?o WHERE { ?s ?p ?o }",
+                "SELECT ?p WHERE { ?s ?p ?o }", // projected duplicates, not a set
+                "SELECT ?o WHERE { "+text(a.subject)+" "+text(a.predicate)+" ?o }",
+                "SELECT ?p WHERE { "+text(a.subject)+" ?p "+text(a.removed)+" }",
+                "SELECT ?s WHERE { ?s "+text(a.predicate)+" ?x . ?s "+text(b.predicate)+" ?y }",
+                "SELECT ?s WHERE { ?s "+text(a.predicate)+" ?x . ?s "+text(b.predicate)+" ?y . ?z ?p "+text(a.removed)+" }",
+                "SELECT ?p WHERE { ?s ?p ?s }"}};
+            for(std::size_t i=0;i<selects.size();++i){
+                const auto& request=selects[i];auto left=bag(reader,request);auto right=bag(expected,request);
+                need(left==right,"APC reader exact existing SPARQL lexical bag");
+                if(i==1)need(left.size()==base.size()&&std::adjacent_find(left.begin(),left.end())!=left.end(),
+                            "APC reader projected duplicate multiplicity");
+                ++evidence.read_queries;
+            }
+            for(const auto& scope:{a,b})for(Id id:{scope.removed,scope.inserted}){
+                const auto request="ASK WHERE { "+lexical_triple(scope,id)+" }";
+                bool changed=false;
+                for(std::size_t i=0;i<root->count;++i)changed|=root->patches[i]->scope.predicate==scope.predicate;
+                const bool truth=changed?(id==scope.inserted):(id==scope.removed);
+                need(read_ask(reader,request,stop)==truth&&read_ask(expected,request,stop)==truth,
+                     "APC reader exact changed ASK");
+                ++evidence.read_queries;
+            }
+            need(!read_ask(reader,"ASK WHERE { <urn:apc:read:missing> ?p ?o }",stop),
+                 "APC reader negative ASK");++evidence.read_queries;
+            // No emission before unsupported admission or request-size refusal.
+            std::size_t emitted=0;
+            const auto emit=[&](const Store::Row&){++emitted;};
+            for(const std::string_view request:{
+                    "SELECT DISTINCT ?s WHERE { ?s ?p ?o }","SELECT ?s WHERE { ?s ?p ?o } ORDER BY ?s",
+                    "SELECT ?s WHERE { ?s ?p ?o } LIMIT 1","SELECT ?s WHERE { GRAPH <urn:apc:g> { ?s ?p ?o } }",
+                    "SELECT (COUNT(?s) AS ?n) WHERE { ?s ?p ?o }","SELECT ?s FROM <urn:apc:g> WHERE { ?s ?p ?o }",
+                    "SELECT ?s WHERE { ?s ?p ?o OPTIONAL { ?s ?q ?x } }"}){
+                bool rejected=false;
+                try{bounded_select(reader,request,emit,stop);}catch(const std::invalid_argument&){rejected=true;}
+                need(rejected&&!emitted,"APC reader unsupported pre-execution refusal");++evidence.read_refusals;
+            }
+            bool rejected=false;
+            try{bounded_select(reader,std::string(1024*1024+1,'x'),emit,stop);}catch(const std::length_error&){rejected=true;}
+            need(rejected&&!emitted,"APC reader request cap");++evidence.read_refusals;
+            std::stop_source cancelled;cancelled.request_stop();rejected=false;
+            try{bounded_select(reader,selects[0],emit,cancelled.get_token());}catch(const std::runtime_error&){rejected=true;}
+            need(rejected&&!emitted,"APC reader pre-query cancellation");++evidence.read_refusals;
+            std::stop_source during;rejected=false;
+            try{bounded_select(reader,selects[0],[&](const Store::Row&){++emitted;during.request_stop();},during.get_token());}
+            catch(const std::runtime_error&){rejected=true;}
+            need(rejected&&emitted==1,"APC reader callback cancellation");++evidence.read_refusals;
+            rejected=false;
+            try{std::istringstream in{std::string(first)};(void)stage(reader,in,stop);}
+            catch(const std::invalid_argument& e){rejected=std::string_view(e.what())=="APC read-only reference";}
+            need(rejected,"APC reader mutation preparse refusal");++evidence.read_refusals;
+            rejected=false;
+            try{reader.save({});}catch(const std::invalid_argument& e){rejected=std::string_view(e.what())=="APC read-only reference";}
+            need(rejected,"APC reader save before filesystem refusal");++evidence.read_refusals;
+            // One actual 100001-row-or-more Cartesian query per fixture:
+            // stop at exact existing public-row budget, not a shortened pilot.
+            if(root->count==2){
+                std::size_t count=0;rejected=false;
+                const auto request="SELECT ?s WHERE { ?s "+text(a.predicate)+" ?x . ?u "+text(b.predicate)+" ?v }";
+                try{bounded_select(reader,request,[&](const Store::Row&){++count;},stop);}
+                catch(const std::length_error& e){rejected=std::string_view(e.what())=="APC reader result row limit";}
+                need(rejected&&count==100000,"APC reader actual result row cap");++evidence.read_row_limit_checks;
+            }
+            // A shell cannot be installed as another root's anchor.
+            rejected=false;
+            try{(void)read_shell(std::make_shared<const View>(View{shell,{},0}));}
+            catch(const std::logic_error&){rejected=true;}
+            need(rejected,"APC reader nested root refusal");++evidence.read_refusals;
+            ++evidence.read_roots;
+            // The Store pin itself remains valid if local shell handle is released.
+            const std::weak_ptr<const G> weak=shell;
+            shell.reset();
+            need(!weak.expired()&&read_ask(reader,"ASK WHERE { ?s ?p ?o }",stop),"APC reader retained graph/root pin");
+            ++evidence.read_pins;
+        };
+        compare_read(old_root,current);
+        compare_read(first_root,independent_first);
+        compare_read(final_root,independent_final);
+        compare_read(first_root,independent_first);
+        compare_read(old_root,current);
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
     if(owner_mode){
         std::weak_ptr<const View> old_weak=old_root,first_weak=first_root,final_weak=final_root;
@@ -9594,6 +9855,9 @@ bool experimental::MemorySession::reference_incoming_compressed(
 }
 
 std::string experimental::MemorySession::reference_payload(const Store& current) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    current.graph_->reject_apc_read_mutation();
+#endif
     // Exact bounded test witness, not a persisted format or public fingerprint.
     const auto& graph = *current.graph_;
     if (graph.on_disk() || graph.has_dataset_blanks() || !graph.frozen_dictionary_ ||
@@ -10239,6 +10503,9 @@ void Store::restore(const std::filesystem::path& source, const std::filesystem::
 }
 
 void Store::save(const std::filesystem::path& path) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    graph_->reject_apc_read_mutation();
+#endif
     const auto target = std::filesystem::weakly_canonical(detail::parent_of(path)) / path.filename();
     const detail::SnapshotWriterLock lock(target);
     std::optional<detail::Journal> journal;

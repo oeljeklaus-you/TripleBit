@@ -23,17 +23,40 @@ std::size_t partition_point(std::size_t first, std::size_t last, Predicate befor
 }  // namespace
 
 std::size_t Graph::scan_chunk_count(Id predicate) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    if (predicate != 0) {
+        const auto* bucket=resident_bucket(predicate);
+        return bucket?bucket->so.blocks.size():0;
+    }
+    std::size_t count=0;
+    for(const auto& [p,ignored]:resident_buckets()){
+        (void)ignored;const auto* bucket=resident_bucket(p);
+        if(!bucket)throw std::logic_error("APC resident scan bucket missing");
+        count+=bucket->so.blocks.size();
+    }
+#else
     if (predicate != 0) {
         const auto bucket = buckets_.find(predicate);
         return bucket == buckets_.end() ? 0 : bucket->second.so.blocks.size();
     }
     std::size_t count = 0;
     for (const auto& entry : buckets_) count += entry.second.so.blocks.size();
+#endif
     return count;
 }
 
 std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
     std::vector<ScanChunk> chunks;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    const auto& source=resident_buckets();
+    auto bucket=predicate==0?source.begin():source.find(predicate);
+    const auto end=predicate!=0&&bucket!=source.end()?std::next(bucket):source.end();
+    for(;bucket!=end;++bucket){
+        const auto* selected=resident_bucket(bucket->first);
+        if(!selected)throw std::logic_error("APC resident scan bucket missing");
+        for(const auto& block:selected->so.blocks)chunks.push_back(ScanChunk{bucket->first,block});
+    }
+#else
     auto bucket = predicate == 0 ? buckets_.begin() : buckets_.find(predicate);
     const auto end = predicate != 0 && bucket != buckets_.end() ? std::next(bucket) : buckets_.end();
     for (; bucket != end; ++bucket) {
@@ -41,6 +64,7 @@ std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
             chunks.push_back(ScanChunk{bucket->first, block});
         }
     }
+#endif
     return chunks;
 }
 
@@ -122,8 +146,13 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
         }
         return;
     }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+    bucket = graph.resident_buckets().begin();
+    bucket_end = graph.resident_buckets().end();
+#else
     bucket = graph.buckets_.begin();
     bucket_end = graph.buckets_.end();
+#endif
     const auto [subject, predicate, object] = filter;
     if (subject != 0) subjects = graph.posting(graph.outgoing_, subject);
     if (object != 0) objects = graph.posting(graph.incoming_, object);
@@ -132,7 +161,11 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
         return;
     }
     if (predicate != 0) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        bucket = graph.resident_buckets().find(predicate);
+#else
         bucket = graph.buckets_.find(predicate);
+#endif
         if (bucket != bucket_end) bucket_end = std::next(bucket);
         return;
     }
@@ -323,13 +356,23 @@ bool Graph::Cursor::next_bucket() {
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
             if (other == nullptr || other->degree(predicate) != 0) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+                selected = graph_->resident_bucket(predicate);
+                if (!selected) throw std::logic_error("APC posting candidate bucket missing");
+#else
                 selected = &graph_->buckets_.find(predicate)->second;
+#endif
                 break;
             }
         }
     } else if (bucket != bucket_end) {
         predicate = bucket->first;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        selected = graph_->apc_read_shell()?graph_->resident_bucket(predicate):&bucket->second;
+        if (!selected) throw std::logic_error("APC resident iterator bucket missing");
+#else
         selected = &bucket->second;
+#endif
         ++bucket;
     }
     if (selected == nullptr) return false;
