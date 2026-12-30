@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/ree-root-incidence-mac-missing-20261230
   pull_request:
 
 jobs:
