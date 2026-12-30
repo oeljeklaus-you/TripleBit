@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#ifdef TRIPLEBIT_PLJF_WORK_COUNTERS
+#include "pljf_test.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8474,6 +8477,75 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_PLJF) && defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)
+    // Predicate-local journal fold. Admission is fixed before the original
+    // parser's staging callbacks; once admitted, never replay or fall back.
+    using JournalPair = std::pair<Id, Id>;
+    struct JournalEntry { bool initialized=false, before=false, now=false; };
+    struct JournalPredicate {
+        std::map<JournalPair, JournalEntry> pairs;
+        std::size_t callbacks=0;
+    };
+    std::map<Id, JournalPredicate> journal;
+    constexpr std::size_t max_operations=64, max_patterns=4096, max_pairs=1024;
+    constexpr std::size_t max_predicates=8, max_bucket_rows=65536, max_total_rows=262144;
+    const auto admit_journal = [&] {
+        if (!base.frozen_dictionary_ || !base.canonical_terms_ ||
+            operations.size()<3 || operations.size()>max_operations) return false;
+        const auto exact_iri = [&](const Query::Term& term) -> Id {
+            if (term.variable || term.text.size()<3 || term.text.size()>256 ||
+                term.text.front()!='<' || term.text.back()!='>' ||
+                !std::all_of(term.text.begin()+1, term.text.end()-1, [](unsigned char c) {
+                    return c>32 && c<127 && c!='<' && c!='>' && c!='\\';
+                })) return 0;
+            const auto id=base.lookup(term.text);
+            return id && base.term(id)==term.text ? id : 0;
+        };
+        std::size_t patterns=0, distinct=0, total_rows=0;
+        for (const auto& op:operations) {
+            check();
+            const auto& block=op.writes.begin()->second;
+            if (op.silent || block.remove.empty()==block.insert.empty()) return false;
+            const auto& edits=block.remove.empty()?block.insert:block.remove;
+            std::array<Id,max_predicates> seen{};
+            std::size_t seen_count=0;
+            for (const auto& pattern:edits) {
+                if (++patterns>max_patterns) return false;
+                const auto s=exact_iri(pattern.subject),p=exact_iri(pattern.predicate),o=exact_iri(pattern.object);
+                if (!s||!p||!o) return false;
+                auto entry=journal.find(p);
+                if (entry==journal.end()) {
+                    const auto bucket=base.buckets_.find(p);
+                    if (journal.size()==max_predicates || bucket==base.buckets_.end() ||
+                        bucket->second.size>max_bucket_rows ||
+                        bucket->second.size>max_total_rows-total_rows) return false;
+                    total_rows+=static_cast<std::size_t>(bucket->second.size);
+                    entry=journal.try_emplace(p).first;
+                }
+                if (entry->second.pairs.try_emplace(JournalPair{s,o}).second && ++distinct>max_pairs) return false;
+                if (std::find(seen.begin(),seen.begin()+seen_count,p)==seen.begin()+seen_count) {
+                    if (seen_count==max_predicates) return false;
+                    seen[seen_count++]=p;
+                    ++entry->second.callbacks;
+                }
+            }
+        }
+        // Avoid small one-off requests. The conservative logical threshold
+        // is a candidate policy, not a measured latency guarantee.
+        std::uint64_t repeated_rows=0;
+        for (const auto& [p,j]:journal) {
+            const auto rows=base.buckets_.at(p).size;
+            if (j.callbacks>=3 && rows>=1024) repeated_rows+=(j.callbacks-1)*rows;
+        }
+        return repeated_rows>=2*total_rows && repeated_rows>=4096 &&
+               repeated_rows>=16*distinct;
+    };
+    const bool fold_journal=admit_journal();
+    if (!fold_journal) journal.clear();
+#ifdef TRIPLEBIT_PLJF_WORK_COUNTERS
+    if (fold_journal) ++experimental::pljf_test::work.admitted;
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
@@ -8539,9 +8611,116 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         },
         [&](const std::string&, std::istream& triples, Store::Edit action) {
             check();
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_PLJF) && defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)
+            if (fold_journal) {
+                // Retain original instantiation and lexical read/dedup.
+                const auto groups=next->read_triples(triples,action);
+                if (next->frozen_dictionary_!=base.frozen_dictionary_)
+                    throw std::logic_error("PLJF changed frozen dictionary");
+                std::uint64_t changed=0;
+                for (const auto& [predicate,pairs]:groups) {
+                    const auto j=journal.find(predicate);
+                    if (j==journal.end()) throw std::logic_error("PLJF unexpected predicate");
+                    for (const auto& pair:pairs) {
+                        check();
+                        auto where=j->second.pairs.find(pair);
+                        if (where==j->second.pairs.end()) throw std::logic_error("PLJF unexpected pair");
+                        auto& entry=where->second;
+                        if (!entry.initialized) {
+                            detail::Graph::Cursor probe;
+                            const std::array<Id,3> key{pair.first,predicate,pair.second};
+                            probe.reset(base,key);
+                            std::array<Id,3> found{};
+                            entry.before=probe.next(found);
+                            if (entry.before && found!=key)
+                                throw std::logic_error("PLJF non-exact base probe");
+                            entry.now=entry.before;
+                            entry.initialized=true;
+#ifdef TRIPLEBIT_PLJF_WORK_COUNTERS
+                            ++experimental::pljf_test::work.probes;
+#endif
+                        }
+                        const bool desired=action==Store::Edit::Insert;
+                        if (entry.now!=desired) { entry.now=desired; ++changed; }
+                    }
+                }
+                // Preserve transient cardinality overflow/check at every
+                // original callback, even if later operations undo it.
+                if (action==Store::Edit::Insert) {
+                    if (changed>std::numeric_limits<std::uint64_t>::max()-next->triple_count_)
+                        throw std::length_error("triple count overflow");
+                    next->triple_count_+=changed;
+                } else {
+                    if (changed>next->triple_count_)
+                        throw std::logic_error("PLJF invalid deletion count");
+                    next->triple_count_-=changed;
+                }
+#ifdef TRIPLEBIT_PLJF_WORK_COUNTERS
+                ++experimental::pljf_test::work.callbacks;
+                experimental::pljf_test::work.changed+=changed;
+#endif
+                return changed;
+            }
+#endif
             return next->apply_changes(triples, action);
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_PLJF) && defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)
+    if (fold_journal) {
+        // Materialize only final signed differences, once per predicate.
+        // This stage is still private; failure/cancellation discards it.
+        std::uint64_t final_adds=0, final_deletes=0;
+        for (const auto& [predicate,j]:journal) {
+            check();
+            std::vector<JournalPair> adds, deletes;
+            for (const auto& [pair,e]:j.pairs) {
+                if (!e.initialized) throw std::logic_error("PLJF missing staged pair");
+                if (e.before!=e.now) (e.now?adds:deletes).push_back(pair);
+            }
+            // The total distinct journal pairs are capped at max_pairs.
+            final_adds+=adds.size();
+            final_deletes+=deletes.size();
+            if (adds.empty() && deletes.empty()) {
+#ifdef TRIPLEBIT_PLJF_WORK_COUNTERS
+                ++experimental::pljf_test::work.net_zero_buckets;
+#endif
+                continue;
+            }
+            const auto current=next->buckets_.find(predicate);
+            if (current==next->buckets_.end()) throw std::logic_error("PLJF missing base bucket");
+            const auto old_size=static_cast<std::size_t>(current->second.size);
+            std::vector<JournalPair> existing;
+            existing.reserve(old_size);
+            for (const auto& block:current->second.so.blocks) {
+                check();
+                std::size_t offset=0;
+                for (std::size_t row=0;row<block.size;++row) existing.push_back(block.decode(offset));
+            }
+            if (existing.size()!=old_size || deletes.size()>old_size)
+                throw std::logic_error("PLJF invalid base cardinality");
+            std::vector<JournalPair> kept,merged;
+            kept.reserve(old_size-deletes.size());
+            std::set_difference(existing.begin(),existing.end(),deletes.begin(),deletes.end(),std::back_inserter(kept));
+            if (kept.size()!=old_size-deletes.size()) throw std::logic_error("PLJF non-exact delete set");
+            merged.reserve(kept.size()+adds.size());
+            std::set_union(kept.begin(),kept.end(),adds.begin(),adds.end(),std::back_inserter(merged));
+            if (merged.size()!=kept.size()+adds.size()) throw std::logic_error("PLJF non-exact insert set");
+            check();
+#ifdef TRIPLEBIT_PLJF_WORK_COUNTERS
+            experimental::pljf_test::work.full_decode_rows+=existing.size();
+            experimental::pljf_test::work.full_encode_rows+=2*merged.size();
+            ++experimental::pljf_test::work.rebuilt;
+#endif
+            if (merged.empty()) next->buckets_.erase(current);
+            else next->buckets_.insert_or_assign(predicate,detail::Graph::make_bucket(merged,{}));
+        }
+        if (final_deletes>base.triple_count_ ||
+            final_adds>std::numeric_limits<std::uint64_t>::max()-(base.triple_count_-final_deletes) ||
+            base.triple_count_-final_deletes+final_adds!=next->triple_count_)
+            throw std::logic_error("PLJF final cardinality mismatch");
+        check();
+    }
+#endif
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
     // Keep the existing hash capacity hint without copying posting nodes or

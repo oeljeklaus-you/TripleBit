@@ -1,0 +1,37 @@
+name: PLJF exact ground DATA qualification
+on:
+  push:
+    branches: [validation/pljf-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  exact:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pljf-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, endpoint]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build exact receipt and work-counter regression (no timed helper)
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          FLAGS='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PLJF_WORK_COUNTERS=1'
+          case "$MODE" in
+            off) ;;
+            on) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_PLJF=1" ;;
+            endpoint) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_PLJF=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1" ;;
+            *) exit 1 ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=$FLAGS"
+          cmake --build build --parallel 2 --target triplebit_pljf_test triplebit_frozen_dictionary_test
+      - name: Exact receipt, immutable generation and fallback assertions
+        run: ctest --test-dir build --output-on-failure -R '^(predicate_local_journal_fold|frozen_dictionary_generations)$'
