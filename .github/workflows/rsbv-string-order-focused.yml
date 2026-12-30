@@ -1,0 +1,127 @@
+name: RSBV string ordering focused exact correctness
+on:
+  push:
+    branches:
+      - validation/rsbv-string-order-focused-20261230
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rsbv-focused-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/rsbv-string-order-focused-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, sanitize]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact isolated parent and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/validation/rsbv-string-order-focused-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^:src/rdf/rdf_value.cpp)" = ac1b433bdd6ad177218cdc162ea92965baf5cdf9
+          test "$(git rev-parse HEAD:src/rdf/rdf_value.cpp)" = 0d3c1c9344be4665f4e84f796f17fdb73c4d4ad4
+          test "$(git rev-parse HEAD:src/rdf/rdf_value.hpp)" = fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = 75e0698d0219202fc8224f30b7c150a4bb46d258
+          test "$(git rev-parse HEAD:tests/engine.cpp)" = 8f16790a5ae9194ece70a8399c080198bc77d4a0
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 3f04a21bfc8ec0bd1d16cfb7f5e0128dce53db73
+          test "$(git rev-parse HEAD:tests/rsbv_order.cpp)" = 22a7b69ec517f16d34f1728a4e02fe22c0e5586e
+          git diff --check HEAD^ HEAD
+          mkdir evidence
+          git rev-parse HEAD HEAD^{tree} HEAD^ | tee evidence/source.txt
+          git diff --name-only HEAD^ HEAD | LC_ALL=C sort > evidence/actual-paths.txt
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/rsbv-string-order-focused.yml CMakeLists.txt src/rdf/rdf_value.cpp tests/rsbv_order.cpp | LC_ALL=C sort > evidence/expected-paths.txt
+          diff -u evidence/expected-paths.txt evidence/actual-paths.txt
+          git show HEAD^:.github/workflows/ci.yml | sed 's|^  push:$|  push:\n    branches-ignore: [validation/rsbv-string-order-focused-20261230]|' > evidence/expected-ci.yml
+          cmp evidence/expected-ci.yml .github/workflows/ci.yml
+          sha256sum .github/workflows/{ci,rsbv-string-order-focused}.yml CMakeLists.txt src/rdf/rdf_value.{cpp,hpp} src/query/algebra.cpp tests/{rsbv_order,engine}.cpp | tee evidence/pins.txt
+      - name: Build and run only exact registered correctness tests
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(readlink -f /usr/bin/c++)"
+          test -x "$compiler"
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          case "$MODE" in
+            off) enable=OFF; build_type=Release; flags=; linker=;;
+            on) enable=ON; build_type=Release; flags=; linker=;;
+            sanitize) enable=ON; build_type=Debug; flags="-fsanitize=address,undefined -fno-omit-frame-pointer"; linker="-fsanitize=address,undefined";;
+            *) exit 1;;
+          esac
+          cmake -S . -B build -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$build_type" -DTRIPLEBIT_EXPERIMENTAL_RSBV="$enable" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          python3 - "$MODE" "$compiler" <<'PY'
+          import json,pathlib,shlex,sys
+          mode,compiler=sys.argv[1:]
+          rows=json.load(open("build/compile_commands.json"))
+          core=[]
+          new_tests=[]
+          for row in rows:
+              args=row.get("arguments") or shlex.split(row["command"])
+              assert pathlib.Path(args[0]).resolve()==pathlib.Path(compiler)
+              is_core="CMakeFiles/triplebit_core.dir/" in row["command"]
+              is_test=pathlib.Path(row["file"]).name=="rsbv_order.cpp"
+              if is_core: core.append(row["file"])
+              if is_test: new_tests.append(row["file"])
+              assert [a for a in args if "TRIPLEBIT_EXPERIMENTAL_RSBV" in a]==(["-DTRIPLEBIT_EXPERIMENTAL_RSBV=1"] if mode!="off" and (is_core or is_test) else [])
+              assert not any(a.startswith(("-DTRIPLEBIT_PRIVATE_MEMORY_","-DTRIPLEBIT_TEST_")) for a in args)
+              assert ("-fsanitize=address,undefined" in args)==(mode=="sanitize")
+          assert len(core)==21 and len(set(core))==21 and len(new_tests)==1
+          assert sum(pathlib.Path(p).name=="rdf_value.cpp" for p in core)==1
+          PY
+          cp build/compile_commands.json evidence/
+          cmake --build build --parallel 2 --target triplebit_rsbv_order_test triplebit_tests
+          regex='^(rsbv_string_order|engine)$'
+          ctest --test-dir build --show-only=json-v1 -R "$regex" > evidence/ctest-inventory.json
+          python3 - <<'PY'
+          import json
+          names=[x["name"] for x in json.load(open("evidence/ctest-inventory.json"))["tests"]]
+          assert len(names)==2 and set(names)=={"rsbv_string_order","engine"}
+          PY
+          ctest --test-dir build -V --output-on-failure -R "$regex" | tee evidence/ctest.txt
+          python3 - "$MODE" <<'PY'
+          import re,sys
+          text=open("evidence/ctest.txt").read()
+          assert "100% tests passed, 0 tests failed out of 2" in text
+          rows=re.findall(r"RSBV-DIRECT pairs=(\d+) plain=(\d+) fallback=(\d+) reference_alloc=(\d+) reference_bytes=(\d+) actual_alloc=(\d+) actual_bytes=(\d+) long_alloc=(\d+) long_bytes=(\d+)",text)
+          assert len(rows)==1
+          pairs,plain,fallback,ra,rb,aa,ab,la,lb=map(int,rows[0])
+          assert (pairs,plain,fallback)==(3844,676,3168) and ra>0 and rb>0
+          if sys.argv[1]=="off": assert (ra,rb)==(aa,ab) and la>=2 and lb>=282
+          else: assert aa<ra and ab<rb and la==lb==0
+          q=re.findall(r"RSBV-QUERY rows=(\d+) spill_runs=(\d+) workspace=(\d+)",text)
+          assert len(q)==1
+          n,spills,workspace=map(int,q[0])
+          assert n==4096 and spills>1 and 0<workspace<=262144
+          PY
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rsbv-focused-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

@@ -415,9 +415,16 @@ Value unicode_case(std::string_view input, bool upper, std::pmr::memory_resource
     return output;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_RSBV
+static Text unescape_with_status(std::string_view value, std::pmr::memory_resource* memory,
+                                 bool has_backslash) {
+    Text result(memory);
+    if (!has_backslash) return Text(value, memory);
+#else
 Text unescape(std::string_view value, std::pmr::memory_resource* memory) {
     Text result(memory);
     if (value.find('\\') == std::string_view::npos) return Text(value, memory);
+#endif
     for (std::size_t i = 0; i < value.size(); ++i) {
         char c = value[i];
         if (c != '\\' || i + 1 == value.size()) { result += c; continue; }
@@ -450,6 +457,12 @@ Text unescape(std::string_view value, std::pmr::memory_resource* memory) {
     return result;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_RSBV
+Text unescape(std::string_view value, std::pmr::memory_resource* memory) {
+    return unescape_with_status(value, memory, value.find('\\') != std::string_view::npos);
+}
+
+#endif
 Text literal(std::string_view value, std::string_view type, std::pmr::memory_resource* memory) {
     Text result(1, '"', memory);
     for (const auto c : value) {
@@ -894,7 +907,17 @@ int order_terms(std::string_view left, std::string_view right, std::pmr::memory_
         if (ae && be) return compare_decimal(a.lexical, b.lexical);
         return int(be) - int(ae);
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_RSBV
+    if (a.kind == RdfKind::String) {
+        const bool a_has = a.lexical.find('\\') != std::string_view::npos;
+        const bool b_has = b.lexical.find('\\') != std::string_view::npos;
+        if (!a_has && !b_has) return a.lexical.compare(b.lexical);
+        return unescape_with_status(a.lexical, memory, a_has).compare(
+            unescape_with_status(b.lexical, memory, b_has));
+    }
+#else
     if (a.kind == RdfKind::String) return unescape(a.lexical, memory).compare(unescape(b.lexical, memory));
+#endif
     if (a.kind == RdfKind::Boolean) return int(a.boolean) - int(b.boolean);
     if (a.kind == b.kind && (a.kind == RdfKind::Date || a.kind == RdfKind::DateTime)) {
         if (a.zoned != b.zoned) return int(a.zoned) - int(b.zoned);
