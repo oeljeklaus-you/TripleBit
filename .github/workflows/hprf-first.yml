@@ -1,0 +1,109 @@
+name: HPRF exact volatile posting fold qualification
+on:
+  push:
+    branches: [validation/hprf-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  exact:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hprf-linux-first-20261230' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, combo]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact source and scoped first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort | cmp - <(printf '%s\n' '.github/workflows/ci.yml' '.github/workflows/hprf-first.yml' 'CMakeLists.txt' 'src/storage/graph.hpp' 'src/storage/hprf_test.hpp' 'src/storage/snapshot.cpp' 'src/storage/storage.cpp' 'tests/hprf.cpp' | LC_ALL=C sort)
+          printf '%s  %s\n' 58c793f33dda24ad4429b69ac915690cfc74821bb99c8bf5cc15697be204071a .github/workflows/ci.yml | sha256sum --check
+          printf '%s  %s\n' 57e94969923cc72bf07cf6eaa35dbf4fce666f8130180979093b15d1ddfcecb9 CMakeLists.txt | sha256sum --check
+          printf '%s  %s\n' 3fd3b939ad72383d2016502a14d63a0b478be7581dc30be3969a8c6d271f80af src/storage/graph.hpp | sha256sum --check
+          printf '%s  %s\n' 17249f3ab3797d0cb8c85ab180d6aa74778a97c6ac7bd0c364aaf31be0eb8efa src/storage/hprf_test.hpp | sha256sum --check
+          printf '%s  %s\n' 72a1414bf85be29bcac5c06f6ec3d1f7f1a916ba52ee1c245341fc064b7ec764 src/storage/snapshot.cpp | sha256sum --check
+          printf '%s  %s\n' 1d40ffbea3f46908893d9e21fd949e68b2e5c161f1b2e871775890a10d5dd37e src/storage/storage.cpp | sha256sum --check
+          printf '%s  %s\n' fc15987dc0fa51b084a7863ef0a7a10dd080db32bc61482da9fda6ae9d758a32 tests/hprf.cpp | sha256sum --check
+      - name: Build exact diagnostic variant (no timing helper)
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          FLAGS=-DTRIPLEBIT_HPRF_WORK_COUNTERS
+          case "$MODE" in
+            off) ;;
+            on) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_HPRF" ;;
+            combo) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_HPRF -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION" ;;
+            *) exit 1 ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$FLAGS"
+          python3 -B - "$MODE" <<'PYTHON'
+          import json,pathlib,shlex,sys
+          root=pathlib.Path.cwd().resolve()
+          defs={"TRIPLEBIT_HPRF_WORK_COUNTERS","TRIPLEBIT_PRIVATE_MEMORY_HPRF",
+                "TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY","TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA",
+                "TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION"}
+          expected={"TRIPLEBIT_HPRF_WORK_COUNTERS"}
+          if sys.argv[1] in ("on","combo"):expected.add("TRIPLEBIT_PRIVATE_MEMORY_HPRF")
+          if sys.argv[1]=="combo":expected=defs.copy()
+          core=set("""src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp
+            src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp
+            src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp
+            src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp
+            src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp
+            src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp
+            src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp""".split())
+          targets={"triplebit_core":core,"triplebit_hprf_test":{"tests/hprf.cpp"},
+                   "triplebit_frozen_dictionary_test":{"tests/frozen_dictionary.cpp"}}
+          actual={name:[] for name in targets}
+          for row in json.loads((root/"build/compile_commands.json").read_text()):
+              args=row.get("arguments") or shlex.split(row["command"])
+              matches=[name for name in targets if any(f"CMakeFiles/{name}.dir/" in arg for arg in args)]
+              if not matches:continue
+              assert len(matches)==1
+              directory=pathlib.Path(row["directory"])
+              source=pathlib.Path(row["file"])
+              if not source.is_absolute():source=directory/source
+              rel=source.resolve().relative_to(root).as_posix()
+              present=[]
+              for arg in args:
+                  if arg.startswith("-U") and arg[2:].split("=",1)[0] in defs:
+                      raise AssertionError("controlled undefine")
+                  if arg.startswith("-D") and arg[2:].split("=",1)[0] in defs:
+                      name,sep,value=arg[2:].partition("=")
+                      assert not sep or value=="1"
+                      present.append(name)
+              assert len(present)==len(set(present)) and set(present)==expected,(rel,present,expected)
+              actual[matches[0]].append(rel)
+          for target,files in targets.items():
+              assert len(actual[target])==len(files) and set(actual[target])==files,(target,actual[target])
+          print("Exact uniform flags across",sum(map(len,actual.values())),"core and test TUs:",sorted(expected))
+          PYTHON
+          cmake --build build --target triplebit_hprf_test triplebit_frozen_dictionary_test --parallel 2
+      - name: Actual exact independent posting and RDF correctness (no timing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILTER='^(hprf_posting_fold|frozen_dictionary_generations)$'
+          ctest --test-dir build --show-only=json-v1 -R "$FILTER" > build/hprf-test-inventory.json
+          python3 -B - <<'PYTHON'
+          import json,pathlib
+          tests=json.loads(pathlib.Path("build/hprf-test-inventory.json").read_text())["tests"]
+          assert len(tests)==2 and {t["name"] for t in tests}=={"hprf_posting_fold","frozen_dictionary_generations"}
+          assert all(t.get("command") for t in tests)
+          print("Exact two-test CTest inventory")
+          PYTHON
+          ctest --test-dir build --no-tests=error --output-on-failure --verbose -R "$FILTER"

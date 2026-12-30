@@ -1,5 +1,8 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+#include "hprf_test.hpp"
+#endif
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
 
@@ -506,6 +509,139 @@ void Graph::rebuild_postings() {
     }
     seal_indexes();
 }
+
+
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_HPRF
+void Graph::rebuild_postings_trusted_volatile() {
+    // Keep raw snapshot/WAL/open callers on rebuild_postings(). The caller
+    // has applied the exact original DATA edit callbacks to a private Graph.
+    if (on_disk() || has_dataset_blanks() || !canonical_terms_) {
+        rebuild_postings();
+        return;
+    }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    frozen_endpoints_.reset();
+    incoming_overrides_.clear();
+#endif
+    outgoing_.clear();
+    incoming_.clear();
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+    auto& work = experimental::hprf_test::work;
+    ++work.rebuilds;
+    Postings reference_outgoing, reference_incoming;
+#endif
+    for (const auto& [predicate, bucket] : buckets_) {
+        const auto build = [&](const Direction& direction, Postings& postings) {
+            Id previous = 0;
+            for (const auto& block : direction.blocks) {
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+                ++work.header_checks;
+#endif
+                // The full block is from sorted unique eager pairs. Its
+                // first/last primary key prove every key is identical.
+                // No inference from a disk descriptor or partial block.
+                if (block.size == block_rows && block.min_key &&
+                    block.min_key == block.max_key) {
+                    const auto id = block.min_key;
+                    auto& posting = postings[id];
+                    if (id != previous) posting.entries.emplace_back(predicate, 0);
+                    if (block.size > std::numeric_limits<std::uint64_t>::max() - posting.total ||
+                        block.size > std::numeric_limits<Id>::max() - posting.entries.back().second)
+                        throw std::length_error("endpoint posting count overflow");
+                    posting.total += block.size;
+                    posting.entries.back().second += static_cast<Id>(block.size);
+                    previous = id;
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+                    ++work.folded_blocks;
+                    work.skipped_rows += block.size;
+                    ++work.hash_updates;
+#endif
+                    continue;
+                }
+                std::size_t offset = 0;
+                for (std::size_t row = 0; row < block.size; ++row) {
+                    const auto id = block.decode(offset).first;
+                    auto& posting = postings[id];
+                    if (id != previous) posting.entries.emplace_back(predicate, 0);
+                    ++posting.total;
+                    ++posting.entries.back().second;
+                    previous = id;
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+                    ++work.decoded_rows;
+                    ++work.hash_updates;
+#endif
+                }
+            }
+        };
+        build(bucket.so, outgoing_);
+        build(bucket.os, incoming_);
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+        // Diagnostic-only independent full row path. Validate source bounds,
+        // strict row ordering and byte consumption as well as resulting maps.
+        const auto reference = [&](const Direction& direction, Postings& postings, bool reversed) {
+            Pair prior{};
+            Id previous = 0;
+            std::uint64_t rows = 0;
+            for (const auto& block : direction.blocks) {
+                if (!block.size || block.size > block_rows || block.object_first != reversed)
+                    throw std::logic_error("HPRF diagnostic block shape");
+                std::size_t offset = 0;
+                for (std::size_t i = 0; i < block.size; ++i) {
+                    const auto pair = block.decode(offset);
+                    if (pair <= prior || !pair.first || !pair.second ||
+                        pair.first >= dictionary_view().size() || pair.second >= dictionary_view().size() ||
+                        (i == 0 && pair.first != block.min_key) ||
+                        (i + 1 == block.size && pair.first != block.max_key))
+                        throw std::logic_error("HPRF diagnostic untrusted source block");
+                    prior = pair;
+                    auto& posting = postings[pair.first];
+                    if (pair.first != previous) posting.entries.emplace_back(predicate, 0);
+                    ++posting.total;
+                    ++posting.entries.back().second;
+                    previous = pair.first;
+                    ++rows;
+                    ++work.reference_rows;
+                }
+                if (offset != block.bytes.size())
+                    throw std::logic_error("HPRF diagnostic incomplete block bytes");
+            }
+            if (rows != bucket.size) throw std::logic_error("HPRF diagnostic bucket rows");
+        };
+        reference(bucket.so, reference_outgoing, false);
+        reference(bucket.os, reference_incoming, true);
+#endif
+    }
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+    const auto equal = [](const Postings& a, const Postings& b) {
+        if (a.size() != b.size()) return false;
+        for (const auto& [id, p] : a) {
+            const auto found = b.find(id);
+            if (found == b.end()) return false;
+            const auto& q = found->second;
+            if (p.total != q.total || p.entries != q.entries || p.first_group != q.first_group ||
+                p.bits != q.bits || p.counts != q.counts) return false;
+        }
+        return true;
+    };
+    if (!equal(outgoing_, reference_outgoing) || !equal(incoming_, reference_incoming))
+        throw std::logic_error("HPRF diagnostic pre-seal mismatch");
+    ++work.preseal_verified;
+#endif
+    seal_indexes();
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+    for (auto* postings : {&reference_outgoing, &reference_incoming})
+        for (auto& [key, posting] : *postings) { (void)key; posting.seal(); }
+    if (!equal(outgoing_, reference_outgoing) || !equal(incoming_, reference_incoming))
+        throw std::logic_error("HPRF diagnostic sealed mismatch");
+    for (const auto* postings : {&outgoing_, &incoming_})
+        for (const auto& [key, posting] : *postings) {
+            (void)key;
+            if (!posting.bits.empty()) ++work.wah_postings;
+        }
+    ++work.sealed_verified;
+#endif
+}
+#endif
 
 void Graph::register_bucket(Id predicate, Bucket bucket) {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA

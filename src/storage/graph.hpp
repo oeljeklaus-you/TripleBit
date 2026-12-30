@@ -184,6 +184,10 @@ private:
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
     void rebuild_postings();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_HPRF
+    // Only changed, private standalone eager MemorySession stages may call.
+    void rebuild_postings_trusted_volatile();
+#endif
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);
