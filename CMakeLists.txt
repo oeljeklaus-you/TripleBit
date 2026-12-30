@@ -432,3 +432,18 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Independent compile-only comparison helper, never installed or registered with CTest.
+option(TRIPLEBIT_BUILD_DOMAIN_DEGREE_TIMING "Build independent degree timing helper" OFF)
+option(TRIPLEBIT_DOMAIN_DEGREE_TIMING_ON "Enable only execution.cpp feature for timing" OFF)
+if(TRIPLEBIT_BUILD_DOMAIN_DEGREE_TIMING)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "Domain degree timing requires Linux")
+    endif()
+    if(TRIPLEBIT_DOMAIN_DEGREE_TIMING_ON)
+        set_property(SOURCE src/query/execution.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1)
+    endif()
+    add_executable(triplebit_domain_degree_timing tests/domain_degree_timing.cpp)
+    target_link_libraries(triplebit_domain_degree_timing PRIVATE triplebit_core)
+endif()
