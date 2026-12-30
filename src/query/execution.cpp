@@ -1165,6 +1165,9 @@ void execute_query(const Graph& storage, const Query& query,
         detail::observe_chunk_envelope({detail::ChunkEnvelopeStage::Admitted, scans.size(), scans.size()});
 #endif
         Id low = 1, high = std::numeric_limits<Id>::max();
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+        Id minimum_first_max = std::numeric_limits<Id>::max(), maximum_last_min = 1;
+#endif
         for (auto& scan : scans) {
             check_cancelled(cancellation);
             const auto bounds = scan.cursor.prepare_hub_envelope();
@@ -1177,6 +1180,10 @@ void execute_query(const Graph& storage, const Query& query,
             }
             low = std::max(low, bounds->first);
             high = std::min(high, bounds->second);
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+            minimum_first_max = std::min(minimum_first_max, bounds->first_max);
+            maximum_last_min = std::max(maximum_last_min, bounds->last_min);
+#endif
         }
         check_cancelled(cancellation);
         if (low > high) {
@@ -1185,6 +1192,15 @@ void execute_query(const Graph& storage, const Query& query,
 #endif
             return;
         }
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+        // No input loses a whole block. Every cursor is already prepared, and
+        // nothing touched its immutable direction since preflight.
+        if (low <= minimum_first_max && high >= maximum_last_min) {
+#ifdef TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE
+            detail::observe_chunk_envelope({detail::ChunkEnvelopeStage::NoopBypass, scans.size(), scans.size()});
+#endif
+        } else
+#endif
         for (auto& scan : scans) {
             check_cancelled(cancellation);
             if (!scan.cursor.restrict_hub_envelope(low, high)) {

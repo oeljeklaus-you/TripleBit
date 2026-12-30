@@ -1,0 +1,147 @@
+name: BGP whole-envelope no-op witness untimed Linux qualification
+on:
+  push:
+    branches: [validation/bgp-envelope-noop-witness-linux-first-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bgp-envelope-noop-witness-linux-first-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {wen: 'off', hooks: 'on', sanitizer: 'off'}
+          - {wen: 'on', hooks: 'on', sanitizer: 'off'}
+          - {wen: 'off', hooks: 'off', sanitizer: 'off'}
+          - {wen: 'on', hooks: 'off', sanitizer: 'off'}
+          - {wen: 'on', hooks: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact previously qualified BCE source and isolated WEN changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 6a994b143cfe6d3ba4202a80f26aed5c783f16ab"
+          test "$(git rev-parse HEAD^^{tree})" = c2ec4d865b4b326593d09c3e038d2324cef65ca2
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/bgp-envelope-noop-witness-qualification.yml .github/workflows/ci.yml src/query/chunk_envelope_test.hpp src/query/execution.cpp src/storage/graph.hpp src/storage/scan.cpp tests/bgp_envelope_noop_verify.py tests/chunk_envelope.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD:src/query/chunk_envelope_test.hpp)" = 994606ff6a2eeeee375a34989c8011eb5ad4b172
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 6f3c171fdf8dd43934e6b82d8416e3ff73ad1057
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 5217e2b0c7f71ba0ce758dfd48c7ff2005cae2d9
+          test "$(git rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 66b0b418d49cd1e9b2abfd978689f276e1b9e0a5
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_expected.json)" = cf3796bbe1e35ef1a2e6c63525df5df4e436a683
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_verify.py)" = 6bfb7e349ca8e6e5f39ea97c19c64db551ae4764
+          test "$(git rev-parse HEAD:tests/chunk_envelope.cpp)" = fc855024cc10d1f67e62e2f8c4294cf661d55948
+          test "$(git rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:tests/bgp_envelope_noop_verify.py)" = 32b2a1082cb593c5ff19f1649363689da7306fba
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/wen-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/wen-proof/source-tree.txt"
+      - name: Compile exact uniform architecture BCE and WEN flags
+        shell: bash
+        env:
+          WEN: ${{ matrix.wen }}
+          HOOKS: ${{ matrix.hooks }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1 -DTRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE=1"
+          compiler="$(command -v c++)"
+          build_type=Release
+          linker=
+          wen=0; diag=0; san=0
+          if [[ "$WEN" == on ]]; then wen=1; flags+=" -DTRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS=1"; fi
+          if [[ "$HOOKS" == on ]]; then diag=1; flags+=" -DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS=1 -DTRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE=1"; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$WEN" = on
+            test "$HOOKS" = on
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            build_type=Debug
+            san=1
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"
+          fi
+          test -x "$compiler"
+          evidence="$RUNNER_TEMP/wen-proof"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n' "$compiler" > "$evidence/compiler.driver.txt"
+          printf '%s\n' "$resolved" > "$evidence/compiler.resolved.txt"
+          sha256sum "$resolved" | tee "$evidence/compiler.sha256"
+          "$compiler" --version | tee "$evidence/compiler.version"
+          b="$RUNNER_TEMP/wen-build"
+          cmake -S . -B "$b" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=ON -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp "$b/compile_commands.json" "$evidence/"
+          python3 -B tests/bgp_envelope_noop_verify.py abi --wen "$wen" --diag "$diag" --san "$san" --compiler "$compiler" --out "$evidence" --expected-sha256 c8c09d81d1c92732aff0876edb3e45001252b8275b5e3c627db97cc06a538e95
+          set +e
+          cmake --build "$b" --target triplebit_chunk_envelope_test triplebit_physical_basic_root_test triplebit_physical_ordered_pair_test triplebit_aggregate_producer_test --parallel 2 --verbose 2>&1 | tee "$evidence/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$evidence/build-pipestatus.txt"
+          for target in triplebit_chunk_envelope_test triplebit_physical_basic_root_test triplebit_physical_ordered_pair_test triplebit_aggregate_producer_test; do
+            if [[ -f "$b/CMakeFiles/$target.dir/link.txt" ]]; then
+              cp "$b/CMakeFiles/$target.dir/link.txt" "$evidence/$target.link.txt"
+            fi
+          done
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+      - name: Exact untimed WEN and prior BCE architecture correctness
+        shell: bash
+        env:
+          WEN: ${{ matrix.wen }}
+          HOOKS: ${{ matrix.hooks }}
+          SANITIZER: ${{ matrix.sanitizer }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/wen-build"
+          evidence="$RUNNER_TEMP/wen-proof"
+          wen=0; diag=0; san=0
+          if [[ "$WEN" == on ]]; then wen=1; fi
+          if [[ "$HOOKS" == on ]]; then diag=1; fi
+          if [[ "$SANITIZER" == on ]]; then san=1; fi
+          compiler="$(cat "$evidence/compiler.driver.txt")"
+          test "$(readlink -f "$compiler")" = "$(cat "$evidence/compiler.resolved.txt")"
+          sha256sum -c "$evidence/compiler.sha256"
+          regex='^(bgp_chunk_envelope_exact|physical_basic_root|physical_ordered_pair_exact|aggregate_producer_exact)$'
+          ctest --test-dir "$b" --show-only=json-v1 > "$evidence/ctest-inventory.json"
+          set +e
+          ctest --test-dir "$b" --no-tests=error --output-on-failure --output-junit "$evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee "$evidence/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$evidence/ctest-pipestatus.txt"
+          if [[ -f "$b/Testing/Temporary/LastTest.log" ]]; then cp "$b/Testing/Temporary/LastTest.log" "$evidence/last-test.log"; fi
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/bgp_envelope_noop_verify.py receipt --wen "$wen" --diag "$diag" --san "$san" --compiler "$compiler" --out "$evidence" --expected-sha256 c8c09d81d1c92732aff0876edb3e45001252b8275b5e3c627db97cc06a538e95
+          sha256sum -c "$evidence/compiler.sha256"
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wen-${{ matrix.wen }}-hooks-${{ matrix.hooks }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/wen-proof/
+          if-no-files-found: error
+          retention-days: 7

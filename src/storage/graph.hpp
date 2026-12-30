@@ -1,4 +1,7 @@
 #pragma once
+#if defined(TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS) && !defined(TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE)
+#error "whole-envelope no-op bypass requires BGP chunk envelope"
+#endif
 
 #include "dataset_blanks.hpp"
 #include "wal_dictionary.hpp"
@@ -283,7 +286,13 @@ public:
     bool next(Triple& triple);
 #ifdef TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE
     // Before the first row only, initialize a fixed-predicate resident input.
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+    // Same two already selected edge headers; no cursor state or new probe.
+    struct HubEnvelope { Id first, second, first_max, last_min; };
+    std::optional<HubEnvelope> prepare_hub_envelope();
+#else
     std::optional<std::pair<Id, Id>> prepare_hub_envelope();
+#endif
     bool restrict_hub_envelope(Id low, Id high);
 #endif
     // Ordered exact-key probes for one fixed predicate in an immutable

@@ -54,9 +54,19 @@ using Event=triplebit::detail::ChunkEnvelopeObservation;
 struct Trace {
  std::array<Event,32> events{};std::size_t used=0;
  std::stop_source* stop=nullptr;
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+ bool stop_on_bypass=false;
+#endif
  void add(const Event& e){
   need(used<events.size(),"bounded envelope receipt");events[used++]=e;
-  if(stop&&e.stage==Stage::Prepared&&count(Stage::Prepared)==2)stop->request_stop();
+  if(stop&&e.stage==Stage::Prepared&&count(Stage::Prepared)==2
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+     &&!stop_on_bypass
+#endif
+    )stop->request_stop();
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+  if(stop&&stop_on_bypass&&e.stage==Stage::NoopBypass)stop->request_stop();
+#endif
  }
  std::size_t count(Stage stage)const{std::size_t n=0;for(std::size_t i=0;i<used;++i)n+=events[i].stage==stage;return n;}
  std::size_t excluded()const{std::size_t n=0;for(std::size_t i=0;i<used;++i)if(events[i].stage==Stage::Restricted)n+=events[i].before-events[i].after;return n;}
@@ -89,7 +99,13 @@ void check(const char* label,const Store& store,const std::string& sql,const Row
 #ifdef TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE
  need(z.count(Stage::Admitted)==(admitted?1:0)&&z.count(Stage::Prepared)==(admitted?input_count:0),"one initialization per admitted input");
  need(z.count(Stage::Empty)==(admitted&&empty?1:0),"exact empty preflight");
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+ const bool bypass=admitted&&!empty&&!trims;
+ need(z.count(Stage::NoopBypass)==(bypass?1U:0U),"exact whole-envelope no-op witness once");
+ need(z.count(Stage::Restricted)==(bypass?0U:(interior_gap?1U:(admitted&&!empty?input_count:0))),"no-op range loop skipped only when every input is unchanged");
+#else
  need(z.count(Stage::Restricted)==(interior_gap?1U:(admitted&&!empty?input_count:0)),"one range restriction per visited input");
+#endif
  if(interior_gap)need(z.excluded()==2&&z.seeks()==2,"exact interior gap after two header searches");
  if(admitted&&!empty)need((z.excluded()>0)==trims,"whole chunk witness");
 #else
@@ -115,6 +131,9 @@ void check(const char* label,const Store& store,const std::string& sql,const Row
  std::cout<<" events "<<observe.trace.count(Stage::Admitted)<<' '<<observe.trace.count(Stage::Prepared)<<' '<<observe.trace.count(Stage::Restricted)<<' '<<observe.trace.count(Stage::Empty)<<' '<<observe.trace.excluded()<<' '<<observe.trace.seeks();
 #endif
  std::cout<<'\n';
+#if defined(TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE) && defined(TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS)
+ std::cout<<"WEN "<<label<<" skipped "<<observe.trace.count(Stage::NoopBypass)<<'\n';
+#endif
  // Receipt above represents one actual execution; separate normal API verifies same traversal without profile.
  Rows nohook;store.select(query,[&](const Store::Row& row){nohook.emplace_back(row[0]);});need(nohook==baseline,"unprofiled ordered oracle");
 }
@@ -132,6 +151,27 @@ void basic_cases(){
  {auto d=prelude(8192);edge(d,0,p,1,8192,false);edge(d,1,q,2049,8192,true);edge(d,2,r,4097,8192,false);edge(d,3,t,6145,8192,true);auto s=build(std::move(d));check("four",s,"SELECT ?h WHERE { "+pattern(p,"?a",false)+pattern(q,"?b",true)+pattern(r,"?c",false)+pattern(t,"?d",true)+" }",expected(6145,8192),4,false,true);}
  {auto d=prelude(4096);for(unsigned i=1;i<=4096;++i){if(i%2)edge(d,0,p,i,i,false);else edge(d,1,q,i,i,true);}auto s=build(std::move(d));check("interleaved",s,query(false,true),{},2,false,false);}
  {auto d=prelude(4096);for(unsigned i=0;i<2051;++i)d+=triple(hub(2048),p,leaf(7,i));edge(d,0,p,1,1023,false);edge(d,1,q,2048,3071,true);auto s=build(std::move(d));Rows want(2051,hub(2048));check("split",s,query(false,true),want,2,false,false);}
+}
+void witness_cases(){
+ // Three and four independent equal full spans, with alternating orientations.
+ for(unsigned n : {3U,4U}){
+  auto d=prelude(1024);const std::array<const char*,4> predicates{p,q,r,t};
+  std::string sql="SELECT ?h WHERE { ";
+  for(unsigned i=0;i<n;++i){
+   edge(d,i,predicates[i],1,1024,i%2!=0);
+   sql+=pattern(predicates[i],"?w"+std::to_string(i),i%2!=0);
+  }
+  sql+=" }";auto s=build(std::move(d));check(n==3?"wen-three":"wen-four",s,sql,expected(1,1024),n,false,false);
+ }
+ // The shared endpoint touches both adjacent blocks exactly; no strict
+ // side can drop a block because the duplicate group spans the boundary.
+ {auto d=prelude(2047);edge(d,0,p,1,1018,false);
+  for(unsigned i=0;i<10;++i)d+=triple(hub(1024),p,leaf(9,i));
+  edge(d,1,q,1024,2047,true);auto s=build(std::move(d));
+  check("wen-touch",s,query(false,true),Rows(10,hub(1024)),2,false,false);}
+ // One input must trim, even though both peers retain their entire span.
+ {auto d=prelude(4096);edge(d,0,p,1,4096,false);edge(d,1,q,2049,4096,true);edge(d,2,r,2049,4096,false);
+  auto s=build(std::move(d));check("wen-mixed",s,"SELECT ?h WHERE { "+pattern(p,"?a",false)+pattern(q,"?b",true)+pattern(r,"?c",false)+" }",expected(2049,4096),3,false,true);}
 }
 void two_overflow(){
  auto d=prelude(4096);
@@ -155,6 +195,11 @@ void denied_and_cancel(){
  need(stopped&&rows==0&&observe.trace.count(Stage::Prepared)==2&&observe.trace.count(Stage::Empty)==0,"cancellation before exact empty short-circuit");}
 #endif
  auto both=prelude(8);edge(both,0,p,1,8,false);edge(both,1,q,1,8,false);auto overlap=build(std::move(both));
+#if defined(TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE) && defined(TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE) && defined(TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS)
+ {Observer observe;std::stop_source mid;observe.trace.stop=&mid;observe.trace.stop_on_bypass=true;stopped=false;rows=0;
+ try{overlap.select_parallel(disjoint,[&](const Store::Row&){++rows;},1,mid.get_token());}catch(const std::runtime_error& e){stopped=std::string(e.what()).find("cancel")!=std::string::npos;}
+ need(stopped&&rows==0&&observe.trace.count(Stage::Prepared)==2&&observe.trace.count(Stage::Restricted)==0&&observe.trace.count(Stage::NoopBypass)==1,"cancellation at no-op witness before first output");}
+#endif
  bool threw=false;rows=0;try{overlap.select(disjoint,[&](const Store::Row&){++rows;throw std::logic_error("stop consumer");});}catch(const std::logic_error& e){threw=std::string(e.what())=="stop consumer";}
  need(threw&&rows==1,"no replay on consumer failure");
  std::stop_source midstream;rows=0;stopped=false;
@@ -247,4 +292,4 @@ void disk_and_generation(){
  std::cout<<"BCE generation and disk fallback exact\n";
 }
 }
-int main(){try{basic_cases();two_overflow();denied_and_cancel();disk_and_generation();std::cout<<"BGP chunk envelope exact qualification passed (no latency assertion)\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{basic_cases();witness_cases();two_overflow();denied_and_cancel();disk_and_generation();std::cout<<"BGP chunk envelope exact qualification passed (no latency assertion)\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

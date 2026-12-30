@@ -147,7 +147,11 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
 }
 
 #ifdef TRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+std::optional<Graph::Cursor::HubEnvelope> Graph::Cursor::prepare_hub_envelope() {
+#else
 std::optional<std::pair<Id, Id>> Graph::Cursor::prepare_hub_envelope() {
+#endif
     if (!graph_ || graph_->disk_ || filter[0] || !filter[1] || filter[2] ||
         subjects || objects || candidates || other || direction || predicate ||
         row || end || block_index || block_end)
@@ -156,13 +160,24 @@ std::optional<std::pair<Id, Id>> Graph::Cursor::prepare_hub_envelope() {
     if (!direction || direction->blocks.empty() || key_filter || value_filter ||
         block_index || block_end != direction->blocks.size() || reversed != object_order)
         throw std::logic_error("invalid resident hub direction");
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+    const auto& first = direction->blocks.front();
+    const auto& last = direction->blocks.back();
+    const auto low = first.min_key;
+    const auto high = last.max_key;
+#else
     const auto low = direction->blocks.front().min_key;
     const auto high = direction->blocks.back().max_key;
+#endif
     if (!low || low > high) throw std::logic_error("invalid resident hub extrema");
 #ifdef TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE
     observe_chunk_envelope({ChunkEnvelopeStage::Prepared, block_end, block_end});
 #endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+    return HubEnvelope{low, high, first.max_key, last.min_key};
+#else
     return std::pair{low, high};
+#endif
 }
 
 bool Graph::Cursor::restrict_hub_envelope(Id low, Id high) {

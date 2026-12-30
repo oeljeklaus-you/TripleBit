@@ -2,7 +2,11 @@
 #ifdef TRIPLEBIT_TEST_BGP_CHUNK_ENVELOPE
 #include <cstddef>
 namespace triplebit::detail {
+#ifdef TRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS
+enum class ChunkEnvelopeStage { Admitted, Prepared, Restricted, Empty, NoopBypass };
+#else
 enum class ChunkEnvelopeStage { Admitted, Prepared, Restricted, Empty };
+#endif
 struct ChunkEnvelopeObservation {
     ChunkEnvelopeStage stage;
     std::size_t before = 0, after = 0;
