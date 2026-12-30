@@ -1,0 +1,33 @@
+name: Standalone degree minimum-domain eight focused B1 qualification
+on:
+  push:
+    branches: [validation/domain-degree-b1-min8-focused-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-b1-min8-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default, frozen, p1, b1, max]
+        degree: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact standalone source and build uniform diagnostic flags
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+          DEGREE: ${{ matrix.degree }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B tests/domain_degree_b1_validation.py "$STACK" "$DEGREE" focused
+      - name: Exact independent degree and immutable old/new generation tests
+        run: ctest --test-dir build --no-tests=error -R '^(domain_degree_exact|domain_degree_generation_exact)$' -V

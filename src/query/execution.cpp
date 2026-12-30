@@ -340,7 +340,12 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                 return key.variable && key.slot == slot && other.variable &&
                     other.slot != slot && domains.find(other.slot) == domains.end();
             };
-            if (!storage.on_disk() && !adjacent[1].variable && adjacent[1].constant &&
+            // Tiny candidate sets use the unchanged scan path: the exact
+            // index dispatch has little work to amortize on one/two probes.
+            // This conservative admission threshold is independently tested;
+            // no selectivity estimate or result semantics are changed.
+            if (domain.size() >= 8 && !storage.on_disk() &&
+                !adjacent[1].variable && adjacent[1].constant &&
                 (free_opposite(0) || free_opposite(2))) {
                 std::erase_if(domain, [&](Id candidate) {
                     // Native domain candidates are nonzero actual RDF IDs.
