@@ -1,0 +1,231 @@
+name: PSDC A1 isolated shared bucket correctness
+on:
+  push:
+    branches:
+      - 'validation/psdc-a1-shared-buckets-20261230'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: psdc-a1-shared-buckets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/psdc-a1-shared-buckets-20261230' && github.run_attempt == 1 }}
+    timeout-minutes: 50
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linux-release-off
+            os: ubuntu-24.04
+            mode: off
+            sanitizer: false
+          - lane: linux-release-on
+            os: ubuntu-24.04
+            mode: on
+            sanitizer: false
+          - lane: linux-release-combo
+            os: ubuntu-24.04
+            mode: combo
+            sanitizer: false
+          - lane: linux-asan-ubsan-on
+            os: ubuntu-24.04
+            mode: on
+            sanitizer: true
+          - lane: mac-release-off
+            os: macos-15
+            mode: off
+            sanitizer: false
+          - lane: mac-release-on
+            os: macos-15
+            mode: on
+            sanitizer: false
+          - lane: mac-release-combo
+            os: macos-15
+            mode: combo
+            sanitizer: false
+    env:
+      MODE: ${{ matrix.mode }}
+      SANITIZER: ${{ matrix.sanitizer }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact parent, source scope and private bucket access audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/validation/psdc-a1-shared-buckets-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$(git rev-parse HEAD^^{tree})" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          test "$(git show -s --format=%P HEAD | wc -w)" = 1
+          git diff --check HEAD^ HEAD
+          mkdir -p evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} | tee evidence/source.txt
+          git diff --name-only HEAD^ HEAD | tee evidence/changed.txt
+          diff -u <(printf '%s\n' .github/workflows/ci.yml .github/workflows/psdc-a1-shared-buckets.yml CMakeLists.txt src/storage/{graph.hpp,memory_session.hpp,scan.cpp,snapshot.cpp,storage.cpp} tests/shared_buckets.cpp | LC_ALL=C sort) <(LC_ALL=C sort evidence/changed.txt)
+          python3 - <<'PY'
+          import hashlib,subprocess
+          from pathlib import Path
+          expected={
+              'CMakeLists.txt': '680d1974e8382be6416d8ba49a2e1d34f9c5ab30',
+              'src/storage/graph.hpp': '458d5f57cda795d370d9bb085c7ed8629d5ab34d',
+              'src/storage/memory_session.hpp': '126c7d8b6443f19d41cd85091c7c030d5fe4f1d8',
+              'src/storage/scan.cpp': 'f5b8871b59591461ded1d564756bbb24b44b7b63',
+              'src/storage/snapshot.cpp': '73fced743fd6a0c2559e159e0770554e112a4b08',
+              'src/storage/storage.cpp': '18898f54c4a5ef576ce902575c06faa3a66b6655',
+              'tests/shared_buckets.cpp': '2b3e091f6d13158b8394eba3ff5b059aad643538',
+          }
+          lines=[]
+          for name, blob in expected.items():
+              b=Path(name).read_bytes()
+              assert subprocess.check_output(['git','rev-parse','HEAD:'+name],text=True).strip()==blob, name
+              assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==blob, name
+              lines.append(f'{hashlib.sha256(b).hexdigest()} {blob} {name}')
+          Path('evidence/content-pins.txt').write_text('\n'.join(lines)+'\n')
+          PY
+          pattern='(^|[^[:alnum:]_])buckets_([^[:alnum:]_]|$)|Graph::(Buckets|Bucket)([^[:alnum:]_]|$)'
+          git grep -l -E "$pattern" HEAD^ -- src include tests experiments | sed 's/^HEAD\^://' | LC_ALL=C sort > evidence/base-bucket-files.txt
+          git grep -l -E "$pattern" -- src include tests experiments | LC_ALL=C sort > evidence/bucket-files.txt
+          printf '%s\n' src/storage/{graph.hpp,scan.cpp,snapshot.cpp,storage.cpp} > evidence/expected-bucket-files.txt
+          diff -u evidence/expected-bucket-files.txt evidence/base-bucket-files.txt
+          diff -u evidence/expected-bucket-files.txt evidence/bucket-files.txt
+          git grep -n -E "$pattern" -- src include tests experiments > evidence/bucket-access.txt
+          if git grep -n -E 'buckets_[[:space:]]*\[' -- src include tests experiments; then
+            echo 'Unexpected bucket default-construction access'; exit 1
+          fi
+      - name: Build with uniform core ABI and scalar alternate
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=""
+          linker=""
+          build_type=Release
+          compiler=(-DCMAKE_CXX_COMPILER=c++)
+          case "$MODE" in
+            off) ;;
+            on) flags="-DTRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS=1" ;;
+            combo) flags="-DTRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1" ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$SANITIZER" == true ]]; then
+            test "$RUNNER_OS" = Linux
+            test "$MODE" = on
+            compiler=(-DCMAKE_CXX_COMPILER=clang++)
+            flags="$flags -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"
+            build_type=Debug
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$build_type" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "${compiler[@]}"
+          python3 - <<'PY'
+          import json,os,shlex
+          from pathlib import Path
+          mode=os.environ['MODE']; san=os.environ['SANITIZER']=='true'
+          entries=json.loads(Path('build/compile_commands.json').read_text())
+          assert entries
+          flags={
+              'TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS': mode!='off',
+              'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY': mode=='combo',
+              'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA': mode=='combo',
+          }
+          scalar=0; test=0
+          for entry in entries:
+              args=entry.get('arguments') or shlex.split(entry['command'])
+              for name,enabled in flags.items():
+                  seen=[tok for tok in args if tok=='-D'+name or tok.startswith('-D'+name+'=') or tok=='-U'+name]
+                  assert seen==(['-D'+name+'=1'] if enabled else []), (name,entry['file'],seen)
+              assert ('-fsanitize=address,undefined' in args)==san,entry['file']
+              if entry['file'].endswith('/storage/storage.cpp') and '-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1' in args: scalar+=1
+              if entry['file'].endswith('/tests/shared_buckets.cpp'): test+=1
+          assert scalar==1 and test==1
+          Path('evidence/abi.json').write_text(json.dumps({'mode':mode,'sanitizer':san,'compile_entries':len(entries),'flags':flags,'scalar_alternate':scalar,'native_bucket_oracle':test},sort_keys=True)+'\n')
+          PY
+          cp build/compile_commands.json evidence/compile_commands.json
+          grep '^CMAKE_CXX_FLAGS:STRING=' build/CMakeCache.txt | tee evidence/policy.txt
+          if [[ "$SANITIZER" == true ]]; then
+            # Native ASan/UBSan subset avoids existing child-RLIMIT tests,
+            # whose finite AS budgets conflict with ASan shadow mappings.
+            cmake --build build --parallel 2 --target triplebit_shared_buckets_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_tests
+          else
+            cmake --build build --parallel 2
+          fi
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          paths=['build/libtriplebit_core.a','build/triplebit_shared_buckets_test','build/triplebit_swar_decode_scalar_test']
+          if os.environ['SANITIZER']!='true': paths.append('build/triplebit')
+          result={}
+          for name in paths:
+              p=Path(name);h=hashlib.sha256()
+              with p.open('rb') as f:
+                  for b in iter(lambda:f.read(1024*1024),b''):h.update(b)
+              result[name]={'sha256':h.hexdigest(),'bytes':p.stat().st_size}
+          Path('evidence/linked-products.json').write_text(json.dumps(result,sort_keys=True)+'\n')
+          PY
+      - name: Exact CTest inventory, run all ordinary tests or pinned sanitizer subset once
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          tests=json.loads(Path('evidence/ctest-inventory.json').read_text())['tests']
+          names=[t['name'] for t in tests]
+          expected=set('''audit_rollover avg_error_http avg_error_semantics blank_namespace_verify catalog_identity_verify checked_cursor_interior checkpoint_buffered_wal checkpoint_spill_order command_surface dataset_create_atomic disk_term_pages eager_factorized_star embedded_graph_write_admission engine exact_pair_replay explain_sdk frozen_dictionary_generations guarded_recorded_limit guarded_write_process iri_percent_lexical live_wal_verify local_recovery_report_json lubm_scale_correctness managed_contention managed_http_fixed_load managed_http_maintenance_recovery managed_http_mixed_workload managed_http_transport_accounting managed_http_wal_matched_load managed_join_degree_cache managed_recovery_rounds managed_vacuum_prepare managed_wal_selectivity managed_write_admission memory_generation_owner memory_http_worker_test memory_metrics_test memory_named_graph_test memory_predicate_subset_test memory_session_generations memory_session_protocol memory_version_switch_test overlay_estimates partial_group_counts personalized_rank personalized_rank_cli personalized_rank_http post_publish_fsync receipt_archive receipt_cold_vacuum receipt_identity_verify receipt_page receipt_policy receipt_rotation recorded_append_http recorded_append_sdk recorded_storage_reserve recorded_write_phases recorded_write_phases_collision recorded_write_phases_paged runtime_multibgp_reference sequence_zero_length_domain shared_bucket_generations static_backup_verify static_copy_verify static_verify sum_error_http sum_error_semantics supply_chain_demo supply_chain_query_only swar_decode_default swar_decode_scalar update_preview_limit vacuum_verify worker_deadline'''.split())
+          if os.environ['RUNNER_OS']=='macOS':
+              expected-=set('explain_sdk guarded_recorded_limit guarded_write_process memory_generation_owner memory_session_generations memory_session_protocol post_publish_fsync recorded_append_http recorded_append_sdk update_preview_limit'.split())
+          assert len(names)==len(expected) and set(names)==expected,(sorted(expected-set(names)),sorted(set(names)-expected),len(names))
+          Path('evidence/expected-tests.json').write_text(json.dumps(sorted(expected))+'\n')
+          PY
+          opts=(--parallel 1)
+          if [[ "$SANITIZER" == true ]]; then
+            opts+=( -R '^(shared_bucket_generations|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine)$')
+          fi
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" "${opts[@]}" | tee evidence/ctest.txt
+      - name: Require exact native test success and identity witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp build/Testing/Temporary/LastTest.log evidence/last-test.log
+          python3 - <<'PY'
+          import json,os,re,xml.etree.ElementTree as ET
+          from pathlib import Path
+          root=ET.parse('evidence/ctest.junit.xml').getroot()
+          cases=list(root.iter('testcase'))
+          wanted=set(json.loads(Path('evidence/expected-tests.json').read_text()))
+          if os.environ['SANITIZER']=='true':
+              wanted=set('shared_bucket_generations frozen_dictionary_generations memory_session_generations memory_generation_owner swar_decode_default swar_decode_scalar checked_cursor_interior exact_pair_replay eager_factorized_star engine'.split())
+          names=[x.attrib['name'] for x in cases]
+          assert len(names)==len(wanted) and set(names)==wanted
+          assert all(x.attrib.get('status')=='run' and not list(x.iter('failure')) and not list(x.iter('error')) and not list(x.iter('skipped')) for x in cases)
+          bucket=next(x for x in cases if x.attrib['name']=='shared_bucket_generations')
+          output=''.join(x.text or '' for x in bucket.iter('system-out'))
+          matches=re.findall(r'^sealed=(\d+) shared_payloads=(\d+) total_payloads=(\d+) old_rows=(\d+) shared_rows=(\d+) compressed_stream_bytes=(\d+) shared_stream_bytes=(\d+)$',output,re.M)
+          assert len(matches)==1,output
+          sealed,shared,total,rows,sharedrows,bytes_,sharedbytes=map(int,matches[0])
+          enabled=os.environ['MODE']!='off'
+          assert (sealed,shared,total,rows,sharedrows)==((8,7,8,8713,7624) if enabled else (0,0,8,8713,0))
+          assert bytes_>0 and (0<sharedbytes<bytes_ if enabled else sharedbytes==0)
+          result={'mode':os.environ['MODE'],'tests_passed':len(names),'sanitizer':os.environ['SANITIZER']=='true',
+                  'sealed':sealed,'shared_payloads':shared,'total_payloads':total,'old_rows':rows,'shared_rows':sharedrows,
+                  'compressed_stream_bytes':bytes_,'shared_stream_bytes':sharedbytes,'metric_scope':'logical compressed stream identity, not RSS or measured speed'}
+          Path('evidence/result.json').write_text(json.dumps(result,sort_keys=True)+'\n')
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: psdc-a1-correctness-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 7
