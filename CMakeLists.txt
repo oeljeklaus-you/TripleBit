@@ -435,3 +435,7 @@ if(BUILD_TESTING)
     add_test(NAME predicate_cover_exact COMMAND triplebit_predicate_cover_test)
     set_tests_properties(predicate_cover_exact PROPERTIES TIMEOUT 180)
 endif()
+
+# Validation-only matched PCM compile artifact; never launched by build CI.
+add_executable(triplebit_pcm_timing EXCLUDE_FROM_ALL tests/pcm_timing.cpp)
+target_link_libraries(triplebit_pcm_timing PRIVATE triplebit_core)

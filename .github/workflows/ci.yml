@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/pcm-nohook-full-20261230]
+    branches-ignore: [validation/pcm-nohook-full-20261230, validation/pcm-timing-build-20261230]
   pull_request:
 
 jobs:
