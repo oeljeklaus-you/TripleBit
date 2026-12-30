@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/rsbv-string-order-focused-20261230, validation/rsbv-string-order-full-20261230]
+    branches-ignore: [validation/rsbv-string-order-focused-20261230, validation/rsbv-string-order-full-20261230, validation/rsbv-string-order-mac-default-20261230]
   pull_request:
 
 jobs:
