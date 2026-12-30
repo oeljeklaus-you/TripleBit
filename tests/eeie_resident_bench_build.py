@@ -3,8 +3,10 @@ import hashlib,json,os,re,shlex,shutil,subprocess,sys
 from pathlib import Path
 import eeie_focused_verify as f
 import eeie_resident_bench_receipts as r
-BASE='f8db4a8b5ca287b6b0b38ec31d90f88a123ff47e'
-TREE='f8a126ffcc648cf3af938a5943a230708fb03a06'
+BASE='731e735348e0456054c420af715a97787540861a'
+TREE='fe53012b261e22b7cf120dc58f201fe3980d741f'
+QUALIFIED='f8db4a8b5ca287b6b0b38ec31d90f88a123ff47e'
+QUALIFIED_TREE='f8a126ffcc648cf3af938a5943a230708fb03a06'
 TARGET='triplebit_eeie_resident_bench'
 HELPER='tests/eeie_resident_bench.cpp'
 FEATURE='-D'+f.FEATURE+'=1'
@@ -25,24 +27,41 @@ def blob(b):return hashlib.sha1(('blob '+str(len(b))+'\0').encode()+b).hexdigest
 def source():
     head=git('rev-parse','HEAD');assert head==os.environ['GITHUB_SHA'] and os.environ['GITHUB_RUN_ATTEMPT']=='1'
     assert git('show','-s','--format=%P','HEAD')==BASE and git('rev-parse','HEAD^^{tree}')==TREE
-    assert not git('status','--porcelain') and set(git('diff','--name-only','--no-renames','HEAD^','HEAD').splitlines())==set(PATHS)
+    assert git('show','-s','--format=%P','HEAD^')==QUALIFIED and git('rev-parse','HEAD~2^{tree}')==QUALIFIED_TREE
+    assert not git('status','--porcelain') and set(git('diff','--name-only','--no-renames','HEAD~2','HEAD').splitlines())==set(PATHS)
+    assert set(git('diff','--name-only','--no-renames','HEAD^','HEAD').splitlines())=={'.github/workflows/ci.yml','.github/workflows/eeie-resident-matched-compile.yml','tests/eeie_resident_bench_build.py'}
     subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
     for name,pin in PINS.items():
         raw=Path(name).read_bytes();assert blob(raw)==pin and raw==run('git','show','HEAD^:'+name)
-    old=run('git','show','HEAD^:CMakeLists.txt');new=Path('CMakeLists.txt').read_bytes()
+    old=run('git','show','HEAD~2:CMakeLists.txt');new=Path('CMakeLists.txt').read_bytes()
     assert new.count(CMAKE.encode())==1 and new.replace(CMAKE.encode(),b'',1)==old
-    old=run('git','show','HEAD^:.github/workflows/ci.yml');suffix=b'validation/eeie-genuine-resident-focused-20261231]'
-    assert old.count(suffix)==1 and old.replace(suffix,suffix[:-1]+b', validation/eeie-resident-matched-compile-20261231]',1)==Path('.github/workflows/ci.yml').read_bytes()
+    old=run('git','show','HEAD~2:.github/workflows/ci.yml');suffix=b'validation/eeie-genuine-resident-focused-20261231]'
+    mid=old.replace(suffix,suffix[:-1]+b', validation/eeie-resident-matched-compile-20261231]',1)
+    assert old.count(suffix)==1 and mid==run('git','show','HEAD^:.github/workflows/ci.yml')
+    suffix2=b'validation/eeie-resident-matched-compile-20261231]'
+    assert mid.count(suffix2)==1 and mid.replace(suffix2,suffix2[:-1]+b', validation/eeie-resident-matched-locale-fix-20261231]',1)==Path('.github/workflows/ci.yml').read_bytes()
     helper=Path(HELPER).read_bytes();gate=helper[helper.index(b'bool prework_barrier() noexcept'):helper.index(b'void need(')]
     assert sha(gate)=='2c3a90877697936e3a2b8c3fb31a25b61c3a8982d578b8e89dbf7b33d86b1bd2' and b'int main(int argc,char** argv){\n    if(!prework_barrier())return 125;' in helper
     plan,raw=r.load_plan('tests/eeie_resident_bench_plan.json');assert sha(raw)=='bdbc7d13b220096a30a1cfcba6dd9aedf03dabec1aacca4f6ed65cd59f484db8'
-    return {'head':head,'parent':BASE,'parent_tree':TREE,'tree':git('rev-parse','HEAD^{tree}'),'changed_paths':{k:fs(k) for k in sorted(PATHS)},'product_pins':PINS,'plan_sha256':sha(raw),'runtime_executed':False}
+    return {'head':head,'parent':BASE,'parent_tree':TREE,'qualified_parent':QUALIFIED,'qualified_tree':QUALIFIED_TREE,'prior_compile_failure_run':52865192072,'tree':git('rev-parse','HEAD^{tree}'),'changed_paths':{k:fs(k) for k in sorted(PATHS)},'product_pins':PINS,'plan_sha256':sha(raw),'runtime_executed':False}
+def normalize_known_ascii_diagnostics(lines,build):
+    root=str(f.Path(build).parent)
+    # Only the exact known GCC diagnostic sentence, precise qualified source
+    # location and ASCII quote pair differ under LC_ALL=C. Preserve full raw
+    # log in artifact; no generic warning filtering or command normalization.
+    locations={'src/sparql/sparql_update.cpp':'58:54','src/common/external_sort.hpp':'127:67','src/storage/scratch_index_file.hpp':'61:54','src/storage/snapshot.cpp':'237:63'}
+    ascii_message="warning: ignoring attributes on template argument 'int (*)(FILE*)' [-Wignored-attributes]"
+    curly_message="warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]"
+    exact={root+'/'+p+':'+loc+': '+ascii_message:root+'/'+p+':'+loc+': '+curly_message for p,loc in locations.items()}
+    normalized=[exact.get(x,x) for x in lines]
+    return normalized,sum(a!=b for a,b in zip(lines,normalized))
 def capture(mode,out,log):
     s=source();build=Path('build').resolve(strict=True);compiler='/usr/bin/x86_64-linux-gnu-g++-13';ar='/usr/bin/x86_64-linux-gnu-ar';ran='/usr/bin/x86_64-linux-gnu-ranlib'
     assert {p:fs(p) for p in TOOLS}==TOOLS
     commands=json.loads((build/'compile_commands.json').read_text());recipe=f.configured(commands,mode,compiler)
     assert all('-O3' in a and not any(t.startswith('@') or 'WORK_COUNTERS' in t for t in a) for a in recipe.values())
-    actual,grammar=f.parse_build_log(log.read_text().splitlines(),compiler,str(build),[TARGET],SELECTED)
+    lines,n=normalize_known_ascii_diagnostics(log.read_text().splitlines(),str(build))
+    actual,grammar=f.parse_build_log(lines,compiler,str(build),[TARGET],SELECTED)
     assert len(actual['driver'])==23 and len(actual['ar'])==len(actual['ranlib'])==1
     used=[]
     for obj in SELECTED:
@@ -66,7 +85,7 @@ def capture(mode,out,log):
     libs=re.findall(r'Shared library: \[([^\]]+)\]',run('readelf','-d',str(binary)).decode());assert all(re.fullmatch(r'[A-Za-z0-9_.+-]+',x) for x in libs)
     # Same absolute source and build path on each side. No feature macro ever in helper product code.
     normalize=lambda a:[x for x in a if x!=FEATURE]
-    proof={'source':s,'mode':mode,'compiler_tools_sha256':TOOLS,'compiler_version':run(compiler,'--version').decode().splitlines()[0],'configured':63,'actual_compiles':22,'actual_links':1,'archive_members':21,'complete_line_categories':grammar,'normalized_commands':{o:normalize(a) for o,a in recipe.items()},'normalized_link':normalize(link),'archive_sha256':fs(archive),'archive_bytes':archive.stat().st_size,'core_objects':hashes,'helper_sha256':fs(helper),'helper_bytes':helper.stat().st_size,'binary_sha256':fs(binary),'binary_bytes':binary.stat().st_size,'static_elf':static,'needed_libraries':libs,'runtime_executed':False}
+    proof={'source':s,'mode':mode,'compiler_tools_sha256':TOOLS,'compiler_version':run(compiler,'--version').decode().splitlines()[0],'configured':63,'actual_compiles':22,'actual_links':1,'archive_members':21,'complete_line_categories':grammar,'exact_ascii_warning_normalizations':n,'raw_build_log_sha256':fs(log),'normalized_commands':{o:normalize(a) for o,a in recipe.items()},'normalized_link':normalize(link),'archive_sha256':fs(archive),'archive_bytes':archive.stat().st_size,'core_objects':hashes,'helper_sha256':fs(helper),'helper_bytes':helper.stat().st_size,'binary_sha256':fs(binary),'binary_bytes':binary.stat().st_size,'static_elf':static,'needed_libraries':libs,'runtime_executed':False}
     assert 0<archive.stat().st_size<=12*1024**2 and 0<binary.stat().st_size<=4*1024**2 and 0<helper.stat().st_size<=2*1024**2
     d=out/mode;d.mkdir()
     for src,name in ((archive,'libtriplebit_core.a'),(binary,TARGET),(helper,'helper.o'),(build/'compile_commands.json','compile_commands.json'),(ap,'core-link.txt'),(lp,'helper-link.txt'),(log,'build.txt')):shutil.copyfile(src,d/name)

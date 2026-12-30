@@ -1,12 +1,12 @@
 name: EEIE genuine resident matched pair compiler only
 on:
   push:
-    branches: [validation/eeie-resident-matched-compile-20261231]
+    branches: [validation/eeie-resident-matched-locale-fix-20261231]
 permissions:
   contents: read
 jobs:
   compiler-only:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/eeie-resident-matched-compile-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/eeie-resident-matched-locale-fix-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact qualified lineage and default stack nohook compile-only pair
         shell: bash
@@ -23,8 +23,10 @@ jobs:
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = f8db4a8b5ca287b6b0b38ec31d90f88a123ff47e
-          test "$(git rev-parse HEAD^^{tree})" = f8a126ffcc648cf3af938a5943a230708fb03a06
+          test "$(git rev-parse HEAD^)" = 731e735348e0456054c420af715a97787540861a
+          test "$(git rev-parse HEAD^^{tree})" = fe53012b261e22b7cf120dc58f201fe3980d741f
+          test "$(git rev-parse HEAD~2)" = f8db4a8b5ca287b6b0b38ec31d90f88a123ff47e
+          test "$(git rev-parse HEAD~2^{tree})" = f8a126ffcc648cf3af938a5943a230708fb03a06
           test -z "$(git status --porcelain)"
           git diff --check HEAD^ HEAD
           unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
