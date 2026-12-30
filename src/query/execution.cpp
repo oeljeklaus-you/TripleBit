@@ -9,6 +9,9 @@
 #ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
 #include "umpc_probe_bypass_test.hpp"
 #endif
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+#include "two_pattern_stats_test.hpp"
+#endif
 
 #ifdef TRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT
 #define TB_BASIC_ROOT_EVENT(...) detail::observe_basic_root({__VA_ARGS__})
@@ -37,6 +40,16 @@ namespace { thread_local std::uint64_t umpc_certificate_body_count = 0; }
 void umpc_probe_bypass_reset() noexcept { umpc_certificate_body_count = 0; }
 std::uint64_t umpc_probe_bypass_certificate_bodies() noexcept { return umpc_certificate_body_count; }
 void observe_umpc_certificate_body() noexcept { ++umpc_certificate_body_count; }
+}
+#endif
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+namespace detail {
+namespace { thread_local TwoPatternStatsCounters two_pattern_stats_counts{}; }
+void two_pattern_stats_reset() noexcept { two_pattern_stats_counts = {}; }
+TwoPatternStatsCounters two_pattern_stats_observed() noexcept { return two_pattern_stats_counts; }
+void observe_two_pattern_lookup() noexcept { ++two_pattern_stats_counts.lookups; }
+void observe_two_pattern_opposite() noexcept { ++two_pattern_stats_counts.opposite_degrees; }
+void observe_two_pattern_certificate() noexcept { ++two_pattern_stats_counts.certificate_bodies; }
 }
 #endif
 namespace {
@@ -81,6 +94,9 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     const auto& a = left_object ? left.objects : left.subjects;
     const auto& b = right_object ? right.objects : right.subjects;
     const auto opposite = [&](Id key, const Graph::PredicateStats& stats, bool object) -> long double {
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+        if (graph.has_exact_degrees()) detail::observe_two_pattern_opposite();
+#endif
         if (graph.has_exact_degrees())
             return graph.estimate(object ? 0 : key, stats.predicate, object ? key : 0);
         const auto& end = object ? stats.objects : stats.subjects;
@@ -102,6 +118,9 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
             left.rows >= a.peak && right.rows >= b.peak) {
 #ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
             detail::observe_umpc_certificate_body();
+#endif
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+            detail::observe_two_pattern_certificate();
 #endif
             constexpr auto cap = merge_buffer_rows / 2;
             *matched_peak_safe =
@@ -127,10 +146,41 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
     if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
+#if defined(TRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE) || defined(TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE)
+    const auto lookup = [&](Id predicate) {
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+        detail::observe_two_pattern_lookup();
+#endif
+        return graph.statistics(predicate);
+    };
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE
+    // Exact current-generation immutable statistics pointers are held only
+    // in this call. Disk, absent stats and longer basic groups retain the
+    // original validation/search path. No persistent cache or extra lookup.
+    std::array<const Graph::PredicateStats*, 2> pair_stats{};
+    const bool reuse = patterns.size() == 2 && !graph.on_disk();
+    if (reuse) {
+        for (std::size_t i = 0; i < pair_stats.size(); ++i) {
+            const auto& p = patterns[i];
+            if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot) return {};
+            pair_stats[i] = lookup(p[1].constant);
+            if (!pair_stats[i]) return {};
+        }
+    } else
+#endif
     for (const auto& p : patterns) {
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+        if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
+            !lookup(p[1].constant)) return {};
+#else
         if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
             !graph.statistics(p[1].constant)) return {};
+#endif
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE
+    const auto search = [&]<bool Reuse>() -> std::optional<CostedPair> {
+#endif
     std::optional<CostedPair> best;
     for (std::size_t i = 0; i < patterns.size(); ++i) {
         for (std::size_t j = i + 1; j < patterns.size(); ++j) {
@@ -141,8 +191,22 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const bool ao = common(2);
             const auto slot = a[ao ? 2 : 0].slot;
             const bool bo = b[2].slot == slot;
+#ifdef TRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE
+            const auto& left = *([&] {
+                if constexpr (Reuse) return pair_stats[i];
+                else return lookup(a[1].constant);
+            }());
+            const auto& right = *([&] {
+                if constexpr (Reuse) return pair_stats[j];
+                else return lookup(b[1].constant);
+            }());
+#elif defined(TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE)
+            const auto& left = *lookup(a[1].constant);
+            const auto& right = *lookup(b[1].constant);
+#else
             const auto& left = *graph.statistics(a[1].constant);
             const auto& right = *graph.statistics(b[1].constant);
+#endif
 #ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
             const auto& le = ao ? left.objects : left.subjects;
             const auto& re = bo ? right.objects : right.subjects;
@@ -194,6 +258,10 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
         }
     }
     return best;
+#ifdef TRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE
+    };
+    return reuse ? search.operator()<true>() : search.operator()<false>();
+#endif
 }
 
 struct Candidate {

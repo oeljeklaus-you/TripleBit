@@ -3,6 +3,9 @@
 #ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
 #include "query/umpc_probe_bypass_test.hpp"
 #endif
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+#include "query/two_pattern_stats_test.hpp"
+#endif
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -28,6 +31,20 @@ constexpr bool enabled=
 #endif
 #ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
 constexpr bool bypass =
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK) && defined(TRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS)
+    true;
+#else
+    false;
+#endif
+#endif
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+constexpr bool reuse_stats =
+#ifdef TRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE
+    true;
+#else
+    false;
+#endif
+constexpr bool stats_bypass =
 #if defined(TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK) && defined(TRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS)
     true;
 #else
@@ -119,8 +136,24 @@ void main_case(const Scene& s,const Store& st,unsigned mode,unsigned orient,bool
 #ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
     triplebit::detail::umpc_probe_bypass_reset();
 #endif
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    triplebit::detail::two_pattern_stats_reset();
+#endif
     auto plan=st.explain(q,1);triplebit::QueryProfile work;
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    const auto stats_work=triplebit::detail::two_pattern_stats_observed();
+#endif
     const bool analyzed=mode==1||mode==2;
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    const auto lookup_count = analyzed ? (reuse_stats ? 2u : 4u)
+        : mode==0 ? 0u : (plan.patterns[0].subjects.has_value() ? 2u : 1u);
+    const bool different_modes=s.name!="same-mode"&&s.name!="dense";
+    const auto opposite_count=analyzed&&different_modes ? 2u : 0u;
+    const auto certificate_count=enabled&&analyzed&&different_modes&&
+        !(stats_bypass&&s.name=="cheap-selective") ? 1u : 0u;
+    need(stats_work==triplebit::detail::TwoPatternStatsCounters{lookup_count,opposite_count,certificate_count},
+        "exact costed-pair explain lookup/opposite/certificate work");
+#endif
 #ifdef TRIPLEBIT_TEST_UMPC_PROBE_BYPASS
     const bool body = enabled && analyzed && s.name!="same-mode" && s.name!="dense" &&
         !(bypass && s.name=="cheap-selective");
@@ -132,7 +165,18 @@ void main_case(const Scene& s,const Store& st,unsigned mode,unsigned orient,bool
     const bool change=enabled&&analyzed&&s.cert;
     const auto strategy=old_index&&!change?Strategy::IndexedJoin:Strategy::MergeJoin;
     need(plan.strategy==strategy&&plan.workers==1&&plan.estimated_join.has_value()==analyzed,"natural plan route/stat presence");
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    triplebit::detail::two_pattern_stats_reset();
+    need(select(st,q)==expect,"exact public lexical SELECT full bag");
+    need(triplebit::detail::two_pattern_stats_observed()==stats_work,"exact SELECT costed-pair counts");
+    triplebit::detail::two_pattern_stats_reset();
+    need(profile(st,q,work)==expect,"exact public lexical profile full bag");
+    need(triplebit::detail::two_pattern_stats_observed()==stats_work,"exact profile costed-pair counts");
+    std::cout<<"TWO_PATTERN_STATS "<<s.name<<' '<<mode<<' '<<orient<<' '<<reverse<<' '<<reuse_stats<<' '
+             <<stats_work.lookups<<' '<<stats_work.opposite_degrees<<' '<<stats_work.certificate_bodies<<'\n';
+#else
     need(select(st,q)==expect&&profile(st,q,work)==expect,"exact public lexical full bag");
+#endif
     need(work.actual_strategy==strategy&&work.workers==1&&work.output_rows==expect.size()&&estimated_equal(plan,work.plan),"natural runtime and estimate");
     // Using the same snapshot's independently forced old route is correctness
     // evidence only, never a timing comparison.
@@ -157,6 +201,51 @@ void main_case(const Scene& s,const Store& st,unsigned mode,unsigned orient,bool
     }
     ++route_cases;if(change)++changes;
 }
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+void stats_reuse_controls(){
+    Fixture f;
+    f.add({key(100),predicate(0),leaf(0,100,0)});
+    f.add({key(100),predicate(1),leaf(1,100,0)});
+    const auto st=build(f,1);
+    const auto check=[&](const char* name,const Query& q,Rows expected,
+                         triplebit::detail::TwoPatternStatsCounters counts,bool estimated){
+        triplebit::detail::two_pattern_stats_reset();
+        const auto plan=st.explain(q,1);
+        need(plan.estimated_join.has_value()==estimated&&triplebit::detail::two_pattern_stats_observed()==counts,
+             "exact fallback planning counters and pair eligibility");
+        triplebit::detail::two_pattern_stats_reset();
+        need(select(st,q)==expected&&triplebit::detail::two_pattern_stats_observed()==counts,
+             "exact fallback SELECT counters and lexical rows");
+        triplebit::QueryProfile work;
+        triplebit::detail::two_pattern_stats_reset();
+        need(profile(st,q,work)==expected&&triplebit::detail::two_pattern_stats_observed()==counts&&
+             estimated_equal(plan,work.plan)&&plan.strategy==work.actual_strategy,
+             "exact fallback profile route/estimate and lexical rows");
+        std::cout<<"TWO_PATTERN_STATS_CONTROL "<<name<<' '<<reuse_stats<<' '
+                 <<counts.lookups<<' '<<counts.opposite_degrees<<' '<<counts.certificate_bodies<<'\n';
+    };
+    const Rows pair_rows{{leaf(0,100,0),leaf(1,100,0)}};
+    auto q=make_query(0,false);
+    check("two-shared-one-key",q,pair_rows,{reuse_stats?2u:4u,0,0},true);
+    auto disjoint=q;disjoint.patterns[1].subject.text="another";
+    check("zero-shared",disjoint,pair_rows,{2,0,0},false);
+    auto both=q;both.patterns[1].object.text="l";both.projection={"l"};
+    check("two-shared-endpoints",both,{}, {2,0,0},false);
+    auto repeated=q;repeated.patterns[1].predicate.text=predicate(0);
+    check("same-predicate",repeated,{{leaf(0,100,0),leaf(0,100,0)}},{reuse_stats?2u:4u,0,0},true);
+    auto longq=q;longq.patterns.push_back(q.patterns[0]);
+    check("three-patterns",longq,pair_rows,{7,0,0},true);
+    auto known=q;known.patterns[0].subject={false,key(100)};
+    // Keep the common variable on pattern 1, but pattern 0 is now ineligible.
+    check("known-bound",known,pair_rows,{0,0,0},false);
+    auto variable=q;variable.patterns[0].predicate={true,"p"};
+    check("variable-predicate",variable,{{leaf(0,100,0),leaf(1,100,0)},{leaf(1,100,0),leaf(1,100,0)}},{0,0,0},false);
+    auto self=q;self.patterns[0].object.text="k";self.projection={"k","r"};
+    check("same-slot",self,{}, {0,0,0},false);
+    auto missing=q;missing.patterns[0].predicate.text=iri("missing");
+    check("missing-predicate",missing,{}, {0,0,0},false);
+}
+#endif
 void controls(const Scene& s,const Fixture& f,const Store& st){
     auto q=make_query(0,false);auto e=expected(s);need(e.size()>10,"positive control fixture");
     auto old_route=[&](const Query& x,Strategy expected_route){auto p=st.explain(x,1);need(p.strategy==expected_route,"ineligible route unchanged");++fallback_cases;};
@@ -188,9 +277,24 @@ void controls(const Scene& s,const Fixture& f,const Store& st){
     auto path=dir/"fixture.tb";build(f,0).save(path);need(Store::analyze(path)==2,"genuine disk statistics");
     auto eager_pin=Store::open(path);
     const auto analyzed_route=enabled?Strategy::MergeJoin:Strategy::IndexedJoin;
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    triplebit::detail::two_pattern_stats_reset();
+#endif
     auto ep=eager_pin.explain(q);
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    need(triplebit::detail::two_pattern_stats_observed().lookups==(reuse_stats?2u:4u),"old eager analyzed lookup reuse");
+#endif
     need(ep.strategy==analyzed_route&&ep.estimated_join&&select(eager_pin,q)==e,"eager current sidecar exact analyzed route");++reload_cases;
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    auto disk=Store::open_disk(path,8u*1024u*1024u);
+    triplebit::detail::two_pattern_stats_reset();
+    const auto disk_plan=disk.explain(q);
+    need(disk_plan.strategy==Strategy::IndexedJoin&&triplebit::detail::two_pattern_stats_observed().lookups==4&&
+         select(disk,q)==e,"disk analyzed original lookup count and exact fallback");
+    ++fallback_cases;
+#else
     auto disk=Store::open_disk(path,8u*1024u*1024u);need(disk.explain(q).strategy==Strategy::IndexedJoin&&select(disk,q)==e,"disk analyzed fallback");++fallback_cases;
+#endif
     // Insert isolated unjoined subject/object; both output bag and old snapshot stay exact.
     std::istringstream ins(iri("isolated-key")+" "+predicate(0)+" "+iri("isolated-leaf")+" .\n");
     need(Store::edit_snapshot(path,ins,Store::Edit::Insert,8u*1024u*1024u)==1,"new actual disk overlay edit");
@@ -201,9 +305,28 @@ void controls(const Scene& s,const Fixture& f,const Store& st){
     // generation initially has stale sidecar metadata and must fall back.
     auto stale=Store::open(path);
     need(stale.size()==eager_pin.size()+1&&stale.explain(q).strategy==Strategy::MergeJoin&&!stale.explain(q).estimated_join&&select(stale,q)==e,"stale WAL-origin eager statistics rejected");++reload_cases;
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    triplebit::detail::two_pattern_stats_reset();
+    const auto stale_plan=stale.explain(q);
+    need(!stale_plan.estimated_join&&triplebit::detail::two_pattern_stats_observed().lookups==0,"stale eager stats do not reuse pointers");
+    triplebit::detail::two_pattern_stats_reset();
+    const auto old_plan=eager_pin.explain(q);
+    need(old_plan.strategy==analyzed_route&&estimated_equal(ep,old_plan)&&
+         triplebit::detail::two_pattern_stats_observed().lookups==(reuse_stats?2u:4u)&&select(eager_pin,q)==e,"old immutable eager pin retains original exact stats");
+    ++reload_cases;
+#else
     need(eager_pin.explain(q).strategy==analyzed_route&&estimated_equal(ep,eager_pin.explain(q))&&select(eager_pin,q)==e,"old immutable eager pin retains original exact stats");++reload_cases;
+#endif
     need(Store::analyze(path)==2,"reanalyze current WAL generation");
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+    auto current=Store::open(path);
+    triplebit::detail::two_pattern_stats_reset();
+    const auto cp=current.explain(q);
+    need(triplebit::detail::two_pattern_stats_observed().lookups==(reuse_stats?2u:4u),"re-analyzed current eager generation uses current local stats");
+    std::cout<<"TWO_PATTERN_STATS_RELOAD "<<reuse_stats<<' '<<(reuse_stats?2u:4u)<<" 4 0 "<<(reuse_stats?2u:4u)<<' '<<(reuse_stats?2u:4u)<<'\n';
+#else
     auto current=Store::open(path);const auto cp=current.explain(q);
+#endif
     need(current.size()==stale.size()&&cp.strategy==analyzed_route&&cp.estimated_join&&select(current,q)==e,"current analyzed WAL-origin eager eligible");++reload_cases;
     triplebit::Dataset dataset(build(f,0));dataset.add_graph(iri("named"),st);
     Query named=nested;auto root=std::make_shared<Query::Group>();Query::Step graph;graph.kind=Query::Step::Kind::Graph;graph.graph={false,iri("named")};graph.group=group;root->steps.push_back(std::move(graph));named.group=root;
@@ -221,6 +344,9 @@ int main(){
                 }
             }
         }
+#ifdef TRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE
+        stats_reuse_controls();
+#endif
         need(route_cases==288&&changes==(enabled?48u:0u)&&fallback_cases==15&&reload_cases==4,"exact coverage inventory");
         std::cout<<"UMPC_FOCUSED_EXACT "<<enabled<<' '<<route_cases<<' '<<changes<<' '<<fallback_cases<<' '<<reload_cases<<'\n';
     }catch(const std::exception& e){std::cerr<<"UMPC_ERROR "<<e.what()<<'\n';return 1;}

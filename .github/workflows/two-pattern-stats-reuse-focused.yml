@@ -1,0 +1,175 @@
+name: Two-pattern stats reuse exact focused correctness only
+on:
+  push:
+    branches: [validation/two-pattern-stats-reuse-focused-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: two-pattern-stats-reuse-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/two-pattern-stats-reuse-focused-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: 'off', bits: '000', stack: '0', san: '0', umpc: '1', bypass: '1', hook: '0', reuse: '0'}
+          - {mode: 'on', bits: '000', stack: '0', san: '0', umpc: '1', bypass: '1', hook: '0', reuse: '1'}
+          - {mode: offdiag, bits: '000', stack: '0', san: '0', umpc: '1', bypass: '1', hook: '1', reuse: '0'}
+          - {mode: ondiag, bits: '000', stack: '0', san: '0', umpc: '1', bypass: '1', hook: '1', reuse: '1'}
+          - {mode: san, bits: '111', stack: '1', san: '1', umpc: '1', bypass: '1', hook: '0', reuse: '1'}
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact qualified parent and original UMPC bypass source inverse
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = e6dd886b514622bc14572b59fa913ec16c97f221
+          test "$(git rev-parse HEAD^^{tree})" = 1a1da711b91751a136e4c340c7ff85a99d034a51
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:tests/two_pattern_stats_reuse_verify.py)" = 85453245dfc7d8f2fb50df67f4ee010d218aae6e
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_expected.json)" = 65ad8209449472ab0eda5f262ed84a6613c4cd83
+          python3 -B tests/two_pattern_stats_reuse_verify.py source --umpc '${{ matrix.umpc }}' --bypass '${{ matrix.bypass }}' --hook '${{ matrix.hook }}' --reuse '${{ matrix.reuse }}' --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+      - name: Actual named resident API and prior canonical ABC correctness (no timing)
+        shell: bash
+        env:
+          BITS: ${{ matrix.bits }}
+          STACK: ${{ matrix.stack }}
+          SAN: ${{ matrix.san }}
+          UMPC: ${{ matrix.umpc }}
+          BYPASS: ${{ matrix.bypass }}
+          HOOK: ${{ matrix.hook }}
+          REUSE: ${{ matrix.reuse }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$BITS" =~ ^(000|111)$ && "$STACK" =~ ^[01]$ && "$SAN" =~ ^[01]$ && "$UMPC" = 1 && "$BYPASS" = 1 && "$HOOK" =~ ^[01]$ && "$REUSE" =~ ^[01]$ ]]
+          compiler="$(readlink -f /usr/bin/c++)"
+          flags=''; linker=''; typ=Release; a=OFF; stack=()
+          if [[ "$BITS" == 111 ]]; then
+            a=ON; flags='-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1'
+          fi
+          if [[ "$STACK" == 1 ]]; then
+            flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+            stack=(--max-stack)
+          fi
+          if [[ "$UMPC" == 1 ]]; then
+            flags="$flags -DTRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK=1"
+          fi
+          if [[ "$BYPASS" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS=1"; fi
+          if [[ "$HOOK" == 1 ]]; then flags="$flags -DTRIPLEBIT_TEST_UMPC_PROBE_BYPASS=1"; fi
+          if [[ "$REUSE" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE=1"; fi
+          if [[ "$HOOK" == 1 ]]; then flags="$flags -DTRIPLEBIT_TEST_TWO_PATTERN_STATS_REUSE=1"; fi
+          targets=(triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_resident_analyzed_build_test triplebit_unmatched_modal_peak_test)
+          regex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|resident_analyzed_build|unmatched_modal_peak)$'
+          if [[ "$SAN" == 1 ]]; then
+            test "$BITS" = 111 && test "$STACK" = 1 && test "$UMPC" = 1
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            flags="$flags -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker='-fsanitize=address,undefined'; typ=Debug
+            targets+=(triplebit_tests triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test)
+            regex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|resident_analyzed_build|unmatched_modal_peak|engine|frozen_dictionary_generations|memory_session_generations|memory_generation_owner)$'
+          fi
+          test -x "$compiler"
+          mkdir evidence
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n' "$resolved" > evidence/compiler.resolved
+          sha256sum "$resolved" | tee evidence/compiler.resolved.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          printf '%s\n' "$compiler" > evidence/compiler.driver
+          git rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^{tree} > evidence/source.txt
+          sha256sum CMakeLists.txt > evidence/cmake.original.sha256
+          cat >> CMakeLists.txt <<'CMAKE_UMPC'
+          # Isolated focused correctness target; temporary CI source only.
+          add_executable(triplebit_unmatched_modal_peak_test tests/unmatched_modal_peak.cpp)
+          target_link_libraries(triplebit_unmatched_modal_peak_test PRIVATE triplebit_core)
+          target_include_directories(triplebit_unmatched_modal_peak_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+          add_test(NAME unmatched_modal_peak COMMAND triplebit_unmatched_modal_peak_test)
+          CMAKE_UMPC
+          sha256sum CMakeLists.txt > evidence/cmake.focused.sha256
+          cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$typ" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR="$a" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          cp build/CMakeFiles/*/CMakeCXXCompiler.cmake evidence/
+          mkdir -p evidence/target-link-recipes
+          for target in "${targets[@]}" triplebit_core; do
+            recipe="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$recipe" ]]; then
+              cp "$recipe" "evidence/target-link-recipes/$target.link.txt"
+              printf '%s available\n' "$target"
+            else
+              printf '%s missing\n' "$target"
+            fi
+          done > evidence/target-link-recipes.inventory
+          python3 -B tests/two_pattern_stats_reuse_verify.py abi --bits "$BITS" --diag 0 --san "$SAN" --umpc "$UMPC" --bypass "$BYPASS" --hook "$HOOK" --reuse "$REUSE" --compiler "$compiler" --out evidence "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          if [[ "$SAN" == 1 ]]; then
+            python3 -B - "$compiler" build evidence "${targets[@]}" <<'PY_DRIVER'
+          import json,shlex,sys
+          from pathlib import Path
+          compiler,build,out,*targets=sys.argv[1:]
+          expected=['triplebit_physical_ordered_pair_test','triplebit_physical_basic_root_test','triplebit_aggregate_producer_test','triplebit_resident_analyzed_build_test','triplebit_unmatched_modal_peak_test','triplebit_tests','triplebit_frozen_dictionary_test','triplebit_memory_session_test','triplebit_memory_generation_test']
+          assert targets==expected
+          defines={'-DTRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE=1','-DTRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS=1','-DTRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK=1','-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1','-DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1','-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1','-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1','-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'}
+          links={}
+          for target in targets:
+              path=Path(build)/'CMakeFiles'/(target+'.dir')/'link.txt'
+              argv=shlex.split(path.read_text())
+              assert Path(compiler).name=='clang++' and argv[0]==compiler
+              assert '-fsanitize=address,undefined' in argv and '-fno-omit-frame-pointer' in argv
+              assert argv.count('-o')==1 and argv[argv.index('-o')+1]==target
+              assert argv.count('libtriplebit_core.a')==1
+              actual=[x for x in argv if x.startswith(('-DTRIPLEBIT_','-UTRIPLEBIT_'))]
+              assert len(actual)==len(defines) and set(actual)==defines
+              links[target]=argv
+          (Path(out)/'driver-links.json').write_text(json.dumps(links,sort_keys=True)+'\n')
+          PY_DRIVER
+          fi
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.log
+          build_statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${build_statuses[@]}" > evidence/build.pipe-status
+          test "${#build_statuses[@]}" = 2
+          test "${build_statuses[0]}" = 0
+          test "${build_statuses[1]}" = 0
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          # Scope AS limits to ordinary Release correctness only; ASan needs shadow virtual space.
+          if [[ "$SAN" == 0 ]]; then
+            ulimit -Sv 262144
+            ulimit -Hv 1048576
+            test "$(ulimit -Sv)" = 262144 && test "$(ulimit -Hv)" = 1048576
+            printf '%s\n' as_soft_kib=262144 as_hard_kib=1048576 deadline_seconds=175 cleanup_seconds=5 > evidence/correctness-limits.txt
+          else
+            printf '%s\n' SANITIZER_SCOPED_NO_AS_LIMIT deadline_seconds=175 cleanup_seconds=5 > evidence/correctness-limits.txt
+          fi
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s ctest --timeout 175 --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest.pipe-status
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          test -f evidence/last-test.log
+          python3 -B tests/two_pattern_stats_reuse_verify.py receipt --bits "$BITS" --diag 0 --san "$SAN" --umpc "$UMPC" --bypass "$BYPASS" --hook "$HOOK" --reuse "$REUSE" --out evidence "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          sha256sum -c evidence/compiler.sha256
+          sha256sum -c evidence/compiler.resolved.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: two-pattern-stats-reuse-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
