@@ -1,0 +1,120 @@
+name: Predicate cover buffered guarded ABBA
+on:
+  push:
+    branches: [validation/pcm-buffered-runtime-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-pcm-buffered-runtime-20261230
+  cancel-in-progress: false
+jobs:
+  pcm-runtime:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pcm-buffered-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact branch and reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=ad7c107eabc9834f5f0677012367e32cf34642c2
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = d4acace283a21cdbab805edcd3898dd0d8071ab6
+          CODE=.github/benchmarks/pcm
+          printf '%s  %s\n' 07d83faf99f1b3490e3e341064b8ac8f6d3690857b2f5b7d74700b060cea25d6 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact compile-only benign and PCM artifacts and exact actual PCM full/stock/focused CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/pcm-provider"
+          BENCH="$RUNNER_TEMP/pcm-bounded"
+          ZIP="$RUNNER_TEMP/pcm-pair.zip"
+          BZIP="$RUNNER_TEMP/pcm-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP" && test ! -e "$BZIP"
+          mkdir -m 700 "$META" "$BENCH" "$META/benign" "$META/product"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/pcm
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize "$3" "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52665442608" "$META/benign/run.json" 1048576
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$META/benign/jobs.json" 1048576
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$META/benign/artifacts.json" 1048576
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$META/benign/commit.json" 1048576
+          fetch "$API/actions/artifacts/18205206873/zip" "$BZIP" 1048576
+          for key in stock full focused build; do
+            case "$key" in
+              stock) run=52688103636 ;;
+              full) run=52701553141 ;;
+              focused) run=52699618310 ;;
+              build) run=52702958275 ;;
+            esac
+            fetch "$API/actions/runs/$run" "$META/product/$key-run.json" 1048576
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/product/$key-jobs.json" 1048576
+          done
+          fetch "$API/actions/runs/52702958275/artifacts?per_page=100" "$META/product/build-artifacts.json" 1048576
+          fetch "$API/git/commits/ad7c107eabc9834f5f0677012367e32cf34642c2" "$META/product/build-commit.json" 1048576
+          fetch "$API/git/commits/dffd209a207a88c3ac46991c2eba13f689411f5f" "$META/product/full-commit.json" 1048576
+          fetch "$API/git/commits/cd4e3e0d8f754561494cef87fcfcd7c931474442" "$META/product/focused-commit.json" 1048576
+          fetch "$API/git/commits/c488ccf8c06819e51d739878225f368909c0ad56" "$META/product/stock-commit.json" 1048576
+          fetch "$API/actions/artifacts/18221560989/zip" "$ZIP" 33554432
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$META/benign" --zip "$BZIP" --workspace "$BENCH" > "$META/benign-verification.json"
+          python3 -B "$CODE/prepare_pcm_provider.py" --metadata "$META/product" --zip "$ZIP" --workspace "$BENCH" > "$META/pcm-verification.json"
+          cp "$META/pcm-verification.json" "$BENCH/pcm-provider-verified.json"
+          chmod 0400 "$BENCH/pcm-provider-verified.json"
+      - name: Prepare pinned isolated runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/pcm
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-pcm-runtime:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-pcm-runtime:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PCM_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-job standalone harmless prework proof then four exact PCM arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/pcm,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/pcm-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PCM_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve bounded proof and actual timings only including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pcm-buffered-abba-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/pcm-provider/benign-verification.json
+            ${{ runner.temp }}/pcm-provider/pcm-verification.json
+            ${{ runner.temp }}/pcm-bounded/prework-probe-proof/
+            ${{ runner.temp }}/pcm-bounded/prework-probe-run1/
+            ${{ runner.temp }}/pcm-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/pcm-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/pcm-bounded/pcm-proof/
+            ${{ runner.temp }}/pcm-bounded/pcm-result/
+            ${{ runner.temp }}/pcm-bounded/pcm-summary.json
+          if-no-files-found: warn
+          retention-days: 7
