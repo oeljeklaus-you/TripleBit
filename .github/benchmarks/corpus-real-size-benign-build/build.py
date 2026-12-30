@@ -9,14 +9,14 @@ V5_PROOF='e4315a6df811782d4a4792a542f6cafbe5df8857e0c1af55b98da155d452bf37'
 NEGATIVE_PROOF='036efe20cc56c1e77ed0a2b945cdaeec22142f5ffb31a7549fd90bcee15f3ba8'
 TRANSPORT_PINS='9afeffc062bf6486080a195a4ecc31a5d2743a8ed63416d57345dfbb3c6f82b9'
 PROTOCOL='sealed-memfd-real-size-fixed-r-close-g-eof-v1'
-BASE='25b136ec4e6616d3bdb337e9a538095e725d250e'
-BRANCH='refs/heads/validation/corpus-real-size-benign-build-only-20261231'
+BASE='474a12812e661269176ede209fcf6b328f27e5c2'
+BRANCH='refs/heads/validation/corpus-real-size-benign-fortify-build-only-20261231'
 FLAGS=['-O2','-std=c++20','-Wall','-Wextra','-Werror','-fno-lto','-fno-exceptions','-fno-rtti','-fPIE','-fstack-usage','-Wstack-usage=131072','-Wframe-larger-than=131072']
 LINK=['-fno-lto','-pie','-Wl,--as-needed','-Wl,-z,noexecstack']
 MIB=1024*1024
 EXPECTED_TOOLS={'as': {'sha256': '47d12c68eeb3eaec0d3f64a1621ac78aac45cca34fe25acf05687535111277e3', 'size': 826608}, 'cc1plus': {'sha256': 'bbc9134550f57727ce9751e2629844f4ec532d10ec6ac9973124e24a9e16d388', 'size': 39974016}, 'collect2': {'sha256': '587940f4c645c0db8228c235a6121f1605d55ab6dfe3b016cc309a1b182b56a0', 'size': 475008}, 'compiler': {'sha256': 'fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b', 'size': 1309400}, 'ld': {'sha256': 'a3c0f23d411b268e79022a1601a070a9e4734f51f9fdc87e481d767705faff37', 'size': 1894568}, 'nm': {'sha256': 'dcff0833163565369df70c02d2c6f90f16795da819c5b50783c2982b3873c644', 'size': 48712}, 'readelf': {'sha256': 'e8d39917de83c420a1ae34bd61dcbcc57249cb006b1151ea907387e4124a372c', 'size': 822408}}
 EXPECTED_VERSION='x86_64-linux-gnu-g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0'
-ALLOWED={'read','write','close','lseek','lseek64','fcntl','fcntl64','fstat','fstat64','nanosleep','__errno_location','memcmp','memset','memcpy','__stack_chk_fail','__libc_start_main','__cxa_finalize','_ITM_deregisterTMCloneTable','_ITM_registerTMCloneTable','__gmon_start__','_GLOBAL_OFFSET_TABLE_'}
+ALLOWED={'read','write','close','lseek','lseek64','fcntl','fcntl64','fstat','fstat64','nanosleep','__errno_location','memcmp','memset','memcpy','__memcpy_chk','__stack_chk_fail','__libc_start_main','__cxa_finalize','_ITM_deregisterTMCloneTable','_ITM_registerTMCloneTable','__gmon_start__','_GLOBAL_OFFSET_TABLE_'}
 REQUIRED=[{'read'},{'write'},{'close'},{'lseek','lseek64'},{'fcntl','fcntl64'},{'fstat','fstat64'},{'nanosleep'},{'__errno_location'}]
 def need(x,m):
     if not x:raise ValueError(m)
