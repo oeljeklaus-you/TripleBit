@@ -432,3 +432,15 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only helper, never installed or executed by the build workflow.
+option(TRIPLEBIT_BUILD_DCC_ONLY_TIMING "Build synthetic DCC-only timing helper" OFF)
+option(TRIPLEBIT_DCC_ONLY_TIMING_OFF "Label the DCC-disabled helper" OFF)
+if(TRIPLEBIT_BUILD_DCC_ONLY_TIMING)
+    add_executable(triplebit_domain_chunk_timing tests/domain_chunk_timing.cpp)
+    target_link_libraries(triplebit_domain_chunk_timing PRIVATE triplebit_core)
+    if(NOT TRIPLEBIT_DCC_ONLY_TIMING_OFF)
+        # Historical macro labels the helper receipt; product core is default ON.
+        target_compile_definitions(triplebit_domain_chunk_timing PRIVATE TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1)
+    endif()
+endif()
