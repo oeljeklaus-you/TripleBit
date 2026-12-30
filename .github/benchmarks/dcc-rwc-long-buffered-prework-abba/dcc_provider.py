@@ -103,7 +103,7 @@ def main():
     w=pathlib.Path(a.workspace);meta=pathlib.Path(a.metadata);g.need(w.resolve(strict=True)==w and w.is_dir(),'fresh exact workspace')
     def load(n):return g.unique_json(g.read_regular(meta/(n+'.json'),8*g.MIB))
     p={k:{'run':load(k+'-run'),'jobs':load(k+'-jobs')} for k in ('ordinary','dcc-correct','focused','full','compensation','short-build','build')}
-    for k in ('base-commit','dcc-diagnostic-commit','source-commit','full-commit','compensation-commit','build-commit','build-artifacts'):p[k]=load(k)
+    for k in ('base-commit','dcc-diagnostic-commit','source-commit','full-commit','compensation-commit','short-build-commit','build-commit','build-artifacts'):p[k]=load(k)
     g.need(verify_provider(p) is True,'actual green source qualification and build provider')
     q=pins();raw=g.read_regular(pathlib.Path(a.zip),32*g.MIB,q['zip_sha256']);g.need(len(raw)==q['zip_size'],'exact archive size')
     d=w/'dcc-artifacts';d.mkdir(mode=0o700)

@@ -11,6 +11,6 @@ observed="$(sha256sum /bench/prework-observer-normal-return.json | awk '{print $
 [[ "$observed" =~ ^[0-9a-f]{64}$ ]]
 provider="$(cat /bench/dcc-provider-sha.txt)"
 [[ "$provider" =~ ^[0-9a-f]{64}$ ]]
-python3 -B /bench-code/paired_batch.py --workspace /bench --plan-sha256 df272412012611981304f48c7b2cd5ad40eea5c475a5aada5efd3fa26db96bf8 --prework-observed-sha256 "$observed" --provider-sha256 "$provider" > /bench/dcc-batch-return.json
+python3 -B /bench-code/paired_batch.py --workspace /bench --plan-sha256 dca4bf7454d7cf26999488bcb34e49f511020a4b172dc09fd6c584574479ce41 --prework-observed-sha256 "$observed" --provider-sha256 "$provider" > /bench/dcc-batch-return.json
 cmp /bench/dcc-batch-return.json /bench/dcc-batch-proof/result.json
 cat /bench/dcc-batch-return.json

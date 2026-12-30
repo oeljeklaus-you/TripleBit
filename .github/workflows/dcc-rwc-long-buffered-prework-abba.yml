@@ -1,16 +1,16 @@
-name: DCC RWC long compact class-buffered bounded synthetic prework ABBA
+name: DCC RWC long compact provider loader corrected guarded ABBA
 on:
   push:
-    branches: [validation/dcc-rwc-long-buffered-prework-abba-20261230]
+    branches: [validation/dcc-rwc-long-provider-fix-prework-abba-20261230]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-dcc-rwc-long-buffered-prework-abba-20261230
+  group: validation-dcc-rwc-long-provider-fix-prework-abba-20261230
   cancel-in-progress: false
 jobs:
   dcc-rwc-long-buffered-prework-abba:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-rwc-long-buffered-prework-abba-20261230' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-rwc-long-provider-fix-prework-abba-20261230' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -23,14 +23,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=d40012995cf9696303c62bbd2aa7bd2090996192
+          BASE=8417c3f8e3a07ed6f9c9aa69803ef2da0c14f1ca
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = 670be1c5dfca5d4df25e293c8e0643f5cbe02034
+          test "$(git rev-parse "$BASE^{tree}")" = 2126a93c0141af0e91455658b71b7cbc381a9e5c
           CODE=.github/benchmarks/dcc-rwc-long-buffered-prework-abba
-          printf '%s  %s\n' 926534fe17e14532ed4b0623fb36d1f72a4183c630604fc8c081d9c099712248 "$CODE/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' 5ab7d6a7049d8fbb06e3ea006e2d7c86771c2ce15562212dd946ec5903905d23 "$CODE/reviewed-paths.txt" | sha256sum --check
+          printf '%s  %s\n' cfbd3a058a47f2d228da195b0aa8e4abda3796123ca3e4c68e8f69bc993616d5 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' b8f531bf39fac79c8fe2439f3e07c66fb9405c0346ce87b7b0650e16df55fd7e "$CODE/reviewed-paths.txt" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
       - name: Authenticate exact DCC stock and diagnostics, RWC focused/full no-hook, build-only and benign providers
