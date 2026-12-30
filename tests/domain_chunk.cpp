@@ -4,6 +4,7 @@
 #include "storage/domain_chunk_test.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -27,7 +28,7 @@ void require(bool b,const char* m){if(!b)throw std::runtime_error(m);}
 std::string id(const char* p,unsigned n){return std::string("<urn:")+p+std::to_string(n)+">";}
 Query parse(const std::string& q){std::istringstream s(q);return triplebit::parse_query(s);}
 #ifdef TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS
-thread_local std::array<std::size_t,static_cast<unsigned>(S::WitnessChecks)+1> counters{};
+thread_local std::array<std::size_t,static_cast<unsigned>(S::TemporaryInlinePayloadBytes)+1> counters{};
 thread_local std::stop_source* cancel_probe=nullptr;
 std::size_t c(S stage){return counters.at(static_cast<unsigned>(stage));}
 struct Hook{
@@ -69,7 +70,7 @@ struct Fixture{
     }
 };
 enum class Shape{Cluster,Sparse,Broad,Boundary};
-Fixture make_fixture(bool incoming,Shape shape){
+Fixture make_fixture(bool incoming,Shape shape,int sparse_adjust=0){
     Fixture f{incoming};
     unsigned nblocks=shape==Shape::Cluster?16:shape==Shape::Sparse?8:shape==Shape::Broad?4:2;
     const auto n=nblocks*1024;
@@ -94,14 +95,18 @@ Fixture make_fixture(bool incoming,Shape shape){
     const auto candidate=[&](unsigned i){auto b=id("b",i);f.bs.insert(b);f.add(b,"<urn:b-seed>","<urn:yes>");};
     for(unsigned j=0;j<nblocks;++j){
         if(shape==Shape::Cluster)for(unsigned k=128;k<256;++k)candidate(j*1024+k);
-        if(shape==Shape::Sparse)for(unsigned k=0;k<8;++k)candidate(j*1024+100+64*k);
+        if(shape==Shape::Sparse)for(unsigned k=0;k<8;++k) {
+            if(sparse_adjust<0&&j==nblocks-1&&k==7)continue;
+            candidate(j*1024+100+64*k);
+        }
         if(shape==Shape::Broad)for(unsigned k=0;k<16;++k)candidate(j*1024+16+63*k);
     }
+    if(shape==Shape::Sparse&&sparse_adjust>0)candidate((nblocks-1)*1024+600);
     if(shape==Shape::Boundary){candidate(0);for(unsigned j=20;j<83;++j)candidate(j);}
     return f;
 }
-void shape_check(bool incoming,Shape shape){
-    const auto f=make_fixture(incoming,shape);std::istringstream input(f.input);const auto store=Store::build(input);
+void shape_check(bool incoming,Shape shape,int sparse_adjust=0){
+    const auto f=make_fixture(incoming,shape,sparse_adjust);std::istringstream input(f.input);const auto store=Store::build(input);
     const auto query=parse(f.query());Rows result;
 #ifdef TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS
     Hook hook;
@@ -126,6 +131,25 @@ void shape_check(bool incoming,Shape shape){
     }else{
         require(c(S::PointProbe)>=9,"boundary/split-key exact point fallback");
     }
+    // The counters describe exact planner storage requests, not allocator bytes.
+    if (!enabled || f.bs.size()<64) {
+        require(c(S::TemporaryHeapBuffers)==0&&c(S::TemporaryHeapPayloadBytes)==0&&
+                c(S::TemporaryInlineBuffers)==0&&c(S::TemporaryInlinePayloadBytes)==0,
+                "DCC disabled/ineligible, no experimental planner storage");
+    } else {
+#if defined(TRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64)
+        const bool expect_inline=f.bs.size()==64;
+#else
+        const bool expect_inline=false;
+#endif
+        require(c(S::TemporaryHeapBuffers)==(expect_inline?0:2)&&
+                c(S::TemporaryInlineBuffers)==(expect_inline?2:0),
+                "exact two storage buffers, one planner invocation");
+        const auto payload=f.bs.size()*(sizeof(triplebit::Id)+sizeof(std::uint8_t));
+        require(expect_inline ? c(S::TemporaryHeapPayloadBytes)==0&&c(S::TemporaryInlinePayloadBytes)==payload
+                              : c(S::TemporaryInlinePayloadBytes)==0&&c(S::TemporaryHeapPayloadBytes)==payload,
+                "exact selected storage class");
+    }
     if(shape==Shape::Cluster||shape==Shape::Sparse){
         require(c(S::LearnedRangeLookup)>0,"actual fitted ID-Chunk index was used, not raw headers");
     }
@@ -133,7 +157,10 @@ void shape_check(bool incoming,Shape shape){
              <<" points "<<c(S::PointProbe)<<" range "<<c(S::ChunkRangeLookup)<<" learned "<<c(S::LearnedRangeLookup)
              <<" raw "<<c(S::HeaderRangeLookup)<<" boundary_decodes "<<c(S::BoundarySeekRows)
              <<" sequential_decodes "<<c(S::SequentialDecodeRows)<<" witnesses "<<c(S::WitnessChecks)
-             <<" admitted "<<c(S::AdmittedCluster)<<" rejected "<<c(S::RejectedCluster)<<"\n";
+             <<" admitted "<<c(S::AdmittedCluster)<<" rejected "<<c(S::RejectedCluster)
+             <<" heap_buffers "<<c(S::TemporaryHeapBuffers)<<" heap_payload "<<c(S::TemporaryHeapPayloadBytes)
+             <<" inline_buffers "<<c(S::TemporaryInlineBuffers)<<" inline_payload "<<c(S::TemporaryInlinePayloadBytes)
+             <<" candidates "<<f.bs.size()<<"\n";
 #endif
 }
 // Independent brute-force BGP oracle only for tiny fallback fixtures.
@@ -173,6 +200,10 @@ int main(){
     try{
         for(bool incoming:{false,true})for(auto shape:{Shape::Cluster,Shape::Sparse,Shape::Broad,Shape::Boundary})
             shape_check(incoming,shape);
+        for(bool incoming:{false,true}) {
+            shape_check(incoming,Shape::Sparse,-1);
+            shape_check(incoming,Shape::Sparse,1);
+        }
         Fixture f{false};
         for(unsigned i=0;i<96;++i){
             auto b=id("b",i);f.add(b,"<urn:b-seed>","<urn:yes>");
@@ -199,9 +230,10 @@ int main(){
         f.add("<urn:b0>","<urn:join>","<urn:a1>");
         const auto disk=Store::open_disk(path,64*1024*1024);
         fallback_check(disk,f,"SELECT ?a { ?a <urn:a-seed> <urn:yes> . ?b <urn:b-seed> <urn:yes> . ?b <urn:join> ?a }",true);
-        // Pre-cancel for both modes, during-planning cancellation only enabled.
-        {
-            auto positive=make_fixture(false,Shape::Cluster);std::istringstream data(positive.input);const auto clustered=Store::build(data);
+        // Pre-cancel for both modes; exercise during-planning cancellation
+        // on both large heap and exact 64-key inline/heap domains.
+        for(auto cancel_shape:{Shape::Cluster,Shape::Boundary}) {
+            auto positive=make_fixture(false,cancel_shape);std::istringstream data(positive.input);const auto clustered=Store::build(data);
             const auto q=parse(positive.query());
             std::stop_source stop;stop.request_stop();bool cancelled=false;std::size_t output=0;
             try{clustered.profile_join(q,Store::JoinAlgorithm::Candidate,[&](const Store::Row&){++output;},stop.get_token());}

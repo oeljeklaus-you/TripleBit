@@ -1,0 +1,126 @@
+name: DCC Inline64 focused untimed qualification
+on:
+  push:
+    branches: [validation/dcc-inline64-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-inline64-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {inline: 'off', sanitizer: 'off'}
+          - {inline: 'on', sanitizer: 'off'}
+          - {inline: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact held DCC source and Inline64 diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA b1c21814df7dab46d2af89d500a443af103105c1"
+          test "$(git rev-parse HEAD^^{tree})" = c371306faa143e1dcc27943a094f7004adb3a9cc
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dcc-inline64-qualification.yml src/query/execution.cpp src/storage/domain_chunk_test.hpp tests/domain_chunk.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 7b2c3a8b0a4c10eb6d05d08f4b142ce0d925fe52
+          test "$(git rev-parse HEAD:src/storage/domain_chunk_test.hpp)" = c2c79b41b2affe22a2f61d9a8d20457e04fc46bd
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = e9226b3ab5050f5ec0820cb2c5584259c0a28b63
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = a59a1fa558ba9f1201831fe0f76c5d7e62473eb9
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/inline64-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/inline64-proof/source-tree.txt"
+      - name: Compile uniform DCC baseline and Inline64 flag
+        shell: bash
+        env:
+          INLINE: ${{ matrix.inline }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"
+          compiler=c++
+          build_type=Release
+          if [[ "$INLINE" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64=1"; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$INLINE" = on
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/inline64-build"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1])); assert rows
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          wanted={
+              'TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS':True,
+              'TRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64':os.environ['INLINE']=='on',
+              'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK':False,
+              'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS':False,
+              'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY':False,
+              'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':False,
+              'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION':False,
+              'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE':False,
+          }
+          for row in rows:
+              p=os.path.realpath(row['file']); assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=row.get('arguments') or shlex.split(row['command'])
+              for name,on in wanted.items():
+                  hits=[x for x in argv if x in ('-D'+name,'-U'+name) or x.startswith('-D'+name+'=') or x.startswith('-U'+name+'=')]
+                  assert hits==(['-D'+name+'=1'] if on else []),(p,name,hits)
+              enabled=os.environ['SANITIZER']=='on'
+              assert ('-fsanitize=address,undefined' in argv)==enabled,p
+          assert {'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','tests/domain_chunk.cpp'}<=seen
+          print('Exact uniform compile flags across',len(rows),'translation units')
+          PY
+          cmake --build "$b" --target triplebit_domain_chunk_test --parallel 2
+      - name: Exact untimed DCC and buffer work qualification
+        shell: bash
+        env:
+          INLINE: ${{ matrix.inline }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/inline64-build"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_chunk_exact$' -V | tee "$RUNNER_TEMP/inline64-proof/ctest.txt"
+          grep -F 'domain-chunk exact qualification passed (no latency assertion)' "$RUNNER_TEMP/inline64-proof/ctest.txt"
+          python3 - "$RUNNER_TEMP/inline64-proof/ctest.txt" <<'PY'
+          import os,sys,re,json
+          rows={}
+          for line in open(sys.argv[1]):
+              m=re.search(r'\bshape ([0-3]) orientation ([01]) rows ([0-9]+).* heap_buffers ([0-9]+) heap_payload ([0-9]+) inline_buffers ([0-9]+) inline_payload ([0-9]+) candidates ([0-9]+)$',line.rstrip())
+              if not m: continue
+              s,o,rc,hb,hp,ib,ip,n=map(int,m.groups()); key=(s,o,n)
+              assert key not in rows,key
+              rows[key]={'rows':rc,'heap_buffers':hb,'heap_payload':hp,'inline_buffers':ib,'inline_payload':ip}
+          expected={(s,o,n) for o in (0,1) for s,n in ((0,2048),(1,63),(1,64),(1,65),(2,64),(3,64))}
+          assert set(rows)==expected,(set(rows),expected)
+          for (s,o,n),r in rows.items():
+              inline=os.environ['INLINE']=='on' and n==64
+              expected=(0,0,0,0) if n<64 else (0,0,2,n*5) if inline else (2,n*5,0,0)
+              assert tuple(r[k] for k in ('heap_buffers','heap_payload','inline_buffers','inline_payload'))==expected,((s,o,n),r,expected)
+          print(json.dumps({'exact_buffer_work_cases':len(rows),'inline':os.environ['INLINE'],'native_latency_claim':False},sort_keys=True))
+          PY
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dcc-inline64-${{ matrix.inline }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/inline64-proof/
+          if-no-files-found: error
+          retention-days: 7

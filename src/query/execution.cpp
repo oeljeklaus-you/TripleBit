@@ -342,22 +342,60 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     const auto opposite = domains.find(other.slot);
                     if (opposite != domains.end() && !opposite->second.empty()) {
                         check_cancelled(cancellation);
-                        std::vector<Id> keys(domain.begin(), domain.end());
-                        std::sort(keys.begin(), keys.end());
-                        check_cancelled(cancellation);
-                        std::vector<Graph::DomainProbeDecision> decisions(keys.size());
-                        if (storage.coalesce_domain_clusters(adjacent[1].constant, incoming, keys,
-                                opposite->second, decisions,
-                                profile ? &profile->patterns[edge->pattern].reduction : nullptr, cancellation)) {
-                            for (std::size_t i = 0; i < keys.size(); ++i) {
-                                check_cancelled(cancellation);
-                                using D = Graph::DomainProbeDecision;
-                                if (decisions[i] == D::Absent ||
-                                    (decisions[i] == D::Unresolved && reject_by_scan(keys[i]))) {
-                                    domain.erase(keys[i]);
+#if defined(TRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64)
+                        // Storage-only experiment: retain the exact same sorted
+                        // key order and decision processing for the minimum
+                        // eligible domain. No change to cluster admission.
+                        constexpr std::size_t inline_count = 64;
+                        if (domain.size() == inline_count) {
+                            using D = Graph::DomainProbeDecision;
+                            static_assert(sizeof(Id) <= 8 && sizeof(D) == 1 && D{} == D::Unresolved);
+                            std::array<Id, inline_count> keys;
+                            std::copy(domain.begin(), domain.end(), keys.begin());
+                            std::sort(keys.begin(), keys.end());
+                            check_cancelled(cancellation);
+                            std::array<D, inline_count> decisions{};
+                            detail::observe_domain_chunk(detail::DomainChunkStage::TemporaryInlineBuffers, 2);
+                            detail::observe_domain_chunk(detail::DomainChunkStage::TemporaryInlinePayloadBytes,
+                                                        keys.size() * (sizeof(Id) + sizeof(D)));
+                            if (storage.coalesce_domain_clusters(adjacent[1].constant, incoming, keys,
+                                    opposite->second, decisions,
+                                    profile ? &profile->patterns[edge->pattern].reduction : nullptr, cancellation)) {
+                                for (std::size_t i = 0; i < keys.size(); ++i) {
+                                    check_cancelled(cancellation);
+                                    if (decisions[i] == D::Absent ||
+                                        (decisions[i] == D::Unresolved && reject_by_scan(keys[i]))) {
+                                        domain.erase(keys[i]);
+                                    }
                                 }
+                                continue;
                             }
-                            continue;
+                            // Never re-enter the allocating planner after an
+                            // inline rejection: the original point fallback
+                            // below must run exactly once.
+                        } else
+#endif
+                        {
+                            std::vector<Id> keys(domain.begin(), domain.end());
+                            std::sort(keys.begin(), keys.end());
+                            check_cancelled(cancellation);
+                            std::vector<Graph::DomainProbeDecision> decisions(keys.size());
+                            detail::observe_domain_chunk(detail::DomainChunkStage::TemporaryHeapBuffers, 2);
+                            detail::observe_domain_chunk(detail::DomainChunkStage::TemporaryHeapPayloadBytes,
+                                                        keys.size() * (sizeof(Id) + sizeof(Graph::DomainProbeDecision)));
+                            if (storage.coalesce_domain_clusters(adjacent[1].constant, incoming, keys,
+                                    opposite->second, decisions,
+                                    profile ? &profile->patterns[edge->pattern].reduction : nullptr, cancellation)) {
+                                for (std::size_t i = 0; i < keys.size(); ++i) {
+                                    check_cancelled(cancellation);
+                                    using D = Graph::DomainProbeDecision;
+                                    if (decisions[i] == D::Absent ||
+                                        (decisions[i] == D::Unresolved && reject_by_scan(keys[i]))) {
+                                        domain.erase(keys[i]);
+                                    }
+                                }
+                                continue;
+                            }
                         }
                         // No admitted cluster: exactly the original unordered
                         // point path, not a claim of reduced work.

@@ -5,7 +5,8 @@ namespace triplebit::detail {
 // Exact work evidence for independent validation, no inferred latency.
 enum class DomainChunkStage {
     PointProbe, DomainCandidates, PlanningLookup, ChunkRangeLookup, LearnedRangeLookup, HeaderRangeLookup,
-    BoundarySeekRows, RejectedCluster, AdmittedCluster, SequentialDecodeRows, WitnessChecks
+    BoundarySeekRows, RejectedCluster, AdmittedCluster, SequentialDecodeRows, WitnessChecks,
+    TemporaryHeapBuffers, TemporaryHeapPayloadBytes, TemporaryInlineBuffers, TemporaryInlinePayloadBytes
 };
 #ifdef TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS
 inline thread_local void (*domain_chunk_test_hook)(DomainChunkStage, std::size_t) = nullptr;
