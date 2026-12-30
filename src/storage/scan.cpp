@@ -151,14 +151,33 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
         // by the smaller existing cardinality, not a fitted threshold.
         const auto bound = candidates->size();
         const auto left = subjects->bits.size(), right = objects->bits.size();
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+        const bool admitted = left != 0 && right != 0 && bound <= std::numeric_limits<Id>::max() &&
+                      subjects->size() <= std::numeric_limits<Id>::max() &&
+                      objects->size() <= std::numeric_limits<Id>::max() &&
+                      left <= bound && right <= bound - left;
+        if (admitted) {
+            // The two resident endpoint postings remain pinned. Only the
+            // admitted route has other!=nullptr, candidates==nullptr and
+            // bucket==bucket_end. Start the alternate union member exactly once.
+            std::construct_at(&traversal_.wri);
+            candidates = nullptr;
+            bucket = bucket_end;
+        }
+#else
         wri_.active = left != 0 && right != 0 && bound <= std::numeric_limits<Id>::max() &&
                       subjects->size() <= std::numeric_limits<Id>::max() &&
                       objects->size() <= std::numeric_limits<Id>::max() &&
                       left <= bound && right <= bound - left;
 #endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
 #ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+        if (admitted) ++wri_work.admitted; else ++wri_work.declined;
+#else
         if (wri_.active) ++wri_work.admitted; else ++wri_work.declined;
+#endif
 #else
         ++wri_work.declined;
 #endif
@@ -339,6 +358,97 @@ void Graph::Cursor::range(const Block& block) {
 }
 
 #ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+bool Graph::Cursor::wri_cover(WriSpan& span, const Posting& posting) {
+    // Id is the unsigned predicate identifier; every compressed group uses
+    // seven IDs. Keep final-group arithmetic wide before narrowing fields.
+    static_assert(std::numeric_limits<Id>::max() <= std::numeric_limits<std::uint32_t>::max());
+    constexpr auto max_id = std::uint64_t{std::numeric_limits<Id>::max()};
+    constexpr auto max_group_end = max_id / 7U + 1;
+    while (span.byte == 0 || traversal_.wri.group >= span.end) {
+        const auto rank = std::uint64_t{span.rank} +
+            std::uint64_t{span.end - span.first()} * std::popcount(span.mask());
+        if (rank > posting.counts.size()) throw std::logic_error("invalid WRI posting rank");
+        // Keep exhausted state stable: a later next() must never replay
+        // the original candidate iterator or consume the last span twice.
+        if (span.byte == posting.bits.size()) {
+            if (rank != posting.counts.size()) throw std::logic_error("invalid WRI posting length");
+            return false;
+        }
+        const auto first = span.byte == 0 ? posting.first_group : std::uint64_t{span.end};
+        const unsigned code = posting.bits[span.byte++];
+#ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
+        ++wri_work.code_reads;
+        if (wri_scan_test_hook) wri_scan_test_hook();
+#endif
+        const auto count = code < 0x80U ? 1U : code & 0x3fU;
+        const unsigned mask = code < 0x80U ? code : (code & 0x40U) ? 0x7fU : 0U;
+        if (count == 0 || first >= max_group_end || count > max_group_end - first)
+            throw std::logic_error("invalid WRI posting span");
+        const auto end = first + count;
+        if (end == max_group_end &&
+            (mask >> (max_id % 7U + 1U)) != 0)
+            throw std::logic_error("invalid WRI final ID group");
+        if (first == 0 && (mask & 1U) != 0)
+            throw std::logic_error("invalid WRI zero predicate");
+        if (std::uint64_t{count} * std::popcount(mask) > posting.counts.size() - rank)
+            throw std::logic_error("invalid WRI posting count range");
+        span.rank = static_cast<std::uint32_t>(rank);
+        span.end = static_cast<std::uint32_t>(end);
+        span.code = code;
+    }
+    return true;
+}
+
+bool Graph::Cursor::next_wri(Id& key, bool& reverse) {
+    auto& w = traversal_.wri;
+    while (w.pending == 0) {
+        if (w.subject.byte != 0 && w.object.byte != 0 &&
+            w.group >= w.subject.first() && w.group >= w.object.first() &&
+            w.group < w.subject.end && w.group < w.object.end) {
+            // A nonempty run intersection remains valid for every group
+            // up to its boundary. Consume its bits without re-aligning.
+            w.pending = w.subject.mask() & w.object.mask();
+            if (w.pending == 0) throw std::logic_error("invalid WRI pending span");
+            break;
+        }
+        if (!wri_cover(w.subject, *subjects) || !wri_cover(w.object, *objects)) return false;
+        w.group = std::max({w.group, w.subject.first(), w.object.first()});
+        const auto end = std::min(w.subject.end, w.object.end);
+        if (w.group >= end) continue;
+#ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
+        ++wri_work.alignments;
+#endif
+        w.pending = w.subject.mask() & w.object.mask();
+        if (w.pending == 0) {
+#ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
+            wri_work.skipped_groups += end - w.group;
+#endif
+            w.group = end;
+        }
+    }
+    const auto bit = std::countr_zero(w.pending);
+    const auto degree = [&](const WriSpan& span, const Posting& posting) -> Id {
+        const auto rank = std::uint64_t{span.rank} +
+            std::uint64_t{w.group - span.first()} * std::popcount(span.mask()) +
+            std::popcount(span.mask() & ((1U << bit) - 1));
+        if (rank >= posting.counts.size() || posting.counts[rank] == 0)
+            throw std::logic_error("invalid WRI degree");
+        return posting.counts[rank];
+    };
+    const auto id = std::uint64_t{w.group} * 7U + bit;
+    if (id == 0 || id > std::numeric_limits<Id>::max())
+        throw std::logic_error("invalid WRI predicate");
+    key = static_cast<Id>(id);
+    reverse = degree(w.object, *objects) < degree(w.subject, *subjects);
+    w.pending &= w.pending - 1;
+    if (w.pending == 0) ++w.group;
+#ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
+    ++wri_work.common_predicates;
+#endif
+    return true;
+}
+#else
 bool Graph::Cursor::wri_cover(WriSpan& span, const Posting& posting) {
     // Id is the unsigned predicate identifier; every compressed group uses
     // seven IDs. Keep final-group arithmetic wide before narrowing fields.
@@ -429,10 +539,11 @@ bool Graph::Cursor::next_wri(Id& key, bool& reverse) {
     return true;
 }
 #endif
+#endif
 bool Graph::Cursor::next_bucket() {
     if (graph_->disk_) return next_disk_bucket();
     const Bucket* selected = nullptr;
-#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+#if defined(TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION) && !defined(TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT)
     bool exact_reverse = false;
     if (wri_.active) {
         if (!next_wri(predicate, exact_reverse)) return false;
@@ -442,7 +553,11 @@ bool Graph::Cursor::next_bucket() {
     } else
 #endif
     if (candidates != nullptr) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+        while ((predicate = traversal_.legacy.next(*candidates)) != 0) {
+#else
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
+#endif
 #ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
             if (other != nullptr) {
                 ++wri_work.candidate_ids;
@@ -462,22 +577,34 @@ bool Graph::Cursor::next_bucket() {
         predicate = bucket->first;
         selected = &bucket->second;
         ++bucket;
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+    } else if (other != nullptr) {
+        if (!next_wri(predicate, reversed)) return false;
+        const auto found = graph_->buckets_.find(predicate);
+        if (found == graph_->buckets_.end()) throw std::logic_error("invalid WRI bucket");
+        selected = &found->second;
+        // No legacy degree lookup after exact WRI orientation.
+        goto orientation_ready;
+#endif
     }
     if (selected == nullptr) return false;
 #ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
         if (other != nullptr
-#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+#if defined(TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION) && !defined(TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT)
             && !wri_.active
 #endif
         ) wri_work.degree_calls += 2;
 #endif
-#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+#if defined(TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION) && !defined(TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT)
     if (wri_.active) reversed = exact_reverse;
     else
 #endif
     reversed = subjects == nullptr && objects == nullptr ? object_order :
                objects != nullptr &&
                (subjects == nullptr || objects->degree(predicate) < subjects->degree(predicate));
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+orientation_ready:
+#endif
 #ifdef TRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS
     if (other != nullptr) {
         if (reversed) ++wri_work.object_order; else ++wri_work.subject_order;

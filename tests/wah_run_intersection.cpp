@@ -171,6 +171,80 @@ void check_case(const Fixture& f,const Graph& graph,const Store& store,Graph::Cu
     need(limited.size()==std::min<std::size_t>(3,expected.size()),"LIMIT size");
     for(std::size_t i=0;i<limited.size();++i)need(limited[i]==graph.term(expected[i][1]),"LIMIT exact prefix");
 }
+
+std::vector<Triple> drain(Graph::Cursor& cursor){
+    std::vector<Triple> out;
+    Triple row{};
+    while(cursor.next(row))out.push_back(row);
+    need(!cursor.next(row)&&!cursor.next(row),"stable lifetime EOF");
+    return out;
+}
+void same_sequence(Graph::Cursor& cursor,std::vector<Triple> expected){
+    need(drain(cursor)==expected,"copied/moved cursor exact remaining sequence");
+}
+void lifetime_cases(const Fixture& f,const Graph& graph){
+    auto id=[&](std::string_view v){return graph.lookup(v);};
+    const auto ds=id(term("dense-s")), obj=id(term("dense-o")), p=id(pred(7));
+    const Triple both{ds,0,obj};
+    const auto all=oracle(f,graph,both);
+    need(all.size()>7,"lifetime fixture multiple rows");
+    const std::vector<Triple> remaining(all.begin()+3,all.end());
+    auto advance=[&](Graph::Cursor& c){
+        c.reset(graph,both,false);
+        Triple row{};
+        for(std::size_t i=0;i<3;++i)need(c.next(row)&&row==all[i],"exact lifetime prefix");
+    };
+    Graph::Cursor a,b;
+    advance(a);
+    Graph::Cursor copy(a); same_sequence(copy,remaining);
+    std::cout<<"WRI_LIFETIME copy_ctor "<<remaining.size()<<"\n";
+    b.reset(graph,{ds,0,0},false); // active legacy -> copied WRI
+    Triple row{}; need(b.next(row),"legacy prefix");
+    b=a; same_sequence(b,remaining);
+    std::cout<<"WRI_LIFETIME copy_assign "<<remaining.size()<<"\n";
+    Graph::Cursor move(std::move(a)); same_sequence(move,remaining);
+    std::cout<<"WRI_LIFETIME move_ctor "<<remaining.size()<<"\n";
+    advance(a); // reset a moved-from cursor before reuse
+    b.reset(graph,{0,0,obj},false);
+    need(b.next(row),"legacy destination prefix");
+    b=std::move(a); same_sequence(b,remaining);
+    std::cout<<"WRI_LIFETIME move_assign "<<remaining.size()<<"\n";
+    // The reverse assignment switches an active WRI destination back to an
+    // active legacy iterator, preserving the already-traversed exact suffix.
+    for(const auto& label:std::array<std::string,2>{"legacy_copy_assign","legacy_move_assign"}){
+        Graph::Cursor legacy;
+        auto expected=cursor_rows(legacy,graph,{ds,0,0});
+        need(expected.size()>1,"legacy lifetime fixture");
+        expected.erase(expected.begin());
+        legacy.reset(graph,{ds,0,0},false);need(legacy.next(row),"legacy prefix");
+        advance(a);
+        if(label=="legacy_copy_assign")a=legacy;else a=std::move(legacy);
+        same_sequence(a,expected);
+        std::cout<<"WRI_LIFETIME "<<label<<" "<<expected.size()<<"\n";
+    }
+    const std::array<std::pair<const char*,Triple>,7> routes{{
+        {"reset_subject",{ds,0,0}},{"reset_object",{0,0,obj}},
+        {"reset_fixed",{ds,p,obj}},{"reset_predicate",{0,p,0}},
+        {"reset_all",{0,0,0}},{"reset_missing",{id(term("seed-o")),0,obj}},
+        {"reset_declined",{id(term("raw-s")),0,id(term("raw-o"))}}
+    }};
+    for(auto [label,filter]:routes){
+        advance(a);
+        clear();
+        auto got=cursor_rows(a,graph,filter);std::sort(got.begin(),got.end());
+        need(got==oracle(f,graph,filter),"reset route exact sorted lexical-ID bag");
+        if(std::string_view(label)!="reset_declined")untouched();
+        std::cout<<"WRI_LIFETIME "<<label<<" "<<got.size()<<"\n";
+        // Reverse transition restores alternate member, never replays.
+        advance(a);same_sequence(a,remaining);
+    }
+    std::istringstream fresh(f.rdf);
+    auto next=Graph::build(fresh);
+    advance(a);auto got=cursor_rows(a,next,{next.lookup(term("tiny-s")),0,next.lookup(term("tiny-o"))});
+    need(got==oracle(f,next,{next.lookup(term("tiny-s")),0,next.lookup(term("tiny-o"))}),"lifetime distinct graph reset");
+    std::cout<<"WRI_LIFETIME reset_graph "<<got.size()<<"\n";
+    advance(a);same_sequence(a,remaining);
+}
 struct Temp {
     fs::path dir;
     Temp(){std::random_device r;for(unsigned i=0;i<32;++i){auto p=fs::temp_directory_path()/("triplebit-wri-"+std::to_string(r())+"-"+std::to_string(r()));
@@ -254,7 +328,14 @@ int main(){
         for(const auto& t:f.rows)if(t[2]==term("dense-o"))expected.push_back(t[0]);
         store.select(dup,[&](const Store::Row& row){got.emplace_back(row[0]);});
         std::sort(got.begin(),got.end());std::sort(expected.begin(),expected.end());need(got==expected,"projection duplicates exact");
+        lifetime_cases(f,graph);
         disk_and_wal();
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+        constexpr const char* revision="compact";
+#else
+        constexpr const char* revision="original";
+#endif
+        std::cout<<"WRI_LAYOUT "<<revision<<" "<<sizeof(Graph::Cursor)<<" "<<alignof(Graph::Cursor)<<"\n";
         std::cout<<"WRI_EXACT mode "<<(enabled?"ON":"OFF")<<" cursor_bytes "<<sizeof(Graph::Cursor)<<"\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

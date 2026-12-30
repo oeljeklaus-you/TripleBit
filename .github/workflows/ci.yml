@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/wah-run-intersection-linux-first-20261231, validation/wah-run-intersection-linux-namespace-fix-20261231, validation/wah-run-intersection-linux-receipt-newline-20261231, validation/wah-run-intersection-full-linux-20261231]
+    branches-ignore: [validation/wah-run-intersection-linux-first-20261231, validation/wah-run-intersection-linux-namespace-fix-20261231, validation/wah-run-intersection-linux-receipt-newline-20261231, validation/wah-run-intersection-full-linux-20261231, validation/wah-run-intersection-compact-linux-first-20261231]
   pull_request:
 
 jobs:

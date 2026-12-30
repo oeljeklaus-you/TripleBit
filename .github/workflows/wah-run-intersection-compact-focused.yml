@@ -1,0 +1,133 @@
+name: Compact WAH run intersection untimed Linux qualification
+on:
+  push:
+    branches: [validation/wah-run-intersection-compact-linux-first-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-compact-linux-first-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: 'original', sanitizer: 'off'}
+          - {mode: 'compact', sanitizer: 'off'}
+          - {mode: 'compact', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact isolated WRI source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 4057ec065605a1ba5e14d3895acfc254b022f8fb"
+          test "$(git rev-parse HEAD^^{tree})" = ce526c28024b36522277cb971938ada77efa130f
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wah-run-intersection-compact-focused.yml src/storage/graph.hpp src/storage/scan.cpp tests/wah_run_intersection.cpp tests/wah_run_intersection_compact_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = db7a3e2504a7623738edbd3281e1da01f9e6316d
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = c7cf6e35216db25cd24454884cd1445a219a25ea
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = b2e8ba34ffb0c2ad03ea1b2bd5c19dcf85b85e2a
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_compact_verify.py)" = 76bec76609eb36b55f0325751f6a36200fd29d68
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_expected.json)" = 7ea7fdb10a41816d5e1331d4f6612eef3a23e102
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_verify.py)" = e5ff0a75db4a52490b7d6d805909894917ab8059
+          test "$(git rev-parse HEAD:tests/wah_run_intersection.cpp)" = 1e8c0945204d3e6b1bdb432c6b2448678613b6be
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/wri-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/wri-proof/source-tree.txt"
+      - name: Exact uniform compile source and linked focused targets
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_PRIVATE_WAH_RUN_INTERSECTION_COUNTERS=1 -DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION=1"
+          compiler="$(command -v c++)"
+          build_type=Release
+          linker=
+          san=0
+          if [[ "$MODE" == compact ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT=1"; else test "$MODE" = original; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$MODE" = compact
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            build_type=Debug
+            san=1
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker="-fsanitize=address,undefined"
+          fi
+          test -x "$compiler"
+          evidence="$RUNNER_TEMP/wri-proof"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n' "$compiler" > "$evidence/compiler.driver.txt"
+          printf '%s\n' "$resolved" > "$evidence/compiler.resolved.txt"
+          sha256sum "$resolved" | tee "$evidence/compiler.sha256"
+          "$compiler" --version | tee "$evidence/compiler.version"
+          b="$RUNNER_TEMP/wri-build"
+          cmake -S . -B "$b" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp "$b/compile_commands.json" "$evidence/"
+          ctest --test-dir "$b" --show-only=json-v1 > "$evidence/ctest-inventory.json"
+          python3 -B tests/wah_run_intersection_compact_verify.py configured --mode "$MODE" --san "$san" --compiler "$compiler" --out "$evidence" --expected-sha256 003fec6e395dc3f093ef2e0c723aeac2b99459754c17aec1c168675f4e0307ec
+          set +e
+          cmake --build "$b" --target triplebit_wri_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_swar_decode_test --parallel 2 --verbose 2>&1 | tee "$evidence/build.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$evidence/build-pipestatus.txt"
+          for target in triplebit_wri_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_swar_decode_test; do
+            if [[ -f "$b/CMakeFiles/$target.dir/link.txt" ]]; then
+              cp "$b/CMakeFiles/$target.dir/link.txt" "$evidence/$target.link.txt"
+            fi
+          done
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+      - name: Exact untimed focused native correctness
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+          SANITIZER: ${{ matrix.sanitizer }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/wri-build"
+          evidence="$RUNNER_TEMP/wri-proof"
+          san=0
+          if [[ "$SANITIZER" == on ]]; then san=1; fi
+          compiler="$(cat "$evidence/compiler.driver.txt")"
+          test "$(readlink -f "$compiler")" = "$(cat "$evidence/compiler.resolved.txt")"
+          sha256sum -c "$evidence/compiler.sha256"
+          regex='^(wah_run_intersection_exact|checked_cursor_interior|exact_pair_replay|swar_decode_default)$'
+          ctest --test-dir "$b" --show-only=json-v1 > "$evidence/ctest-inventory.json"
+          set +e
+          ctest --test-dir "$b" --no-tests=error --output-on-failure --output-junit "$evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee "$evidence/ctest.txt"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$evidence/ctest-pipestatus.txt"
+          if [[ -f "$b/Testing/Temporary/LastTest.log" ]]; then cp "$b/Testing/Temporary/LastTest.log" "$evidence/last-test.log"; fi
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/wah_run_intersection_compact_verify.py receipt --mode "$MODE" --san "$san" --compiler "$compiler" --out "$evidence" --expected-sha256 003fec6e395dc3f093ef2e0c723aeac2b99459754c17aec1c168675f4e0307ec
+          sha256sum -c "$evidence/compiler.sha256"
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wri-compact-${{ matrix.mode }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/wri-proof/
+          if-no-files-found: error
+          retention-days: 7

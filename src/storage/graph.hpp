@@ -11,6 +11,13 @@
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+#include <memory>
+#include <type_traits>
+#ifndef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
+#error "Compact WRI requires the original WRI feature"
+#endif
+#endif
 
 namespace triplebit::detail {
 
@@ -311,6 +318,40 @@ private:
     const Posting* objects = nullptr;
     const Posting* candidates = nullptr;
     const Posting* other = nullptr;
+#ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION_COMPACT
+    // Mutually exclusive resident posting traversals. The legacy member is
+    // active by default; reset assigns Cursor{} before choosing any route.
+    struct WriSpan {
+        std::uint32_t byte = 0, rank = 0, end = 0, code = 0;
+        std::uint32_t count() const noexcept { return code < 0x80U ? 1U : code & 0x3fU; }
+        unsigned mask() const noexcept { return code < 0x80U ? code : (code & 0x40U) ? 0x7fU : 0U; }
+        std::uint32_t first() const noexcept { return byte == 0 ? 0U : end - count(); }
+    };
+    struct WriState {
+        WriSpan subject, object;
+        std::uint32_t group = 0;
+        unsigned pending = 0;
+    };
+    union Traversal {
+        Posting::Iterator legacy;
+        WriState wri;
+        constexpr Traversal() noexcept : legacy{} {}
+    };
+    static_assert(sizeof(WriSpan) == 16);
+    static_assert(sizeof(WriState) <= sizeof(Posting::Iterator));
+    static_assert(sizeof(Traversal) == sizeof(Posting::Iterator));
+    static_assert(alignof(Traversal) == alignof(Posting::Iterator));
+    static_assert(std::is_trivially_copyable_v<Traversal> &&
+                  std::is_trivially_copy_constructible_v<Traversal> &&
+                  std::is_trivially_move_constructible_v<Traversal> &&
+                  std::is_trivially_copy_assignable_v<Traversal> &&
+                  std::is_trivially_move_assignable_v<Traversal> &&
+                  std::is_trivially_destructible_v<Traversal>);
+    static_assert(std::is_nothrow_default_constructible_v<WriState>);
+    Traversal traversal_{};
+    bool next_wri(Id& predicate, bool& reverse);
+    bool wri_cover(WriSpan& span, const Posting& posting);
+#else
     Posting::Iterator posting_iterator;
 #ifdef TRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION
     // Cursor-private streaming state. No persistent posting or Graph changes.
@@ -330,6 +371,7 @@ private:
     WriState wri_;
     bool next_wri(Id& predicate, bool& reverse);
     bool wri_cover(WriSpan& span, const Posting& posting);
+#endif
 #endif
     const Direction* direction = nullptr;
     std::size_t block_index = 0, block_end = 0;
