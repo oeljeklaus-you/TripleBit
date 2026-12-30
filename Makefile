@@ -1,6 +1,8 @@
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++20 -Wall -Wextra -Wpedantic
 CPPFLAGS += -Iinclude
+# Qualification-only ON build (also used by ASan Make and container).
+CPPFLAGS += -DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1
 CPPFLAGS += -pthread
 LDLIBS += -pthread
 ifneq ($(shell uname -s),Darwin)

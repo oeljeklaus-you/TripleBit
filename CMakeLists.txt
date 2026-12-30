@@ -36,6 +36,8 @@ if(NOT APPLE)
     target_link_libraries(triplebit_core PRIVATE OpenSSL::Crypto)
 endif()
 target_compile_features(triplebit_core PUBLIC cxx_std_20)
+# Qualification-only ON build: propagate the feature to all linked tests.
+target_compile_definitions(triplebit_core PUBLIC TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1)
 target_include_directories(triplebit_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"

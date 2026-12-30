@@ -1,0 +1,58 @@
+name: Domain degree full ON targeted sanitizer
+on:
+  push:
+    branches: [validation/domain-degree-full-on-20261230]
+permissions:
+  contents: read
+jobs:
+  degree-on-sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-full-on-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact qualified product and ON-only source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 065b40da38e0e3c14460c249d7cabfb03a42ff19"
+          test "$(git rev-parse HEAD^^{tree})" = b63ad59bb38fb4b88b7738085856f474f149a2b7
+          expected="$(printf '%s\n' .github/workflows/domain-degree-full-on-sanitizer.yml CMakeLists.txt Makefile)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 8ff8457afb8a5f52da18783651df23c880281528
+          test "$(git rev-parse HEAD:tests/domain_degree.cpp)" = 29dff10e4cd0a64cd6fb0cf35f85cdb3db1486b4
+          test -z "$(git status --porcelain)"
+      - name: Build targeted ON ASan and UBSan with no work counter hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          b="$RUNNER_TEMP/domain-degree-on-sanitize"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,shlex
+          rows=json.load(open(sys.argv[1]))
+          for suffix in ('src/query/execution.cpp','tests/domain_degree.cpp'):
+              hits=[x for x in rows if x['file'].endswith('/'+suffix)]
+              assert len(hits)==1
+              argv=hits[0].get('arguments') or shlex.split(hits[0]['command'])
+              assert '-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1' in argv
+              assert '-fsanitize=address,undefined' in argv
+              assert not any('WORK_COUNTERS' in x for x in argv)
+          PY
+          cmake --build "$b" --target triplebit_domain_degree_test --parallel 2
+      - name: Exact ON sanitizer regression including cancellation, disk and WAL fallback
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-degree-on-sanitize"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_degree_exact$' -V
