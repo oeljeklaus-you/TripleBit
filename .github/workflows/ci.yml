@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/pfr-focused-linux-env-fix-20261230]
   pull_request:
 
 jobs:
