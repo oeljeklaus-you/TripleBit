@@ -1,0 +1,41 @@
+name: Fixed sealed corpus input witness build only
+on:
+  push:
+    branches: [validation/corpus-input-benign-build-only-20261231]
+permissions:
+  contents: read
+jobs:
+  corpus-benign-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-input-benign-build-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source and compiler-only scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          export PATH=/usr/bin:/bin
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          expected="$RUNNER_TEMP/corpus-benign-delta.expected"
+          actual="$RUNNER_TEMP/corpus-benign-delta.actual"
+          printf '%s\n' 'A	.github/benchmarks/corpus-input-benign-build/benign_input.cpp' 'A	.github/benchmarks/corpus-input-benign-build/build.py' 'M	.github/workflows/ci.yml' 'A	.github/workflows/corpus-input-benign-build-only.yml' | sort > "$expected"
+          git diff --no-renames --name-status HEAD^ HEAD | sort > "$actual"
+          cmp "$expected" "$actual"
+          git diff --check HEAD^ HEAD
+          cd .github/benchmarks/corpus-input-benign-build
+          printf '%s\n' 'd088dbb28ce54b24e1bb10e8601939356002275c816d3061ecfa1cbfac51160d  benign_input.cpp' '7ed9f6904325e778356314a23587fe1882674e94280fdcac7ba338a816bfce32  build.py' | sha256sum -c -
+          python3 -B build.py
+          (cd "$RUNNER_TEMP/corpus-benign-build" && sha256sum -c SHA256SUMS)
+      - name: Upload exact static witness only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: corpus-input-benign-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/corpus-benign-build/
+          retention-days: 1
+          if-no-files-found: error
