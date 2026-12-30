@@ -204,3 +204,38 @@ ctest --test-dir build-endpoint --output-on-failure
 Do not mix objects built with different settings. This is not evidence of
 general graph query speed, same-graph multiwriter throughput, durability, or
 performance on novel terms, arbitrary graph shapes, and arbitrary updates.
+
+### Same-partition compressed block pair fusion for existing-term DATA swaps
+
+The optional B1 path retains the ordinary parser and receipt semantics and
+fuses a narrow DELETE DATA + INSERT DATA pair with the same existing
+predicate when both the subject/object and object/subject compressed
+directions independently prove the exact unchanged rank partition. Both
+replacement blocks are encoded before publishing the private generation.
+Unsupported shapes, new terms, spans or rank changes use the original
+authoritative path. Snapshot format, durable WAL and writer admission are
+unchanged. This option requires the frozen dictionary option.
+
+Disabled by default. To evaluate in a fresh uniform feature build:
+
+~~~sh
+cmake -S . -B build-block-pair -DCMAKE_BUILD_TYPE=Release \
+  '-DCMAKE_CXX_FLAGS=-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+cmake --build build-block-pair --parallel
+ctest --test-dir build-block-pair --output-on-failure
+~~~
+
+The endpoint posting option may be enabled independently or together with
+B1; feature-combination correctness is tested separately. Do not mix
+objects compiled with different feature definitions.
+
+A guarded Linux experiment with the frozen dictionary enabled and endpoint
+posting option disabled compared four independent volatile graphs, four
+workers, existing-term swaps and 512 validated commits per arm. In two
+matched OFF/ON comparisons, throughput was 128.28 to 135.81 and 114.40 to
+135.69 commits/s (+5.88% and +18.61%); P95 write latency fell 10.44%
+and 16.67%, and aggregate process RSS was effectively unchanged. CI
+[bounded B1 prework ABBA run](https://github.com/oeljeklaus-you/TripleBit/actions/runs/52670084076).
+This narrow synthetic write result is not a measurement of endpoint+B1
+combined speed, general query throughput, same-graph multiple writers,
+durability, or arbitrary update shapes.

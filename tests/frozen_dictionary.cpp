@@ -219,16 +219,82 @@ void endpoint_delta(){
     current.save(path);verify_saved(path,wanted);
 }
 
+
+// Uninstrumented compressed-block pair regression, also exercises the
+// endpoint-postings combination and the ordinary fallback configurations.
+void block_pair_delta(){
+    constexpr std::size_t n=8192;
+    const std::string pred="<urn:block-pair:p>";
+    const std::string other="<urn:block-pair:other>";
+    auto id=[](char kind,std::size_t i){
+        auto digits=std::to_string(i);
+        return "<urn:block-pair:"+std::string(1,kind)+std::string(5-digits.size(),'0')+digits+">";
+    };
+    auto pair=[&](std::size_t subject,std::size_t object){return Triple{id('s',subject),pred,id('o',object)};};
+    Rows wanted;std::ostringstream data;
+    for(std::size_t i=0;i<n;++i){const auto t=pair(i,i);wanted.insert(t);data<<rdf(t)<<"\n";}
+    std::istringstream in(data.str());
+    // Changed staging crosses the existing frozen-dictionary threshold.
+    auto initial=stage(Store::build(in),add(pair(0,1)));receipt(initial,0,1);
+    auto seeded=stage(initial.store,del(pair(0,1)));receipt(seeded,1,0);
+    require(all(seeded.store)==wanted,"block-pair exact seeded bag");
+    const auto pinned=seeded.store;const auto pinned_rows=wanted;auto current=pinned;
+    auto verify=[&](const Store& store,const Rows& rows,const Triple& removed,const Triple& inserted){
+        for(const auto& [s,p,o]:{removed,inserted}){
+            std::set<std::string> incoming,outgoing;
+            for(const auto& t:rows){
+                if(std::get<1>(t)==p&&std::get<2>(t)==o)incoming.insert(std::get<0>(t));
+                if(std::get<0>(t)==s&&std::get<1>(t)==p)outgoing.insert(std::get<2>(t));
+            }
+            require(endpoint_rows(store,"?x "+p+" "+o)==incoming&&
+                    endpoint_rows(store,s+" "+p+" ?x")==outgoing,"block-pair exact bound SO/OS");
+        }
+        require(all(store)==rows&&ask(store,removed)==rows.contains(removed)&&
+                ask(store,inserted)==rows.contains(inserted),"block-pair full bag membership");
+    };
+    auto swap=[&](const Triple& removed,const Triple& inserted){
+        auto r=stage(current,del(removed)+"; "+add(inserted));receipt(r,1,1);
+        require(wanted.erase(removed)==1&&wanted.insert(inserted).second,"block-pair independent set edit");
+        verify(r.store,wanted,removed,inserted);current=std::move(r.store);
+    };
+    // Neighboring fixed-rank pairs and inverse changes exercise both
+    // compressed directions. The subject-changing case cannot use P1's
+    // same-subject endpoint overlay and must rebuild authoritative postings.
+    swap(pair(4,4),pair(4,5));swap(pair(4,5),pair(4,4));
+    swap(pair(6,6),pair(6,7));swap(pair(6,7),pair(7,6));
+    swap(pair(7,6),pair(6,6));
+    // Crossing far-apart ordered blocks must preserve the fallback result.
+    swap(pair(0,0),pair(0,4096));swap(pair(0,4096),pair(0,0));
+    const auto before_noop=current;
+    auto noop=stage(current,del(pair(8,9))+"; "+add(pair(9,9)));receipt(noop,0,0);
+    require(all(noop.store)==wanted&&all(before_noop)==wanted,"block-pair missing and duplicate fallback");
+    auto net=stage(current,del(pair(8,8))+"; "+add(pair(8,8)));receipt(net,1,1);
+    require(all(net.store)==wanted,"block-pair identical pair fallback");
+    current=std::move(net.store);
+    const Triple second{id('s',2),other,id('o',3)};
+    auto multi=stage(current,add(second));receipt(multi,0,1);wanted.insert(second);current=std::move(multi.store);
+    swap(pair(12,12),pair(12,13)); // multi-predicate posting rebuild
+    const Triple novel{id('s',13),pred,"<urn:block-pair:novel>"};
+    swap(pair(13,13),novel); // novel term detaches frozen dictionary
+    require(all(pinned)==pinned_rows,"block-pair retained generation unchanged");
+    std::stop_source stop;stop.request_stop();bool cancelled=false;
+    try{(void)stage(current,del(pair(14,14))+"; "+add(pair(14,15)),stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled&&all(current)==wanted,"block-pair cancellation unchanged");
+    Temp temp;const auto path=temp.path/"block-pair.tb";
+    current.save(path);verify_saved(path,wanted);
+}
+
 }
 int main(){
     try{
         Temp temp;const auto snapshot=temp.path/"graph.tb";
         auto s=boundary_and_mixed();s.save(snapshot);verify_saved(snapshot,swapped_rows());
-        wal(snapshot);blanks();endpoint_delta();
+        wal(snapshot);blanks();endpoint_delta();block_pair_delta();
 #if defined(__linux__)
         active_reader_pin();
 #endif
-        std::cout<<"PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta and durable roundtrip\n";
+        std::cout<<"PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta, block pair and durable roundtrip\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
