@@ -20,12 +20,14 @@ CORE = (
 HELPER="tests/benchmark_sprc_read.cpp"
 TARGET="triplebit_sprc_read_bench"
 FEATURE="-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1"
-BASE="7512450c1ea6cae84c8a9e6b8d22b2baa77d634d"
-BASE_TREE="6f732a374a9b1acc283ce7a3891de1b357940c04"
-FILES={"CMakeLists.txt","tests/benchmark_sprc_read.cpp",
+BASE="7e0596478b731fe6bca8bfba6a6e3291a1bbec54"
+BASE_TREE="e1d4e744de1c00c0ed15d5def0ef04c3a97a7920"
+FILES={".github/workflows/ci.yml","tests/benchmark_sprc_read.cpp",
        "tests/benchmark_sprc_read_build.py",
        "tests/benchmark_sprc_read_receipts.py",
-       ".github/workflows/sprc-read-pair-compile.yml"}
+       ".github/workflows/sprc-long-read-pair-compile.yml"}
+
+PREVIOUS={'off': {'core_map_sha256': '96a93176a7a6cda94f95154c2eb673744df2a322656ec13b7fb361ebf8153ff1', 'archive_sha256': 'e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde', 'compiler_sha256': '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769'}, 'on': {'core_map_sha256': '411d38db4de519aa27fb1aabe27e91a0c8e40423d4dfa72cd52e0c0342dd28ba', 'archive_sha256': '239e585684c126fd82c7d0fbf6018a8e30ed33e85e8579e664ff512bf646153f', 'compiler_sha256': '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769'}}
 
 def need(condition,message):
     if not condition: raise RuntimeError(message)
@@ -49,7 +51,7 @@ def prove_source(src):
                       "tests/posting_rank.cpp":"2bc6015fd00527e1420b36242d719c3ca33f7d82"}.items():
         need(git(src,"rev-parse","HEAD:"+path)==blob,"exact qualified product/fixture path")
     old=run("git","show","HEAD^:CMakeLists.txt",cwd=src)
-    need((src/"CMakeLists.txt").read_bytes().startswith(old),"CMake append only")
+    need((src/"CMakeLists.txt").read_bytes()==old,"identical qualified CMake")
     return {"head":head,"parent":BASE,"parent_tree":BASE_TREE,"tree":git(src,"rev-parse","HEAD^{tree}"),
             "changed_files":{n:filehash(src/n) for n in sorted(FILES)}}
 
@@ -97,13 +99,16 @@ def capture(src,build,out,mode):
     need(len(header)==4,"exact ELF static metadata")
     needed=re.findall(r"Shared library: \[([^\]]+)\]",run("readelf","-d",str(binary)).decode())
     need(all(re.fullmatch(r"[A-Za-z0-9_.+-]+",x) for x in needed),"bounded dynamic dependency names")
-    proof={"kind":"sprc-read-exact-pair-build-only-v1","mode":mode,"source":source,
+    proof={"kind":"sprc-long-read-exact-pair-build-only-v1","mode":mode,"source":source,
         "compiler_version":run(str(compiler),"--version").decode().splitlines()[0],"compiler_sha256":filehash(compiler),
         "compile_controls":controls,"link_controls":[x.replace(str(src),"<SOURCE>").replace(str(build),"<BUILD>") for x in link if x!=FEATURE],
         "core_object_sha256":object_hashes,"helper_object_sha256":filehash(helper_obj),
         "archive_sha256":filehash(core),"binary_sha256":filehash(binary),"binary_bytes":binary.stat().st_size,
         "needed_libraries":needed,"elf_header":header,"feature_sources":feature_seen,
         "runtime_executed":False}
+    previous=PREVIOUS[mode]
+    need(sha(canonical(object_hashes).encode())==previous["core_map_sha256"] and proof["archive_sha256"]==previous["archive_sha256"] and proof["compiler_sha256"]==previous["compiler_sha256"],"exact prior per-mode qualified core and compiler")
+    proof["previous_core_exact"]=True
     dest=out/mode;dest.mkdir(parents=True,exist_ok=False)
     shutil.copyfile(binary,dest/TARGET)
     os.chmod(dest/TARGET,0o755)
@@ -124,10 +129,10 @@ def capture(src,build,out,mode):
              "only audited Cursor-layout or posting code objects may differ")
         need(proof["helper_object_sha256"]!=off["helper_object_sha256"],"uniform feature/ABI helper differs")
         need(proof["binary_sha256"]!=off["binary_sha256"],"binary feature difference")
-        (out/"pair.json").write_text(canonical({"kind":"sprc-read-exact-pair-build-only-v1",
+        (out/"pair.json").write_text(canonical({"kind":"sprc-long-read-exact-pair-build-only-v1",
          "source":source,"off_manifest_sha256":filehash(out/"off/manifest.json"),
          "on_manifest_sha256":filehash(out/"on/manifest.json"),"differing_core_objects":sorted(changed),
-         "abi_macro_uniform":True,"runtime_executed":False})+"\n")
+         "abi_macro_uniform":True,"previous_core_exact":True,"runtime_executed":False})+"\n")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("src",type=pathlib.Path);p.add_argument("build",type=pathlib.Path)

@@ -54,13 +54,55 @@ struct Fingerprint {
     void string(std::string_view s){for(unsigned char c:s)byte(c);byte(0);}
     void number(std::uint64_t n){for(unsigned i=0;i<64;i+=8)byte(static_cast<unsigned char>(n>>i));}
 };
-std::size_t class_count=0,sample_count=0;
+struct LongSpec {std::string_view name;std::size_t old_samples,samples,stride;};
+constexpr std::array<LongSpec,28> long_plan{{
+    {"SO_early_hit",4096,4096,5},
+    {"SO_early_miss",4096,4096,5},
+    {"SO_mid_hit",4096,4096,3},
+    {"SO_mid_miss",4096,4096,3},
+    {"SO_late_hit",4096,4096,4},
+    {"SO_late_miss",4096,4096,4},
+    {"SO_small",2048,2048,28},
+    {"SO_sparse",2048,2048,43},
+    {"SO_dense",2048,2048,12},
+    {"OS_early_hit",4096,4096,5},
+    {"OS_early_miss",4096,4096,5},
+    {"OS_mid_hit",4096,4096,3},
+    {"OS_mid_miss",4096,4096,3},
+    {"OS_late_hit",4096,4096,4},
+    {"OS_late_miss",4096,4096,4},
+    {"OS_small",2048,2048,30},
+    {"OS_sparse",2048,2048,41},
+    {"OS_dense",2048,2048,12},
+    {"overlap",1024,1024,1},
+    {"disjoint",1024,1024,1},
+    {"small_overlap",1024,2048,40},
+    {"SO_variable",1024,1024,1},
+    {"OS_variable",1024,1024,1},
+    {"small_variable",1024,2048,31},
+    {"sparse_variable",1024,2048,57},
+    {"full_scan_p",1024,2048,552},
+    {"SO_enum",1024,2048,10},
+    {"OS_enum",1024,2048,10},
+ }};
+std::size_t class_count=0,sample_count=0,call_count=0;
+const LongSpec& schedule(std::string_view name,std::size_t old_samples){
+    require(class_count<long_plan.size(),"exact class index");
+    const auto& x=long_plan[class_count];
+    require(x.name==name&&x.old_samples==old_samples&&x.samples>=1024&&x.samples<=4096&&x.stride>0&&x.samples*x.stride<=2000000,"fixed exact long schedule");
+    return x;
+}
+void capture(std::vector<std::uint64_t>& ns,std::uint64_t& total,std::uint64_t n,std::size_t i,std::size_t stride){
+    require(total<180000000000ULL-n,"bounded all-call clock");
+    total+=n;
+    if(i%stride==0)ns.push_back(n);
+}
 void emit(std::string_view name,std::string_view kind,std::size_t ops,std::size_t rows,std::uint64_t hash,
-          std::size_t warm,const std::vector<std::uint64_t>& ns) {
-    require(ns.size()>=1024&&ns.size()<=4096&&ops>0&&ops<=256,"receipt bounds");
-    std::cout<<"CLASS "<<name<<" "<<kind<<" "<<ops<<" "<<rows<<" "<<hash<<" "<<warm<<" "<<ns.size()<<"\nNS";
+          std::size_t warm,const LongSpec& plan,std::uint64_t total,const std::vector<std::uint64_t>& ns) {
+    require(ns.size()==plan.samples&&ops>0&&ops<=256&&total>0,"receipt bounds");
+    std::cout<<"CLASS "<<name<<" "<<kind<<" "<<ops<<" "<<rows<<" "<<hash<<" "<<warm<<" "<<plan.samples*plan.stride<<" "<<ns.size()<<" "<<plan.stride<<" "<<total<<"\nNS";
     for(auto n:ns)std::cout<<" "<<n;
-    std::cout<<"\n";++class_count;sample_count+=ns.size();
+    std::cout<<"\n";++class_count;sample_count+=ns.size();call_count+=plan.samples*plan.stride;
 }
 }
 namespace triplebit::detail {
@@ -132,10 +174,10 @@ void degree(const Fixture& f,std::string name,Id endpoint,bool incoming,const st
             actual[i]=f.graph.eager_count(incoming?0:endpoint,ps[i],incoming?endpoint:0);
     };
     for(unsigned w=0;w<16;++w){run_batch();require(actual==want,"degree warm exact");}
-    std::vector<std::uint64_t> ns;ns.reserve(samples);
-    for(std::size_t i=0;i<samples;++i){auto start=Clock::now();run_batch();auto end=Clock::now();
-        require(actual==want,"every timed degree batch exact");ns.push_back(elapsed(start,end));}
-    emit(name,"degree_batch",degree_ops,rows,hash.value,16,ns);
+    const auto& plan=schedule(name,samples);std::vector<std::uint64_t> ns;ns.reserve(plan.samples);std::uint64_t total=0;
+    for(std::size_t i=0;i<plan.samples*plan.stride;++i){auto start=Clock::now();run_batch();auto end=Clock::now();
+        require(actual==want,"every timed degree batch exact");capture(ns,total,elapsed(start,end),i,plan.stride);}
+    emit(name,"degree_batch",degree_ops,rows,hash.value,16,plan,total,ns);
 }
 void degree_classes(const Fixture& f,bool incoming){
     const auto dir=incoming?"OS_":"SO_";const auto hub=f.graph.lookup(term(incoming?"target":"hub"));
@@ -167,9 +209,9 @@ void cursor_class(const Fixture& f,std::string_view name,Triple pattern,std::siz
     for(const auto t:expected)lexical.push_back({f.graph.term(t[0]),f.graph.term(t[1]),f.graph.term(t[2])});
     std::sort(lexical.begin(),lexical.end());for(const auto& t:lexical)for(auto s:t)h.string(s);
     for(unsigned i=0;i<16;++i){actual.clear();run_query();exact();}
-    std::vector<std::uint64_t> ns;ns.reserve(samples);
-    for(std::size_t i=0;i<samples;++i){actual.clear();auto start=Clock::now();run_query();auto end=Clock::now();exact();ns.push_back(elapsed(start,end));}
-    emit(name,"cursor",1,expected.size(),h.value,16,ns);
+    const auto& plan=schedule(name,samples);std::vector<std::uint64_t> ns;ns.reserve(plan.samples);std::uint64_t total=0;
+    for(std::size_t i=0;i<plan.samples*plan.stride;++i){actual.clear();auto start=Clock::now();run_query();auto end=Clock::now();exact();capture(ns,total,elapsed(start,end),i,plan.stride);}
+    emit(name,"cursor",1,expected.size(),h.value,16,plan,total,ns);
 }
 void enum_class(const Fixture& f,bool incoming){
     const auto hub=f.graph.lookup(term(incoming?"target":"hub"));
@@ -182,17 +224,17 @@ void enum_class(const Fixture& f,bool incoming){
     for(auto [term,count]:lexical){h.string(term);h.number(count);}
     auto run=[&](){return f.graph.eager_predicate_counts(incoming?0:hub,incoming?hub:0,expected.size(),{});};
     for(unsigned i=0;i<16;++i)require(run()==expected,"enumeration warm exact");
-    std::vector<std::uint64_t> ns;ns.reserve(1024);
-    for(unsigned i=0;i<1024;++i){auto start=Clock::now();const auto actual=run();auto end=Clock::now();
-        require(actual==expected,"every enumeration exact sorted count bag");ns.push_back(elapsed(start,end));}
-    emit(incoming?"OS_enum":"SO_enum","enum",1,expected.size(),h.value,16,ns);
+    const auto name=incoming?"OS_enum":"SO_enum";const auto& plan=schedule(name,1024);std::vector<std::uint64_t> ns;ns.reserve(plan.samples);std::uint64_t total=0;
+    for(std::size_t i=0;i<plan.samples*plan.stride;++i){auto start=Clock::now();const auto actual=run();auto end=Clock::now();
+        require(actual==expected,"every enumeration exact sorted count bag");capture(ns,total,elapsed(start,end),i,plan.stride);}
+    emit(name,"enum",1,expected.size(),h.value,16,plan,total,ns);
 }
 }
 int main(){
     if(!prework_barrier())return 125;
     try{
         auto start=Clock::now();
-        std::cout<<"SPRC READ V1 "<<(enabled?"ON":"OFF")<<"\n";
+        std::cout<<"SPRC LONG READ V1 "<<(enabled?"ON":"OFF")<<"\n";
         const auto f=build();
         auto lookup=[&](const std::string& p){return f.graph.lookup(term(p));};
         const auto hub=lookup("hub"),target=lookup("target");
@@ -207,7 +249,7 @@ int main(){
         cursor_class(f,"full_scan_p",{0,f.predicates.at(0),0});
         enum_class(f,false);enum_class(f,true);
         const auto wall=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
-        require(class_count==28&&sample_count==71680&&wall>0&&wall<180000000000LL,"exact complete receipt");
-        std::cout<<"DONE "<<class_count<<" "<<sample_count<<" "<<wall<<"\n";
+        require(class_count==28&&sample_count==77824&&call_count==1974272&&wall>0&&wall<180000000000LL,"exact complete receipt");
+        std::cout<<"DONE "<<class_count<<" "<<call_count<<" "<<sample_count<<" "<<wall<<"\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
