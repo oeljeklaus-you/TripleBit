@@ -1,12 +1,12 @@
-name: DCC baseline vs RWC no-hook build-only pair
+name: DCC baseline vs RWC long compact no-hook build-only pair
 on:
   push:
-    branches: [validation/dcc-rwc-timing-build-20261230]
+    branches: [validation/dcc-rwc-long-timing-build-20261230]
 permissions:
   contents: read
 jobs:
   pair:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-rwc-timing-build-20261230' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-rwc-long-timing-build-20261230' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -20,13 +20,13 @@ jobs:
         run: |
           set -euo pipefail
           unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
-          printf '%s  %s\n' 6fffb3579ff9eec4c320032cecbe7c59d2d2f6a3a7e8606935a2519d19231fe2 tests/dcc_rwc_timing_build.py | sha256sum --check
+          printf '%s  %s\n' 164df5b64e3b48adfcababe82cc32b6e09b96898bdee65605f7100a81fdf3eec tests/dcc_rwc_timing_build.py | sha256sum --check
           python3 -B tests/dcc_rwc_timing_build.py
-          (cd "$RUNNER_TEMP/dcc-rwc-buffered-pair" && sha256sum --check SHA256SUMS)
+          (cd "$RUNNER_TEMP/dcc-rwc-long-buffered-pair" && sha256sum --check SHA256SUMS)
       - name: Upload exact paired executables and build-only proof
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: dcc-rwc-buffered-pair-${{ github.sha }}
-          path: ${{ runner.temp }}/dcc-rwc-buffered-pair/
+          name: dcc-rwc-long-buffered-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/dcc-rwc-long-buffered-pair/
           retention-days: 1
           if-no-files-found: error

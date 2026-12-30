@@ -106,7 +106,14 @@ static bool prework_barrier() noexcept {
   return k==0;
 }
 
-constexpr unsigned repeats=1024, warmups=16;
+constexpr unsigned repeats=3072, warmups=16;
+// Exact portable compact wire: no padding or host-endian fields. The parser
+// requires every class/index/ns/row-count/fingerprint in chronological order.
+constexpr unsigned frame_bytes=21, header_bytes=23;
+static_assert(12ULL*(header_bytes+repeats*frame_bytes)+80<1048576ULL);
+static void put_le(unsigned char* p,std::uint64_t x,unsigned n) noexcept {
+    for(unsigned i=0;i<n;++i){p[i]=static_cast<unsigned char>(x&255U);x>>=8;}
+}
 // Canonical supplementary fingerprint. Exact equality to the independent
 // string multiset is checked on EVERY warmup/sample, not hash-only.
 std::uint64_t fingerprint(const Rows& rows){
@@ -126,11 +133,12 @@ void run_class(unsigned cls,const Store& store,const Query& q,const Rows& expect
     std::sort(plan_rows.begin(),plan_rows.end());
     require(plan_rows==expected&&plan.actual_strategy==triplebit::QueryPlan::Strategy::SemiJoin,
             "normal SemiJoin and exact warm profile");
-    std::cout<<"CLASS "<<cls<<" "<<expected.size()<<" "<<expected_hash<<" "<<warmups<<" "<<repeats<<"\n";
-    // A fixed 8 KiB class buffer prevents per-query stdout/pipe writes
-    // from perturbing the next measured SELECT. Every sample is retained.
+    // Both fixed buffers are allocated before the measured loop. No native
+    // stdout write or flush occurs between samples.
     std::array<std::uint64_t,repeats> samples{};
-    std::cout.flush();
+    std::array<unsigned char,repeats*frame_bytes> frames{};
+    std::array<unsigned char,header_bytes> header{};
+    const auto class_start=std::chrono::steady_clock::now();
     for(unsigned i=0;i<warmups+repeats;++i){
         Rows actual;
         const auto start=std::chrono::steady_clock::now();
@@ -144,9 +152,30 @@ void run_class(unsigned cls,const Store& store,const Query& q,const Rows& expect
         require(ns>0&&ns<10000000000LL,"bounded positive sample time");
         samples[i-warmups]=static_cast<std::uint64_t>(ns);
     }
-    // Emit all exact samples in original order only after the class timing.
-    for(unsigned i=0;i<repeats;++i)
-        std::cout<<"S "<<cls<<" "<<i<<" "<<samples[i]<<" "<<expected.size()<<" "<<expected_hash<<"\n";
+    const auto class_end=std::chrono::steady_clock::now();
+    const auto wall=std::chrono::duration_cast<std::chrono::nanoseconds>(class_end-class_start).count();
+    require(wall>0&&wall<180000000000LL,"bounded positive class wall");
+    std::uint64_t sum=0;
+    for(unsigned i=0;i<repeats;++i){
+        sum+=samples[i];
+        auto* frame=frames.data()+i*frame_bytes;
+        frame[0]=static_cast<unsigned char>(cls);
+        put_le(frame+1,i,2);
+        put_le(frame+3,samples[i],8);
+        put_le(frame+11,expected.size(),2);
+        put_le(frame+13,expected_hash,8);
+    }
+    require(sum<=static_cast<std::uint64_t>(wall),"serial API time bounded by measured class wall");
+    header[0]=static_cast<unsigned char>(cls);
+    put_le(header.data()+1,expected.size(),2);
+    put_le(header.data()+3,expected_hash,8);
+    put_le(header.data()+11,warmups,2);
+    put_le(header.data()+13,repeats,2);
+    put_le(header.data()+15,static_cast<std::uint64_t>(wall),8);
+    // Emit exactly one header and one compact chronologically ordered class
+    // buffer only after class_end; actual full bag equality checked every time.
+    std::cout.write(reinterpret_cast<const char*>(header.data()),header.size());
+    std::cout.write(reinterpret_cast<const char*>(frames.data()),frames.size());
     std::cout.flush();
     require(static_cast<bool>(std::cout),"complete class receipt output");
 }
@@ -154,7 +183,7 @@ void run_class(unsigned cls,const Store& store,const Query& q,const Rows& expect
 int main(){
     if(!prework_barrier())return 2;
     try{
-        std::cout<<"MODE "<<(enabled?"ON":"OFF")<<" DCC_RWC\n";
+        std::cout<<"MODE "<<(enabled?"ON":"OFF")<<" DCC_RWC_LONG_V1\n";
         for(unsigned orient=0;orient<2;++orient)for(unsigned s=0;s<4;++s){
             const auto f=make_fixture(orient!=0,static_cast<Shape>(s));
             std::istringstream input(f.input);const auto store=Store::build(input);
