@@ -1,0 +1,32 @@
+{
+  "members": {
+    "SHA256SUMS": {
+      "sha256": "8ddfef5c022300d2a815b7acb6ace31fb881cda538d4ed55f353042d493bd42e",
+      "size": 227
+    },
+    "manifest.json": {
+      "sha256": "902aa72781837b75c67184d2b94727e514e9a247d238aaf8688728e77b010509",
+      "size": 20804
+    },
+    "ree-off": {
+      "sha256": "3dd6dd8027bdf5882a90e03916b625515b5f760e6d07facb0444a11b2fa77322",
+      "size": 3036752
+    },
+    "ree-on": {
+      "sha256": "6e58554ef61caab2311b1708eb251a571dc70a125506460c0f8e9c8f071598f4",
+      "size": 3051800
+    }
+  },
+  "modes": {
+    "OFF": {
+      "sha256": "3dd6dd8027bdf5882a90e03916b625515b5f760e6d07facb0444a11b2fa77322",
+      "size": 3036752
+    },
+    "ON": {
+      "sha256": "6e58554ef61caab2311b1708eb251a571dc70a125506460c0f8e9c8f071598f4",
+      "size": 3051800
+    }
+  },
+  "zip_sha256": "72bdfba840f9385a2342d878aae87e91d285966c2cf5c1e1c69f6e1088f8bfc8",
+  "zip_size": 2495719
+}
