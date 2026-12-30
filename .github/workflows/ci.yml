@@ -17,7 +17,27 @@ jobs:
       JENA_SHA512: 0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Verify exact BFC source macro before ordinary build
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, shlex
+          root=pathlib.Path.cwd()
+          rows=json.loads((root/'build/compile_commands.json').read_text())
+          macro='-DTRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT=1'
+          checked=set()
+          for row in rows:
+              f=pathlib.Path(row['file']).resolve()
+              args=row.get('arguments') or shlex.split(row['command'])
+              found=[x for x in args if 'TRIPLEBIT_PRIVATE_BRIDGE_FACTORIZED_COUNT' in x]
+              expected=[macro] if f in {root/'src/query/algebra.cpp',root/'tests/private_bfc_oracle.cpp'} and False else []
+              if found!=expected: raise SystemExit('wrong BFC macro: '+str(f))
+              if f in {root/'src/query/algebra.cpp',root/'tests/private_bfc_oracle.cpp'}:
+                  if f in checked: raise SystemExit('duplicate BFC compile identity')
+                  checked.add(f)
+          if checked!={root/'src/query/algebra.cpp',root/'tests/private_bfc_oracle.cpp'}: raise SystemExit('wrong BFC compile inventory')
+          print('BFC_ORDINARY_MODE OFF exact algebra/oracle-only macro checks PASS')
+          PY
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - name: Check private pilot input preflight in normal and optimized Python
@@ -690,7 +710,7 @@ jobs:
         run: |
           python3 tests/container_notice_context.py
           epoch="$(git show -s --format=%ct HEAD)"
-          docker buildx build --load --platform linux/amd64 \
+          docker buildx build --progress=plain --load --platform linux/amd64 \
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
             --tag "triplebit-source:${GITHUB_SHA}" .
       - name: Verify the isolated single-node container and persistent volumes
