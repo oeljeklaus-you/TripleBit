@@ -1,0 +1,31 @@
+name: PLJF exact no-hook paired timing-build only
+on:
+  push:
+    branches: [validation/pljf-timing-build-20261230]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pljf-timing-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify fixed build-only script and exact no-hook pair (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' d4f997abe005e5b30dac6c63a692236abdc2a847d841c6755038021a63fb47e1 tests/pljf_timing_build.py | sha256sum -c -
+          printf '%s  %s\n' fa779bb83f5fc5a1af84a2142dc23bfe1d01eb7d7805e71319101c72902442de tests/pljf_timing_receipts.py | sha256sum -c -
+          python3 -B tests/pljf_timing_build.py
+          (cd "$RUNNER_TEMP/pljf-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pljf-no-hook-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/pljf-build-only/
+          retention-days: 1
+          if-no-files-found: error
