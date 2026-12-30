@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/lazy-incident-membership-linux-first-20261230, validation/lazy-incident-membership-full-nohook-20261230]
+    branches-ignore: [validation/lazy-incident-membership-linux-first-20261230, validation/lazy-incident-membership-full-nohook-20261230, validation/lazy-incident-membership-stock-sanitizer-20261230]
   pull_request:
 
 jobs:

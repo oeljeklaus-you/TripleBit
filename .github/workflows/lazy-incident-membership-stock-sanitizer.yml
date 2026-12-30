@@ -1,0 +1,82 @@
+name: Lazy incident membership stock native sanitizer correctness
+on:
+  push:
+    branches: [validation/lazy-incident-membership-stock-sanitizer-20261230]
+permissions:
+  contents: read
+jobs:
+  stock-sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/lazy-incident-membership-stock-sanitizer-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ['default', 'max']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact unchanged Lazy incident membership qualified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA f0a9f2c8aa1ded89908443a4a5ab80e489dda3da"
+          test "$(git rev-parse HEAD^^{tree})" = a5f76169b6a373d173d394636d633dd8718736c4
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/lazy-incident-membership-stock-sanitizer.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 89911d1e51ecaba9e88fdbd248ddec174b9beb9c
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test "$(git rev-parse HEAD:tests/frozen_dictionary.cpp)" = 1f72e860398275eb287d5f201c4d1ca1fbd67fea
+          test "$(git rev-parse HEAD:tests/domain_incident.cpp)" = 53f9bfa7f054f57465c69c17f8a4f794c6fc758c
+          test "$(git rev-parse HEAD:src/query/domain_incident_test.hpp)" = 680305da7d5dcd60764943447fef7107487a281a
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 229b5a393f8049b85e4de19b34ff1ce847722f46
+          test "$(git rev-parse HEAD:Makefile)" = 9cb93b692eba07601417ad96d8c69cdb70fa46ba
+          test -z "$(git status --porcelain)"
+      - name: Run exact stock Make native sanitizer suite with LIM ON
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP=1"
+          if [[ "$STACK" == max ]]; then
+            flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+          fi
+          test ! -e build
+          make test CXX=clang++ CXXFLAGS="$flags" 2>&1 | tee "$RUNNER_TEMP/lim-stock-sanitizer.txt"
+          python3 - "$RUNNER_TEMP/lim-stock-sanitizer.txt" <<'PY'
+          import json,os,shlex,sys
+          lines=open(sys.argv[1]).read().splitlines()
+          wanted=[
+              'build/triplebit_frozen_dictionary_test','build/triplebit_receipt_page_test','build/triplebit_vacuum_prepare',
+              'build/triplebit_tests','build/triplebit_recovery_rounds','build/triplebit_contention --smoke --phases',
+              'build/triplebit_contention --smoke --admission','build/triplebit_embedded_admission',
+              'build/triplebit_personalized_rank_test','build/triplebit_checked_cursor_interior_test',
+              'build/triplebit_exact_pair_replay_test','build/triplebit_eager_factorized_star_test',
+              'build/triplebit_swar_decode_test','build/triplebit_swar_decode_scalar_test','build/triplebit_memory_generation_test',
+          ]
+          actual=[];compiled=[]
+          for line in lines:
+              tokens=shlex.split(line) if line.startswith(('clang++ ','build/','ASAN_OPTIONS=')) else []
+              if tokens and tokens[0]=='clang++' and '-c' in tokens:
+                  assert '-DTRIPLEBIT_EXPERIMENTAL_LAZY_INCIDENT_MEMBERSHIP=1' in tokens
+                  assert '-fsanitize=address,undefined' in tokens
+                  for name in ('TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY','TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA','TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION'):
+                      assert ('-D'+name+'=1' in tokens)==(os.environ['STACK']=='max')
+                  assert not any('WORK_COUNTERS' in x for x in tokens)
+                  compiled.append(tokens[tokens.index('-c')+1])
+              while tokens and tokens[0].startswith(('ASAN_OPTIONS=','UBSAN_OPTIONS=')):tokens=tokens[1:]
+              if tokens and tokens[0].startswith('build/triplebit'):actual.append(' '.join(tokens))
+          assert actual==wanted,(actual,wanted)
+          assert {'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','tests/engine.cpp','tests/frozen_dictionary.cpp'}<=set(compiled)
+          print(json.dumps({'stock_native_sanitizer_commands':actual,'compile_translation_units':len(compiled),'all_commands_exited_zero':True},sort_keys=True))
+          PY
