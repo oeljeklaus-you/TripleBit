@@ -1,5 +1,11 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+#include "predicate_cover.hpp"
+#ifdef TRIPLEBIT_PCM_DIAGNOSTIC
+#include "predicate_cover_test.hpp"
+#endif
+#endif
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
 
@@ -694,6 +700,27 @@ Id Graph::Posting::degree(Id predicate) const {
     return 0;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+bool Graph::Posting::covers(std::span<const Id> required, std::stop_token stop) const {
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    if (required.empty()) return true;
+    if (required.size() > size()) return false;
+    if (!bits.empty()) return compressed_predicate_cover(first_group, bits, required, stop);
+    // In a sparse posting, lookup each next predicate only in the
+    // remaining suffix. This stays bounded even if encoding was rejected
+    // due to a very wide sparse ID range.
+    auto first = entries.begin();
+    for (const Id predicate : required) {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+        const auto entry = std::lower_bound(first, entries.end(), predicate,
+            [](const auto& item, Id id) { return item.first < id; });
+        if (entry == entries.end() || entry->first != predicate || !entry->second) return false;
+        first = std::next(entry);
+    }
+    return true;
+}
+#endif
+
 Id Graph::Posting::Iterator::next(const Posting& posting) {
     if (posting.bits.empty()) {
         return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
@@ -812,6 +839,28 @@ std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
     const auto entry = buckets_.find(predicate);
     return entry == buckets_.end() ? 0 : entry->second.size;
 }
+
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+bool Graph::eager_predicate_cover(Id endpoint, bool incoming, std::span<const Id> required,
+                                  std::stop_token stop) const {
+    if (disk_ || !endpoint || required.size() > 8 ||
+        (!required.empty() && (!required.front() ||
+         !std::is_sorted(required.begin(), required.end()) ||
+         std::adjacent_find(required.begin(), required.end()) != required.end()))) {
+        throw std::logic_error("invalid eager predicate cover scope");
+    }
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    if (required.empty()) return true;
+    // posting() also honors the immutable frozen root and nullable incoming
+    // overrides. Never bypass it or read stale backing state.
+    const auto* entry = posting(incoming ? incoming_ : outgoing_, endpoint);
+#ifdef TRIPLEBIT_PCM_DIAGNOSTIC
+    observe_pcm_posting(endpoint, incoming, !entry ? PcmPostingKind::Missing :
+        (entry->bits.empty() ? PcmPostingKind::Sparse : PcmPostingKind::Packed));
+#endif
+    return entry && entry->covers(required, stop);
+}
+#endif
 
 std::size_t Graph::eager_predicate_count_bound(Id subject, Id object) const {
     if (disk_ || (subject && object)) throw std::logic_error("invalid eager metadata group scope");

@@ -1,0 +1,56 @@
+name: Compressed predicate cover exact focused qualification
+on:
+  push:
+    branches: [validation/pcm-focused-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pcm-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: ['off', 'on']
+        stack: [default, max]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact focused PCM build
+        env:
+          FEATURE: ${{ matrix.feature }}
+          STACK: ${{ matrix.stack }}
+        run: python3 -B tests/pcm_focused_validation.py "$FEATURE" "$STACK" focused
+      - name: Exact native PCM qualification
+        run: ctest --test-dir build --no-tests=error -R '^predicate_cover_exact$' --output-junit ../evidence/ctest.junit.xml -V
+      - name: Exact focused fixture receipts
+        run: python3 -B tests/pcm_focused_validation.py verify focused
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pcm-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact max optional PCM sanitizer build
+        env:
+          FEATURE: ${{ matrix.feature }}
+        run: python3 -B tests/pcm_focused_validation.py "$FEATURE" max sanitizer
+      - name: Ten explicitly scoped compatible ASan UBSan tests (not full)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build --no-tests=error --output-on-failure --output-junit ../evidence/ctest.junit.xml -R '^(frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine|predicate_cover_exact)$'
+      - name: Exact selected sanitizer receipts
+        run: python3 -B tests/pcm_focused_validation.py verify sanitizer
