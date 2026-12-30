@@ -11,6 +11,7 @@ on:
       - validation/corpus-real-size-benign-build-only-20261231
       - validation/corpus-real-size-benign-fortify-build-only-20261231
       - validation/corpus-dc-tiny-build-only-20261231
+      - validation/corpus-dc-tiny-qualify-20261231
   pull_request:
 
 jobs:

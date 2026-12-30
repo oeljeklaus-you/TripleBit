@@ -1,0 +1,66 @@
+{
+  "actual_symbols_exact": true,
+  "artifact_files": {
+    "binary-undefined.txt": {
+      "sha256": "b5c460905dfb8b3c8f968232cd096f267722fbef7bf85260de286f94b95ebaf5",
+      "size": 613
+    },
+    "compiler-version.txt": {
+      "sha256": "e61c12990ebd03da62165bc47b2e2bb1470b3a6500f703aa912b9364a145caa3",
+      "size": 259
+    },
+    "dc_tiny_input": {
+      "sha256": "a9756542e2b5bd0e70d2c6f11bc068a0f3a7c6c3192634d07306e8439a23d163",
+      "size": 16680
+    },
+    "dc_tiny_input.o": {
+      "sha256": "278f80ec3eea613db88aff46edc1b1ac3ccc7ff1279260ad8ab6f3a92e3f7829",
+      "size": 4416
+    },
+    "dc_tiny_input.su": {
+      "sha256": "afe7d36041a5d37e5b24389e7086dde86304552b37e9c6c20238a85f53e2a93f",
+      "size": 283
+    },
+    "elf-dynamic.txt": {
+      "sha256": "69ae387129f25f5ad7a52fa0b010bdeb40f7538cd3b16cb5dab4ebff93b51fc8",
+      "size": 1439
+    },
+    "elf-header.txt": {
+      "sha256": "f4b91b10598f2a62a170d54c7160138e87a1468cedb73c2eed9fdde645f0c163",
+      "size": 3032
+    },
+    "elf-versions.txt": {
+      "sha256": "55cb070d26de713a1561d6f73783fb318161e4d6ca79fc1da25cf85228999a0f",
+      "size": 827
+    },
+    "object-sections-relocs.txt": {
+      "sha256": "a109bc01ecdc1c60bc83e033b31df5b4132f0d091552822774a54672b547af0c",
+      "size": 5512
+    },
+    "object-undefined.txt": {
+      "sha256": "f028d8596fdb25d9df4b277a104a2d3a3c3c813f0f9c399d143f545741360d93",
+      "size": 276
+    }
+  },
+  "artifact_id": 18285676400,
+  "artifact_proof_sha256": "c9b949aef8895fcc87c0311e466bb726e18e5edb01beeeeef9f269f52b140960",
+  "attempt": 1,
+  "benchmark_executed": false,
+  "capability_qualified": false,
+  "elf_nx_pie_libc_only": true,
+  "independent_static_nm_readelf": true,
+  "job": 163637198357,
+  "native_executed": false,
+  "real_corpus_used": false,
+  "run": 52859526045,
+  "source_head": "bf8f10040ee1f75654bf7f616bdd1efbb9cc2a62",
+  "source_sha256": "030f01b5e82d68117f2d904a255dcd05acaa1ed1bbb9126133414241442cfcb8",
+  "static_stack_frames": [
+    48,
+    240
+  ],
+  "static_stack_total": 288,
+  "zip_bytes": 12681,
+  "zip_crc_all12": true,
+  "zip_sha256": "9843d10281a08fb0aa2bf71fda7fbb0aeb9e545661bc4a9818f5eca02dc4de7e"
+}

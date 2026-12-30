@@ -1,0 +1,175 @@
+name: Standalone fixed tiny D/C positive capability
+on:
+  push:
+    branches: [validation/corpus-dc-tiny-qualify-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-corpus-dc-tiny-qualify-20261231
+  cancel-in-progress: false
+jobs:
+  corpus-input-benign-qualify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-dc-tiny-qualify-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact separate reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=bf8f10040ee1f75654bf7f616bdd1efbb9cc2a62
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = c44dcde9f3f5ace2c0484d1d7ac39e8e6f89eae4
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          NEG=.github/benchmarks/corpus-wrong-final-grant
+          DC=.github/benchmarks/corpus-dc-tiny-qualify
+          printf '%s  %s\n' dd9528556d04fe7cfb0d16d1b3fb59203281dae4ab810f469e958d83dc9aa543 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 7aa0195aab71b65978ec2b40bb057cba76eace2ba8321f21cf1f584503f12cdd "$NEG/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' bc22dc2eced0333eb3d8f7331e20a982807a8dbe4541f3b7858f8c02e9b65ce9 "$DC/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 163af823e71da4943e102b42bc9d012638d5929ad520f671e0a9c836b282e999 "$DC/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          (cd "$NEG" && sha256sum --check reviewed-files.sha256)
+          (cd "$DC" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort > "$RUNNER_TEMP/corpus-actual-paths.txt"
+          cmp "$RUNNER_TEMP/corpus-actual-paths.txt" "$DC/reviewed-paths.txt"
+          git diff --check "$BASE" "$GITHUB_SHA"
+      - name: Authenticate exactly six live harmless artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/corpus-meta"
+          OLD="$RUNNER_TEMP/corpus-original-meta"
+          BENCH="$RUNNER_TEMP/corpus-bounded"
+          for x in "$META" "$OLD" "$BENCH"; do test ! -e "$x" && test ! -L "$x"; done
+          mkdir -m 700 "$META" "$OLD" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          NEG=.github/benchmarks/corpus-wrong-final-grant
+          DC=.github/benchmarks/corpus-dc-tiny-qualify
+          fetch() {
+            test ! -e "$2" && test ! -L "$2"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          rec() { python3 -B "$DC/expiry_chain.py" --workspace "$BENCH" --name "$1"; }
+          rec expiry-host-before-fetch.json
+          fetch "$API/actions/runs/52665442608" "$OLD/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$OLD/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$OLD/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$OLD/commit.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52833910953" "$META/old36-run.json"
+          fetch "$API/actions/runs/52833910953/jobs?per_page=100" "$META/old36-jobs.json"
+          fetch "$API/actions/runs/52833910953/artifacts?per_page=100" "$META/old36-artifacts.json"
+          fetch "$API/git/commits/b6bde4b93a44e63a6d73fbebb42442b18043d72c" "$META/old36-commit.json"
+          fetch "$API/actions/runs/52845902271" "$META/v5-run.json"
+          fetch "$API/actions/runs/52845902271/jobs?per_page=100" "$META/v5-jobs.json"
+          fetch "$API/actions/runs/52845902271/artifacts?per_page=100" "$META/v5-artifacts.json"
+          fetch "$API/git/commits/2d593c1d79a131822a63bd524b9bb52d1c9de60b" "$META/v5-commit.json"
+          fetch "$API/actions/runs/52849914511" "$META/negative-run.json"
+          fetch "$API/actions/runs/52849914511/jobs?per_page=100" "$META/negative-jobs.json"
+          fetch "$API/actions/runs/52849914511/artifacts?per_page=100" "$META/negative-artifacts.json"
+          fetch "$API/git/commits/25b136ec4e6616d3bdb337e9a538095e725d250e" "$META/negative-commit.json"
+          fetch "$API/actions/runs/52859526045" "$META/build-run.json"
+          fetch "$API/actions/runs/52859526045/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/actions/runs/52859526045/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/git/commits/bf8f10040ee1f75654bf7f616bdd1efbb9cc2a62" "$META/build-commit.json"
+          PYTHONPATH="$CODE:$NEG" python3 -B - "$OLD" <<'PY'
+          import sys,json,pathlib,negative_provider as p
+          m=pathlib.Path(sys.argv[1])
+          p.verify_original_meta({k:json.loads((m/f'{k}.json').read_bytes()) for k in ('run','jobs','artifacts','commit')})
+          PY
+          PYTHONPATH="$DC" python3 -B - "$META" <<'PY'
+          import sys,json,pathlib,corpus_provider as p
+          m=pathlib.Path(sys.argv[1])
+          for k in ('kernel','old36','v5','negative','build'):
+              p.verify_meta({n:json.loads((m/f'{k}-{n}.json').read_bytes()) for n in ('run','jobs','artifacts','commit')},k)
+          p.all_live('batch')
+          PY
+          rec expiry-host-before-zips.json
+          rec expiry-host-before-original-zip.json
+          fetch "$API/actions/artifacts/18205206873/zip" "$RUNNER_TEMP/corpus-original.zip"
+          rec expiry-host-before-kernel-zip.json
+          fetch "$API/actions/artifacts/18210983345/zip" "$RUNNER_TEMP/corpus-kernel.zip"
+          rec expiry-host-before-old36-zip.json
+          fetch "$API/actions/artifacts/18276130269/zip" "$RUNNER_TEMP/corpus-old36.zip"
+          rec expiry-host-before-v5-zip.json
+          fetch "$API/actions/artifacts/18280043462/zip" "$RUNNER_TEMP/corpus-v5.zip"
+          rec expiry-host-before-negative-zip.json
+          fetch "$API/actions/artifacts/18281991021/zip" "$RUNNER_TEMP/corpus-negative.zip"
+          rec expiry-host-before-build-zip.json
+          fetch "$API/actions/artifacts/18285676400/zip" "$RUNNER_TEMP/corpus-build.zip"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$OLD" --zip "$RUNNER_TEMP/corpus-original.zip" --workspace "$BENCH" > "$OLD/verification.json"
+          (set -C; python3 -B "$DC/corpus_provider.py" --workspace "$BENCH" --metadata "$META" --build-zip "$RUNNER_TEMP/corpus-build.zip" --kernel-zip "$RUNNER_TEMP/corpus-kernel.zip" --old36-zip "$RUNNER_TEMP/corpus-old36.zip" --v5-zip "$RUNNER_TEMP/corpus-v5.zip" --negative-zip "$RUNNER_TEMP/corpus-negative.zip" > "$BENCH/corpus-provider-sha.txt")
+          chmod 0400 "$BENCH/corpus-provider-sha.txt"
+          rec expiry-host-after-provider.json
+      - name: Prepare exact original isolated Linux image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-corpus-input-benign-qualify:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-corpus-input-benign-qualify:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'CORPUS_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Original harmless gate then fixed prefork refusals and one tiny D/C positive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          NEG=.github/benchmarks/corpus-wrong-final-grant
+          DC=.github/benchmarks/corpus-dc-tiny-qualify
+          python3 -B "$DC/expiry_chain.py" --workspace "$RUNNER_TEMP/corpus-bounded" --name expiry-host-before-container.json
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/$CODE,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/$NEG,dst=/bench-negative,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/$DC,dst=/bench-dc,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/corpus-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB -e GITHUB_REF \
+            "$CORPUS_IMAGE_ID" /bin/bash /bench-dc/run_qualification.sh
+      - name: Preserve independent harmless D/C evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fixed-tiny-dc-qualification-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/corpus-original-meta/verification.json
+            ${{ runner.temp }}/corpus-bounded/expiry-*.json
+            ${{ runner.temp }}/corpus-bounded/corpus-provider-sha.txt
+            ${{ runner.temp }}/corpus-bounded/corpus-provider.json
+            ${{ runner.temp }}/corpus-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/corpus-bounded/dc-prior/
+            ${{ runner.temp }}/corpus-bounded/dc-tiny-input/artifact.zip
+            ${{ runner.temp }}/corpus-bounded/prework-benign-input/artifact.zip
+            ${{ runner.temp }}/corpus-bounded/prework-probe-proof/
+            ${{ runner.temp }}/corpus-bounded/prework-probe-run1/
+            ${{ runner.temp }}/corpus-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/corpus-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/corpus-bounded/corpus-admission/
+            ${{ runner.temp }}/corpus-bounded/corpus-probe-proof/
+            ${{ runner.temp }}/corpus-bounded/corpus-probe-run1/
+            ${{ runner.temp }}/corpus-bounded/corpus-controller-normal-return.json
+            ${{ runner.temp }}/corpus-bounded/corpus-final-binding-sha.txt
+          if-no-files-found: warn
+          retention-days: 7
