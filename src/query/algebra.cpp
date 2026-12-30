@@ -578,6 +578,10 @@ public:
               ProfileClock& clock, OperatorTrace* trace)
         : memory_(memory), workspace_(workspace), stop_(stop), named_(named), profile_(profile), clock_(clock), trace_(trace) {}
 
+#ifdef TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH
+    void admit_bounded_reverse_path(const Query::Step* step) { reverse_path_step_ = step; }
+#endif
+
     void check() const {
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
     }
@@ -1296,6 +1300,53 @@ private:
         return false;
     }
 
+#ifdef TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH
+    // Only a root, fixed, unequal ground P*/P+ is admitted. A complete
+    // reverse closure is definitive; an unfinished search proves nothing.
+    std::optional<bool> bounded_reverse_path(Source source, Id start, Id end, Id predicate) {
+        check();
+        if (source.graph.size() < 256 ||
+            source.graph.eager_predicate_count_bound(start, 0) > 7 ||
+            source.graph.eager_count(start, predicate, 0) < 256 ||
+            source.graph.eager_predicate_count_bound(0, end) > 7) return {};
+        const auto incoming = source.graph.eager_count(0, predicate, end);
+        if (incoming > 2) return {};
+        if (incoming == 0) { check(); return false; }
+
+        constexpr std::size_t edge_cap = 16, open_cap = 8;
+        std::array<Id, edge_cap + 1> seen{}, pending{};
+        static_assert(sizeof(Graph::Cursor) + sizeof(seen) + sizeof(pending) + 128 <= 16384);
+        std::size_t seen_size = 1, pending_size = 1, edges = 0, opens = 0;
+        seen[0] = pending[0] = end;
+        Graph::Cursor cursor;
+        while (pending_size != 0) {
+            check();
+            if (opens == open_cap) return {};
+            const auto current = pending[--pending_size];
+            ++opens;
+            cursor.reset(source.graph, {0, predicate, current}, false, scan_stats());
+            Triple triple;
+            for (;;) {
+                check();
+                // Do not request another result even to establish EOF after
+                // the cap; fall back unless we have a positive witness.
+                if (edges == edge_cap) return {};
+                if (!cursor.next(triple)) break;
+                ++edges;
+                const auto previous = triple[0];
+                if (previous == start) { check(); return true; }
+                if (std::find(seen.begin(), seen.begin() + seen_size, previous) != seen.begin() + seen_size)
+                    continue;
+                if (seen_size == seen.size() || pending_size == pending.size()) return {};
+                seen[seen_size++] = previous;
+                pending[pending_size++] = previous;
+            }
+        }
+        check();
+        return false;
+    }
+#endif
+
     bool path(Source source, const Query::Step& step, const Binding& row, const Emit& emit) {
         const auto subject = resolve(step.pattern.subject, row, source.correlation);
         const auto object = resolve(step.pattern.object, row, source.correlation);
@@ -1355,6 +1406,31 @@ private:
                 if (profile_) ++profile_->algebra.path_rows;
                 return emit(next);
             };
+#ifdef TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH
+            // Root admission excludes nested/correlated and finite-budget
+            // evaluation. Fixed syntax-level IRIs avoid absent-node identity
+            // and variable-domain semantics. Distinct endpoints require a
+            // nonempty route for both * and +.
+            const auto iri = [](const Query::Term& term) {
+                return !term.variable && term.text.size() >= 2 &&
+                    term.text.front() == '<' && term.text.back() == '>';
+            };
+            if (&step == reverse_path_step_ && row.empty() && !source.correlation &&
+                !source.graph.on_disk() && source.scope.empty() && !source.graph.has_dataset_blanks() &&
+                !backwards && to && start && end && start != end && iri(first) && iri(last) &&
+                (expr.kind == Path::Kind::Star || expr.kind == Path::Kind::Plus) &&
+                expr.children.size() == 1 && expr.children[0].kind == Path::Kind::Predicate &&
+                expr.children[0].children.empty() && expr.children[0].excluded.empty()) {
+                const auto& predicate = expr.children[0].predicate;
+                if (predicate.size() >= 2 && predicate.front() == '<' && predicate.back() == '>') {
+                    const auto entry = ids.find(predicate);
+                    if (entry != ids.end() && entry->second != 0) {
+                        const auto reverse = bounded_reverse_path(source, start, end, entry->second);
+                        if (reverse) return *reverse && emit_target(end);
+                    }
+                }
+            }
+#endif
             bool absent_handled = false;
             return follow(source, expr, ids, backwards, start, [&](Id target) {
                 if (to && target != end) return false;
@@ -1806,6 +1882,9 @@ private:
         return proceed(row);
     }
 
+#ifdef TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH
+    const Query::Step* reverse_path_step_ = nullptr;
+#endif
     Budget* memory_;
     std::size_t workspace_;
     std::stop_token stop_;
@@ -2678,6 +2757,18 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         trace->add(root);
     }
     Evaluator evaluator(&memory, limit, stop, named, profile, clock, trace ? &*trace : nullptr);
+#ifdef TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH
+    // A pointer to the sole root path prevents nested evaluator calls,
+    // OPTIONAL, EXISTS and subqueries from inheriting this admission.
+    if (!spillable && !parent_memory && !source.correlation && source.scope.empty() &&
+        named.empty() && !graph.has_dataset_blanks() && !query.has_dataset_clause() &&
+        !skip_solutions && (ask || query.form == Query::Form::Select) && !grouped &&
+        !query.distinct && !query.trailing_values && query.having.empty() && query.order.empty() &&
+        root.steps.size() == 1 && !root.has_anonymous && root.filters.empty() &&
+        root.steps.front().kind == Query::Step::Kind::Triple && root.steps.front().has_path()) {
+        evaluator.admit_bounded_reverse_path(&root.steps.front());
+    }
+#endif
     planning.finish();
     evaluator.check();
     if (query.limit == 0 && !describe_query) return;

@@ -1,0 +1,36 @@
+name: BRA exact no-hook compile-only pair
+on:
+  push:
+    branches: [validation/bra-prework-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-prework-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build no-hook exact product OFF and ON pair, never execute native
+        run: >-
+          python3 -B tests/private_bra_pair/build_pair.py
+          --writer-sha256 874ba973dff9546382989ca3c2b929dab484bea38b9a66950a792d1313e53969
+          --fixture-sha256 245a4d02ae0875d89d19b14b1670d6b01bd97b710b41507a7377e4baff0a88d8
+          --script-sha256 04df833e0cc9bea50340de3af98197ce3340671058dcd1bb0f119850ebb6df95
+      - name: Upload exact OFF artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bra-prework-off-${{ github.sha }}
+          path: ${{ runner.temp }}/bra-pair/off/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload exact ON artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bra-prework-on-${{ github.sha }}
+          path: ${{ runner.temp }}/bra-pair/on/
+          retention-days: 1
+          if-no-files-found: error
