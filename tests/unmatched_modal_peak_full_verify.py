@@ -10,9 +10,9 @@ C='TRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER'
 HOOKS=('TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR','TRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT','TRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS')
 NAMES={'physical_ordered_pair_exact','physical_basic_root','aggregate_producer_exact','resident_analyzed_build','unmatched_modal_peak'}
 SAN_NAMES=NAMES|{'engine','checked_cursor_interior','exact_pair_replay','eager_factorized_star','frozen_dictionary_generations','memory_session_generations','memory_generation_owner','swar_decode_default','swar_decode_scalar'}
-BASE='6449a5d3bd91a4d745beef4a757e1e4cf899b0ae'
-TREE='0fc9c4ece97b753569ec4fc976d678f0b4cd00b3'
-BRANCH='validation/unmatched-modal-peak-full-linux-20261231'
+BASE='ee7ab5e49aec670a436dd8e7bd9ea1759958a3b3'
+TREE='c042a350b1d4a8db63f5ad1d415d8251b16405a1'
+BRANCH='validation/unmatched-modal-peak-full-linux-link-output-fix-20261231'
 UMPC='TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK'
 PRODUCT={'src/query/execution.cpp':'ba2e278158cbe6d8c65b94b64ef28e0b1427ecc2','tests/unmatched_modal_peak.cpp':'9d66b3bff9bb55fe9ce3f865c89fad49375f6af4',"include/triplebit.hpp":"e4b41cc442c6c1fcf1a9fe2d36f087c22d4bf212","src/storage/graph.hpp":"39da06bdff6c13ba880b81d18180640d67d9c736","src/storage/storage.cpp":"6d414290cb474d84ce6c06ff569458dc419b3788","tests/resident_analyzed_build.cpp":"443ce4f40d56ccfbc901ef98600d619715623e92"}
 
@@ -32,7 +32,7 @@ def source(e):
  for n in ('CMakeLists.txt','src/query/execution.cpp','src/query/algebra.cpp','src/storage/snapshot.cpp',str(EXPECTED),'tests/resident_analyzed_budgeted_verify.py'):
   assert blob(Path(n).read_bytes())==blob(git('show','HEAD^:'+n))
  orig=git('show','HEAD^:.github/workflows/ci.yml')
- previous=b'branches-ignore: [validation/resident-analyzed-build-full-linux-20261231, validation/resident-analyzed-budgeted-focused-20261231, validation/resident-analyzed-budgeted-full-linux-20261231, validation/unmatched-modal-peak-focused-20261231]'
+ previous=b'branches-ignore: [validation/resident-analyzed-build-full-linux-20261231, validation/resident-analyzed-budgeted-focused-20261231, validation/resident-analyzed-budgeted-full-linux-20261231, validation/unmatched-modal-peak-focused-20261231, validation/unmatched-modal-peak-full-linux-20261231]'
  assert orig.count(previous)==1 and Path('.github/workflows/ci.yml').read_bytes()==orig.replace(previous,previous[:-1]+b', '+BRANCH.encode()+b']')
  assert blob(Path('tests/unmatched_modal_peak_verify.py').read_bytes())=='93635de76b3a11bbde766ad35936b34cf43a33f5'==blob(git('show','HEAD^:tests/unmatched_modal_peak_verify.py'))
  print('RESIDENT_BUDGETED_FULL_SOURCE_PASS exact focused parent; no product/test change')
@@ -123,11 +123,28 @@ def actual_recipes(out,san):
  expected_links={}
  for t in all_targets:
   a=shlex.split((out/'target-link-recipes'/(t+'.link.txt')).read_text())
-  if a and a[0]==driver and '-o' in a and (t in targets if san else t not in excluded):expected_links[t]=a
+  if a and a[0]==driver and '-o' in a and (t in targets if san else t not in excluded):
+   # Check collected target output itself; a paired log+recipe mutation
+   # must not bypass the one shared-library mapping via a bare target stem.
+   assert a.count('-o')==1
+   output=a[a.index('-o')+1]
+   if t=='triplebit_post_publish_fsync_fault':
+    assert not san and output=='libtriplebit_post_publish_fsync_fault.so'
+    assert a.count('-shared')==1 and '-Wl,-soname,libtriplebit_post_publish_fsync_fault.so' in a
+    assert [x for x in a if x.endswith('.o')]==['CMakeFiles/triplebit_post_publish_fsync_fault.dir/tests/post_publish_fsync_fault.cpp.o']
+   else:assert output==t
+   expected_links[t]=a
  observed={}
  for line in log:
   if line.startswith(driver+' ') and ' -o ' in line and ' -c ' not in line:
    a=shlex.split(line);t=a[a.index('-o')+1]
+   assert t!='triplebit_post_publish_fsync_fault','bare shared target stem is not its actual output'
+   if t=='libtriplebit_post_publish_fsync_fault.so':
+    # CMake's target stem differs from its actual shared object output.
+    assert not san and a.count('-shared')==1
+    assert '-Wl,-soname,libtriplebit_post_publish_fsync_fault.so' in a
+    assert [x for x in a if x.endswith('.o')]==['CMakeFiles/triplebit_post_publish_fsync_fault.dir/tests/post_publish_fsync_fault.cpp.o']
+    t='triplebit_post_publish_fsync_fault'
    assert t in expected_links and t not in observed and a==expected_links[t]
    observed[t]=a
  assert set(observed)==set(expected_links) and len(observed)==(14 if san else 34)
