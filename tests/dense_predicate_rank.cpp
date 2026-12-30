@@ -34,6 +34,54 @@ struct DprTestAccess {
             if (!ranked) throw std::runtime_error("admitted map has no rank-coded postings");
         }
     }
+    // Exact actual logical payload receipt, not capacity/RSS/timing.
+    // Reconstruct the original raw predicate entries from the actual
+    // published graph and seal each independent Posting through the unchanged
+    // raw encoder. Compare exact ordered IDs/counts and vector-size bytes.
+    static void payload(const Graph& g, const char* tag, bool expected_admission) {
+        static_assert(sizeof(Id)==4);
+        static_assert(sizeof(std::pair<Id,Id>)==2*sizeof(Id));
+        std::uint64_t raw_bytes=0, actual_bytes=0, postings=0, ranked=0, entries=0;
+        const auto logical=[](const Graph::Posting& p) -> std::uint64_t {
+            return std::uint64_t{p.entries.size()}*sizeof(std::pair<Id,Id>) +
+                   p.bits.size()+std::uint64_t{p.counts.size()}*sizeof(Id);
+        };
+        const auto add=[](std::uint64_t& total,std::uint64_t n){
+            if(n>std::numeric_limits<std::uint64_t>::max()-total)
+                throw std::overflow_error("DPR logical witness overflow");
+            total+=n;
+        };
+        for(const auto* index:{&g.outgoing_,&g.incoming_})for(const auto& [key,posting]:*index){
+            (void)key; Graph::Posting raw;Graph::Posting::Iterator cursor;
+            Id previous=0;std::uint64_t sum=0;
+            while(const Id p=g.posting_next(cursor,posting)){
+                const Id count=g.posting_degree(posting,p);
+                if(!count||p<=previous)throw std::runtime_error("DPR witness invalid order/count");
+                raw.entries.emplace_back(p,count);add(sum,count);previous=p;
+            }
+            if(raw.entries.size()!=posting.size()||sum!=posting.total)
+                throw std::runtime_error("DPR witness total mismatch");
+            add(entries,raw.entries.size());raw.total=sum;
+            const auto expected=raw.entries;raw.seal();
+            Graph::Posting::Iterator raw_cursor;
+            for(const auto& [id,count]:expected)
+                if(raw_cursor.next(raw)!=id||raw.degree(id)!=count)
+                    throw std::runtime_error("DPR witness raw reconstruct mismatch");
+            if(raw_cursor.next(raw)!=0||raw.ranked())
+                throw std::runtime_error("DPR witness raw final mode/EOF");
+            add(raw_bytes,logical(raw));add(actual_bytes,logical(posting));
+            ++postings;ranked+=posting.ranked();
+        }
+        const auto map_bytes=g.predicate_ranks_?std::uint64_t{g.predicate_ranks_->size()}*sizeof(Id):0;
+        if(expected_admission){
+            if(!ranked||!map_bytes||raw_bytes<actual_bytes+map_bytes+64+4096)
+                throw std::runtime_error("DPR actual logical saving below admission");
+        }else if(ranked||map_bytes||raw_bytes!=actual_bytes)
+            throw std::runtime_error("DPR fallback payload mismatch");
+        std::cout<<"DPR_LOGICAL tag="<<tag<<" postings="<<postings<<" entries="<<entries
+                 <<" ranked="<<ranked<<" raw="<<raw_bytes<<" coded="<<actual_bytes
+                 <<" map="<<map_bytes<<" estimate_overhead="<<(map_bytes?64:0)<<'\n';
+    }
     template<class F> static void reject(F operation,const char* why) {
         bool rejected=false;
         try { operation(); } catch(const std::logic_error&) { rejected=true; }
@@ -179,6 +227,7 @@ int main(){
     const auto f=fixture(64,128,true);const auto g=graph(f);query(g,64,128);
 #ifdef TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK
     triplebit::detail::DprTestAccess::admitted(g,true);
+    triplebit::detail::DprTestAccess::payload(g,"dense",true);
     triplebit::detail::DprTestAccess::max_id_boundary();
     triplebit::detail::DprTestAccess::rebuild(g);
 #endif
@@ -193,6 +242,10 @@ int main(){
     triplebit::detail::DprTestAccess::admitted(small,false);
     triplebit::detail::DprTestAccess::admitted(sparse,false);
     triplebit::detail::DprTestAccess::admitted(low_benefit,false);
+    triplebit::detail::DprTestAccess::payload(contiguous,"contiguous",false);
+    triplebit::detail::DprTestAccess::payload(small,"small",false);
+    triplebit::detail::DprTestAccess::payload(sparse,"sparse",false);
+    triplebit::detail::DprTestAccess::payload(low_benefit,"low-benefit",false);
 #endif
     std::istringstream in(f.rdf);const auto before=Store::build(in);
     require(all(before)==f.rows,"initial eager oracle");

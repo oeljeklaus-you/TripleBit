@@ -1,0 +1,249 @@
+name: DPR full portable correctness and exact posting payload
+on:
+  push:
+    branches: ['validation/dpr-dense-rank-full-20261230']
+permissions:
+  contents: read
+concurrency:
+  group: dpr-dense-rank-full-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/dpr-dense-rank-full-20261230' && github.run_attempt == 1 }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linux-off
+            os: ubuntu-24.04
+            mode: off
+          - lane: linux-on
+            os: ubuntu-24.04
+            mode: on
+          - lane: linux-max
+            os: ubuntu-24.04
+            mode: max
+          - lane: mac-off
+            os: macos-latest
+            mode: off
+          - lane: mac-on
+            os: macos-latest
+            mode: on
+          - lane: mac-max
+            os: macos-latest
+            mode: max
+          - lane: linux-max-asan-ubsan
+            os: ubuntu-24.04
+            mode: sanitize
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and isolated first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          def git(*args):return subprocess.check_output(['git',*args])
+          parent='41c75fa29834f1648dcb801c99ed97e702d7276c'
+          expected={'tests/dense_predicate_rank.cpp':'d8fbb39fb5a825ca81d65da014c95682c9bf78ad','.github/workflows/ci.yml':'3784f0cfda7a3e3b22c3ae0d4413b077c6b0d30a'}
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/dpr-dense-rank-full-20261230'
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          head=git('rev-parse','HEAD').decode().strip()
+          assert head==os.environ['GITHUB_SHA']
+          assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='cc497f805ef003112bec749ead49d61371c176b9'
+          subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
+          changed=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
+          assert sorted(changed)==sorted([*expected,'.github/workflows/dpr-dense-rank-full.yml'])
+          pins=dict(expected,**{'CMakeLists.txt':'042aa44ab3e1b089124f32bcf88542d5d5b21c0a','src/storage/graph.hpp':'32e600774ebaf3c75a80e2eb83b45bd5ccf1e2e7','src/storage/scan.cpp':'0430dcf87279f0520eddc06d8708996422b564fd','src/storage/snapshot.cpp':'7f17bf86636d8e326f8e95f1c059302fd4ca0e84','src/storage/storage.cpp':'862ac3319bf88b383a5401328c674a60b4cfeed8'})
+          for path,sha in pins.items():
+              data=Path(path).read_bytes()
+              assert git('rev-parse','HEAD:'+path).decode().strip()==sha,path
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==sha,path
+          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=pins),sort_keys=True)+'\n')
+          print('exact source scope, parent, tree and source blob pins PASS')
+          PY
+      - name: Verify actual prior-qualified Apple toolchain and C++20 capability
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'runner_os=%s runner_arch=%s image_os=%s image_version=%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-}" "${ImageVersion:-}"
+            /usr/bin/uname -m
+            /usr/bin/sw_vers
+            /usr/bin/xcode-select -p
+            /usr/bin/c++ --version
+            /usr/bin/xcrun --show-sdk-path
+          } | tee evidence/mac-toolchain.txt
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(/usr/bin/uname -m)" = arm64
+          test "$(/usr/bin/sw_vers -productVersion)" = 26.7.3
+          test "$(/usr/bin/sw_vers -buildVersion)" = 25G342
+          test "$(/usr/bin/xcode-select -p)" = /Applications/Xcode_26.6.app/Contents/Developer
+          test "$(command -v c++)" = /usr/bin/c++
+          cat > evidence/mac-capability.cpp <<'CPP'
+          #include <stop_token>
+          #include <thread>
+          #include <type_traits>
+          #include <utility>
+          #if !defined(__apple_build_version__) || __apple_build_version__ != 21000101
+          #error "expected prior-qualified AppleClang build"
+          #endif
+          static_assert(__clang_major__==21 && __clang_minor__==0 && __clang_patchlevel__==0);
+          static_assert(std::is_same_v<decltype(std::declval<std::stop_source>().get_token()),std::stop_token>);
+          void capability() {
+              std::stop_source source;
+              std::stop_callback notify(source.get_token(), []{});
+              std::jthread worker([](std::stop_token token){(void)token.stop_requested();});
+              (void)source.request_stop();
+          }
+          CPP
+          # Syntax-only capability; no executable or native workload.
+          /usr/bin/c++ -std=c++20 -fsyntax-only evidence/mac-capability.cpp
+          printf 'PASS prior-qualified macOS 26.7.3 arm64 AppleClang 21.0.0.21000101 C++20 stop_token/jthread\n' | tee evidence/mac-capability.txt
+      - name: Build full ordinary tests with uniform ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=''
+          linker=''
+          typ=Release
+          compiler=c++
+          case "$MODE" in
+            off) ;;
+            on) flags='-DTRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK=1' ;;
+            max|sanitize)
+              flags='-DTRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+              if [[ "$MODE" == sanitize ]]; then
+                test "$RUNNER_OS" = Linux
+                flags="$flags -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+                linker='-fsanitize=address,undefined'
+                typ=Debug
+                compiler=clang++
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$RUNNER_OS" == macOS ]]; then compiler=/usr/bin/c++; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          files=list(Path('build/CMakeFiles').glob('*/CMakeCXXCompiler.cmake'))
+          assert len(files)==1,files
+          info=files[0].read_text()
+          assert 'set(CMAKE_CXX_COMPILER "/usr/bin/c++")' in info
+          assert 'set(CMAKE_CXX_COMPILER_ID "AppleClang")' in info
+          assert 'set(CMAKE_CXX_COMPILER_VERSION "21.0.0.21000101")' in info
+          Path('evidence/mac-cmake-compiler.txt').write_text(info)
+          PY
+          fi
+          cp build/compile_commands.json evidence/compile_commands.json
+          python3 - <<'PY'
+          import json,os,shlex
+          from pathlib import Path
+          mode=os.environ['MODE'];entries=json.loads(Path('build/compile_commands.json').read_text())
+          enabled={'TRIPLEBIT_EXPERIMENTAL_DENSE_PREDICATE_RANK':mode!='off',
+                   'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY':mode in ('max','sanitize'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION':mode in ('max','sanitize'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':mode in ('max','sanitize'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE':False,
+                   'TRIPLEBIT_TEST_POSTING_WORK_COUNTERS':False,
+                   'TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS':False}
+          assert entries
+          scalar=0;frozen=0;dpr=0
+          for entry in entries:
+              args=entry.get('arguments') or shlex.split(entry['command'])
+              for name,active in enabled.items():
+                  defs=[x for x in args if x=='-D'+name or x.startswith('-D'+name+'=') or x=='-U'+name]
+                  assert defs==(['-D'+name+'=1'] if active else []),(entry['file'],name,defs)
+              assert ('-fsanitize=address,undefined' in args)==(mode=='sanitize')
+              if entry['file'].endswith('/src/storage/storage.cpp') and '-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1' in args:scalar+=1
+              if entry['file'].endswith('/tests/frozen_dictionary.cpp'):frozen+=1
+              if entry['file'].endswith('/tests/dense_predicate_rank.cpp'):dpr+=1
+          assert scalar==1 and frozen==1 and dpr==1
+          Path('evidence/abi.json').write_text(json.dumps(dict(mode=mode,entries=len(entries),flags=enabled,scalar_storage=scalar,frozen_test=frozen,dpr_test=dpr),sort_keys=True)+'\n')
+          PY
+          if [[ "$MODE" == sanitize ]]; then
+            cmake --build build --parallel 2 --target triplebit_dense_predicate_rank_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_tests
+          else
+            cmake --build build --parallel 2
+          fi
+      - name: Exact full inventory and native DPR logical vector payload receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          linux=set("dense_predicate_rank_exact audit_rollover avg_error_http avg_error_semantics blank_namespace_verify catalog_identity_verify checked_cursor_interior checkpoint_buffered_wal checkpoint_spill_order command_surface dataset_create_atomic disk_term_pages eager_factorized_star embedded_graph_write_admission engine exact_pair_replay explain_sdk frozen_dictionary_generations guarded_recorded_limit guarded_write_process iri_percent_lexical live_wal_verify local_recovery_report_json lubm_scale_correctness managed_contention managed_http_fixed_load managed_http_maintenance_recovery managed_http_mixed_workload managed_http_transport_accounting managed_http_wal_matched_load managed_join_degree_cache managed_recovery_rounds managed_vacuum_prepare managed_wal_selectivity managed_write_admission memory_generation_owner memory_http_worker_test memory_metrics_test memory_named_graph_test memory_predicate_subset_test memory_session_generations memory_session_protocol memory_version_switch_test overlay_estimates partial_group_counts personalized_rank personalized_rank_cli personalized_rank_http post_publish_fsync receipt_archive receipt_cold_vacuum receipt_identity_verify receipt_page receipt_policy receipt_rotation recorded_append_http recorded_append_sdk recorded_storage_reserve recorded_write_phases recorded_write_phases_collision recorded_write_phases_paged runtime_multibgp_reference sequence_zero_length_domain static_backup_verify static_copy_verify static_verify sum_error_http sum_error_semantics supply_chain_demo supply_chain_query_only swar_decode_default swar_decode_scalar update_preview_limit vacuum_verify worker_deadline".split())
+          mac=set("dense_predicate_rank_exact audit_rollover avg_error_http avg_error_semantics blank_namespace_verify catalog_identity_verify checked_cursor_interior checkpoint_buffered_wal checkpoint_spill_order command_surface dataset_create_atomic disk_term_pages eager_factorized_star embedded_graph_write_admission engine exact_pair_replay frozen_dictionary_generations iri_percent_lexical live_wal_verify local_recovery_report_json lubm_scale_correctness managed_contention managed_http_fixed_load managed_http_maintenance_recovery managed_http_mixed_workload managed_http_transport_accounting managed_http_wal_matched_load managed_join_degree_cache managed_recovery_rounds managed_vacuum_prepare managed_wal_selectivity managed_write_admission memory_http_worker_test memory_metrics_test memory_named_graph_test memory_predicate_subset_test memory_version_switch_test overlay_estimates partial_group_counts personalized_rank personalized_rank_cli personalized_rank_http receipt_archive receipt_cold_vacuum receipt_identity_verify receipt_page receipt_policy receipt_rotation recorded_storage_reserve recorded_write_phases recorded_write_phases_collision recorded_write_phases_paged runtime_multibgp_reference sequence_zero_length_domain static_backup_verify static_copy_verify static_verify sum_error_http sum_error_semantics supply_chain_demo supply_chain_query_only swar_decode_default swar_decode_scalar vacuum_verify worker_deadline".split())
+          want=mac if os.environ['RUNNER_OS']=='macOS' else linux
+          names=[t['name'] for t in json.loads(Path('evidence/ctest-inventory.json').read_text())['tests']]
+          assert len(names)==len(want) and set(names)==want,(sorted(want-set(names)),sorted(set(names)-want))
+          Path('evidence/expected-tests.json').write_text(json.dumps(sorted(want))+'\n')
+          PY
+          opts=(--parallel 1)
+          if [[ "$MODE" == sanitize ]]; then
+            opts+=( -R '^(dense_predicate_rank_exact|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine)$')
+          fi
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" "${opts[@]}" | tee evidence/ctest.txt
+          cp build/Testing/Temporary/LastTest.log evidence/last-test.log
+          python3 - <<'PY'
+          import json,os,re,xml.etree.ElementTree as ET
+          from pathlib import Path
+          mode=os.environ['MODE']
+          names=set(json.loads(Path('evidence/expected-tests.json').read_text()))
+          if mode=='sanitize':names=set('dense_predicate_rank_exact frozen_dictionary_generations memory_session_generations memory_generation_owner swar_decode_default swar_decode_scalar checked_cursor_interior exact_pair_replay eager_factorized_star engine'.split())
+          cases=list(ET.parse('evidence/ctest.junit.xml').getroot().iter('testcase'))
+          assert len(cases)==len(names) and {c.attrib['name'] for c in cases}==names
+          assert all(c.attrib.get('status')=='run' and not list(c.iter('failure')) and not list(c.iter('error')) and not list(c.iter('skipped')) for c in cases)
+          def stdout(name):return ''.join(x.text or '' for c in cases if c.attrib['name']==name for x in c.iter('system-out'))
+          native=stdout('dense_predicate_rank_exact')
+          assert re.search(r'^DPR exact raw IDs, ordered counts, cursor bag, topology/pins/save/load and sparse controls passed$',native,re.M)
+          pattern=r'^DPR_LOGICAL tag=([A-Za-z-]+) postings=([0-9]+) entries=([0-9]+) ranked=([0-9]+) raw=([0-9]+) coded=([0-9]+) map=([0-9]+) estimate_overhead=([0-9]+)$'
+          matches=re.findall(pattern,native,re.M)
+          rows={}
+          for match in matches:
+              tag=match[0];assert tag not in rows
+              keys='postings entries ranked raw coded map estimate_overhead'.split()
+              rows[tag]=dict(zip(keys,map(int,match[1:])))
+          if mode=='off':assert rows=={}
+          else:
+              expect={'dense':(4225,12352),'contiguous':(131,8384),'small':(577,1032),'sparse':(4096,4096),'low-benefit':(4117,5440)}
+              assert set(rows)==set(expect)
+              for tag,r in rows.items():
+                  assert (r['postings'],r['entries'])==expect[tag]
+                  if tag=='dense':
+                      assert r['ranked']==129 and r['map']==256 and r['estimate_overhead']==64 and r['raw']-r['coded']>=4416
+                  else:assert r['ranked']==r['map']==r['estimate_overhead']==0 and r['raw']==r['coded']
+          for name in ('swar_decode_default','swar_decode_scalar'):
+              out=stdout(name)
+              assert re.search(r'^PASS (?:default-word|portable-scalar|forced-scalar) cases=106368 accepted=\d+ rejected=\d+ SO=2051 OS=2051$',out,re.M)
+          result=dict(mode=mode,tests=sorted(names),payload=rows,scope='actual logical vector size bytes, independently rebuilt raw codec on exact actual entries and separate map estimate; not RSS or timing')
+          Path('evidence/result.json').write_text(json.dumps(result,sort_keys=True)+'\n')
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dpr-dense-rank-full-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 7
