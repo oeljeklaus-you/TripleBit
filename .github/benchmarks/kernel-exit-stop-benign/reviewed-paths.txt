@@ -1,0 +1,16 @@
+.github/benchmarks/kernel-exit-stop-benign/Dockerfile
+.github/benchmarks/kernel-exit-stop-benign/benign_prework.cpp
+.github/benchmarks/kernel-exit-stop-benign/benign_probe.py
+.github/benchmarks/kernel-exit-stop-benign/kernel_exit_observer.py
+.github/benchmarks/kernel-exit-stop-benign/observe_prework_probe.py
+.github/benchmarks/kernel-exit-stop-benign/prepare_approval.py
+.github/benchmarks/kernel-exit-stop-benign/prepare_benign_input.py
+.github/benchmarks/kernel-exit-stop-benign/prework_guard.py
+.github/benchmarks/kernel-exit-stop-benign/prework_probe.py
+.github/benchmarks/kernel-exit-stop-benign/recovery_guard.py
+.github/benchmarks/kernel-exit-stop-benign/reviewed-files.sha256
+.github/benchmarks/kernel-exit-stop-benign/reviewed-paths.txt
+.github/benchmarks/kernel-exit-stop-benign/run_gate.sh
+.github/benchmarks/kernel-exit-stop-benign/trace_prework_guard.py
+.github/workflows/ci.yml
+.github/workflows/kernel-exit-stop-benign.yml

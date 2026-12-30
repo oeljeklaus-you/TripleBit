@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/kernel-exit-stop-benign-20261230
   pull_request:
 
 jobs:
