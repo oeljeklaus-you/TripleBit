@@ -1,5 +1,5 @@
 .github/benchmarks/corpus-input-benign-qualify/PLAN.md
-.github/benchmarks/corpus-input-benign-qualify/corpus_observer.py
+.github/benchmarks/corpus-input-benign-qualify/corpus_guard.py
 .github/benchmarks/corpus-input-benign-qualify/corpus_probe.py
 .github/benchmarks/corpus-input-benign-qualify/reviewed-files.sha256
 .github/benchmarks/corpus-input-benign-qualify/reviewed-paths.txt

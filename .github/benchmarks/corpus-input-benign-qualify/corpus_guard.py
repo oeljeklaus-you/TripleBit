@@ -58,12 +58,24 @@ def child_input_main(execfd,ack_r,status_w,stdout_w,stderr_w,stdinfd,ro,argv,env
         try:os.write(status_w,canon({'preexec_error':type(exc).__name__,'message':str(exc)[:240]})+b'\n')
         except BaseException:pass
         os._exit(125)
+def execution_wire(evidence):
+    # The native live FD maps use integer keys; the persisted JSON wire uses decimal strings.
+    # Exactly one representation is hashed. Do not mutate live FD maps or accept alternative hashes.
+    need(type(evidence) is dict and set(evidence)=={'identity','limits','expected_fds','observed_fds','actual_exe','pidfd_positive','exec_status_eof'},'exact live execution evidence schema')
+    wire=dict(evidence)
+    for name in ('expected_fds','observed_fds'):
+        fdmap=evidence[name]
+        need(type(fdmap) is dict and all(type(k) is int for k in fdmap) and set(fdmap)=={0,1,2,INPUT_FD},'exact live integer FD map before wire normalization')
+        wire[name]={str(k):v for k,v in fdmap.items()}
+    need(wire['expected_fds']==wire['observed_fds'],'exact observed and expected FD map before hashing')
+    return g.unique_json(canon(wire))
+
 def prework_terminal(d,stdout,stderr,status):
     return oracle.prework_terminal(d,stdout,stderr,status) and oracle.verify(d,stdout,stderr,status) and oracle.verify_input(d,stdout,stderr,status)
 def validate_completion(returned,terminal_bytes,marker_bytes,stdout,stderr,status,elapsed):
     need(type(returned) is dict and returned.get('final_event')=='PASS' and type(elapsed) in (int,float) and math.isfinite(elapsed) and 0<elapsed<DEADLINE,'actual normal bounded controller return')
     disk=g.unique_json(terminal_bytes);marker=g.unique_json(marker_bytes)
-    need(terminal_bytes==canon({**returned,'final_event':'PASS_PENDING_COMPLETION_MARKER'})+b'\n' and marker_bytes==canon({'kind':'new-guard-completion-candidate-v1','terminal_sha256':sha(terminal_bytes),'completion_candidate':True})+b'\n' and type(marker) is dict,'exact return and completion candidate bytes')
+    need(terminal_bytes==canon(disk)+b'\n' and terminal_bytes==canon({**returned,'final_event':'PASS_PENDING_COMPLETION_MARKER'})+b'\n' and marker_bytes==canon({'kind':'new-guard-completion-candidate-v1','terminal_sha256':sha(terminal_bytes),'completion_candidate':True})+b'\n' and type(marker) is dict,'exact return and completion candidate bytes')
     need(prework_terminal(disk,stdout,stderr,status),'independent corpus proof')
     return disk
 
@@ -289,7 +301,7 @@ class CorpusDriver(old.TraceDriver):
         except OSError as exc:need(exc.errno==errno.EBADF,'actual closed prework writer')
         else:raise Hold('prework writer still open')
         need(work_w not in self.openfds,'closed sole prework writer, actual stdin EOF enabled')
-        self.positive_prework={'protocol':PREWORK_PROTOCOL,'marker_sha256':sha(PREWORK_READY),'marker_bytes':len(PREWORK_READY),'marker_elapsed_s':marker_time,'exec_verified_elapsed_s':exec_time,'last_live_sample_elapsed_s':sample.now-self.state.start,'identity':dataclasses.asdict(observed),'positive_exec_sha256':sha(canon(self.exec_evidence)),'status_eof':True,'child_tasks':[pid],'remaining_child_descendants':[],'pidfd_number':self.pidfd,'pidfd_fdinfo':info.decode('ascii'),'pidfd_poll_events':[],'stdin_identity':read_pipe,'stdin_access_mode':flags&os.O_ACCMODE,'stdin_blocking':not bool(flags&os.O_NONBLOCK),'parent_writer_fd':work_w,'parent_writer_identity':write_pipe,'parent_writer_access_mode':writer_flags&os.O_ACCMODE,'parent_writer_blocking':not bool(writer_flags&os.O_NONBLOCK),'tracked_parent_pipe_fds':tracked_pipe_fds,'grant_hex':PREWORK_GRANT.hex(),'grant_written_bytes':write_count,'grant_elapsed_s':grant_time,'writer_closed':True,'writer_close_errno':errno.EBADF,'writer_close_elapsed_s':close_time}
+        self.positive_prework={'protocol':PREWORK_PROTOCOL,'marker_sha256':sha(PREWORK_READY),'marker_bytes':len(PREWORK_READY),'marker_elapsed_s':marker_time,'exec_verified_elapsed_s':exec_time,'last_live_sample_elapsed_s':sample.now-self.state.start,'identity':dataclasses.asdict(observed),'positive_exec_sha256':sha(canon(execution_wire(self.exec_evidence))),'status_eof':True,'child_tasks':[pid],'remaining_child_descendants':[],'pidfd_number':self.pidfd,'pidfd_fdinfo':info.decode('ascii'),'pidfd_poll_events':[],'stdin_identity':read_pipe,'stdin_access_mode':flags&os.O_ACCMODE,'stdin_blocking':not bool(flags&os.O_NONBLOCK),'parent_writer_fd':work_w,'parent_writer_identity':write_pipe,'parent_writer_access_mode':writer_flags&os.O_ACCMODE,'parent_writer_blocking':not bool(writer_flags&os.O_NONBLOCK),'tracked_parent_pipe_fds':tracked_pipe_fds,'grant_hex':PREWORK_GRANT.hex(),'grant_written_bytes':write_count,'grant_elapsed_s':grant_time,'writer_closed':True,'writer_close_errno':errno.EBADF,'writer_close_elapsed_s':close_time}
         self.state.grant_prework(self.positive_prework,time.monotonic())
         while self.trace_stop is None:
             self.pump()
@@ -329,8 +341,10 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
             need(shutil.disk_usage(workspace).free>=WORK_MIN and shutil.disk_usage('/tmp').free>=TMP_MIN and logical_size((*spec.artifact_roots,output),d.scratch_identities)+d.charge_bytes<=SCRATCH_MAX,'final disk gates')
         except BaseException as e:failure=(failure or '')+'; '+repr(e);failure_oserror=failure_oserror or os_error_detail(e)
         terminal={'kind':'new-guard-recovery-candidate-v1','original_guard_recovered':False,'scope':spec.scope,'final_event':'HOLD' if failure else 'PASS','failure':failure,'failure_oserror':failure_oserror,'exit_readiness_revision':EXIT_READINESS_REVISION,'prework_revision':PREWORK_REVISION,'fd_exit_revision':FD_EXIT_REVISION,'fd_exit_race':d.fd_exit_race,'positive_prework':d.positive_prework,'corpus_capability':d.corpus,'ptrace_revision':oracle.REVISION,'ptrace_attach':d.trace_attach,'ptrace_exit_stop':d.trace_stop,'ptrace_continue':d.trace_continue,'ptrace_actions':d.trace_actions,'exit_race':d.exit_race,'cleanup_oserrors':d.cleanup_oserrors,'phase':d.state.phase,'quiet_cpu_samples':d.quiet_samples,'positive_preexec':d.ready_evidence,'positive_exec':d.exec_evidence,'result':result if failure is None else None,'typed_native_failure':spec.diagnose_failure(bytes(d.out),bytes(d.err)) if failure and d.code==2 and hasattr(spec,'diagnose_failure') else None,'cleanup_errors':d.cleanup_errors,'remaining_owned_children':remaining,'child_reaped':d.reaped,'exitcode':d.code,'stdout_sha256':sha(d.out),'stderr_sha256':sha(d.err),'stdout_bytes':len(d.out),'stderr_bytes':len(d.err),'gate_status_sha256':sha(d.status),'peak_aggregate_rss':d.state.peak,'workspace_free_min':d.state.min_work,'tmp_free_min':d.state.min_tmp,'scratch_peak':d.state.peak_scratch,'elapsed_s':time.monotonic()-d.state.start}
+        # Persist and return the same canonical JSON wire representation (all FD keys strings).
+        terminal=g.unique_json(canon(terminal))
         if failure is None:
-            try:prework_terminal(g.unique_json(canon(terminal)),bytes(d.out),bytes(d.err),bytes(d.status))
+            try:prework_terminal(terminal,bytes(d.out),bytes(d.err),bytes(d.status))
             except BaseException as e:
                 failure=repr(e);terminal['failure']=failure;terminal['failure_oserror']=os_error_detail(e);terminal['result']=None;terminal['final_event']='HOLD'
         # PASS exists only as the actual returned result after exact marker/readback

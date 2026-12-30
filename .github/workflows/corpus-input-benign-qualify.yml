@@ -1,16 +1,16 @@
 name: Standalone fixed synthetic sealed corpus capability qualification
 on:
   push:
-    branches: [validation/corpus-input-benign-qualify-exec-nofollow-20261231]
+    branches: [validation/corpus-input-benign-qualify-canonical-fd-20261231]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-corpus-input-benign-qualify-exec-nofollow-20261231
+  group: validation-corpus-input-benign-qualify-canonical-fd-20261231
   cancel-in-progress: false
 jobs:
   corpus-input-benign-qualify:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-input-benign-qualify-exec-nofollow-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-input-benign-qualify-canonical-fd-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -23,14 +23,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=15aee8a305e38fdefe0c1a51d59493c0dc2d23ec
+          BASE=a86a8f3d433f02995cca0c6ecf7c5ba760e328f8
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = b4556282358afc31665bf19350b5fb7c397cc93b
+          test "$(git rev-parse "$BASE^{tree}")" = 048348934b344ba6d751e77dd19a5943791c63d0
           CODE=.github/benchmarks/corpus-input-benign-qualify
-          printf '%s  %s\n' 77ed2c533e1975ad92f9f5f3b711ef49ca2ecb10e14f588e15394846c0b20a8e "$CODE/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' 4ca6cd745986f493db18ad0c5032b281b44ee76b01293a85618c47bc9847535a "$CODE/reviewed-paths.txt" | sha256sum --check
+          printf '%s  %s\n' dd9528556d04fe7cfb0d16d1b3fb59203281dae4ab810f469e958d83dc9aa543 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' a8ce9f14ea44b30bd9db0e1e78cee63f532026cf52fc3a5815b71f481d40ddb4 "$CODE/reviewed-paths.txt" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort > "$RUNNER_TEMP/corpus-actual-paths.txt"
           cmp "$RUNNER_TEMP/corpus-actual-paths.txt" "$CODE/reviewed-paths.txt"
