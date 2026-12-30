@@ -1,0 +1,108 @@
+{
+  "artifacts": {
+    "artifacts": [
+      {
+        "created_at": "2026-12-30T10:13:53Z",
+        "digest": "sha256:aa97058de47a22f2b21f5ecbc07b70c6f9ee5d499e8d8be75bc9ab89b158062b",
+        "expired": false,
+        "id": 18231251964,
+        "name": "pfr-prework-on-3dd4938222380cac29d873da165212c8a6e3ed4f",
+        "size_in_bytes": 1249005,
+        "workflow_run": {
+          "head_branch": "validation/pfr-prework-pair-build-20261230",
+          "head_sha": "3dd4938222380cac29d873da165212c8a6e3ed4f",
+          "id": 52728352122
+        }
+      },
+      {
+        "created_at": "2026-12-30T10:13:52Z",
+        "digest": "sha256:90cb53ece0a3c5cfc33bc3a8dc139fdb981fb35f63b535495b792429d08a3e9a",
+        "expired": false,
+        "id": 18230977470,
+        "name": "pfr-prework-off-3dd4938222380cac29d873da165212c8a6e3ed4f",
+        "size_in_bytes": 1248483,
+        "workflow_run": {
+          "head_branch": "validation/pfr-prework-pair-build-20261230",
+          "head_sha": "3dd4938222380cac29d873da165212c8a6e3ed4f",
+          "id": 52728352122
+        }
+      }
+    ],
+    "total_count": 2
+  },
+  "jobs": {
+    "jobs": [
+      {
+        "conclusion": "success",
+        "head_sha": "3dd4938222380cac29d873da165212c8a6e3ed4f",
+        "id": 163191261232,
+        "name": "pair-build-only",
+        "run_attempt": 1,
+        "run_id": 52728352122,
+        "runner_id": 1000006904,
+        "status": "completed",
+        "steps": [
+          {
+            "completed_at": "2026-12-30T10:12:24Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "started_at": "2026-12-30T10:12:23Z",
+            "status": "completed"
+          },
+          {
+            "completed_at": "2026-12-30T10:12:25Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "started_at": "2026-12-30T10:12:24Z",
+            "status": "completed"
+          },
+          {
+            "completed_at": "2026-12-30T10:13:52Z",
+            "conclusion": "success",
+            "name": "Build no-hook exact product OFF and ON pair, never execute native",
+            "started_at": "2026-12-30T10:12:25Z",
+            "status": "completed"
+          },
+          {
+            "completed_at": "2026-12-30T10:13:53Z",
+            "conclusion": "success",
+            "name": "Upload exact OFF artifact",
+            "started_at": "2026-12-30T10:13:52Z",
+            "status": "completed"
+          },
+          {
+            "completed_at": "2026-12-30T10:13:53Z",
+            "conclusion": "success",
+            "name": "Upload exact ON artifact",
+            "started_at": "2026-12-30T10:13:53Z",
+            "status": "completed"
+          },
+          {
+            "completed_at": "2026-12-30T10:13:54Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "started_at": "2026-12-30T10:13:53Z",
+            "status": "completed"
+          },
+          {
+            "completed_at": "2026-12-30T10:13:54Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "started_at": "2026-12-30T10:13:54Z",
+            "status": "completed"
+          }
+        ]
+      }
+    ],
+    "total_count": 1
+  },
+  "run": {
+    "conclusion": "success",
+    "event": "push",
+    "head_branch": "validation/pfr-prework-pair-build-20261230",
+    "head_sha": "3dd4938222380cac29d873da165212c8a6e3ed4f",
+    "id": 52728352122,
+    "run_attempt": 1,
+    "status": "completed"
+  }
+}

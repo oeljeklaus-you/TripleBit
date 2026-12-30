@@ -1,0 +1,11 @@
+{
+  "binaries": {
+    "off": "e4fb5c1fe08700d8a6cb537bc057ed132c8570cdf7a753f8b09f129ff0719ff8",
+    "on": "5a5cf739b4de91b8b15af1fdc56684033f4574c35e6feadf86c55da28f503f78"
+  },
+  "head": "3dd4938222380cac29d873da165212c8a6e3ed4f",
+  "kind": "pfr-fixed2097152-four-group-lossless-frequency-prework-build-only-v1",
+  "native_execution": false,
+  "pair_evidence_sha256": "e1305bb2574d5617ddd21d74ce312627172498806c057f7ff8b669f9732ebec2",
+  "product": "c488ccf8c06819e51d739878225f368909c0ad56"
+}

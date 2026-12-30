@@ -1,0 +1,668 @@
+{
+  "focus": {
+    "163125010107": [
+      "2026-12-30T08:09:43.6781789Z PFR_SANITIZER_ON {\"alignof_block\":8,\"exact_groups\":26,\"sizeof_block\":72,\"work\":[{\"chunks\":0,\"decoded\":0,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":30,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":0,\"decoded\":0,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":30,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":1}]}",
+      "2026-12-30T08:09:43.6787235Z PFR_ORACLE PASS 26 exact groups",
+      "2026-12-30T08:09:43.9459797Z PFR_NATIVE_CORRECTNESS_ONLY timing_executed=false"
+    ],
+    "163125010563": [
+      "2026-12-30T08:07:34.0943050Z PFR_MAX_FROZEN_REGRESSION PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta, block pair and durable roundtrip",
+      "2026-12-30T08:07:34.3730481Z PFR_PRODUCT_MAX {\"alignof_block\":8,\"exact_groups\":26,\"sizeof_block\":72,\"work\":[{\"chunks\":0,\"decoded\":0,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":30,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":0,\"decoded\":0,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":30,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":1}]}",
+      "2026-12-30T08:07:34.3736503Z PFR_ORACLE PASS 26 exact groups",
+      "2026-12-30T08:07:34.3736866Z PFR_NATIVE_CORRECTNESS_ONLY timing_executed=false"
+    ],
+    "163125010804": [
+      "2026-12-30T08:07:47.6833518Z PFR_PRODUCT_OFF {\"alignof_block\":8,\"exact_groups\":26,\"sizeof_block\":72,\"work\":[{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0}]}",
+      "2026-12-30T08:07:47.6838165Z PFR_ORACLE PASS 26 exact groups",
+      "2026-12-30T08:09:02.0213677Z PFR_PRODUCT_ON {\"alignof_block\":8,\"exact_groups\":26,\"sizeof_block\":72,\"work\":[{\"chunks\":0,\"decoded\":0,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":30,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"SO\",\"unavailable\":1},{\"chunks\":0,\"decoded\":0,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":180,\"early\":0,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":4,\"decoded\":103,\"early\":1,\"found\":0,\"key_range\":4,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":30,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":210,\"early\":0,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":1},{\"chunks\":1,\"decoded\":22,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":0},{\"chunks\":5,\"decoded\":137,\"early\":1,\"found\":1,\"key_range\":5,\"orientation\":\"OS\",\"unavailable\":1}]}",
+      "2026-12-30T08:09:02.0219411Z PFR_ORACLE PASS 26 exact groups",
+      "2026-12-30T08:09:02.2487345Z PFR_PAIRED_CONTROL PASS actual equal ABI, exact unavailable fallback, route work",
+      "2026-12-30T08:09:02.2487988Z PFR_NATIVE_CORRECTNESS_ONLY timing_executed=false"
+    ]
+  },
+  "macOff": {
+    "conclusion": "success",
+    "head": "6f4efc56ae93fa928bfc3658c5e608aae195b2ca",
+    "id": 163164090405,
+    "ordinary_native_cases": null,
+    "raw_actual_mode": [
+      "2026-12-30T09:27:14.0612650Z PFR_MAC_COMPENSATION OFF source=2eaf7e97546e25fe7367def57a9fa0a0de32a044 tree=d84e31b1e742b96e368f88a0819abaf6ce911840 original_run=52713748566 original_cancelled_job=163142118914",
+      "2026-12-30T09:27:19.6430150Z PFR_ORDINARY_MODE off AppleClang 21.0.0.21000101 arm64 uniform 58 TUs PASS",
+      "2026-12-30T09:27:19.6430680Z PFR_ORDINARY_INVENTORY 65 PASS",
+      "2026-12-30T09:32:54.4213500Z 100% tests passed out of 65",
+      "2026-12-30T09:32:54.5519870Z PFR_ORDINARY_ORACLE off 26 groups, ABI72/8 and 8 work receipts PASS",
+      "2026-12-30T09:32:54.5520980Z PFR_ORDINARY_ACTUAL 65 named PASS"
+    ],
+    "raw_named_tests": [
+      "worker_deadline",
+      "private_pfr_oracle",
+      "frozen_dictionary_generations",
+      "receipt_policy",
+      "receipt_page",
+      "receipt_archive",
+      "dataset_create_atomic",
+      "receipt_rotation",
+      "receipt_cold_vacuum",
+      "managed_vacuum_prepare",
+      "overlay_estimates",
+      "checked_cursor_interior",
+      "exact_pair_replay",
+      "eager_factorized_star",
+      "swar_decode_default",
+      "swar_decode_scalar",
+      "engine",
+      "managed_recovery_rounds",
+      "managed_contention",
+      "managed_write_admission",
+      "recorded_write_phases",
+      "recorded_write_phases_paged",
+      "recorded_write_phases_collision",
+      "personalized_rank",
+      "embedded_graph_write_admission",
+      "lubm_scale_correctness",
+      "recorded_storage_reserve",
+      "receipt_identity_verify",
+      "catalog_identity_verify",
+      "blank_namespace_verify",
+      "static_verify",
+      "static_backup_verify",
+      "static_copy_verify",
+      "live_wal_verify",
+      "checkpoint_buffered_wal",
+      "checkpoint_spill_order",
+      "vacuum_verify",
+      "runtime_multibgp_reference",
+      "personalized_rank_cli",
+      "personalized_rank_http",
+      "sum_error_semantics",
+      "sum_error_http",
+      "avg_error_semantics",
+      "avg_error_http",
+      "iri_percent_lexical",
+      "sequence_zero_length_domain",
+      "audit_rollover",
+      "command_surface",
+      "supply_chain_demo",
+      "supply_chain_query_only",
+      "disk_term_pages",
+      "partial_group_counts",
+      "managed_join_degree_cache",
+      "managed_wal_selectivity",
+      "local_recovery_report_json",
+      "managed_http_transport_accounting",
+      "managed_http_mixed_workload",
+      "managed_http_fixed_load",
+      "managed_http_maintenance_recovery",
+      "managed_http_wal_matched_load",
+      "memory_http_worker_test",
+      "memory_version_switch_test",
+      "memory_named_graph_test",
+      "memory_predicate_subset_test",
+      "memory_metrics_test"
+    ],
+    "run": 52720297818,
+    "step_states": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify exact original cancelled PFR OFF Mac source"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 -B tests/private_pfr/ordinary_check.py off pre"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run cmake --build build --parallel"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run ctest --test-dir build --output-on-failure"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 -B tests/private_pfr/ordinary_check.py off post"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check private pilot input preflight in normal and optimized Python"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Smoke-test managed maintenance resource probe"
+      },
+      {
+        "conclusion": "success",
+        "name": "Rehearse managed backup and restore with an installed CLI"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Run actions/setup-java@v4"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Exercise release dependency cache validation"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Restore pinned v0.13.0 Java runtime"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Prepare and verify pinned v0.13.0 Java runtime"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Save verified v0.13.0 Java runtime"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify opt-in resident source install and disk-only restart"
+      },
+      {
+        "conclusion": "success",
+        "name": "Rehearse v0.4.0 upgrade into an opt-in resident install"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify the clean operator install from source"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/lubm.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/http_service.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/recorded_write_races.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/managed_default_read_cache.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/python_shortest_path.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/dataset_cli.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_batch_verify.py"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_batch_receive.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_batch_build.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_source_record.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_replay_resume.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_catch_up.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/offline_read_handoff.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/bounded_result_export.py build/triplebit"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Check version-pinned local bulk TSV export"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify the Python SDK version-pinned bulk TSV export"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check managed RDF export formats and workspace"
+      },
+      {
+        "conclusion": "success",
+        "name": "Round-trip Turtle, N-Quads and TriG"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Exercise the installed graph workbench in Chrome"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/optimizer.py build/triplebit"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2"
+      },
+      {
+        "conclusion": "success",
+        "name": "Compare concurrent query workers and bounded readers"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check vector recall against exact cosine search"
+      },
+      {
+        "conclusion": "success",
+        "name": "Fetch pinned W3C SPARQL fixtures"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check pinned W3C result formats through CLI and HTTP"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check pinned W3C indirect Graph Store request sequences"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check pinned W3C direct Graph Store request sequences"
+      },
+      {
+        "conclusion": "success",
+        "name": "Check pinned W3C SPARQL Protocol request sequences"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify real filesystem ENOSPC recovery in an isolated volume"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify late disk exhaustion after syncing transaction components"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify installed HTTP ENOSPC and receipt recovery"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify checkpoint overlapping reads and writes"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify bounded disk queries above the memory budget"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Compile the strict TypeScript SDK fixture"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify the Node.js reader against a real managed dataset"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify the unmodified RDF4J Java client"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Cache the pinned Apache Jena distribution"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify and unpack the pinned Apache Jena distribution"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Compare LUBM and RDF semantics with Jena TDB2"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Cache the exact pinned W3C SHACL fixture subset"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Check out pinned W3C SHACL fixture source on cache miss"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Prepare and verify all pinned SHACL fixtures"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Compare pinned W3C SHACL fixtures with Apache Jena"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Compare pinned W3C SHACL path reports with Apache Jena"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Compare managed CLI and HTTP formats with Jena TDB2"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Check skewed predicate binding fixture with Apache Jena"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Fetch pinned W3C SPARQL fixtures"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  },
+  "ordinary": {
+    "off-linux": {
+      "id": 163142118784,
+      "lines": [
+        "2026-12-30T08:40:20.4542537Z PFR_ORDINARY_MODE off GNU 15.2.0 x86_64 uniform 63 TUs PASS",
+        "2026-12-30T08:40:20.4611479Z PFR_ORDINARY_INVENTORY 75 PASS",
+        "2026-12-30T08:42:27.1091924Z  1/75 Test  #1: worker_deadline .....................   Passed    0.20 sec",
+        "2026-12-30T08:42:27.1226142Z  2/75 Test  #2: memory_session_generations ..........   Passed    0.00 sec",
+        "2026-12-30T08:42:27.1267649Z  3/75 Test  #3: memory_generation_owner .............   Passed    0.00 sec",
+        "2026-12-30T08:42:27.2565856Z  4/75 Test  #4: memory_session_protocol .............   Passed    0.13 sec",
+        "2026-12-30T08:42:27.5528420Z  5/75 Test  #5: private_pfr_oracle ..................   Passed    0.30 sec",
+        "2026-12-30T08:42:28.4114554Z  6/75 Test  #6: frozen_dictionary_generations .......   Passed    0.86 sec",
+        "2026-12-30T08:42:28.5090464Z  7/75 Test  #7: receipt_policy ......................   Passed    0.10 sec",
+        "2026-12-30T08:42:28.6177648Z  8/75 Test  #8: receipt_page ........................   Passed    0.11 sec",
+        "2026-12-30T08:42:30.1406118Z  9/75 Test  #9: receipt_archive .....................   Passed    1.52 sec",
+        "2026-12-30T08:42:30.2241975Z 10/75 Test #10: dataset_create_atomic ...............   Passed    0.08 sec",
+        "2026-12-30T08:42:37.4638670Z 11/75 Test #11: receipt_rotation ....................   Passed    7.24 sec",
+        "2026-12-30T08:42:37.6376127Z 12/75 Test #12: receipt_cold_vacuum .................   Passed    0.17 sec",
+        "2026-12-30T08:42:37.6661270Z 13/75 Test #13: managed_vacuum_prepare ..............   Passed    0.03 sec",
+        "2026-12-30T08:42:37.6679157Z 14/75 Test #14: overlay_estimates ...................   Passed    0.00 sec",
+        "2026-12-30T08:42:38.0788771Z 15/75 Test #15: checked_cursor_interior .............   Passed    0.41 sec",
+        "2026-12-30T08:42:38.1555538Z 16/75 Test #16: exact_pair_replay ...................   Passed    0.08 sec",
+        "2026-12-30T08:42:38.3682536Z 17/75 Test #17: eager_factorized_star ...............   Passed    0.21 sec",
+        "2026-12-30T08:42:38.4878933Z 18/75 Test #18: swar_decode_default .................   Passed    0.12 sec",
+        "2026-12-30T08:42:38.6047852Z 19/75 Test #19: swar_decode_scalar ..................   Passed    0.12 sec",
+        "2026-12-30T08:43:43.8845675Z 20/75 Test #20: engine ..............................   Passed   65.28 sec",
+        "2026-12-30T08:43:46.1326142Z 21/75 Test #21: managed_recovery_rounds .............   Passed    2.25 sec",
+        "2026-12-30T08:43:46.3765543Z 22/75 Test #22: managed_contention ..................   Passed    0.24 sec",
+        "2026-12-30T08:43:46.7331151Z 23/75 Test #23: managed_write_admission .............   Passed    0.36 sec",
+        "2026-12-30T08:43:46.7616232Z 24/75 Test #24: recorded_write_phases ...............   Passed    0.03 sec",
+        "2026-12-30T08:43:46.8366750Z 25/75 Test #25: recorded_write_phases_paged .........   Passed    0.07 sec",
+        "2026-12-30T08:43:46.9081549Z 26/75 Test #26: recorded_write_phases_collision .....   Passed    0.07 sec",
+        "2026-12-30T08:43:46.9458424Z 27/75 Test #27: personalized_rank ...................   Passed    0.04 sec",
+        "2026-12-30T08:43:46.9673715Z 28/75 Test #28: embedded_graph_write_admission ......   Passed    0.02 sec",
+        "2026-12-30T08:43:47.1180736Z 29/75 Test #29: lubm_scale_correctness ..............   Passed    0.15 sec",
+        "2026-12-30T08:43:47.2329607Z 30/75 Test #30: recorded_storage_reserve ............   Passed    0.11 sec",
+        "2026-12-30T08:43:47.8885471Z 31/75 Test #31: receipt_identity_verify .............   Passed    0.66 sec",
+        "2026-12-30T08:43:48.1928191Z 32/75 Test #32: catalog_identity_verify .............   Passed    0.30 sec",
+        "2026-12-30T08:43:48.5284184Z 33/75 Test #33: blank_namespace_verify ..............   Passed    0.34 sec",
+        "2026-12-30T08:44:01.4023468Z 34/75 Test #34: static_verify .......................   Passed   12.87 sec",
+        "2026-12-30T08:44:15.0354305Z 35/75 Test #35: static_backup_verify ................   Passed   13.63 sec",
+        "2026-12-30T08:44:15.2859046Z 36/75 Test #36: static_copy_verify ..................   Passed    0.25 sec",
+        "2026-12-30T08:44:29.7121042Z 37/75 Test #37: live_wal_verify .....................   Passed   14.43 sec",
+        "2026-12-30T08:44:34.5266383Z 38/75 Test #38: checkpoint_buffered_wal .............   Passed    4.81 sec",
+        "2026-12-30T08:44:41.0496683Z 39/75 Test #39: checkpoint_spill_order ..............   Passed    6.52 sec",
+        "2026-12-30T08:44:56.9595617Z 40/75 Test #40: vacuum_verify .......................   Passed   15.91 sec",
+        "2026-12-30T08:44:58.4164211Z 41/75 Test #41: runtime_multibgp_reference ..........   Passed    1.46 sec",
+        "2026-12-30T08:44:58.5043260Z 42/75 Test #42: personalized_rank_cli ...............   Passed    0.09 sec",
+        "2026-12-30T08:45:05.6505158Z 43/75 Test #43: personalized_rank_http ..............   Passed    7.15 sec",
+        "2026-12-30T08:45:05.8204767Z 44/75 Test #44: sum_error_semantics .................   Passed    0.17 sec",
+        "2026-12-30T08:45:06.0980005Z 45/75 Test #45: sum_error_http ......................   Passed    0.28 sec",
+        "2026-12-30T08:45:06.2621223Z 46/75 Test #46: avg_error_semantics .................   Passed    0.16 sec",
+        "2026-12-30T08:45:06.5473769Z 47/75 Test #47: avg_error_http ......................   Passed    0.28 sec",
+        "2026-12-30T08:45:06.7236761Z 48/75 Test #48: iri_percent_lexical .................   Passed    0.18 sec",
+        "2026-12-30T08:45:07.2734763Z 49/75 Test #49: sequence_zero_length_domain .........   Passed    0.55 sec",
+        "2026-12-30T08:45:08.1500207Z 50/75 Test #50: audit_rollover ......................   Passed    0.88 sec",
+        "2026-12-30T08:45:12.9784662Z 51/75 Test #51: command_surface .....................   Passed    4.83 sec",
+        "2026-12-30T08:45:13.4201974Z 52/75 Test #52: post_publish_fsync ..................   Passed    0.44 sec",
+        "2026-12-30T08:45:14.5580129Z 53/75 Test #53: update_preview_limit ................   Passed    1.14 sec",
+        "2026-12-30T08:45:17.1177678Z 54/75 Test #54: guarded_recorded_limit ..............   Passed    2.56 sec",
+        "2026-12-30T08:45:22.5466764Z 55/75 Test #55: guarded_write_process ...............   Passed    5.43 sec",
+        "2026-12-30T08:45:24.5254216Z 56/75 Test #56: recorded_append_http ................   Passed    1.98 sec",
+        "2026-12-30T08:45:25.8985768Z 57/75 Test #57: recorded_append_sdk .................   Passed    1.37 sec",
+        "2026-12-30T08:45:27.1389443Z 58/75 Test #58: explain_sdk .........................   Passed    1.24 sec",
+        "2026-12-30T08:45:27.3008754Z 59/75 Test #59: supply_chain_demo ...................   Passed    0.16 sec",
+        "2026-12-30T08:45:27.4965086Z 60/75 Test #60: supply_chain_query_only .............   Passed    0.20 sec",
+        "2026-12-30T08:45:27.8768902Z 61/75 Test #61: disk_term_pages .....................   Passed    0.38 sec",
+        "2026-12-30T08:45:28.0450208Z 62/75 Test #62: partial_group_counts ................   Passed    0.17 sec",
+        "2026-12-30T08:45:28.2227972Z 63/75 Test #63: managed_join_degree_cache ...........   Passed    0.18 sec",
+        "2026-12-30T08:45:29.4042246Z 64/75 Test #64: managed_wal_selectivity .............   Passed    1.18 sec",
+        "2026-12-30T08:45:35.4542962Z 65/75 Test #65: local_recovery_report_json ..........   Passed    6.05 sec",
+        "2026-12-30T08:45:35.5417030Z 66/75 Test #66: managed_http_transport_accounting ...   Passed    0.09 sec",
+        "2026-12-30T08:45:35.9470865Z 67/75 Test #67: managed_http_mixed_workload .........   Passed    0.40 sec",
+        "2026-12-30T08:45:39.2172003Z 68/75 Test #68: managed_http_fixed_load .............   Passed    3.27 sec",
+        "2026-12-30T08:45:51.5135215Z 69/75 Test #69: managed_http_maintenance_recovery ...   Passed   12.30 sec",
+        "2026-12-30T08:45:59.8402894Z 70/75 Test #70: managed_http_wal_matched_load .......   Passed    8.33 sec",
+        "2026-12-30T08:46:01.3310676Z 71/75 Test #71: memory_http_worker_test .............   Passed    1.49 sec",
+        "2026-12-30T08:46:04.8117565Z 72/75 Test #72: memory_version_switch_test ..........   Passed    3.48 sec",
+        "2026-12-30T08:46:05.8918086Z 73/75 Test #73: memory_named_graph_test .............   Passed    1.08 sec",
+        "2026-12-30T08:46:07.5110311Z 74/75 Test #74: memory_predicate_subset_test ........   Passed    1.62 sec",
+        "2026-12-30T08:46:07.9080050Z 75/75 Test #75: memory_metrics_test .................   Passed    0.40 sec",
+        "2026-12-30T08:46:07.9086480Z 100% tests passed out of 75",
+        "2026-12-30T08:46:07.9608363Z PFR_ORDINARY_ORACLE off 26 groups, ABI72/8 and 8 work receipts PASS",
+        "2026-12-30T08:46:07.9608706Z PFR_ORDINARY_ACTUAL 75 named PASS"
+      ]
+    },
+    "off-san": {
+      "id": 163142118687,
+      "lines": [
+        "2026-12-30T08:40:16.5999908Z PFR_MAKE_SANITIZER_MODE off uniform 37 TUs PASS",
+        "2026-12-30T08:49:02.1852592Z PFR_ORDINARY_ORACLE off 26 groups, ABI72/8 and 8 work receipts PASS"
+      ]
+    },
+    "on-linux": {
+      "id": 163142222259,
+      "lines": [
+        "2026-12-30T08:40:44.7301107Z PFR_ORDINARY_MODE on GNU 15.2.0 x86_64 uniform 63 TUs PASS",
+        "2026-12-30T08:40:44.7301670Z PFR_ORDINARY_INVENTORY 75 PASS",
+        "2026-12-30T08:42:57.2598080Z  1/75 Test  #1: worker_deadline .....................   Passed    0.20 sec",
+        "2026-12-30T08:42:57.2658685Z  2/75 Test  #2: memory_session_generations ..........   Passed    0.00 sec",
+        "2026-12-30T08:42:57.2699042Z  3/75 Test  #3: memory_generation_owner .............   Passed    0.00 sec",
+        "2026-12-30T08:42:57.3865223Z  4/75 Test  #4: memory_session_protocol .............   Passed    0.12 sec",
+        "2026-12-30T08:42:57.6489719Z  5/75 Test  #5: private_pfr_oracle ..................   Passed    0.26 sec",
+        "2026-12-30T08:42:58.2008855Z  6/75 Test  #6: frozen_dictionary_generations .......   Passed    0.55 sec",
+        "2026-12-30T08:42:58.2605917Z  7/75 Test  #7: receipt_policy ......................   Passed    0.06 sec",
+        "2026-12-30T08:42:58.3290093Z  8/75 Test  #8: receipt_page ........................   Passed    0.07 sec",
+        "2026-12-30T08:42:59.0517212Z  9/75 Test  #9: receipt_archive .....................   Passed    0.72 sec",
+        "2026-12-30T08:42:59.0681654Z 10/75 Test #10: dataset_create_atomic ...............   Passed    0.02 sec",
+        "2026-12-30T08:43:02.3810931Z 11/75 Test #11: receipt_rotation ....................   Passed    3.31 sec",
+        "2026-12-30T08:43:02.4708949Z 12/75 Test #12: receipt_cold_vacuum .................   Passed    0.09 sec",
+        "2026-12-30T08:43:02.4836370Z 13/75 Test #13: managed_vacuum_prepare ..............   Passed    0.01 sec",
+        "2026-12-30T08:43:02.4852120Z 14/75 Test #14: overlay_estimates ...................   Passed    0.00 sec",
+        "2026-12-30T08:43:02.6971339Z 15/75 Test #15: checked_cursor_interior .............   Passed    0.21 sec",
+        "2026-12-30T08:43:02.7501229Z 16/75 Test #16: exact_pair_replay ...................   Passed    0.05 sec",
+        "2026-12-30T08:43:02.8672892Z 17/75 Test #17: eager_factorized_star ...............   Passed    0.12 sec",
+        "2026-12-30T08:43:02.9818461Z 18/75 Test #18: swar_decode_default .................   Passed    0.11 sec",
+        "2026-12-30T08:43:03.0940983Z 19/75 Test #19: swar_decode_scalar ..................   Passed    0.11 sec",
+        "2026-12-30T08:43:30.4423784Z 20/75 Test #20: engine ..............................   Passed   27.35 sec",
+        "2026-12-30T08:43:31.5262587Z 21/75 Test #21: managed_recovery_rounds .............   Passed    1.08 sec",
+        "2026-12-30T08:43:31.6440199Z 22/75 Test #22: managed_contention ..................   Passed    0.12 sec",
+        "2026-12-30T08:43:31.8193274Z 23/75 Test #23: managed_write_admission .............   Passed    0.17 sec",
+        "2026-12-30T08:43:31.8350885Z 24/75 Test #24: recorded_write_phases ...............   Passed    0.02 sec",
+        "2026-12-30T08:43:31.8694774Z 25/75 Test #25: recorded_write_phases_paged .........   Passed    0.03 sec",
+        "2026-12-30T08:43:31.9049198Z 26/75 Test #26: recorded_write_phases_collision .....   Passed    0.04 sec",
+        "2026-12-30T08:43:31.9312592Z 27/75 Test #27: personalized_rank ...................   Passed    0.03 sec",
+        "2026-12-30T08:43:31.9452164Z 28/75 Test #28: embedded_graph_write_admission ......   Passed    0.01 sec",
+        "2026-12-30T08:43:32.0549698Z 29/75 Test #29: lubm_scale_correctness ..............   Passed    0.11 sec",
+        "2026-12-30T08:43:32.1375631Z 30/75 Test #30: recorded_storage_reserve ............   Passed    0.08 sec",
+        "2026-12-30T08:43:32.5624256Z 31/75 Test #31: receipt_identity_verify .............   Passed    0.42 sec",
+        "2026-12-30T08:43:32.7721927Z 32/75 Test #32: catalog_identity_verify .............   Passed    0.21 sec",
+        "2026-12-30T08:43:33.0254926Z 33/75 Test #33: blank_namespace_verify ..............   Passed    0.25 sec",
+        "2026-12-30T08:43:38.7018712Z 34/75 Test #34: static_verify .......................   Passed    5.68 sec",
+        "2026-12-30T08:43:45.2268184Z 35/75 Test #35: static_backup_verify ................   Passed    6.52 sec",
+        "2026-12-30T08:43:45.4228709Z 36/75 Test #36: static_copy_verify ..................   Passed    0.20 sec",
+        "2026-12-30T08:43:51.9520882Z 37/75 Test #37: live_wal_verify .....................   Passed    6.53 sec",
+        "2026-12-30T08:43:54.9901578Z 38/75 Test #38: checkpoint_buffered_wal .............   Passed    3.04 sec",
+        "2026-12-30T08:43:57.9083382Z 39/75 Test #39: checkpoint_spill_order ..............   Passed    2.92 sec",
+        "2026-12-30T08:44:05.4486921Z 40/75 Test #40: vacuum_verify .......................   Passed    7.54 sec",
+        "2026-12-30T08:44:06.2606523Z 41/75 Test #41: runtime_multibgp_reference ..........   Passed    0.81 sec",
+        "2026-12-30T08:44:06.3317018Z 42/75 Test #42: personalized_rank_cli ...............   Passed    0.07 sec",
+        "2026-12-30T08:44:13.5729342Z 43/75 Test #43: personalized_rank_http ..............   Passed    7.24 sec",
+        "2026-12-30T08:44:13.7093908Z 44/75 Test #44: sum_error_semantics .................   Passed    0.14 sec",
+        "2026-12-30T08:44:13.9522787Z 45/75 Test #45: sum_error_http ......................   Passed    0.24 sec",
+        "2026-12-30T08:44:14.0781807Z 46/75 Test #46: avg_error_semantics .................   Passed    0.13 sec",
+        "2026-12-30T08:44:14.3559209Z 47/75 Test #47: avg_error_http ......................   Passed    0.28 sec",
+        "2026-12-30T08:44:14.5221817Z 48/75 Test #48: iri_percent_lexical .................   Passed    0.17 sec",
+        "2026-12-30T08:44:14.9525004Z 49/75 Test #49: sequence_zero_length_domain .........   Passed    0.43 sec",
+        "2026-12-30T08:44:15.7716003Z 50/75 Test #50: audit_rollover ......................   Passed    0.82 sec",
+        "2026-12-30T08:44:17.9096759Z 51/75 Test #51: command_surface .....................   Passed    2.14 sec",
+        "2026-12-30T08:44:18.2183378Z 52/75 Test #52: post_publish_fsync ..................   Passed    0.31 sec",
+        "2026-12-30T08:44:19.2254176Z 53/75 Test #53: update_preview_limit ................   Passed    1.01 sec",
+        "2026-12-30T08:44:21.3639011Z 54/75 Test #54: guarded_recorded_limit ..............   Passed    2.14 sec",
+        "2026-12-30T08:44:26.7810230Z 55/75 Test #55: guarded_write_process ...............   Passed    5.42 sec",
+        "2026-12-30T08:44:28.3295842Z 56/75 Test #56: recorded_append_http ................   Passed    1.55 sec",
+        "2026-12-30T08:44:29.5222931Z 57/75 Test #57: recorded_append_sdk .................   Passed    1.19 sec",
+        "2026-12-30T08:44:30.6515150Z 58/75 Test #58: explain_sdk .........................   Passed    1.13 sec",
+        "2026-12-30T08:44:30.7764559Z 59/75 Test #59: supply_chain_demo ...................   Passed    0.12 sec",
+        "2026-12-30T08:44:30.8295135Z 60/75 Test #60: supply_chain_query_only .............   Passed    0.05 sec",
+        "2026-12-30T08:44:31.0367416Z 61/75 Test #61: disk_term_pages .....................   Passed    0.21 sec",
+        "2026-12-30T08:44:31.1529687Z 62/75 Test #62: partial_group_counts ................   Passed    0.12 sec",
+        "2026-12-30T08:44:31.2619969Z 63/75 Test #63: managed_join_degree_cache ...........   Passed    0.11 sec",
+        "2026-12-30T08:44:31.7851148Z 64/75 Test #64: managed_wal_selectivity .............   Passed    0.52 sec",
+        "2026-12-30T08:44:37.4607582Z 65/75 Test #65: local_recovery_report_json ..........   Passed    5.68 sec",
+        "2026-12-30T08:44:37.5483107Z 66/75 Test #66: managed_http_transport_accounting ...   Passed    0.09 sec",
+        "2026-12-30T08:44:37.8220529Z 67/75 Test #67: managed_http_mixed_workload .........   Passed    0.27 sec",
+        "2026-12-30T08:44:41.0823053Z 68/75 Test #68: managed_http_fixed_load .............   Passed    3.26 sec",
+        "2026-12-30T08:44:53.3501000Z 69/75 Test #69: managed_http_maintenance_recovery ...   Passed   12.27 sec",
+        "2026-12-30T08:45:01.6471157Z 70/75 Test #70: managed_http_wal_matched_load .......   Passed    8.30 sec",
+        "2026-12-30T08:45:02.8763127Z 71/75 Test #71: memory_http_worker_test .............   Passed    1.23 sec",
+        "2026-12-30T08:45:06.1826395Z 72/75 Test #72: memory_version_switch_test ..........   Passed    3.31 sec",
+        "2026-12-30T08:45:07.2967500Z 73/75 Test #73: memory_named_graph_test .............   Passed    1.11 sec",
+        "2026-12-30T08:45:08.5703878Z 74/75 Test #74: memory_predicate_subset_test ........   Passed    1.27 sec",
+        "2026-12-30T08:45:08.9093108Z 75/75 Test #75: memory_metrics_test .................   Passed    0.34 sec",
+        "2026-12-30T08:45:08.9096669Z 100% tests passed out of 75",
+        "2026-12-30T08:45:08.9567982Z PFR_ORDINARY_ORACLE on 26 groups, ABI72/8 and 16 work receipts PASS",
+        "2026-12-30T08:45:08.9568691Z PFR_ORDINARY_ACTUAL 75 named PASS"
+      ]
+    },
+    "on-mac": {
+      "id": 163142222648,
+      "lines": [
+        "2026-12-30T08:45:11.4475090Z PFR_ORDINARY_MODE on AppleClang 21.0.0.21000101 arm64 uniform 58 TUs PASS",
+        "2026-12-30T08:45:11.4476070Z PFR_ORDINARY_INVENTORY 65 PASS",
+        "2026-12-30T08:47:13.1216320Z  1/65 Test  #1: worker_deadline .....................   Passed    1.12 sec",
+        "2026-12-30T08:47:13.7707910Z  2/65 Test  #2: private_pfr_oracle ..................   Passed    0.64 sec",
+        "2026-12-30T08:47:14.8753980Z  3/65 Test  #3: frozen_dictionary_generations .......   Passed    1.10 sec",
+        "2026-12-30T08:47:15.3266140Z  4/65 Test  #4: receipt_policy ......................   Passed    0.45 sec",
+        "2026-12-30T08:47:15.5072360Z  5/65 Test  #5: receipt_page ........................   Passed    0.18 sec",
+        "2026-12-30T08:47:17.1873470Z  6/65 Test  #6: receipt_archive .....................   Passed    1.68 sec",
+        "2026-12-30T08:47:17.2313560Z  7/65 Test  #7: dataset_create_atomic ...............   Passed    0.04 sec",
+        "2026-12-30T08:47:39.3877870Z  8/65 Test  #8: receipt_rotation ....................   Passed   22.14 sec",
+        "2026-12-30T08:47:39.7232560Z  9/65 Test  #9: receipt_cold_vacuum .................   Passed    0.34 sec",
+        "2026-12-30T08:47:39.7912740Z 10/65 Test #10: managed_vacuum_prepare ..............   Passed    0.07 sec",
+        "2026-12-30T08:47:39.7969620Z 11/65 Test #11: overlay_estimates ...................   Passed    0.01 sec",
+        "2026-12-30T08:47:40.2839460Z 12/65 Test #12: checked_cursor_interior .............   Passed    0.49 sec",
+        "2026-12-30T08:47:40.4533380Z 13/65 Test #13: exact_pair_replay ...................   Passed    0.17 sec",
+        "2026-12-30T08:47:40.6639200Z 14/65 Test #14: eager_factorized_star ...............   Passed    0.21 sec",
+        "2026-12-30T08:47:41.4219730Z 15/65 Test #15: swar_decode_default .................   Passed    0.76 sec",
+        "2026-12-30T08:47:42.2154180Z 16/65 Test #16: swar_decode_scalar ..................   Passed    0.79 sec",
+        "2026-12-30T08:49:00.5881050Z 17/65 Test #17: engine ..............................   Passed   78.33 sec",
+        "2026-12-30T08:49:04.4616610Z 18/65 Test #18: managed_recovery_rounds .............   Passed    3.87 sec",
+        "2026-12-30T08:49:04.9257520Z 19/65 Test #19: managed_contention ..................   Passed    0.46 sec",
+        "2026-12-30T08:49:05.5143990Z 20/65 Test #20: managed_write_admission .............   Passed    0.59 sec",
+        "2026-12-30T08:49:05.5806040Z 21/65 Test #21: recorded_write_phases ...............   Passed    0.07 sec",
+        "2026-12-30T08:49:05.7705280Z 22/65 Test #22: recorded_write_phases_paged .........   Passed    0.19 sec",
+        "2026-12-30T08:49:05.9228340Z 23/65 Test #23: recorded_write_phases_collision .....   Passed    0.15 sec",
+        "2026-12-30T08:49:05.9722220Z 24/65 Test #24: personalized_rank ...................   Passed    0.05 sec",
+        "2026-12-30T08:49:06.0253580Z 25/65 Test #25: embedded_graph_write_admission ......   Passed    0.05 sec",
+        "2026-12-30T08:49:06.3114220Z 26/65 Test #26: lubm_scale_correctness ..............   Passed    0.29 sec",
+        "2026-12-30T08:49:06.5466990Z 27/65 Test #27: recorded_storage_reserve ............   Passed    0.23 sec",
+        "2026-12-30T08:49:08.0767510Z 28/65 Test #28: receipt_identity_verify .............   Passed    1.53 sec",
+        "2026-12-30T08:49:09.0130470Z 29/65 Test #29: catalog_identity_verify .............   Passed    0.94 sec",
+        "2026-12-30T08:49:09.8636000Z 30/65 Test #30: blank_namespace_verify ..............   Passed    0.85 sec",
+        "2026-12-30T08:49:23.8001650Z 31/65 Test #31: static_verify .......................   Passed   13.92 sec",
+        "2026-12-30T08:49:37.2521870Z 32/65 Test #32: static_backup_verify ................   Passed   13.45 sec",
+        "2026-12-30T08:49:37.6059530Z 33/65 Test #33: static_copy_verify ..................   Passed    0.35 sec",
+        "2026-12-30T08:49:51.9441690Z 34/65 Test #34: live_wal_verify .....................   Passed   14.33 sec",
+        "2026-12-30T08:49:58.2332350Z 35/65 Test #35: checkpoint_buffered_wal .............   Passed    6.28 sec",
+        "2026-12-30T08:50:05.7990950Z 36/65 Test #36: checkpoint_spill_order ..............   Passed    7.56 sec",
+        "2026-12-30T08:50:20.3136580Z 37/65 Test #37: vacuum_verify .......................   Passed   14.50 sec",
+        "2026-12-30T08:50:21.8220090Z 38/65 Test #38: runtime_multibgp_reference ..........   Passed    1.51 sec",
+        "2026-12-30T08:50:22.0335280Z 39/65 Test #39: personalized_rank_cli ...............   Passed    0.21 sec",
+        "2026-12-30T08:51:01.3564190Z 40/65 Test #40: personalized_rank_http ..............   Passed   39.30 sec",
+        "2026-12-30T08:51:01.7204210Z 41/65 Test #41: sum_error_semantics .................   Passed    0.36 sec",
+        "2026-12-30T08:51:02.1316090Z 42/65 Test #42: sum_error_http ......................   Passed    0.41 sec",
+        "2026-12-30T08:51:02.4216710Z 43/65 Test #43: avg_error_semantics .................   Passed    0.29 sec",
+        "2026-12-30T08:51:02.8597320Z 44/65 Test #44: avg_error_http ......................   Passed    0.44 sec",
+        "2026-12-30T08:51:03.1012130Z 45/65 Test #45: iri_percent_lexical .................   Passed    0.24 sec",
+        "2026-12-30T08:51:04.2166430Z 46/65 Test #46: sequence_zero_length_domain .........   Passed    1.12 sec",
+        "2026-12-30T08:51:05.6558820Z 47/65 Test #47: audit_rollover ......................   Passed    1.44 sec",
+        "2026-12-30T08:51:11.2877080Z 48/65 Test #48: command_surface .....................   Passed    5.63 sec",
+        "2026-12-30T08:51:11.5692950Z 49/65 Test #49: supply_chain_demo ...................   Passed    0.28 sec",
+        "2026-12-30T08:51:11.6530920Z 50/65 Test #50: supply_chain_query_only .............   Passed    0.08 sec",
+        "2026-12-30T08:51:11.9978450Z 51/65 Test #51: disk_term_pages .....................   Passed    0.34 sec",
+        "2026-12-30T08:51:12.2190110Z 52/65 Test #52: partial_group_counts ................   Passed    0.22 sec",
+        "2026-12-30T08:51:12.4505790Z 53/65 Test #53: managed_join_degree_cache ...........   Passed    0.23 sec",
+        "2026-12-30T08:51:13.4735930Z 54/65 Test #54: managed_wal_selectivity .............   Passed    1.02 sec",
+        "2026-12-30T08:51:22.3769270Z 55/65 Test #55: local_recovery_report_json ..........   Passed    8.90 sec",
+        "2026-12-30T08:51:22.4972880Z 56/65 Test #56: managed_http_transport_accounting ...   Passed    0.12 sec",
+        "2026-12-30T08:51:22.9466170Z 57/65 Test #57: managed_http_mixed_workload .........   Passed    0.45 sec",
+        "2026-12-30T08:51:26.6086940Z 58/65 Test #58: managed_http_fixed_load .............   Passed    3.66 sec",
+        "2026-12-30T08:51:39.1360810Z 59/65 Test #59: managed_http_maintenance_recovery ...   Passed   12.52 sec",
+        "2026-12-30T08:51:47.8675620Z 60/65 Test #60: managed_http_wal_matched_load .......   Passed    8.73 sec",
+        "2026-12-30T08:51:49.8992560Z 61/65 Test #61: memory_http_worker_test .............   Passed    2.03 sec",
+        "2026-12-30T08:51:55.0301780Z 62/65 Test #62: memory_version_switch_test ..........   Passed    5.13 sec",
+        "2026-12-30T08:51:57.2661710Z 63/65 Test #63: memory_named_graph_test .............   Passed    2.23 sec",
+        "2026-12-30T08:51:59.5108820Z 64/65 Test #64: memory_predicate_subset_test ........   Passed    2.24 sec",
+        "2026-12-30T08:52:00.1401000Z 65/65 Test #65: memory_metrics_test .................   Passed    0.63 sec",
+        "2026-12-30T08:52:00.1413300Z 100% tests passed out of 65",
+        "2026-12-30T08:52:00.2933420Z PFR_ORDINARY_ORACLE on 26 groups, ABI72/8 and 16 work receipts PASS",
+        "2026-12-30T08:52:00.2936960Z PFR_ORDINARY_ACTUAL 65 named PASS"
+      ]
+    },
+    "on-san": {
+      "id": 163142222685,
+      "lines": [
+        "2026-12-30T08:40:28.6193799Z PFR_MAKE_SANITIZER_MODE on uniform 37 TUs PASS",
+        "2026-12-30T08:49:20.4963322Z PFR_ORDINARY_ORACLE on 26 groups, ABI72/8 and 16 work receipts PASS"
+      ]
+    }
+  }
+}

@@ -1,0 +1,459 @@
+name: Bounded PFR resident fixed pair-fence public SELECT four-group lossless frequency prework ABBA benchmark
+on:
+  push:
+    branches: [validation/pfr-pair-prework-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-pfr-pair-prework-abba-20261230
+  cancel-in-progress: false
+jobs:
+  pfr-abba-g1:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-pair-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "pfr-abba-g1"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/pfr-prework-abba
+          printf '%s  %s\n' a4e6372dab1a3078032e318277e0f4274be753d14a625ea85bf46222e1b124ea "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only PFR pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/pfr-provider"
+          BENIGN_META="$RUNNER_TEMP/pfr-benign-provider"
+          BENCH="$RUNNER_TEMP/pfr-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/pfr-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/pfr-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/pfr-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/pfr-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52728352122" "$META/run.json"
+          fetch "$API/actions/runs/52728352122/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52728352122/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/3dd4938222380cac29d873da165212c8a6e3ed4f" "$META/commit.json"
+          fetch "$API/git/trees/45c8d864311e6a751fc7319e494ad8e9258e0fe6?recursive=1" "$META/tree.json"
+          for RID in 52708608449 52713748566 52713781824 52720297818; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52708608449) SRC_HEAD=2c3427cf6c318eda3eada47e04c14e0a23191cd2; SRC_TREE=5274f99cf36af08eab9950473a4c18bc4df9c0c1 ;;
+              52713748566) SRC_HEAD=2eaf7e97546e25fe7367def57a9fa0a0de32a044; SRC_TREE=d84e31b1e742b96e368f88a0819abaf6ce911840 ;;
+              52713781824) SRC_HEAD=16fecead2e112455f7fc0bd2bbfc5bfe06a1e9b1; SRC_TREE=004e01c3de3bc2559de0ecd304453e31d690b141 ;;
+              52720297818) SRC_HEAD=6f4efc56ae93fa928bfc3658c5e608aae195b2ca; SRC_TREE=96ecb555607d5da20fa3033f8ebea52d27977b0c ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18230977470/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18231251964/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-pfr-prework-abba:local --file .github/benchmarks/pfr-prework-abba/Dockerfile .github/benchmarks/pfr-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-pfr-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PFR_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded PFR public SELECT ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/pfr-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/pfr-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PFR_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pfr-prework-bounded-result-g1-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/pfr-provider/verification.json
+            ${{ runner.temp }}/pfr-benign-provider/verification.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  pfr-abba-g2:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-pair-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "pfr-abba-g2"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/pfr-prework-abba
+          printf '%s  %s\n' a4e6372dab1a3078032e318277e0f4274be753d14a625ea85bf46222e1b124ea "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only PFR pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/pfr-provider"
+          BENIGN_META="$RUNNER_TEMP/pfr-benign-provider"
+          BENCH="$RUNNER_TEMP/pfr-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/pfr-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/pfr-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/pfr-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/pfr-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52728352122" "$META/run.json"
+          fetch "$API/actions/runs/52728352122/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52728352122/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/3dd4938222380cac29d873da165212c8a6e3ed4f" "$META/commit.json"
+          fetch "$API/git/trees/45c8d864311e6a751fc7319e494ad8e9258e0fe6?recursive=1" "$META/tree.json"
+          for RID in 52708608449 52713748566 52713781824 52720297818; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52708608449) SRC_HEAD=2c3427cf6c318eda3eada47e04c14e0a23191cd2; SRC_TREE=5274f99cf36af08eab9950473a4c18bc4df9c0c1 ;;
+              52713748566) SRC_HEAD=2eaf7e97546e25fe7367def57a9fa0a0de32a044; SRC_TREE=d84e31b1e742b96e368f88a0819abaf6ce911840 ;;
+              52713781824) SRC_HEAD=16fecead2e112455f7fc0bd2bbfc5bfe06a1e9b1; SRC_TREE=004e01c3de3bc2559de0ecd304453e31d690b141 ;;
+              52720297818) SRC_HEAD=6f4efc56ae93fa928bfc3658c5e608aae195b2ca; SRC_TREE=96ecb555607d5da20fa3033f8ebea52d27977b0c ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18230977470/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18231251964/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-pfr-prework-abba:local --file .github/benchmarks/pfr-prework-abba/Dockerfile .github/benchmarks/pfr-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-pfr-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PFR_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded PFR public SELECT ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/pfr-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/pfr-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PFR_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pfr-prework-bounded-result-g2-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/pfr-provider/verification.json
+            ${{ runner.temp }}/pfr-benign-provider/verification.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  pfr-abba-g3:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-pair-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "pfr-abba-g3"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/pfr-prework-abba
+          printf '%s  %s\n' a4e6372dab1a3078032e318277e0f4274be753d14a625ea85bf46222e1b124ea "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only PFR pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/pfr-provider"
+          BENIGN_META="$RUNNER_TEMP/pfr-benign-provider"
+          BENCH="$RUNNER_TEMP/pfr-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/pfr-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/pfr-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/pfr-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/pfr-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52728352122" "$META/run.json"
+          fetch "$API/actions/runs/52728352122/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52728352122/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/3dd4938222380cac29d873da165212c8a6e3ed4f" "$META/commit.json"
+          fetch "$API/git/trees/45c8d864311e6a751fc7319e494ad8e9258e0fe6?recursive=1" "$META/tree.json"
+          for RID in 52708608449 52713748566 52713781824 52720297818; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52708608449) SRC_HEAD=2c3427cf6c318eda3eada47e04c14e0a23191cd2; SRC_TREE=5274f99cf36af08eab9950473a4c18bc4df9c0c1 ;;
+              52713748566) SRC_HEAD=2eaf7e97546e25fe7367def57a9fa0a0de32a044; SRC_TREE=d84e31b1e742b96e368f88a0819abaf6ce911840 ;;
+              52713781824) SRC_HEAD=16fecead2e112455f7fc0bd2bbfc5bfe06a1e9b1; SRC_TREE=004e01c3de3bc2559de0ecd304453e31d690b141 ;;
+              52720297818) SRC_HEAD=6f4efc56ae93fa928bfc3658c5e608aae195b2ca; SRC_TREE=96ecb555607d5da20fa3033f8ebea52d27977b0c ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18230977470/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18231251964/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-pfr-prework-abba:local --file .github/benchmarks/pfr-prework-abba/Dockerfile .github/benchmarks/pfr-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-pfr-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PFR_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded PFR public SELECT ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/pfr-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/pfr-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PFR_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pfr-prework-bounded-result-g3-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/pfr-provider/verification.json
+            ${{ runner.temp }}/pfr-benign-provider/verification.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  pfr-abba-g4:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-pair-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "pfr-abba-g4"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/pfr-prework-abba
+          printf '%s  %s\n' a4e6372dab1a3078032e318277e0f4274be753d14a625ea85bf46222e1b124ea "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only PFR pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/pfr-provider"
+          BENIGN_META="$RUNNER_TEMP/pfr-benign-provider"
+          BENCH="$RUNNER_TEMP/pfr-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/pfr-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/pfr-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/pfr-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/pfr-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52728352122" "$META/run.json"
+          fetch "$API/actions/runs/52728352122/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52728352122/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/3dd4938222380cac29d873da165212c8a6e3ed4f" "$META/commit.json"
+          fetch "$API/git/trees/45c8d864311e6a751fc7319e494ad8e9258e0fe6?recursive=1" "$META/tree.json"
+          for RID in 52708608449 52713748566 52713781824 52720297818; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52708608449) SRC_HEAD=2c3427cf6c318eda3eada47e04c14e0a23191cd2; SRC_TREE=5274f99cf36af08eab9950473a4c18bc4df9c0c1 ;;
+              52713748566) SRC_HEAD=2eaf7e97546e25fe7367def57a9fa0a0de32a044; SRC_TREE=d84e31b1e742b96e368f88a0819abaf6ce911840 ;;
+              52713781824) SRC_HEAD=16fecead2e112455f7fc0bd2bbfc5bfe06a1e9b1; SRC_TREE=004e01c3de3bc2559de0ecd304453e31d690b141 ;;
+              52720297818) SRC_HEAD=6f4efc56ae93fa928bfc3658c5e608aae195b2ca; SRC_TREE=96ecb555607d5da20fa3033f8ebea52d27977b0c ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18230977470/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18231251964/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-pfr-prework-abba:local --file .github/benchmarks/pfr-prework-abba/Dockerfile .github/benchmarks/pfr-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-pfr-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PFR_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded PFR public SELECT ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/pfr-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/pfr-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PFR_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pfr-prework-bounded-result-g4-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/pfr-provider/verification.json
+            ${{ runner.temp }}/pfr-benign-provider/verification.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/pfr-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/pfr-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-proof/
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-batch-return.json
+            ${{ runner.temp }}/pfr-prework-bounded/pfr-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

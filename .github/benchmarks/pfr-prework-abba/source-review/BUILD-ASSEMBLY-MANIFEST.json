@@ -1,0 +1,88 @@
+{
+  "branch": "validation/pfr-prework-pair-build-20261230",
+  "files": [
+    {
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "bytes": 43971,
+      "git_blob": "1d6e06516736f634dd51f764c17faecbc78a0a4c",
+      "path": ".github/workflows/ci.yml",
+      "sha256": "c632ee4b72e49b5b2de1409ad17f7aa051ff5571ccf0c6fd257309b040267a1e"
+    },
+    {
+      "before": null,
+      "bytes": 1529,
+      "git_blob": "89be533359324bc79dbb13eb1bac0249f3cac3f7",
+      "path": ".github/workflows/pfr-prework-build.yml",
+      "sha256": "931b924da09cfaede6c165af533ad29157cbaa940276c5be331e63c7e4b51aee"
+    },
+    {
+      "before": [
+        "100644",
+        "597cec6b4f2e830e7920150bee26806b444e2dd9"
+      ],
+      "bytes": 14938,
+      "git_blob": "663ff7a959011818c9911385dca3743d4aa6a240",
+      "path": "src/storage/graph.hpp",
+      "sha256": "2d31fae2415e835615d524a7a26a3d6efbe8c4f6bc7f4b2fa4fd1839db9d7e2a"
+    },
+    {
+      "before": [
+        "100644",
+        "57f1d8f80a81c98c6dbd8db47a265d57da942c16"
+      ],
+      "bytes": 20297,
+      "git_blob": "be4a45cb077a0f330a1ed4be4008d53bfd2cc430",
+      "path": "src/storage/scan.cpp",
+      "sha256": "509ebb77ea47c79691435927b3dd8f0be116239e6dfd19783dbaee7f78475628"
+    },
+    {
+      "before": [
+        "100644",
+        "fc8329302a1c93db32e651ebcd4153dcadd6b75b"
+      ],
+      "bytes": 494981,
+      "git_blob": "3654fe7bd6a645459337ebc97145d03aa29595b9",
+      "path": "src/storage/snapshot.cpp",
+      "sha256": "5fcd40204998b9615ca5ae2ffab6fcdf88a536d1bfd7850c8813419fc3391047"
+    },
+    {
+      "before": [
+        "100644",
+        "53b7a5ec5a3d52245b5b4560a3bad394d9118c8d"
+      ],
+      "bytes": 42177,
+      "git_blob": "6c02e918f1b7abbb1fffe0d34f1d2995eb63c028",
+      "path": "src/storage/storage.cpp",
+      "sha256": "dadff667566e59884cdae753d4fb73d243e87c7f93b97cc9ba3209f0f7f25e74"
+    },
+    {
+      "before": null,
+      "bytes": 13424,
+      "git_blob": "35f5aa882b74b425518b1c778d64b7a748b261e1",
+      "path": "tests/private_pfr_pair/build_pair.py",
+      "sha256": "0032b5722094c44ee1b1e8506afa36d0c15903d5a1b69f23323be3ed221b6974"
+    },
+    {
+      "before": null,
+      "bytes": 9786,
+      "git_blob": "5f72021782694cf8bdef8034e2ab33f3f0b98877",
+      "path": "tests/private_pfr_pair/counter.cpp",
+      "sha256": "88b35f7047f78fc4b5fe582e4eb9de173338cb197a9cca4ab7e1715e7dd812ad"
+    },
+    {
+      "before": null,
+      "bytes": 4516,
+      "git_blob": "0cc2edb203fde8db16942dbd0ca28986c18b83d7",
+      "path": "tests/private_pfr_pair/fixture.json",
+      "sha256": "baae833e8c123cecac84abeda83da11a25b7a735e72969fa9239848190bcfe82"
+    }
+  ],
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+  "scope": "exact no-hook public SELECT paired compile-only PFR uniform source; 12 fixed classes in four groups each524288 calls, true per-query lossless gamma and batch receipts, unchanged original protected barrier/caps planned separately; no execution",
+  "state": "local source only awaiting exact root approval",
+  "tree": "45c8d864311e6a751fc7319e494ad8e9258e0fe6"
+}

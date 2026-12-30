@@ -1,0 +1,36 @@
+name: PFR exact no-hook compile-only pair
+on:
+  push:
+    branches: [validation/pfr-prework-pair-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair-build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-prework-pair-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build no-hook exact product OFF and ON pair, never execute native
+        run: >-
+          python3 -B tests/private_pfr_pair/build_pair.py
+          --writer-sha256 88b35f7047f78fc4b5fe582e4eb9de173338cb197a9cca4ab7e1715e7dd812ad
+          --fixture-sha256 baae833e8c123cecac84abeda83da11a25b7a735e72969fa9239848190bcfe82
+          --script-sha256 0032b5722094c44ee1b1e8506afa36d0c15903d5a1b69f23323be3ed221b6974
+      - name: Upload exact OFF artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pfr-prework-off-${{ github.sha }}
+          path: ${{ runner.temp }}/pfr-pair/off/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload exact ON artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pfr-prework-on-${{ github.sha }}
+          path: ${{ runner.temp }}/pfr-pair/on/
+          retention-days: 1
+          if-no-files-found: error
