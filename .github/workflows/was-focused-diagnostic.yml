@@ -1,0 +1,29 @@
+name: WAS exact opt-in product focused correctness
+on:
+  push:
+    branches: [validation/was-product-focused-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-product-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact WAS product correctness, no timing
+        run: python3 -B tests/private_was/qualify.py --manifest-sha256 7e5615e8bec2c413cfd9472c86d4140b28c6cfb336bbd6689b313d9e819398d5 --mode pair
+  san:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-product-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact WAS product correctness, no timing
+        run: python3 -B tests/private_was/qualify.py --manifest-sha256 7e5615e8bec2c413cfd9472c86d4140b28c6cfb336bbd6689b313d9e819398d5 --mode san
