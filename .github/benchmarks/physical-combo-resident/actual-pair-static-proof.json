@@ -1,0 +1,220 @@
+{
+  "actual_build_manifest": true,
+  "artifact_zip_bytes": 4607743,
+  "artifact_zip_sha256": "360e56bce51ac42bb82aef27e476c6be11e5075a6be6e42f458410fb9459b679",
+  "bundles": {
+    "physical-combo-off-0": {
+      "actual_static_routines": [
+        "_Z10family_shaRKNSt10filesystem7__cxx114pathE",
+        "_Z10family_shaRKNSt10filesystem7__cxx114pathE.cold",
+        "_Z13basic_fixturejRK4Temp",
+        "_Z13basic_fixturejRK4Temp.cold",
+        "main"
+      ],
+      "bytes": 2839536,
+      "forbidden_direct_fd_symbols": [],
+      "glibc_versions": [
+        "GLIBC_2.14",
+        "GLIBC_2.2.5",
+        "GLIBC_2.3.4",
+        "GLIBC_2.32",
+        "GLIBC_2.33",
+        "GLIBC_2.34",
+        "GLIBC_2.4"
+      ],
+      "glibcxx_versions": [
+        "GLIBCXX_3.4",
+        "GLIBCXX_3.4.11",
+        "GLIBCXX_3.4.14",
+        "GLIBCXX_3.4.15",
+        "GLIBCXX_3.4.17",
+        "GLIBCXX_3.4.18",
+        "GLIBCXX_3.4.19",
+        "GLIBCXX_3.4.20",
+        "GLIBCXX_3.4.21",
+        "GLIBCXX_3.4.22",
+        "GLIBCXX_3.4.26",
+        "GLIBCXX_3.4.28",
+        "GLIBCXX_3.4.29",
+        "GLIBCXX_3.4.30",
+        "GLIBCXX_3.4.31",
+        "GLIBCXX_3.4.32",
+        "GLIBCXX_3.4.9"
+      ],
+      "helper_object_sha256": "7faa29c4e9ac6e15f8b4a068aec7c59b31b37096eaa0d8f7b525340da7c57bbf",
+      "needed": [
+        "libcrypto.so.3",
+        "libpcre2-8.so.0",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "resident_undefined_symbol_count": 73,
+      "resident_undefined_symbols_sha256": "9fc2c13013794b3df7bcbc245b663745e37774df0502f84d735e802d6b3047e4",
+      "sha256": "067bff62304b083daf2a828218fd30d3c9ccd5204e9ef96f65ce03bc58e63116"
+    },
+    "physical-combo-off-1": {
+      "actual_static_routines": [
+        "_Z10family_shaRKNSt10filesystem7__cxx114pathE",
+        "_Z13basic_fixturejRK4Temp",
+        "_Z13basic_fixturejRK4Temp.cold",
+        "main"
+      ],
+      "bytes": 2840408,
+      "forbidden_direct_fd_symbols": [],
+      "glibc_versions": [
+        "GLIBC_2.14",
+        "GLIBC_2.2.5",
+        "GLIBC_2.3.4",
+        "GLIBC_2.32",
+        "GLIBC_2.33",
+        "GLIBC_2.34",
+        "GLIBC_2.4"
+      ],
+      "glibcxx_versions": [
+        "GLIBCXX_3.4",
+        "GLIBCXX_3.4.11",
+        "GLIBCXX_3.4.14",
+        "GLIBCXX_3.4.15",
+        "GLIBCXX_3.4.17",
+        "GLIBCXX_3.4.18",
+        "GLIBCXX_3.4.19",
+        "GLIBCXX_3.4.20",
+        "GLIBCXX_3.4.21",
+        "GLIBCXX_3.4.22",
+        "GLIBCXX_3.4.26",
+        "GLIBCXX_3.4.28",
+        "GLIBCXX_3.4.29",
+        "GLIBCXX_3.4.30",
+        "GLIBCXX_3.4.31",
+        "GLIBCXX_3.4.32",
+        "GLIBCXX_3.4.9"
+      ],
+      "helper_object_sha256": "481e34e1dccff55bbe9383f0f1038efd49c324f9ccc55ef32fa91362b8f7005a",
+      "needed": [
+        "libcrypto.so.3",
+        "libpcre2-8.so.0",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "resident_undefined_symbol_count": 73,
+      "resident_undefined_symbols_sha256": "9fc2c13013794b3df7bcbc245b663745e37774df0502f84d735e802d6b3047e4",
+      "sha256": "afc2991d6628c2f671920573ec7d47ffb86e71cb083d57e29e79aece69a7bfec"
+    },
+    "physical-combo-on-0": {
+      "actual_static_routines": [
+        "_Z10family_shaRKNSt10filesystem7__cxx114pathE",
+        "_Z10family_shaRKNSt10filesystem7__cxx114pathE.cold",
+        "_Z13basic_fixturejRK4Temp",
+        "_Z13basic_fixturejRK4Temp.cold",
+        "main"
+      ],
+      "bytes": 2837136,
+      "forbidden_direct_fd_symbols": [],
+      "glibc_versions": [
+        "GLIBC_2.14",
+        "GLIBC_2.2.5",
+        "GLIBC_2.3.4",
+        "GLIBC_2.32",
+        "GLIBC_2.33",
+        "GLIBC_2.34",
+        "GLIBC_2.4"
+      ],
+      "glibcxx_versions": [
+        "GLIBCXX_3.4",
+        "GLIBCXX_3.4.11",
+        "GLIBCXX_3.4.14",
+        "GLIBCXX_3.4.15",
+        "GLIBCXX_3.4.17",
+        "GLIBCXX_3.4.18",
+        "GLIBCXX_3.4.19",
+        "GLIBCXX_3.4.20",
+        "GLIBCXX_3.4.21",
+        "GLIBCXX_3.4.22",
+        "GLIBCXX_3.4.26",
+        "GLIBCXX_3.4.28",
+        "GLIBCXX_3.4.29",
+        "GLIBCXX_3.4.30",
+        "GLIBCXX_3.4.31",
+        "GLIBCXX_3.4.32",
+        "GLIBCXX_3.4.9"
+      ],
+      "helper_object_sha256": "7faa29c4e9ac6e15f8b4a068aec7c59b31b37096eaa0d8f7b525340da7c57bbf",
+      "needed": [
+        "libcrypto.so.3",
+        "libpcre2-8.so.0",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "resident_undefined_symbol_count": 73,
+      "resident_undefined_symbols_sha256": "9fc2c13013794b3df7bcbc245b663745e37774df0502f84d735e802d6b3047e4",
+      "sha256": "0004f335bb8e6490a6864f3e4319cea3d09935a7532594a6ebeac58e8bdd4441"
+    },
+    "physical-combo-on-1": {
+      "actual_static_routines": [
+        "_Z10family_shaRKNSt10filesystem7__cxx114pathE",
+        "_Z13basic_fixturejRK4Temp",
+        "_Z13basic_fixturejRK4Temp.cold",
+        "main"
+      ],
+      "bytes": 2842112,
+      "forbidden_direct_fd_symbols": [],
+      "glibc_versions": [
+        "GLIBC_2.14",
+        "GLIBC_2.2.5",
+        "GLIBC_2.3.4",
+        "GLIBC_2.32",
+        "GLIBC_2.33",
+        "GLIBC_2.34",
+        "GLIBC_2.4"
+      ],
+      "glibcxx_versions": [
+        "GLIBCXX_3.4",
+        "GLIBCXX_3.4.11",
+        "GLIBCXX_3.4.14",
+        "GLIBCXX_3.4.15",
+        "GLIBCXX_3.4.17",
+        "GLIBCXX_3.4.18",
+        "GLIBCXX_3.4.19",
+        "GLIBCXX_3.4.20",
+        "GLIBCXX_3.4.21",
+        "GLIBCXX_3.4.22",
+        "GLIBCXX_3.4.26",
+        "GLIBCXX_3.4.28",
+        "GLIBCXX_3.4.29",
+        "GLIBCXX_3.4.30",
+        "GLIBCXX_3.4.31",
+        "GLIBCXX_3.4.32",
+        "GLIBCXX_3.4.9"
+      ],
+      "helper_object_sha256": "481e34e1dccff55bbe9383f0f1038efd49c324f9ccc55ef32fa91362b8f7005a",
+      "needed": [
+        "libcrypto.so.3",
+        "libpcre2-8.so.0",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "resident_undefined_symbol_count": 73,
+      "resident_undefined_symbols_sha256": "9fc2c13013794b3df7bcbc245b663745e37774df0502f84d735e802d6b3047e4",
+      "sha256": "18fe75f4c07935bf5686892fffbedce4fcb2c3461bfd631b4e172ae41acfbba4"
+    }
+  },
+  "changed_core_objects": [
+    "src/query/algebra.cpp",
+    "src/query/execution.cpp"
+  ],
+  "configured_tus": 29,
+  "manifest_sha256": "204f48ce46f8024a693da60e0c6bb87aaec3358d9e1d00f4ec3c50aa56b98ae8",
+  "native_workload_executed": false,
+  "old_off_exact": true,
+  "performance_benchmark_executed": false,
+  "source": "1207bf4a912e9be76b55c80e9bd6537041cbc559",
+  "tree": "f31842420764a0fd9a5401a59f30d322058ad163"
+}
