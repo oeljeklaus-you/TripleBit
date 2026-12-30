@@ -432,3 +432,7 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Independent DCC timing fixture: explicitly built only; never in CTest/install.
+add_executable(triplebit_domain_chunk_timing EXCLUDE_FROM_ALL tests/domain_chunk_timing.cpp)
+target_link_libraries(triplebit_domain_chunk_timing PRIVATE triplebit_core)

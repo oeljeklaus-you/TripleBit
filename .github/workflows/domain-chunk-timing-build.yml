@@ -1,0 +1,31 @@
+name: DCC no-hook paired timing-build only
+on:
+  push:
+    branches: [validation/domain-chunk-timing-build-20261230]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-chunk-timing-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check exact build-only script and compile no-hook pair (never run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 084c0a9d06ea27113f7556a2e3c11efa4fa38fff9eb1c1b85a4c3c1b68994811 tests/domain_chunk_timing_build.py | sha256sum -c -
+          printf '%s  %s\n' 06dab7163d9de27ed1e54e6557a2fcbe37748a938c71bd3708ac49be44ec6a2c tests/domain_chunk_timing_receipts.py | sha256sum -c -
+          python3 -B tests/domain_chunk_timing_build.py
+          (cd "$RUNNER_TEMP/dcc-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dcc-no-hook-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/dcc-build-only/
+          retention-days: 1
+          if-no-files-found: error
