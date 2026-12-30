@@ -1,0 +1,41 @@
+name: SEPE genuine resident public Explain exact matched compile-only pair
+on:
+  push:
+    branches: [validation/sepe-genuine-resident-explain-pair-build-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: sepe-primary-explain-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  pair:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/sepe-genuine-resident-explain-pair-build-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact reviewed source and pure raw wire model
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = f05a7924e8261b19b29b2aeda3fa4a644e5a3912
+          test "$(git rev-parse HEAD^^{tree})" = 0f7f3a3a23758e9c4eb38fe708069888dd50b05b
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 45de8209a4a3546b258591b0f90b9e98988584006a33990723c4d3000c4ccee9 tests/sepe_primary_explain_build.py 7881e3378a640eeda036960430191d7a310b70e1eb82f00bae7123f80e3a42c7 tests/sepe_primary_explain.cpp 00fff1e8f975f26ab5a025f5b032981f366979d19caccada7f7466b7556ec9ab tests/sepe_primary_explain_receipts.py 4371d6043b7f2ea42987093e492ec53de683ed2b2397fa2dc4913f346cc05fcc tests/sepe_primary_explain_full_proof.json | sha256sum -c -
+          python3 -B tests/sepe_primary_explain_receipts.py
+      - name: Compile only old analyzed ABC, candidate OFF and ON; never execute helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          python3 -B tests/sepe_primary_explain_build.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sepe-genuine-primary-explain-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/sepe-primary-explain-artifact/
+          if-no-files-found: error
+          retention-days: 7
