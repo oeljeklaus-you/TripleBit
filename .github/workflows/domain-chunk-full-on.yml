@@ -1,0 +1,82 @@
+name: DCC enabled full correctness qualification
+on:
+  push:
+    branches: [validation/domain-chunk-full-on-20261230]
+permissions:
+  contents: read
+jobs:
+  enabled-full-ctest:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-chunk-full-on-20261230' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact DCC-only parent, workflow delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 1b772639d791ba72836d48390a25620ccc15bcda"
+          test "$(git rev-parse HEAD^^{tree})" = "2b5cf4ce876fe9d52b5717c92473f02557c977fe"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = ".github/workflows/domain-chunk-full-on.yml"
+          test -z "$(git status --porcelain)"
+      - name: Compile DCC-enabled release test suite without diagnostic hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-full-on"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_FLAGS="-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1"
+          cmake --build "$b" --parallel 2
+      - name: Run full CTest under enabled release build
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-full-on"
+          ctest --test-dir "$b" --no-tests=error --output-on-failure
+  enabled-sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-chunk-full-on-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact DCC-only parent, workflow delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 1b772639d791ba72836d48390a25620ccc15bcda"
+          test "$(git rev-parse HEAD^^{tree})" = "2b5cf4ce876fe9d52b5717c92473f02557c977fe"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = ".github/workflows/domain-chunk-full-on.yml"
+          test -z "$(git status --porcelain)"
+      - name: Standard engine sanitizer with DCC enabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          make test CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1"
+      - name: Compile enabled DCC exact qualification under ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/dcc-san"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1 -DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"
+          cmake --build "$b" --target triplebit_domain_chunk_test --parallel 2
+      - name: Exact DCC shape, fallback, cancellation and disk overlay sanitizer check
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir "$RUNNER_TEMP/dcc-san" --no-tests=error -R '^domain_chunk_exact$' --output-on-failure
