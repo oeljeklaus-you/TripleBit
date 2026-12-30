@@ -1,6 +1,7 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
+#include "domain_chunk_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -316,6 +317,125 @@ void Graph::Cursor::range(const Block& block) {
         end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; });
     }
 }
+
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK
+bool Graph::coalesce_domain_clusters(Id predicate, bool incoming,
+          std::span<const Id> keys, const std::unordered_set<Id>& opposite,
+          std::span<DomainProbeDecision> decisions, QueryProfile::Scan* stats,
+          std::stop_token cancellation) const {
+    constexpr std::size_t minimum_domain = 64, minimum_cluster = 16;
+    constexpr std::size_t max_keys = 4096, max_planning_lookups = 32;
+    // Deliberately conservative experiment. The native same-work benchmark
+    // must establish profitability, not this admission heuristic.
+    constexpr std::size_t max_span_per_candidate = 8;
+    using D = DomainProbeDecision;
+    if (disk_ || !predicate || keys.size() < minimum_domain ||
+        keys.size() > max_keys || keys.size() != decisions.size() || opposite.empty() ||
+        keys.front() == 0 || !std::is_sorted(keys.begin(), keys.end()) ||
+        std::adjacent_find(keys.begin(), keys.end()) != keys.end() ||
+        std::any_of(decisions.begin(), decisions.end(), [](D d) { return d != D::Unresolved; })) return false;
+    const auto check = [&] {
+        if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    const auto bucket = buckets_.find(predicate);
+    if (bucket == buckets_.end()) return false;
+    const auto& direction = incoming ? bucket->second.os : bucket->second.so;
+    observe_domain_chunk(DomainChunkStage::DomainCandidates, keys.size());
+    auto planning = std::min(max_planning_lookups, keys.size() / 8);
+    bool admitted = false;
+    for (std::size_t first = 0; first < keys.size() && planning != 0;) {
+        check();
+        --planning;
+        observe_domain_chunk(DomainChunkStage::PlanningLookup, 1);
+        const auto [lo, hi] = direction.chunk_range(keys[first]);
+        if (lo >= hi || hi - lo != 1) { ++first; continue; }
+        const auto& block = direction.blocks[lo];
+        // A strictly interior key of one immutable sorted block cannot
+        // continue into either adjacent block. Leave boundary/split keys
+        // to the original exact point cursor, including high-degree hubs.
+        if (block.min_key >= keys[first] || block.max_key <= keys[first]) {
+            ++first; continue;
+        }
+        const auto finish = static_cast<std::size_t>(
+            std::lower_bound(keys.begin() + first + 1, keys.end(), block.max_key) - keys.begin());
+        const auto clusters = finish - first;
+        if (clusters < minimum_cluster) { first = finish; continue; }
+
+        // Exact row bounds, not a learned prediction: binary search the
+        // restart anchors, then linearly finish the one restart interval.
+        // Count every anchor/prefix/finishing decode, even if we reject
+        // this candidate cluster after discovering its actual span.
+        std::size_t seek_rows = 0;
+        if (stats) ++stats->chunks;
+        const auto seek = [&](Id key, bool upper, std::size_t begin) {
+            if (begin == block.size) return begin;
+            constexpr auto interval = Block::restart_interval;
+            const auto before = [&](Pair pair) {
+                return upper ? pair.first <= key : pair.first < key;
+            };
+            const auto anchor = partition_point((begin + interval - 1) / interval,
+                    (block.size + interval - 1) / interval, [&](std::size_t i) {
+                check(); ++seek_rows;
+                return before(block.at(i * interval, stats));
+            });
+            const auto stop = std::min(block.size, anchor * interval);
+            auto row = anchor == 0 ? begin : std::max(begin, (anchor - 1) * interval);
+            if (row == stop) return stop;
+            const auto start = block.restarts[row / interval];
+            auto offset = static_cast<std::size_t>(start);
+            for (std::size_t skip = 0; skip < row % interval; ++skip) {
+                check(); block.decode(offset); ++seek_rows;
+            }
+            for (; row < stop; ++row) {
+                check(); ++seek_rows;
+                if (!before(block.decode(offset))) break;
+            }
+            if (stats) stats->decoded_bytes += offset - start;
+            return row;
+        };
+        const auto begin = seek(keys[first], false, 0);
+        const auto end = seek(keys[finish - 1], true, begin);
+        observe_domain_chunk(DomainChunkStage::BoundarySeekRows, seek_rows);
+        if (end - begin > max_span_per_candidate * clusters) {
+            observe_domain_chunk(DomainChunkStage::RejectedCluster, clusters);
+            first = finish; continue;
+        }
+
+        std::fill(decisions.begin() + first, decisions.begin() + finish, D::Absent);
+        std::size_t sequential_rows = 0, witness_checks = 0;
+        if (stats) ++stats->opens;
+        if (begin != end) {
+            const auto start = block.restarts[begin / Block::restart_interval];
+            auto offset = static_cast<std::size_t>(start);
+            for (std::size_t skip = 0; skip < begin % Block::restart_interval; ++skip) {
+                check(); block.decode(offset); ++sequential_rows;
+            }
+            auto candidate = first;
+            for (auto row = begin; row < end; ++row) {
+                check(); const auto pair = block.decode(offset); ++sequential_rows;
+                while (candidate < finish && keys[candidate] < pair.first) ++candidate;
+                if (candidate != finish && keys[candidate] == pair.first) {
+                    // Count actual candidate-key rows even if a preceding
+                    // witness makes another membership check unnecessary.
+                    if (stats) ++stats->rows;
+                    if (decisions[candidate] != D::Witness) {
+                        ++witness_checks;
+                        if (opposite.contains(pair.second)) decisions[candidate] = D::Witness;
+                    }
+                }
+            }
+            if (stats) stats->decoded_bytes += offset - start;
+        }
+        observe_domain_chunk(DomainChunkStage::AdmittedCluster, clusters);
+        observe_domain_chunk(DomainChunkStage::SequentialDecodeRows, sequential_rows);
+        observe_domain_chunk(DomainChunkStage::WitnessChecks, witness_checks);
+        admitted = true;
+        first = finish;
+    }
+    return admitted;
+}
+#endif
 
 bool Graph::Cursor::next_bucket() {
     if (graph_->disk_) return next_disk_bucket();

@@ -11,6 +11,8 @@
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
+#include <span>
+#include <unordered_set>
 
 namespace triplebit::detail {
 
@@ -96,6 +98,15 @@ public:
     const PredicateStats* statistics(Id predicate) const;
     std::size_t scan_chunk_count(Id predicate) const;
     std::vector<ScanChunk> scan_chunks(Id predicate) const;
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK
+    // Internal eager-memory semijoin membership, not a result iterator.
+    enum class DomainProbeDecision : std::uint8_t { Unresolved, Absent, Witness };
+    bool coalesce_domain_clusters(Id predicate, bool incoming,
+            std::span<const Id> sorted_unique_candidates,
+            const std::unordered_set<Id>& opposite_domain,
+            std::span<DomainProbeDecision> decisions, QueryProfile::Scan* stats,
+            std::stop_token cancellation) const;
+#endif
 
 private:
     friend struct Snapshot;

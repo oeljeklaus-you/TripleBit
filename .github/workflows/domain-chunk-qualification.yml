@@ -1,0 +1,76 @@
+name: Domain chunk Linux first-attempt qualification
+on:
+  push:
+    branches: [validation/domain-chunk-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  linux-first:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-chunk-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 0e58d233a9469933db5e0aff179f9ef7f19d9efb"
+          test "$(git rev-parse HEAD^{tree})" != "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d"
+          test "$(git rev-parse HEAD^^{tree})" = "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d"
+          test -z "$(git status --porcelain)"
+          expected="$(printf '%s\n' .github/workflows/domain-chunk-qualification.yml CMakeLists.txt src/query/execution.cpp src/storage/domain_chunk_test.hpp src/storage/graph.hpp src/storage/scan.cpp src/storage/storage.cpp tests/domain_chunk.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse "HEAD:CMakeLists.txt")" = "398ef30c24064e0927f34ab3fb26ca3012abec36"
+          test "$(git rev-parse "HEAD:src/query/execution.cpp")" = "dccff7ce5476e0cc606113168db1a0ad2cbc5ba3"
+          test "$(git rev-parse "HEAD:src/storage/domain_chunk_test.hpp")" = "a3cae180ae0c6efd85b0af243b8406c48dd00e75"
+          test "$(git rev-parse "HEAD:src/storage/graph.hpp")" = "5dbb0db88f8bcc6333a563b5a573ebb078f77e2d"
+          test "$(git rev-parse "HEAD:src/storage/scan.cpp")" = "1a9744e5ae5d0920826e734b375018550e7cd46e"
+          test "$(git rev-parse "HEAD:src/storage/storage.cpp")" = "d75dccfc8572245970ea410c6ad29cf0017db185"
+          test "$(git rev-parse "HEAD:tests/domain_chunk.cpp")" = "ec7424c5aadaacc13b6c84ed4404c65f56063104"
+          mkdir -p "$RUNNER_TEMP/domain-chunk-receipt"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/domain-chunk-receipt/commit-parent-tree.txt"
+          git diff-tree --no-commit-id --raw -r HEAD > "$RUNNER_TEMP/domain-chunk-receipt/source-diff.txt"
+          cmake --version > "$RUNNER_TEMP/domain-chunk-receipt/cmake.txt"
+          c++ --version > "$RUNNER_TEMP/domain-chunk-receipt/compiler.txt"
+      - name: Compile diagnostic OFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-chunk-off"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_FLAGS="-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"
+          cmake --build "$b" --target triplebit_domain_chunk_test --parallel 2
+      - name: Compile diagnostic ON
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-chunk-on"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_FLAGS="-DTRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1 -DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"
+          cmake --build "$b" --target triplebit_domain_chunk_test --parallel 2
+      - name: Independent exact correctness OFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-chunk-off"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_chunk_exact$' -V | tee "$RUNNER_TEMP/domain-chunk-receipt/off.txt"
+          grep -F 'domain-chunk exact qualification passed (no latency assertion)' "$RUNNER_TEMP/domain-chunk-receipt/off.txt"
+      - name: Independent exact correctness ON
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/domain-chunk-on"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_chunk_exact$' -V | tee "$RUNNER_TEMP/domain-chunk-receipt/on.txt"
+          grep -F 'domain-chunk exact qualification passed (no latency assertion)' "$RUNNER_TEMP/domain-chunk-receipt/on.txt"
+      - name: Upload source and correctness receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: domain-chunk-linux-correctness-${{ github.sha }}
+          path: ${{ runner.temp }}/domain-chunk-receipt/
+          retention-days: 1
+          if-no-files-found: error
