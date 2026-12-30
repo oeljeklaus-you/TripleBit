@@ -1,12 +1,12 @@
 name: WAH run intersection untimed Linux qualification
 on:
   push:
-    branches: [validation/wah-run-intersection-linux-namespace-fix-20261231]
+    branches: [validation/wah-run-intersection-linux-receipt-newline-20261231]
 permissions:
   contents: read
 jobs:
   focused:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-linux-namespace-fix-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-linux-receipt-newline-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -28,21 +28,21 @@ jobs:
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 33847d626fbf91c907858f067b90eec2bea9447c"
-          test "$(git rev-parse HEAD^^{tree})" = 9402a21ef5fee300f452640e71153eeeebaacbc4
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 4ae95e0f2f8958089c4ca58866db6d3cfcd54fa7"
+          test "$(git rev-parse HEAD^^{tree})" = d18cd01025218dd6e92fd503bf2672ca1b87abd2
           git diff --check HEAD^ HEAD
-          # Prior first attempt failed in the fixture namespace only; no native receipt.
-          test "$(git diff HEAD^ HEAD -- tests/wah_run_intersection.cpp | grep -E '^[+-]using triplebit::' | LC_ALL=C sort)" = "$(printf '%s\n' '+using triplebit::detail::Triple;' '-using triplebit::Triple;')"
+          # Prior native tests passed but literal backslash-n receipt framing failed the strict verifier.
+          test "$(git diff --numstat HEAD^ HEAD -- tests/wah_run_intersection.cpp)" = "$(printf '1\t1\ttests/wah_run_intersection.cpp')"
           expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wah-run-intersection-focused.yml tests/wah_run_intersection.cpp)"
           test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 7772331c5880578f2b793f63a9a54333cb9826f1
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 4e28e902726038ee4b58b3aa033713899d37db61
           test "$(git rev-parse HEAD:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
           test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 098ab7407f3462372dc16c0a263ed28318f68ce6
           test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 3d4361063ae7c3c4451d5cbd615680fc3c645c76
           test "$(git rev-parse HEAD:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
           test "$(git rev-parse HEAD:tests/wah_run_intersection_expected.json)" = 7ea7fdb10a41816d5e1331d4f6612eef3a23e102
           test "$(git rev-parse HEAD:tests/wah_run_intersection_verify.py)" = e5ff0a75db4a52490b7d6d805909894917ab8059
-          test "$(git rev-parse HEAD:tests/wah_run_intersection.cpp)" = d7d8b9a4c57f5822fb3ae2b7a9d037862cdd5d00
+          test "$(git rev-parse HEAD:tests/wah_run_intersection.cpp)" = b74d5d148691d7af405b4d6ae3651ad37f0e4a35
           test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
           test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
           test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241

@@ -245,7 +245,7 @@ int main(){
             need(cancelled&&during.stop_requested()&&emitted==0&&in_scan_steps>=8,"in-scan disjoint cancellation exact");
             need(wri_work.common_predicates==0&&wri_work.pair_ranges==0,"cancelled disjoint no pair");
             need(enabled?(wri_work.admitted==1&&wri_work.code_reads==in_scan_steps):(wri_work.declined==1&&wri_work.candidate_ids==in_scan_steps),"actual in-scan hook provenance");
-            std::cout<<"WRI_CANCEL "<<(ask_mode?"ask":"select")<<" "<<in_scan_steps<<" "<<emitted<<"\\n";
+            std::cout<<"WRI_CANCEL "<<(ask_mode?"ask":"select")<<" "<<in_scan_steps<<" "<<emitted<<"\n";
         }
 #endif
         // Projection duplicates remain bag semantics, independent of WRI.
