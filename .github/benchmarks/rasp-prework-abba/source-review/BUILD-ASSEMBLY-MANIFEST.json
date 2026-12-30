@@ -1,0 +1,57 @@
+{
+  "branch": "validation/rasp-prework-build-20261230",
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "parent_tree": "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d",
+  "candidate_tree": "d0b696f9c64482da59f5aaa97296fb6ac03b7f38",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "git_blob": "597aaf4591dbf3dbb70da9e99bd656e3acd8695a",
+      "sha256": "b0082103a8a65327a3fa72634f269c9958fd59215af8b4c4f577e985bffbb328",
+      "bytes": 43967
+    },
+    {
+      "path": ".github/workflows/rasp-prework-build.yml",
+      "before": null,
+      "git_blob": "d795fc198762fa6bdd27b7c56e7aaeb17e32e834",
+      "sha256": "8c1ab49496d6654c54e0d0e1f16c922a3cd70f690a69704c01e6890570b70b51",
+      "bytes": 1527
+    },
+    {
+      "path": "src/storage/scan.cpp",
+      "before": [
+        "100644",
+        "57f1d8f80a81c98c6dbd8db47a265d57da942c16"
+      ],
+      "git_blob": "06e79a018b5dde147d465cafbe5e66164c927742",
+      "sha256": "a1a577f694b8331134fd7808f09b30b1452ac031bad5e7868989c77e3bc0b7d3",
+      "bytes": 24858
+    },
+    {
+      "path": "tests/private_rasp_pair/build_pair.py",
+      "before": null,
+      "git_blob": "8cb255d8a7c5ac75175fdf8c3ed19df229f0de7d",
+      "sha256": "d173f1b4bbe1778a24d286237f049cc703327a41d219744941e4f564b6efe9d6",
+      "bytes": 12163
+    },
+    {
+      "path": "tests/private_rasp_pair/fixture.json",
+      "before": null,
+      "git_blob": "7870cd91a19b4e3ee6df159dd8c9f9ca5b56f224",
+      "sha256": "e72fec0f456f91b106d32eef742b6dcc7768352b5b717e3c7d0f641355db9556",
+      "bytes": 457
+    },
+    {
+      "path": "tests/private_rasp_pair/reader.cpp",
+      "before": null,
+      "git_blob": "9c5ca631453fb602fb75ae315d291cef316aab72",
+      "sha256": "0edc1442885114d7a8e8e2b6f5de9d80936cbcf8f893a6f1a5361d048bb7c5fc",
+      "bytes": 5178
+    }
+  ],
+  "state": "local only, no remote/native; source exact qualified focused scan; compile-only artifact proof"
+}
