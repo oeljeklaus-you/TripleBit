@@ -10,6 +10,8 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <cerrno>
+#include <unistd.h>
 
 using Set=triplebit::experimental::MemoryGraphSet;
 using Clock=std::chrono::steady_clock;
@@ -163,7 +165,25 @@ int run(unsigned n){
   }
   std::cout<<"PASS "<<ns(end-g.start)<<"\n";return 0;
 }
+// Source-pinned CI-only pre-work protocol. No graph, fixture or worker exists yet.
+// A zero-length read resolves the POSIX read path without consuming input.
+// The exact READY frame is atomic on a blocking pipe; any partial write fails.
+// The only accepted grant is one ASCII G followed by EOF, before run() begins.
+static bool prework_barrier() noexcept {
+  constexpr char ready[]="B1_WORKLOAD_READY_V1\n";
+  unsigned char grant=0, extra=0;
+  ssize_t k;
+  do{k=::read(STDIN_FILENO,&grant,0);}while(k<0&&errno==EINTR);
+  if(k!=0)return false;
+  do{k=::write(STDOUT_FILENO,ready,sizeof ready-1);}while(k<0&&errno==EINTR);
+  if(k!=static_cast<ssize_t>(sizeof ready-1))return false;
+  do{k=::read(STDIN_FILENO,&grant,1);}while(k<0&&errno==EINTR);
+  if(k!=1||grant!='G')return false;
+  do{k=::read(STDIN_FILENO,&extra,1);}while(k<0&&errno==EINTR);
+  return k==0;
+}
 int main(int argc,char** argv){
+  if(!prework_barrier())return 2;
   try{need(argc==2,"usage: benchmark 1|2|4");std::string_view arg=argv[1];
     need(arg=="1"||arg=="2"||arg=="4","worker count");return run(unsigned(arg[0]-'0'));
   }catch(const std::exception& e){std::cerr<<"HOLD "<<e.what()<<"\n";return 2;}

@@ -1,19 +1,19 @@
-name: B1 block-pair independent qualification
+name: B1 block-pair pre-work-barrier independent qualification
 
 on:
   push:
-    branches: [validation/b1-block-pair-fusion-20261229]
+    branches: [validation/b1-block-pair-prework-20261230]
 
 permissions:
   contents: read
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  INPUT_SHA: 62dd3be5bfd6e08b9ec9e53806a1daad815d98cad2cebaa26f40e37fb668f57f
+  INPUT_SHA: 4464e7fdd4b78b460a65c869fa820dacd65727a31951af496eeb45614d9fe36f
 
 jobs:
   product-on:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-prework-20261230' && github.run_attempt == 1
     strategy:
       fail-fast: false
       matrix:
@@ -21,61 +21,61 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 3
           persist-credentials: false
       - name: Qualify exact frozen ON plus B1 ON without friend overlay
         run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task product-on
   correctness:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-prework-20261230' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 3
           persist-credentials: false
-      - name: Verify exact source and control model
+      - name: Verify exact pre-work-only source and control models
         run: |
           python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task source
           python3 -B tests/private_b1_block_pair/model_test.py
       - name: Test OFF and ON with private friend overlay and cross-mode durable roundtrip
         run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task functional
   sanitizer:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-prework-20261230' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 3
           persist-credentials: false
       - name: Test exact B1 ON friend fixture with ASan UBSan LSan
         run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task sanitizer
   pair-build-only:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-fusion-20261229'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-block-pair-prework-20261230' && github.run_attempt == 1
     needs: [product-on, correctness, sanitizer]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 3
           persist-credentials: false
-      - name: Build and prove exact OFF ON short512 pair only (no execution)
+      - name: Build and prove exact OFF ON short512 pre-work pair only (no execution)
         run: python3 -B tests/private_b1_block_pair/qualify.py --manifest-sha256 "$INPUT_SHA" --task pair
       - name: Upload OFF build-only binary and proof
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: b1-block-pair-short512-off-${{ github.sha }}
-          path: ${{ runner.temp }}/b1-block-pair/off/
+          name: b1-block-pair-short512-prework-off-${{ github.sha }}
+          path: ${{ runner.temp }}/b1-block-pair-prework/off/
           retention-days: 1
           if-no-files-found: error
       - name: Upload ON build-only binary and proof
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: b1-block-pair-short512-on-${{ github.sha }}
-          path: ${{ runner.temp }}/b1-block-pair/on/
+          name: b1-block-pair-short512-prework-on-${{ github.sha }}
+          path: ${{ runner.temp }}/b1-block-pair-prework/on/
           retention-days: 1
           if-no-files-found: error

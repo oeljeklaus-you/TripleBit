@@ -26,7 +26,7 @@
     }
   },
   "base_tree": "05b8a6bf2f61db42254b8cb7415eeef635c61b64",
-  "branch": "validation/b1-block-pair-fusion-20261229",
+  "branch": "validation/b1-block-pair-prework-20261230",
   "changes": [
     ".github/workflows/b1-block-pair-validation.yml",
     "src/storage/graph.hpp",
@@ -85,10 +85,10 @@
       "size": 7623
     },
     "tests/private_b1_block_pair/qualify.py": {
-      "blob": "4c44acd078459e891a5fed101c14f0ee802692d5",
+      "blob": "4707ca4fec78311e77738d63308376ce9acb9601",
       "mode": "100644",
-      "sha256": "03584e49e5dd19b994e0a79d622ef380f075aa7b4458caadb594546540029308",
-      "size": 28157
+      "sha256": "46108ae66f7a3f0232bfe640bcae86678a81d3417d0e7bed0b3fd2680c8c5e37",
+      "size": 33319
     },
     "tests/private_b1_block_pair/test-overlay.patch": {
       "blob": "367bb6a263c3ca3967b373bcdbfb9aa8290d37e8",
@@ -97,18 +97,28 @@
       "size": 3449
     },
     "tests/private_b1_block_pair/w0_writer.cpp": {
-      "blob": "3864fd8ce8859a65a1833e7189c60632f638c9cb",
+      "blob": "73a128e16b3eaa687828dc47aa43f6f689909356",
       "mode": "100644",
-      "sha256": "ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec",
-      "size": 9365
+      "sha256": "8ef4d47822243e5fde33d59fa36a2cc73599c6e240976b1ad449426205428009",
+      "size": 10302
     }
   },
   "frozen_product_tree": "363e798a916b328c53b4e8d3e8c2282c876233ca",
   "macro_common": "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
   "macro_only_difference": "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+  "original_writer_sha256": "ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec",
   "pair_fragment": "\n# Private ephemeral W0 short512 build only; never installed/run in hosted CI.\nif(NOT CMAKE_SYSTEM_NAME STREQUAL \"Linux\")\n    message(FATAL_ERROR \"Private W0 pair requires Linux\")\nendif()\nadd_executable(triplebit_w0_concurrent_benchmark EXCLUDE_FROM_ALL tests/w0_benchmark/writer.cpp)\ntarget_include_directories(triplebit_w0_concurrent_benchmark PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/src\")\ntarget_link_libraries(triplebit_w0_concurrent_benchmark PRIVATE triplebit_core OpenSSL::Crypto)\n",
-  "pair_source_tree": "ccfe910565615b42278cd63b774f4b2fb6e55785",
+  "pair_source_tree": "d86ec2b57d21c75fdafb4c81e694a31d0aac449d",
   "parent": "1c937500c0a47107cddea98dbf7bafb86a2f3a6b",
+  "prework_barrier": {
+    "before_fixture_graph_seed_and_threads": true,
+    "benchmark_body_receipts": 518,
+    "grant_stdin_hex": "47",
+    "protocol": "b1-main-entry-grant-eof-v1",
+    "ready_stdout_hex": "42315f574f524b4c4f41445f52454144595f56310a",
+    "stdin_eof_required": true,
+    "timing_excludes_handshake": true
+  },
   "product_files": {
     "src/storage/graph.hpp": {
       "blob": "988272e1bdff6ab77c928cd9ade9fc44b4596df5",
@@ -153,5 +163,13 @@
   },
   "test_overlay_tree": "c070eb1daf765554322fc637b871f626400d8e65",
   "test_source_tree": "241440866dc390ec67a4f4d3e877fbceb375a827",
-  "validation_leaves": 1498
+  "validation_delta": [
+    ".github/workflows/b1-block-pair-validation.yml",
+    "tests/private_b1_block_pair/inputs.json",
+    "tests/private_b1_block_pair/qualify.py",
+    "tests/private_b1_block_pair/w0_writer.cpp"
+  ],
+  "validation_leaves": 1498,
+  "validation_parent": "15e5c979dc1fb4e18b0238903ed5572051a0ef30",
+  "validation_parent_tree": "d10336bf97218502930784edc752587bbcebcce3"
 }

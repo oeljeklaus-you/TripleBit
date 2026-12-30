@@ -1,4 +1,4 @@
-"""Branch-only B1 same-cardinality block-pair qualification. Paired helper build ONLY."""
+"""Branch-only B1 unchanged product + pre-work-barrier paired helper; build ONLY."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -23,7 +23,12 @@ PARENT="1c937500c0a47107cddea98dbf7bafb86a2f3a6b"
 BASE_TREE="05b8a6bf2f61db42254b8cb7415eeef635c61b64"
 PRODUCT_TREE="19f48e0e4adb76181facd60469aa3453671a1698"
 FROZEN_PRODUCT_TREE="363e798a916b328c53b4e8d3e8c2282c876233ca"
-BRANCH="refs/heads/validation/b1-block-pair-fusion-20261229"
+BRANCH="refs/heads/validation/b1-block-pair-prework-20261230"
+VALIDATION_PARENT="15e5c979dc1fb4e18b0238903ed5572051a0ef30"
+VALIDATION_PARENT_TREE="d10336bf97218502930784edc752587bbcebcce3"
+VALIDATION_DELTA={WORKFLOW,PREFIX+"inputs.json",PREFIX+"qualify.py",PREFIX+"w0_writer.cpp"}
+OLD_WRITER_SHA="ebef87b17e50e4d8e63e677bd4ce867844bbfd516ba8c176dd2b5bf701874cec"
+PREWORK={"protocol":"b1-main-entry-grant-eof-v1","ready_stdout_hex":"42315f574f524b4c4f41445f52454144595f56310a","grant_stdin_hex":"47","stdin_eof_required":True,"before_fixture_graph_seed_and_threads":True,"benchmark_body_receipts":518,"timing_excludes_handshake":True}
 COMMON_MACRO="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1"
 MACRO="-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
 CHANGED={"src/storage/graph.hpp","src/storage/storage.cpp","src/storage/snapshot.cpp"}
@@ -142,21 +147,58 @@ def read_only_source(root):
                 unrestored.append(p.relative_to(root).as_posix())
         need(not unrestored,"source path/mode restore failures: "+repr(unrestored[:32]))
 
+def prework_source_proof(m):
+    # Recover the exact prior source by removing the only allowed additions.
+    # This proves fixture, seeding, graph setup, worker and timing code unchanged.
+    raw=(HERE/"w0_writer.cpp").read_bytes()
+    additions=(b"#include <cerrno>\n#include <unistd.h>\n",b"// Source-pinned CI-only pre-work protocol. No graph, fixture or worker exists yet.\n// A zero-length read resolves the POSIX read path without consuming input.\n// The exact READY frame is atomic on a blocking pipe; any partial write fails.\n// The only accepted grant is one ASCII G followed by EOF, before run() begins.\nstatic bool prework_barrier() noexcept {\n  constexpr char ready[]=\"B1_WORKLOAD_READY_V1\\n\";\n  unsigned char grant=0, extra=0;\n  ssize_t k;\n  do{k=::read(STDIN_FILENO,&grant,0);}while(k<0&&errno==EINTR);\n  if(k!=0)return false;\n  do{k=::write(STDOUT_FILENO,ready,sizeof ready-1);}while(k<0&&errno==EINTR);\n  if(k!=static_cast<ssize_t>(sizeof ready-1))return false;\n  do{k=::read(STDIN_FILENO,&grant,1);}while(k<0&&errno==EINTR);\n  if(k!=1||grant!='G')return false;\n  do{k=::read(STDIN_FILENO,&extra,1);}while(k<0&&errno==EINTR);\n  return k==0;\n}\n",b"  if(!prework_barrier())return 2;\n")
+    need(all(raw.count(x)==1 for x in additions),"exact uniquely contained pre-work additions")
+    need(raw.count(b'int main(int argc,char** argv){\n'+additions[2])==1,"grant barrier is first main statement")
+    previous=raw
+    for x in additions:previous=previous.replace(x,b"",1)
+    need(sha_bytes(previous)==OLD_WRITER_SHA,"exact original helper after removing pre-work-only additions")
+    need(m["prework_barrier"]==PREWORK and m["original_writer_sha256"]==OLD_WRITER_SHA,"exact pre-work manifest protocol")
+    return True
+
+def prework_model():
+    # Pure protocol sequence model; it never launches a product/helper process.
+    # Actual FD/identity/barrier proof is a separate authorized runtime gate.
+    marker=bytes.fromhex(PREWORK["ready_stdout_hex"]);grant=bytes.fromhex(PREWORK["grant_stdin_hex"])
+    expected=[("ready",marker),("positive_live_exec",True),("grant",grant),("stdin_eof",True),("work",True)]
+    def accepted(events):
+        return type(events) is list and len(events)==len(expected) and all(type(x) is tuple and len(x)==2 and type(x[1]) is type(y[1]) and x==y for x,y in zip(events,expected))
+    need(accepted(expected),"exact pre-work model success")
+    invalid=[expected[:i]+expected[i+1:] for i in range(len(expected))]
+    invalid.extend([expected[:2]+[("grant",b"X")]+expected[3:],
+                    expected[:2]+[("grant",b"GG")]+expected[3:],
+                    [expected[0],expected[2],expected[1],*expected[3:]],
+                    expected[:3]+[expected[4],expected[3]],
+                    expected[:3]+[("stdin_eof",False)]+expected[4:],
+                    [("ready",marker[:-1]),*expected[1:]],
+                    expected[:1]+[("positive_live_exec",False)]+expected[2:],
+                    expected+[("grant",grant)]])
+    need(all(not accepted(x) for x in invalid),"pre-work model must reject all incomplete/malformed/early sequences")
+    print("PASS pure pre-work sequence model (no native helper execution)",flush=True)
+
 def source_proof(expected):
     need(__debug__ and not os.environ.get("PYTHONOPTIMIZE"),"unoptimized verifier")
     need(sys.platform in ("linux","darwin") and os.environ.get("GITHUB_EVENT_NAME")=="push" and os.environ.get("GITHUB_REF")==BRANCH,"branch-only CI")
     head=checked(["git","rev-parse","HEAD"]).decode().strip()
     need(head==os.environ.get("GITHUB_SHA"),"checkout SHA")
     h=checked(["git","cat-file","-p","HEAD"]).split(b"\n\n",1)[0].splitlines()
-    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[PARENT],"exact sole source parent")
+    need([x.decode().split()[1] for x in h if x.startswith(b"parent ")]==[VALIDATION_PARENT],"exact sole B1 validation parent")
+    need(checked(["git","rev-parse",VALIDATION_PARENT+"^{tree}"]).decode().strip()==VALIDATION_PARENT_TREE,"exact prior qualified B1 tree")
+    need(set(checked(["git","diff","--name-only","--no-renames",VALIDATION_PARENT,head]).decode().splitlines())==VALIDATION_DELTA,"exact four-path pre-work-only delta")
     need(checked(["git","rev-parse",PARENT+"^{tree}"]).decode().strip()==BASE_TREE,"exact parent tree")
     need(not checked(["git","status","--porcelain","--untracked-files=no"]),"dirty tracked source")
     manifest=HERE/"inputs.json";need(sha(manifest)==expected,"input manifest SHA")
     m=json.loads(manifest.read_text())
     need((m["parent"],m["base_tree"],m["product_tree"],m["frozen_product_tree"])==(PARENT,BASE_TREE,PRODUCT_TREE,FROZEN_PRODUCT_TREE),"input identity")
+    need((m["validation_parent"],m["validation_parent_tree"],m["branch"])==(VALIDATION_PARENT,VALIDATION_PARENT_TREE,BRANCH.removeprefix("refs/heads/")) and set(m["validation_delta"])==VALIDATION_DELTA,"exact stage parent, branch and pre-work-only scope")
     need(set(m["product_files"])==CHANGED and set(m["files"])==set(m["changes"])-{PREFIX+"inputs.json",WORKFLOW},"pin scope")
     need(set(checked(["git","diff","--name-only","--no-renames",PARENT,head]).decode().splitlines())==set(m["changes"]),"changed paths")
     base,actual=entries(PARENT),entries(head)
+    prior=entries(VALIDATION_PARENT);need(len(prior)==1498 and tree_hash(prior)==VALIDATION_PARENT_TREE and {n for n in set(prior)|set(actual) if prior.get(n)!=actual.get(n)}==VALIDATION_DELTA,"exact actual prior/source four-leaf delta")
     need(len(base)==1489 and tree_hash(base)==BASE_TREE and len(actual)==m["validation_leaves"],"base/head leaves")
     full=checked(["git","rev-parse","HEAD^{tree}"]).decode().strip()
     need(tree_hash(actual)==full,"actual head tree")
@@ -168,6 +210,7 @@ def source_proof(expected):
         check_pin(ROOT/n,p);need(actual[n]==thin({n:p})[n],"source blob differs")
     need(all(m["files"][n]==m["product_files"][n] for n in CHANGED),"product pins")
     need(all(base[n]==thin({n:p})[n] for n,p in m["base_files"].items()),"base pins")
+    need(prework_source_proof(m) is True,"exact pre-work-only helper delta")
     return head,full,base,product,m
 def extract_base(path,base):
     raw=checked(["git","archive","--format=tar",PARENT],timeout=45,bound=128*MIB)
@@ -368,9 +411,12 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
         need(magic[:6]==b"\x7fELF\x02\x01" and struct.unpack("<H",magic[18:20])[0]==62,"ELF64 x86-64")
         binaries[mode]={"sha256":sha(binary),"size":binary.stat().st_size}
     need(dbs["off"]==dbs["on"] and links["off"]==links["on"],"paired normalized compiler/link controls differ")
+    need(proofs["off"]["helper_object_sha256"]==proofs["on"]["helper_object_sha256"],"exact identical pre-work helper object")
+    co,cn=proofs["off"]["core_object_sha256"],proofs["on"]["core_object_sha256"]
+    need(set(co)==set(cn)==set(CORE) and {n for n in CORE if co[n]!=cn[n]}=={"src/storage/snapshot.cpp"},"only B1 product object may differ")
     need(tree_hash(leaves(src))==src_tree,"paired source changed during build")
-    evidence={"kind":"w0-b1-block-pair-short512-build-only-v1","source":head,"tree":tree,
-              "parent":PARENT,"parent_tree":BASE_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,
+    evidence={"kind":"w0-b1-block-pair-short512-prework-build-only-v1","source":head,"tree":tree,
+              "parent":VALIDATION_PARENT,"parent_tree":VALIDATION_PARENT_TREE,"source_base":PARENT,"source_base_tree":BASE_TREE,
               "frozen_product_tree":FROZEN_PRODUCT_TREE,
               "product_tree":PRODUCT_TREE,"paired_source_tree":src_tree,
               "input_manifest_sha256":expected,"compiler":cp,"flags":["-O3","-DNDEBUG","-std=c++20"],
@@ -380,10 +426,10 @@ def qualify_pair(src,work,compiler,cp,head,tree,src_tree,expected,m):
               "fixture_sha256":FIXSHA,"short_final_rdf_sha256":SHORT_DIGESTS,"writer_pin":m["files"][PREFIX+"w0_writer.cpp"],
               "graph_set_header_pin":m["files"][PREFIX+"memory_graph_set.hpp"],"graph_lanes":4,"rows_per_lane":8192,
               "warm_updates":64,"timed_updates":512,"timed_updates_per_lane":128,"retained_full_fixture":True,
-              "required_rlimit_as_soft_bytes":256*MIB,"required_rlimit_as_hard_bytes":1024*MIB,"native_workload_executed":False,
+              "prework_barrier":PREWORK,"original_writer_sha256":OLD_WRITER_SHA,"required_rlimit_as_soft_bytes":256*MIB,"required_rlimit_as_hard_bytes":1024*MIB,"native_workload_executed":False,
               "benchmark_executed":False,"test_overlay_used":False,"proofs":proofs,"binaries":binaries}
     pair=sha_bytes(json.dumps(evidence,sort_keys=True,separators=(",",":")).encode())
-    out=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)/"b1-block-pair"
+    out=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)/"b1-block-pair-prework"
     out.mkdir()
     for mode in ("off","on"):
         dest=out/mode;dest.mkdir();binary=dest/W0
@@ -399,7 +445,8 @@ def main():
     a.add_argument("--manifest-sha256",required=True)
     a.add_argument("--task",required=True,choices=("source","product-on","functional","sanitizer","pair"))
     x=a.parse_args();head,tree,base,product,m=source_proof(x.manifest_sha256)
-    if x.task=="source":print("PASS exact parent/product and full validation scope");return
+    if x.task=="source":
+        prework_model();print("PASS exact B1 parent/product and pre-work-only validation scope");return
     need(x.task=="product-on" or sys.platform=="linux","private native correctness and pair Linux only")
     compiler,cp=driver("clang++" if x.task=="sanitizer" or sys.platform=="darwin" else "g++")
     tmp=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
