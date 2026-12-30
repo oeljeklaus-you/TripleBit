@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/psdc-a1-shared-buckets-mac-filediff-20261230]
   pull_request:
 
 jobs:

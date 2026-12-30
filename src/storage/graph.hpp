@@ -11,6 +11,10 @@
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+#include <type_traits>
+#include <variant>
+#endif
 
 namespace triplebit::detail {
 
@@ -157,7 +161,37 @@ private:
         Direction so, os;
         std::uint64_t size;
     };
-    using Buckets = std::map<Id, Bucket>;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+    // Only a changed standalone MemorySession stage may seal payloads.
+    // Build/recovery and durable transactions continue to own inline values.
+    // Every writer replaces a whole Bucket; there is no mutable shared view.
+    struct BucketSlot {
+        using Shared = std::shared_ptr<const Bucket>;
+        std::variant<Bucket, Shared> value;
+        BucketSlot(Bucket bucket) noexcept : value(std::move(bucket)) {}
+        const Bucket& get() const noexcept {
+            if (const auto* shared = std::get_if<Shared>(&value)) return **shared;
+            return std::get<Bucket>(value);
+        }
+        bool shared() const noexcept { return std::holds_alternative<Shared>(value); }
+        void seal() {
+            if (shared()) return;
+            static_assert(std::is_nothrow_move_constructible_v<Bucket>);
+            // Allocate before moving the inline vectors; allocation failure
+            // leaves the unpublished stage owned solely by the caller.
+            auto frozen = std::make_shared<const Bucket>(std::move(std::get<Bucket>(value)));
+            value.emplace<Shared>(std::move(frozen));
+        }
+    };
+    using BucketEntry = BucketSlot;
+    static constexpr std::size_t shared_bucket_cap = 4096;
+    void freeze_inline_buckets(std::stop_token stop);
+    static const Bucket& bucket_view(const BucketEntry& entry) noexcept { return entry.get(); }
+#else
+    using BucketEntry = Bucket;
+    static const Bucket& bucket_view(const BucketEntry& entry) noexcept { return entry; }
+#endif
+    using Buckets = std::map<Id, BucketEntry>;
     struct Posting {
         struct Iterator {
             Id next(const Posting& posting);
