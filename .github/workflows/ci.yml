@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/samegraph-prework-benign-qualify-sortfix-20261230
   pull_request:
 
 jobs:

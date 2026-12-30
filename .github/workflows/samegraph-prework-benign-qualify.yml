@@ -1,0 +1,93 @@
+name: Standalone harmless SG prework guard qualification only
+on:
+  push:
+    branches: [validation/samegraph-prework-benign-qualify-sortfix-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-samegraph-prework-benign-qualify-sortfix-20261230
+  cancel-in-progress: false
+jobs:
+  benign-qualify-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/samegraph-prework-benign-qualify-sortfix-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed separate source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=0e58d233a9469933db5e0aff179f9ef7f19d9efb
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d
+          CODE=.github/benchmarks/samegraph-prework-benign
+          printf '%s  %s\n' bde7e3b47ce70bee3027ed98e46ba7057a0193f708f561b027abb6ff842dee0b "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact harmless compiler-only artifact; no execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/prework-benign-provider"
+          BENCH="$RUNNER_TEMP/prework-benign-bounded"
+          ZIP="$RUNNER_TEMP/prework-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP"
+          mkdir -m 700 "$META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize 1048576 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52667005266" "$META/run.json"
+          fetch "$API/actions/runs/52667005266/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52667005266/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/4451be52e68f5c2aa08fb4dbb4a6462f82e72147" "$META/commit.json"
+          fetch "$API/actions/artifacts/18205038239/zip" "$ZIP"
+          unset GH_TOKEN
+          python3 -B .github/benchmarks/samegraph-prework-benign/prepare_benign_input.py --metadata "$META" --zip "$ZIP" --workspace "$BENCH" > "$META/verification.json"
+      - name: Prepare exact pinned isolated Linux image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-samegraph-prework-benign:local --file .github/benchmarks/samegraph-prework-benign/Dockerfile .github/benchmarks/samegraph-prework-benign
+          IMAGE_ID="$(docker image inspect triplebit-samegraph-prework-benign:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PREWORK_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: One standalone harmless strict v3 plus prework gate; no old sleep gate or product
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/samegraph-prework-benign,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/prework-benign-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PREWORK_IMAGE_ID" /bin/bash /bench-code/run_gate.sh
+      - name: Preserve independent harmless gate evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: samegraph-prework-benign-qualification-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/prework-benign-provider/verification.json
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-proof/
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-run1/
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/prework-benign-bounded/prework-observer-normal-return.json
+          if-no-files-found: warn
+          retention-days: 7
