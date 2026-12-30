@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/resident-analyzed-build-focused-20261231]
   pull_request:
 
 jobs:

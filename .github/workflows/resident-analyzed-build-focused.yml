@@ -1,0 +1,144 @@
+name: Resident analyzed build exact focused correctness
+on:
+  push:
+    branches: [validation/resident-analyzed-build-focused-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: resident-analyzed-build-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-build-focused-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: default-off
+            bits: '000'
+            stack: '0'
+            san: '0'
+          - mode: default-on
+            bits: '111'
+            stack: '0'
+            san: '0'
+          - mode: max-off
+            bits: '000'
+            stack: '1'
+            san: '0'
+          - mode: max-on
+            bits: '111'
+            stack: '1'
+            san: '0'
+          - mode: max-on-sanitizer
+            bits: '111'
+            stack: '1'
+            san: '1'
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean union and additive resident API inverse
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:tests/resident_analyzed_build_verify.py)" = 8b94f1011205868a242c3376d8713e90d6a3a857
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_expected.json)" = 65ad8209449472ab0eda5f262ed84a6613c4cd83
+          python3 -B tests/resident_analyzed_build_verify.py source --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+      - name: Actual named resident API and prior canonical ABC correctness (no timing)
+        shell: bash
+        env:
+          BITS: ${{ matrix.bits }}
+          STACK: ${{ matrix.stack }}
+          SAN: ${{ matrix.san }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$BITS" =~ ^(000|111)$ && "$STACK" =~ ^[01]$ && "$SAN" =~ ^[01]$ ]]
+          compiler="$(readlink -f /usr/bin/c++)"
+          flags=''; linker=''; typ=Release; a=OFF; stack=()
+          if [[ "$BITS" == 111 ]]; then
+            a=ON; flags='-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1'
+          fi
+          if [[ "$STACK" == 1 ]]; then
+            flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+            stack=(--max-stack)
+          fi
+          targets=(triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_resident_analyzed_build_test)
+          regex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|resident_analyzed_build)$'
+          if [[ "$SAN" == 1 ]]; then
+            test "$BITS" = 111 && test "$STACK" = 1
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            flags="$flags -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker='-fsanitize=address,undefined'; typ=Debug
+            targets+=(triplebit_tests triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test)
+            regex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|resident_analyzed_build|engine|frozen_dictionary_generations|memory_session_generations|memory_generation_owner)$'
+          fi
+          test -x "$compiler"
+          mkdir evidence
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n' "$resolved" > evidence/compiler.resolved
+          sha256sum "$resolved" | tee evidence/compiler.resolved.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          printf '%s\n' "$compiler" > evidence/compiler.driver
+          git rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^{tree} > evidence/source.txt
+          cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$typ" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR="$a" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          cp build/CMakeFiles/*/CMakeCXXCompiler.cmake evidence/
+          python3 -B tests/resident_analyzed_build_verify.py abi --bits "$BITS" --diag 0 --san "$SAN" --compiler "$compiler" --out evidence "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          if [[ "$SAN" == 1 ]]; then
+            python3 -B - "$compiler" build evidence "${targets[@]}" <<'PY_DRIVER'
+          import json,shlex,sys
+          from pathlib import Path
+          compiler,build,out,*targets=sys.argv[1:]
+          expected=['triplebit_physical_ordered_pair_test','triplebit_physical_basic_root_test','triplebit_aggregate_producer_test','triplebit_resident_analyzed_build_test','triplebit_tests','triplebit_frozen_dictionary_test','triplebit_memory_session_test','triplebit_memory_generation_test']
+          assert targets==expected
+          defines={'-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1','-DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1','-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1','-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1','-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'}
+          links={}
+          for target in targets:
+              path=Path(build)/'CMakeFiles'/(target+'.dir')/'link.txt'
+              argv=shlex.split(path.read_text())
+              assert Path(compiler).name=='clang++' and argv[0]==compiler
+              assert '-fsanitize=address,undefined' in argv and '-fno-omit-frame-pointer' in argv
+              assert argv.count('-o')==1 and argv[argv.index('-o')+1]==target
+              assert argv.count('libtriplebit_core.a')==1
+              actual=[x for x in argv if x.startswith(('-DTRIPLEBIT_','-UTRIPLEBIT_'))]
+              assert len(actual)==len(defines) and set(actual)==defines
+              links[target]=argv
+          (Path(out)/'driver-links.json').write_text(json.dumps(links,sort_keys=True)+'\n')
+          PY_DRIVER
+          fi
+          cmake --build build --parallel 2 --target "${targets[@]}"
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          set +e
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest.pipe-status
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          test -f evidence/last-test.log
+          python3 -B tests/resident_analyzed_build_verify.py receipt --bits "$BITS" --diag 0 --san "$SAN" --out evidence "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          sha256sum -c evidence/compiler.sha256
+          sha256sum -c evidence/compiler.resolved.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: resident-analyzed-build-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
