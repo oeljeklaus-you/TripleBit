@@ -1,16 +1,3 @@
-.github/benchmarks/domain-degree/Dockerfile
-.github/benchmarks/domain-degree/benign_prework.cpp
-.github/benchmarks/domain-degree/benign_probe.py
-.github/benchmarks/domain-degree/degree-plan.json
-.github/benchmarks/domain-degree/degree_runtime.py
-.github/benchmarks/domain-degree/observe_prework_probe.py
-.github/benchmarks/domain-degree/prepare_approval.py
-.github/benchmarks/domain-degree/prepare_benign_input.py
-.github/benchmarks/domain-degree/prepare_degree_provider.py
-.github/benchmarks/domain-degree/prework_guard.py
-.github/benchmarks/domain-degree/prework_probe.py
-.github/benchmarks/domain-degree/receipt_oracle.py
-.github/benchmarks/domain-degree/recovery_guard.py
 .github/benchmarks/domain-degree/reviewed-files.sha256
 .github/benchmarks/domain-degree/reviewed-paths.txt
 .github/benchmarks/domain-degree/run_benchmark.sh

@@ -1,7 +1,7 @@
 name: Domain degree guarded exact ABBA
 on:
   push:
-    branches: [validation/domain-degree-timing-runtime-20261230]
+    branches: [validation/domain-degree-timing-runtime-pathfix-20261230]
 permissions:
   contents: read
   actions: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   degree-runtime:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-timing-runtime-20261230' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-timing-runtime-pathfix-20261230' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -23,13 +23,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=a99f9a7ca9a0936939989107537d2da537bdec54
+          BASE=ae29c0fe8ea3f4d6572d33f98e338a208132ee06
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = bca339ee06c3c52a1c0908f6cf80ef0239e34a9b
+          test "$(git rev-parse "$BASE^{tree}")" = fb1e18cf7c5802f8c2f20b0abd01e1ea1370325c
           CODE=.github/benchmarks/domain-degree
-          printf '%s  %s\n' 5870cede35068cdc3c614b0468b8360cdc4362ff117c501d5407e0840de9bd9d "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 2c33817ac2964b7a81ee9f167fb03e5d33e636d5df97633dce7123896dbecac4 "$CODE/reviewed-files.sha256" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
       - name: Authenticate exact compile-only benign and degree artifacts and green original CI
