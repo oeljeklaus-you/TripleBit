@@ -1,0 +1,353 @@
+{
+  "full": {
+    "run": 52741578074,
+    "workflow": 474267533,
+    "path": ".github/workflows/sprc-adaptive-b1-fused-range-full.yml",
+    "head": "3c8f9b8fd56628b1614b847117354ca2480466c4",
+    "branch": "validation/sprc-adaptive-b1-fused-range-full-20261230",
+    "jobs": [
+      {
+        "id": 163235852478,
+        "name": "full-correctness (linux-default-pair, ubuntu-24.04, default-pair)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact focused qualified source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Full no-hook matrix, exact named native inventory and maintenance",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Opposite build legacy checkpoint compatibility",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163235852685,
+        "name": "full-correctness (mac-default-pair, macos-latest, default-pair)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact focused qualified source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Full no-hook matrix, exact named native inventory and maintenance",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Opposite build legacy checkpoint compatibility",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163235852727,
+        "name": "full-correctness (linux-b1-combo-sanitizer-stock, ubuntu-24.04, sanitize)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact focused qualified source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Full no-hook matrix, exact named native inventory and maintenance",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Opposite build legacy checkpoint compatibility",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163235852795,
+        "name": "full-correctness (linux-b1-pair, ubuntu-24.04, b1-pair)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact focused qualified source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Full no-hook matrix, exact named native inventory and maintenance",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Opposite build legacy checkpoint compatibility",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 163235852919,
+        "name": "full-correctness (mac-b1-pair, macos-latest, b1-pair)",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact focused qualified source and isolated first attempt",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Verify actual prior-qualified Apple toolchain and C++20 capability",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Full no-hook matrix, exact named native inventory and maintenance",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Opposite build legacy checkpoint compatibility",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "build": {
+    "run": 52747368827,
+    "workflow": 474305201,
+    "path": ".github/workflows/sprc-adaptive-fused-range-read-pair.yml",
+    "head": "cf67bdd97ee1461572a377c22a016c91c30948d1",
+    "branch": "validation/sprc-adaptive-b1-fused-range-read-pair-20261230",
+    "jobs": [
+      {
+        "id": 163255383249,
+        "name": "build-pair",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Exact qualified source and fixed static oracle",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Compile exact OFF and ON pair without launching either executable",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  }
+}
