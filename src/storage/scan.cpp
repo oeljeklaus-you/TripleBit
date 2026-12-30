@@ -283,14 +283,109 @@ void Graph::Cursor::range(const Block& block) {
     // comparison decodes one pair, and at most one restart interval remains
     // to scan. Restrict the finishing scan to [first,last), including when
     // either bound falls inside a restart interval.
-    const auto seek = [&](std::size_t first, std::size_t last, auto before) {
+    const auto seek = [&](std::size_t first, std::size_t last, auto before
+#ifdef TRIPLEBIT_PRIVATE_RASP_RESTART_PREDICTION
+                          , std::uint64_t restart_threshold = 0
+#endif
+                          ) {
         if (first == last) return first;
         constexpr auto interval = Block::restart_interval;
         const auto first_anchor = (first + interval - 1) / interval;
         const auto last_anchor = (last + interval - 1) / interval;
+#ifdef TRIPLEBIT_PRIVATE_RASP_RESTART_PREDICTION
+        const auto ordinary = [&](std::size_t low, std::size_t high) {
+            return partition_point(low, high, [&](auto i) {
+                return before(block.at(i * interval, stats_));
+            });
+        };
+        // Experimental restart-anchor prediction, resident canonical
+        // single-endpoint range only. Do not alter disk validation, lexicographic
+        // both-bound seeks, anchor encoding or the original finishing scan.
+        const auto guarded = [&]() -> std::size_t {
+            // All products below fit uint64_t: IDs are uint32_t, block_rows
+            // <=1024, interval=8, and the density witness scale is 100.
+            static_assert(block_rows <= 1024 && interval == 8);
+            if (!restart_threshold || graph_->disk_ || !graph_->canonical_terms_ ||
+                value_filter != 0 || last_anchor - first_anchor < 16 ||
+                !block.min_key || block.min_key >= block.max_key ||
+                restart_threshold <= block.min_key || restart_threshold > block.max_key ||
+                block.size <= 1 || block.size > block_rows ||
+                block.restarts.size() != (block.size + interval - 1) / interval ||
+                last_anchor > block.restarts.size()) {
+                return ordinary(first_anchor, last_anchor);
+            }
+            std::size_t low = first_anchor, high = last_anchor, probes = 0;
+            const auto key_at = [&](std::size_t anchor_index) -> std::uint64_t {
+                ++probes;
+                return block.at(anchor_index * interval, stats_).first;
+            };
+            // First ordinary binary pivot is a density witness. No extra
+            // probe on an ineligible or skewed segment. Maintain exact monotone
+            // partition bounds based only on actual decoded restart keys.
+            std::uint64_t base_key = block.min_key, extent = std::uint64_t{block.max_key} - block.min_key;
+            std::uint64_t start = 0, stop = block.size - 1;
+            const auto observe = [&](std::size_t mid, std::uint64_t key) {
+                const auto pos = std::uint64_t{mid} * interval;
+                if (key < restart_threshold) low = mid + 1;
+                else high = mid;
+                if (pos <= start || pos >= stop || key < base_key || key > base_key + extent) return false;
+                const auto actual = (key - base_key) * (stop - start);
+                const auto predicted = extent * (pos - start);
+                const auto delta = actual > predicted ? actual - predicted : predicted - actual;
+                if (delta * 100 > extent * (stop - start) * 5) return false;
+                if (key < restart_threshold) {
+                    extent = base_key + extent - key;
+                    base_key = key;
+                    start = pos;
+                } else {
+                    extent = key - base_key;
+                    stop = pos;
+                }
+                return extent != 0 && restart_threshold >= base_key &&
+                       restart_threshold <= base_key + extent && stop > start;
+            };
+            auto mid = low + (high - low) / 2;
+            if (!observe(mid, key_at(mid)) || high - low < 8) return ordinary(low, high);
+            // A second ordinary binary pivot catches symmetric density gaps
+            // invisible to one witness. Its actual key refines the local segment.
+            mid = low + (high - low) / 2;
+            if (!observe(mid, key_at(mid)) || low == high) return ordinary(low, high);
+            const auto denominator = extent * interval;
+            const auto numerator = (restart_threshold - base_key) * (stop - start) + start * extent;
+            const auto guess = static_cast<std::size_t>((numerator + denominator - 1) / denominator);
+            const auto pivot = std::clamp(guess, low, high - 1);
+            const auto depth = [](std::size_t n) {
+                return static_cast<std::size_t>(std::bit_width(n));
+            };
+            // Bound worst remaining work to ordinary binary worst + one
+            // comparison. A smaller/special case uses ordinary continuation.
+            // No prediction is accepted without exact adjacent decoded keys.
+            const auto budget = probes + depth(high - low) + 1;
+            if (1 + std::max(depth(pivot - low), depth(high - pivot - 1)) > budget - probes)
+                return ordinary(low, high);
+            if (key_at(pivot) < restart_threshold) {
+                low = pivot + 1;
+                if (low == high) return low;
+                if (1 + depth(high - low - 1) <= budget - probes) {
+                    if (key_at(low) >= restart_threshold) return low;
+                    ++low;
+                }
+            } else {
+                high = pivot;
+                if (low == high) return high;
+                if (1 + depth(high - low - 1) <= budget - probes) {
+                    if (key_at(high - 1) < restart_threshold) return high;
+                    --high;
+                }
+            }
+            return ordinary(low, high);
+        };
+        const auto anchor = guarded();
+#else
         const auto anchor = partition_point(first_anchor, last_anchor, [&](auto i) {
             return before(block.at(i * interval, stats_));
         });
+#endif
         const auto finish = std::min(last, anchor * interval);
         auto i = anchor == 0 ? first : std::max(first, (anchor - 1) * interval);
         if (i == finish) return finish;
@@ -310,10 +405,18 @@ void Graph::Cursor::range(const Block& block) {
         return;
     }
     if (block.min_key < key_filter) {
-        row = seek(row, end, [&](Pair pair) { return pair.first < key_filter; });
+        row = seek(row, end, [&](Pair pair) { return pair.first < key_filter; }
+#ifdef TRIPLEBIT_PRIVATE_RASP_RESTART_PREDICTION
+                   , std::uint64_t{key_filter}
+#endif
+                   );
     }
     if (block.max_key > key_filter) {
-        end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; });
+        end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; }
+#ifdef TRIPLEBIT_PRIVATE_RASP_RESTART_PREDICTION
+                   , std::uint64_t{key_filter} + 1
+#endif
+                   );
     }
 }
 
