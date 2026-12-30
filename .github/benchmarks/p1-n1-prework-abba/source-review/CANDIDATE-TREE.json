@@ -1,0 +1,18 @@
+{
+  "base_leaves": 1491,
+  "base_leaves_sha256": "f39d098388e4af3793c2fe4cfc4b16a6f91dfe200aabe0495426184d3cbc4504",
+  "candidate_leaves": 1495,
+  "candidate_tree": "480c5be336b9115c221d2f71f722a9b9d112894a",
+  "changed_paths": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/p1-n1-prework-build.yml",
+    "tests/private_p1_n1/build_pair.py",
+    "tests/private_p1_n1/fixture.json",
+    "tests/private_p1_n1/writer.cpp"
+  ],
+  "kind": "local-exact-candidate-tree-v1",
+  "manifest_sha256": "f36e1bb6558fca577787b6f6af3a5a82c82d85264d2f4f3bc19749f7fa739558",
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "parent_tree": "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d",
+  "remote_write": false
+}

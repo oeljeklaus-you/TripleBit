@@ -1,0 +1,49 @@
+{
+  "branch": "validation/p1-n1-prework-build-20261230",
+  "files": {
+    ".github/workflows/ci.yml": {
+      "bytes": 43968,
+      "git_blob": "d0e15963c706a45870d7538948371adf9732f1c1",
+      "sha256": "ca3ada4d53bee067dc9e5a2046503f500eecf31d4d1a7fc44ba4288961639b10"
+    },
+    ".github/workflows/p1-n1-prework-build.yml": {
+      "bytes": 1581,
+      "git_blob": "ac209d991c050cf3c74ed77e54347222e10a35d8",
+      "sha256": "9d9561a793d1a5b68aaae570063cf8c8ae9acd4a1433acf6520960b337b4d9f7"
+    },
+    "tests/private_p1_n1/build_pair.py": {
+      "bytes": 11913,
+      "git_blob": "848fb33e7575e6814025ff2d138ba476d7b92f39",
+      "sha256": "1cfba850d156641a102a9ca01ea225965cc8ed0503aa9b300b65265aaa723336"
+    },
+    "tests/private_p1_n1/fixture.json": {
+      "bytes": 635,
+      "git_blob": "7327958a29f8482ba3eaf50d11eeb59629bc289e",
+      "sha256": "38d703330e141d9ead14db1021b925585d85510ffc0a286ab0bad52ca5f32c69"
+    },
+    "tests/private_p1_n1/writer.cpp": {
+      "bytes": 6299,
+      "git_blob": "b3ce4967de53448184fdd70f3034ddd666c3d421",
+      "sha256": "d45b89c00e298f31f61feba0b6a5b62ce503875c9869a16ef62035e64e9e8c63"
+    }
+  },
+  "kind": "p1-n1-prework-build-local-assembly-v1",
+  "main_product_unchanged": true,
+  "native_execution": false,
+  "ordinary_ci_exact_source_runs": [
+    52659913920,
+    52659913965,
+    52664137664,
+    52664137536
+  ],
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "parent_tree": "47d22c65cc9ac9dabc5cc8e8cc2f2e115667732d",
+  "remote_write": false,
+  "runtime_local_only": {
+    "RUNTIME-PLAN.md": "1ca21b0169d10b64594682159507f9a84206987d5cdd69f0556d00a3b4e1d97c",
+    "fixture.json": "38d703330e141d9ead14db1021b925585d85510ffc0a286ab0bad52ca5f32c69",
+    "p1_n1_observe.py": "05ef68802a2231ebbc764bca864312c9b12b9f1cb793e9a2acbc0bef4b22ab5c",
+    "p1_n1_receipts.py": "c0b1a07150db626ffbb0ddca87f016cc64881d25009613e7e45afe0e39df3dae",
+    "receipt_model_test.py": "b19f6fc6473a52ce48428ced978f492ae655a9d47528455112df54f70c2bbdd0"
+  }
+}
