@@ -1,0 +1,170 @@
+{
+  "allocator": "single-arena",
+  "artifact": {
+    "id": 18222231165,
+    "name": "mjs-default-pair-e3114d3f824e7f8bff30274a51c4c9f6dc816ec7",
+    "sha256": "bcc454b6a24014f8cb106c6d60451a4bae179f8a18358e8889bfa090a96774fa",
+    "size": 2474118
+  },
+  "build_job": 163115416897,
+  "build_run": 52705678455,
+  "code": {
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "mjs_receipt_oracle.py": "807269614fc7ead4e23552953e9da599e1e6de22f5b9bc98fc6f021803536d20",
+    "mjs_runtime.py": "d69a290169cb329307bedf8232c91fe3d6d246dd17bce62bfd9963d0cd26a72d",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0"
+  },
+  "explicit_root_review": true,
+  "files": {
+    "SHA256SUMS": {
+      "sha256": "18a47506fcd30548877800512c771a30702fc07f5ba6e40b7738f9ade9231b08",
+      "size": 227
+    },
+    "manifest.json": {
+      "sha256": "3369150638d4b3ad8fe1b11945c14c0bbba01b3bbd90f7ada645fcba57f3aba5",
+      "size": 19544
+    },
+    "mjs-off": {
+      "sha256": "21fd2acfd1d94fe728cd7e43a0daa057a9c93c8e45ffa8913c020969416148e8",
+      "size": 3010712
+    },
+    "mjs-on": {
+      "sha256": "3bbcfa4a82a2bbfd4c9a67fddf6226679b26dccdfe518f38ac0781de38ecf868",
+      "size": 3011328
+    }
+  },
+  "focused": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "4229a9dbe50b6f412202ae3fb09dd03602952897",
+    "jobs": {
+      "focused (off, off)": {
+        "conclusion": "success",
+        "id": 163072242981
+      },
+      "focused (on, off)": {
+        "conclusion": "success",
+        "id": 163072243396
+      },
+      "focused (on, on)": {
+        "conclusion": "success",
+        "id": 163072243371
+      }
+    },
+    "run_id": 52692466995
+  },
+  "full": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "6d6639b60ac0a7a8d0825f6d1622fa172e96ac1d",
+    "jobs": {
+      "full (macos-latest, off, default)": {
+        "conclusion": "success",
+        "id": 163078949767
+      },
+      "full (macos-latest, off, max)": {
+        "conclusion": "success",
+        "id": 163078949441
+      },
+      "full (macos-latest, on, default)": {
+        "conclusion": "success",
+        "id": 163078949597
+      },
+      "full (macos-latest, on, max)": {
+        "conclusion": "success",
+        "id": 163078949510
+      },
+      "full (ubuntu-latest, off, default)": {
+        "conclusion": "success",
+        "id": 163078949789
+      },
+      "full (ubuntu-latest, off, max)": {
+        "conclusion": "success",
+        "id": 163078949549
+      },
+      "full (ubuntu-latest, on, default)": {
+        "conclusion": "success",
+        "id": 163078949636
+      },
+      "full (ubuntu-latest, on, max)": {
+        "conclusion": "success",
+        "id": 163078949742
+      },
+      "sanitizer (off)": {
+        "conclusion": "success",
+        "id": 163078949610
+      },
+      "sanitizer (on)": {
+        "conclusion": "success",
+        "id": 163078949043
+      }
+    },
+    "run_id": 52694506907
+  },
+  "job": "mjs-runtime",
+  "kind": "mjs-runtime-reviewed-actual-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "qualification": "standalone-benign-same-job-positive-required",
+  "qualified": "6d6639b60ac0a7a8d0825f6d1622fa172e96ac1d",
+  "schedule": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "scope": "exact synthetic single-reader resident monotone merge skip 11264 fixed query ABBA arm, no writes / durable / HTTP",
+  "source": {
+    "head": "e3114d3f824e7f8bff30274a51c4c9f6dc816ec7",
+    "parent": "6d6639b60ac0a7a8d0825f6d1622fa172e96ac1d",
+    "tree": "ea86358b4172186e85bd8dc4f2deb9a33ffc015c"
+  },
+  "stock": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "jobs": {
+      "build (macos-latest)": {
+        "conclusion": "success",
+        "id": 163058015363
+      },
+      "build (ubuntu-latest)": {
+        "conclusion": "success",
+        "id": 163058015251
+      },
+      "container": {
+        "conclusion": "success",
+        "id": 163058015537
+      },
+      "publish-release": {
+        "conclusion": "skipped",
+        "id": 163068167388
+      },
+      "release-artifacts": {
+        "conclusion": "success",
+        "id": 163058014973
+      },
+      "sanitizer": {
+        "conclusion": "success",
+        "id": 163058015505
+      }
+    },
+    "run_id": 52688103636
+  }
+}

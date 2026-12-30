@@ -1,0 +1,120 @@
+name: Monotone merge seek buffered guarded ABBA
+on:
+  push:
+    branches: [validation/mjs-buffered-runtime-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-mjs-buffered-runtime-20261230
+  cancel-in-progress: false
+jobs:
+  mjs-runtime:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/mjs-buffered-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact branch and reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=e3114d3f824e7f8bff30274a51c4c9f6dc816ec7
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = ea86358b4172186e85bd8dc4f2deb9a33ffc015c
+          CODE=.github/benchmarks/mjs
+          printf '%s  %s\n' 24ec8da26fc3e22ef655501eb2de8eccc83c38e3fea14686d9c7a093b038e9a7 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact compile-only benign and MJS artifacts and exact actual MJS full/stock/focused CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/mjs-provider"
+          BENCH="$RUNNER_TEMP/mjs-bounded"
+          ZIP="$RUNNER_TEMP/mjs-pair.zip"
+          BZIP="$RUNNER_TEMP/mjs-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP" && test ! -e "$BZIP"
+          mkdir -m 700 "$META" "$BENCH" "$META/benign" "$META/product"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/mjs
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize "$3" "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52665442608" "$META/benign/run.json" 1048576
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$META/benign/jobs.json" 1048576
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$META/benign/artifacts.json" 1048576
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$META/benign/commit.json" 1048576
+          fetch "$API/actions/artifacts/18205206873/zip" "$BZIP" 1048576
+          for key in stock full focused build; do
+            case "$key" in
+              stock) run=52688103636 ;;
+              full) run=52694506907 ;;
+              focused) run=52692466995 ;;
+              build) run=52705678455 ;;
+            esac
+            fetch "$API/actions/runs/$run" "$META/product/$key-run.json" 1048576
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/product/$key-jobs.json" 1048576
+          done
+          fetch "$API/actions/runs/52705678455/artifacts?per_page=100" "$META/product/build-artifacts.json" 1048576
+          fetch "$API/git/commits/e3114d3f824e7f8bff30274a51c4c9f6dc816ec7" "$META/product/build-commit.json" 1048576
+          fetch "$API/git/commits/6d6639b60ac0a7a8d0825f6d1622fa172e96ac1d" "$META/product/full-commit.json" 1048576
+          fetch "$API/git/commits/4229a9dbe50b6f412202ae3fb09dd03602952897" "$META/product/focused-commit.json" 1048576
+          fetch "$API/git/commits/c488ccf8c06819e51d739878225f368909c0ad56" "$META/product/stock-commit.json" 1048576
+          fetch "$API/actions/artifacts/18222231165/zip" "$ZIP" 33554432
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$META/benign" --zip "$BZIP" --workspace "$BENCH" > "$META/benign-verification.json"
+          python3 -B "$CODE/prepare_mjs_provider.py" --metadata "$META/product" --zip "$ZIP" --workspace "$BENCH" > "$META/mjs-verification.json"
+          cp "$META/mjs-verification.json" "$BENCH/mjs-provider-verified.json"
+          chmod 0400 "$BENCH/mjs-provider-verified.json"
+      - name: Prepare pinned isolated runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/mjs
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-mjs-runtime:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-mjs-runtime:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'MJS_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-job standalone harmless prework proof then four exact MJS arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/mjs,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/mjs-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$MJS_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve bounded proof and actual timings only including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mjs-buffered-abba-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/mjs-provider/benign-verification.json
+            ${{ runner.temp }}/mjs-provider/mjs-verification.json
+            ${{ runner.temp }}/mjs-bounded/prework-probe-proof/
+            ${{ runner.temp }}/mjs-bounded/prework-probe-run1/
+            ${{ runner.temp }}/mjs-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/mjs-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/mjs-bounded/mjs-proof/
+            ${{ runner.temp }}/mjs-bounded/mjs-result/
+            ${{ runner.temp }}/mjs-bounded/mjs-summary.json
+          if-no-files-found: warn
+          retention-days: 7
