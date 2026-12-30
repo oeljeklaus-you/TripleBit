@@ -1,0 +1,40 @@
+name: HOGC exact focused Linux correctness
+on:
+  push:
+    branches: [validation/hogc-focused-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  focused-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hogc-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact OFF and no-hook ON and ON diagnostic correctness, no timing
+        run: python3 -B tests/private_hogc/qualify.py --manifest-sha256 af942b25ffb8b9c84cc9f4883bea56ad4819a7bc072f97a054bad95d0eaf6f25 --task pair
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hogc-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact ON diagnostic scoped ASan UBSan LSan, no timing
+        run: python3 -B tests/private_hogc/qualify.py --manifest-sha256 af942b25ffb8b9c84cc9f4883bea56ad4819a7bc072f97a054bad95d0eaf6f25 --task san
+  max-combo:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hogc-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact ON diagnostic plus max Frozen P1 B1 and old pins, no timing
+        run: python3 -B tests/private_hogc/qualify.py --manifest-sha256 af942b25ffb8b9c84cc9f4883bea56ad4819a7bc072f97a054bad95d0eaf6f25 --task max
