@@ -312,6 +312,26 @@ private:
     const Posting* candidates = nullptr;
     const Posting* other = nullptr;
     Posting::Iterator posting_iterator;
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_SWEEP
+    // Cursor-local state only; never stored in Graph, postings or snapshots.
+    struct WahSweep {
+        std::size_t byte = 0, rank = 0, candidate_rank = 0;
+        std::uint64_t group = 0;
+        Id previous = 0;
+        bool active = false;
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_WORK_COUNTERS
+        std::uint64_t visits = 0;
+#endif
+    };
+#ifndef TRIPLEBIT_PRIVATE_WAH_MONOTONE_WORK_COUNTERS
+    static_assert(sizeof(WahSweep) <= 40);
+#endif
+    WahSweep wah_sweep_;
+    std::optional<Id> wah_degree(Id key);
+#ifdef TRIPLEBIT_PRIVATE_WAH_MONOTONE_WORK_COUNTERS
+    friend struct SwarDecodeTestAccess;
+#endif
+#endif
     const Direction* direction = nullptr;
     std::size_t block_index = 0, block_end = 0;
     std::size_t row = 0, end = 0, offset = 0;
