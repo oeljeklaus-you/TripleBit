@@ -1,0 +1,57 @@
+name: Physical V1a matched pair compile only
+on:
+  push:
+    branches: [validation/physical-v1a-matched-compile-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: physical-v1a-matched-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  pair-compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-matched-compile-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Fixed pristine product and compile only matched arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/validation/physical-v1a-matched-compile-20261230
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = c5d2dde55bf5aab1e4d86d961af0bd498da719c9
+          test "$(git rev-parse HEAD^^{tree})" = aca02e8d4024e24555f3c0c99313250845d5cd50
+          git diff --check HEAD^ HEAD
+          test -z "$(git status --porcelain)"
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(readlink -f /usr/bin/c++)"
+          archiver="$(readlink -f /usr/bin/ar)"
+          ranlib="$(readlink -f /usr/bin/ranlib)"
+          scratch="$(mktemp -d "$RUNNER_TEMP/v1a-pair.XXXXXX")"
+          build="$scratch/build"
+          out="$scratch/evidence"
+          mkdir "$out"
+          for mode in off on; do
+            enable=OFF
+            if [[ "$mode" == on ]]; then enable=ON; fi
+            test ! -e "$build"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$archiver" -DCMAKE_RANLIB="$ranlib" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR="$enable"
+            cmake --build "$build" --parallel 2 --target triplebit_physical_v1a_pair_bench
+            python3 -B tests/benchmark_physical_v1a_pair_build.py "$PWD" "$build" "$out" "$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          test -f "$out/pair.json"
+          cp -a "$out" "$PWD/evidence"
+          # No native benchmark, helper, CLI, test, ldd, or timed invocation.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-matched-compile-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

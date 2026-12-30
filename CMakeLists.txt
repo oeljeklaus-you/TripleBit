@@ -435,3 +435,8 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only paired nohook helper; not installed or built by default.
+add_executable(triplebit_physical_v1a_pair_bench EXCLUDE_FROM_ALL tests/benchmark_physical_v1a_pair.cpp)
+target_include_directories(triplebit_physical_v1a_pair_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(triplebit_physical_v1a_pair_bench PRIVATE triplebit_core)
