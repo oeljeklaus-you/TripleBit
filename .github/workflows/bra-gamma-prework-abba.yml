@@ -1,0 +1,459 @@
+name: Bounded BRA resident fixed property path four-group lossless frequency prework ABBA benchmark
+on:
+  push:
+    branches: [validation/bra-gamma-prework-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-bra-gamma-prework-abba-20261230
+  cancel-in-progress: false
+jobs:
+  bra-abba-g1:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-gamma-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "bra-abba-g1"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/bra-split-prework-abba
+          printf '%s  %s\n' 8cdb9230242d2640f64c1676e71403d77292f7f025798de7dbe5dc053acfb3de "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only BRA gamma pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/bra-provider"
+          BENIGN_META="$RUNNER_TEMP/bra-benign-provider"
+          BENCH="$RUNNER_TEMP/bra-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/bra-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/bra-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/bra-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/bra-split-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52716520797" "$META/run.json"
+          fetch "$API/actions/runs/52716520797/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52716520797/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/a1b7b31d6555f0efcac52409ecb86638b4bed472" "$META/commit.json"
+          fetch "$API/git/trees/29ca41b82479fc7842371b7b3c33176731274c78?recursive=1" "$META/tree.json"
+          for RID in 52695639815 52697229839 52697250708 52709449624; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52695639815) SRC_HEAD=1dc21013048ad76b56563e2b87d4a19aceb05134; SRC_TREE=97ababfe1d929ec4a44b14ec3271dc8ba6e94884 ;;
+              52697229839) SRC_HEAD=41f09e45f8f60f5eb64fde4d8424094b5c9aa9ed; SRC_TREE=e49af0c19b4a300054bb246fc128844f82be3a00 ;;
+              52697250708) SRC_HEAD=4422e2644ac89e466167baeea243ddf9295d5934; SRC_TREE=9c57c6e02de0c7be6e64c301f6d1d51b11c992d4 ;;
+              52709449624) SRC_HEAD=0ad54cafa105b46b0f2e25b86572b9b4a315785b; SRC_TREE=2d68be30c02380194a06a7ea989afc34587da883 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18225634554/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18227135652/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-bra-split-prework-abba:local --file .github/benchmarks/bra-split-prework-abba/Dockerfile .github/benchmarks/bra-split-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-bra-split-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'BRA_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded BRA public path ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/bra-split-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/bra-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$BRA_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bra-prework-bounded-result-g1-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/bra-provider/verification.json
+            ${{ runner.temp }}/bra-benign-provider/verification.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-proof/
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  bra-abba-g2:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-gamma-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "bra-abba-g2"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/bra-split-prework-abba
+          printf '%s  %s\n' 8cdb9230242d2640f64c1676e71403d77292f7f025798de7dbe5dc053acfb3de "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only BRA gamma pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/bra-provider"
+          BENIGN_META="$RUNNER_TEMP/bra-benign-provider"
+          BENCH="$RUNNER_TEMP/bra-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/bra-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/bra-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/bra-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/bra-split-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52716520797" "$META/run.json"
+          fetch "$API/actions/runs/52716520797/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52716520797/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/a1b7b31d6555f0efcac52409ecb86638b4bed472" "$META/commit.json"
+          fetch "$API/git/trees/29ca41b82479fc7842371b7b3c33176731274c78?recursive=1" "$META/tree.json"
+          for RID in 52695639815 52697229839 52697250708 52709449624; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52695639815) SRC_HEAD=1dc21013048ad76b56563e2b87d4a19aceb05134; SRC_TREE=97ababfe1d929ec4a44b14ec3271dc8ba6e94884 ;;
+              52697229839) SRC_HEAD=41f09e45f8f60f5eb64fde4d8424094b5c9aa9ed; SRC_TREE=e49af0c19b4a300054bb246fc128844f82be3a00 ;;
+              52697250708) SRC_HEAD=4422e2644ac89e466167baeea243ddf9295d5934; SRC_TREE=9c57c6e02de0c7be6e64c301f6d1d51b11c992d4 ;;
+              52709449624) SRC_HEAD=0ad54cafa105b46b0f2e25b86572b9b4a315785b; SRC_TREE=2d68be30c02380194a06a7ea989afc34587da883 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18225634554/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18227135652/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-bra-split-prework-abba:local --file .github/benchmarks/bra-split-prework-abba/Dockerfile .github/benchmarks/bra-split-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-bra-split-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'BRA_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded BRA public path ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/bra-split-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/bra-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$BRA_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bra-prework-bounded-result-g2-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/bra-provider/verification.json
+            ${{ runner.temp }}/bra-benign-provider/verification.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-proof/
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  bra-abba-g3:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-gamma-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "bra-abba-g3"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/bra-split-prework-abba
+          printf '%s  %s\n' 8cdb9230242d2640f64c1676e71403d77292f7f025798de7dbe5dc053acfb3de "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only BRA gamma pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/bra-provider"
+          BENIGN_META="$RUNNER_TEMP/bra-benign-provider"
+          BENCH="$RUNNER_TEMP/bra-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/bra-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/bra-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/bra-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/bra-split-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52716520797" "$META/run.json"
+          fetch "$API/actions/runs/52716520797/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52716520797/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/a1b7b31d6555f0efcac52409ecb86638b4bed472" "$META/commit.json"
+          fetch "$API/git/trees/29ca41b82479fc7842371b7b3c33176731274c78?recursive=1" "$META/tree.json"
+          for RID in 52695639815 52697229839 52697250708 52709449624; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52695639815) SRC_HEAD=1dc21013048ad76b56563e2b87d4a19aceb05134; SRC_TREE=97ababfe1d929ec4a44b14ec3271dc8ba6e94884 ;;
+              52697229839) SRC_HEAD=41f09e45f8f60f5eb64fde4d8424094b5c9aa9ed; SRC_TREE=e49af0c19b4a300054bb246fc128844f82be3a00 ;;
+              52697250708) SRC_HEAD=4422e2644ac89e466167baeea243ddf9295d5934; SRC_TREE=9c57c6e02de0c7be6e64c301f6d1d51b11c992d4 ;;
+              52709449624) SRC_HEAD=0ad54cafa105b46b0f2e25b86572b9b4a315785b; SRC_TREE=2d68be30c02380194a06a7ea989afc34587da883 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18225634554/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18227135652/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-bra-split-prework-abba:local --file .github/benchmarks/bra-split-prework-abba/Dockerfile .github/benchmarks/bra-split-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-bra-split-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'BRA_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded BRA public path ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/bra-split-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/bra-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$BRA_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bra-prework-bounded-result-g3-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/bra-provider/verification.json
+            ${{ runner.temp }}/bra-benign-provider/verification.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-proof/
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
+  bra-abba-g4:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-gamma-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed source branch files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = "bra-abba-g4"
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/bra-split-prework-abba
+          printf '%s  %s\n' 8cdb9230242d2640f64c1676e71403d77292f7f025798de7dbe5dc053acfb3de "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact product and compile-only BRA gamma pair CI plus exact benign artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/bra-provider"
+          BENIGN_META="$RUNNER_TEMP/bra-benign-provider"
+          BENCH="$RUNNER_TEMP/bra-prework-bounded"
+          ZIP_OFF="$RUNNER_TEMP/bra-pair-off.zip"
+          ZIP_ON="$RUNNER_TEMP/bra-pair-on.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/bra-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_OFF" && test ! -e "$ZIP_ON" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/bra-split-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52716520797" "$META/run.json"
+          fetch "$API/actions/runs/52716520797/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52716520797/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/a1b7b31d6555f0efcac52409ecb86638b4bed472" "$META/commit.json"
+          fetch "$API/git/trees/29ca41b82479fc7842371b7b3c33176731274c78?recursive=1" "$META/tree.json"
+          for RID in 52695639815 52697229839 52697250708 52709449624; do
+            fetch "$API/actions/runs/$RID" "$META/ci-$RID-run.json"
+            fetch "$API/actions/runs/$RID/jobs?per_page=100" "$META/ci-$RID-jobs.json"
+            case "$RID" in
+              52695639815) SRC_HEAD=1dc21013048ad76b56563e2b87d4a19aceb05134; SRC_TREE=97ababfe1d929ec4a44b14ec3271dc8ba6e94884 ;;
+              52697229839) SRC_HEAD=41f09e45f8f60f5eb64fde4d8424094b5c9aa9ed; SRC_TREE=e49af0c19b4a300054bb246fc128844f82be3a00 ;;
+              52697250708) SRC_HEAD=4422e2644ac89e466167baeea243ddf9295d5934; SRC_TREE=9c57c6e02de0c7be6e64c301f6d1d51b11c992d4 ;;
+              52709449624) SRC_HEAD=0ad54cafa105b46b0f2e25b86572b9b4a315785b; SRC_TREE=2d68be30c02380194a06a7ea989afc34587da883 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/git/commits/$SRC_HEAD" "$META/ci-$RID-commit.json"
+            fetch "$API/git/trees/$SRC_TREE?recursive=1" "$META/ci-$RID-tree.json"
+          done
+          fetch "$API/actions/artifacts/18225634554/zip" "$ZIP_OFF"
+          fetch "$API/actions/artifacts/18227135652/zip" "$ZIP_ON"
+          python3 -B "$CODE/prepare_inputs.py" --workspace "$BENCH" --metadata "$META" --zip-off "$ZIP_OFF" --zip-on "$ZIP_ON" > "$META/verification.json"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned unprivileged Debian13 test image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-bra-split-prework-abba:local --file .github/benchmarks/bra-split-prework-abba/Dockerfile .github/benchmarks/bra-split-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-bra-split-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'BRA_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job standalone harmless prework gate then bounded BRA public path ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/bra-split-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/bra-prework-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$BRA_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Retain exact synthetic gate and arms including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bra-prework-bounded-result-g4-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/bra-provider/verification.json
+            ${{ runner.temp }}/bra-benign-provider/verification.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-proof/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-run1/
+            ${{ runner.temp }}/bra-prework-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/bra-prework-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-proof/
+            ${{ runner.temp }}/bra-prework-bounded/bra-batch-return.json
+            ${{ runner.temp }}/bra-prework-bounded/bra-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

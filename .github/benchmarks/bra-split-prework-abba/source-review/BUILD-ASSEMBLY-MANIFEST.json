@@ -1,0 +1,58 @@
+{
+  "branch": "validation/bra-prework-gamma-build-20261230",
+  "files": [
+    {
+      "before": null,
+      "bytes": 1531,
+      "git_blob": "906c450a97bd000b34e0dffea702d4d722e0e35f",
+      "path": ".github/workflows/bra-prework-build.yml",
+      "sha256": "4edc6823c21bed0da93c082079b176c9190e25707bed51ad3352871f675a83b8"
+    },
+    {
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "bytes": 43972,
+      "git_blob": "24ecad01131a4249bb25b9402550e6c8685bbe9e",
+      "path": ".github/workflows/ci.yml",
+      "sha256": "22d00aad1af10aa97f7edfed30ce2944487bc752dad7c902774207b543d4dc6d"
+    },
+    {
+      "before": [
+        "100644",
+        "75e0698d0219202fc8224f30b7c150a4bb46d258"
+      ],
+      "bytes": 179481,
+      "git_blob": "c63f8b5678f3b44babee801fd7974da54610608d",
+      "path": "src/query/algebra.cpp",
+      "sha256": "2bda573b064c9c507def0723b64797cdf7101d06d2d9ebe70efba31343654b87"
+    },
+    {
+      "before": null,
+      "bytes": 12197,
+      "git_blob": "52b40088330403a73d2eef83fa68158763f09f57",
+      "path": "tests/private_bra_pair/build_pair.py",
+      "sha256": "42972e342ec00d466bdcfc8720959dde2bc0c9d53ef272569feb94fd0553e810"
+    },
+    {
+      "before": null,
+      "bytes": 10627,
+      "git_blob": "132ea39da55f131c012b74329033877f3f910ba9",
+      "path": "tests/private_bra_pair/counter.cpp",
+      "sha256": "bb61da3fa5f405e9fafc3cf7aedc06ff03cebf97dcd97230215cb9507d4eebc3"
+    },
+    {
+      "before": null,
+      "bytes": 4422,
+      "git_blob": "fefa1beea7e080bbb3bad23d60d3cfad6b174db5",
+      "path": "tests/private_bra_pair/fixture.json",
+      "sha256": "1d20a392797cedcb3142515265b826bec058b84ec3c4acd9741180d46b5f4123"
+    }
+  ],
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+  "scope": "compile-only exact no-hook same fixed958464 resident ASK/SELECT invocations, whole-class buffered all-call exact lossless frequency under 1MiB, all original batch gates plus query P95 and P99 <=5% regression; no native timing",
+  "state": "local source only awaiting exact root approval",
+  "tree": "29ca41b82479fc7842371b7b3c33176731274c78"
+}
