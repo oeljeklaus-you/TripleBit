@@ -426,3 +426,10 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Exact private compile-only validation target; never part of default/CTest/install.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(triplebit_psdc_c1_pair EXCLUDE_FROM_ALL tests/private_psdc_c1_pair/bench.cpp)
+    target_include_directories(triplebit_psdc_c1_pair PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_psdc_c1_pair PRIVATE triplebit_core)
+endif()
