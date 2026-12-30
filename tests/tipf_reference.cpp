@@ -133,8 +133,13 @@ void prepared_probe(){
 #endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false,
+               bool owner_mode=false,bool reverse_actor=false,bool q3_mode=false){
+#else
 void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false,
                bool owner_mode=false,bool reverse_actor=false){
+#endif
 #else
 void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false){
 #endif
@@ -161,8 +166,13 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
     };
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+    const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
+        Session::ApcFault::None,owner_mode,reverse_actor,!owner_mode,q3_mode);
+#else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
         Session::ApcFault::None,owner_mode,reverse_actor,!owner_mode);
+#endif
 #else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
         Session::ApcFault::None,owner_mode,reverse_actor);
@@ -234,6 +244,18 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
                 ok.owner_published_logical_credit==2*(10*1024*1024+2*16*1024)&&
                 ok.owner_refusals==12&&ok.owner_credit_checks==12&&ok.owner_fault_checks==2&&
                 ok.owner_reclaimed_roots==3,"APC actual private owner exact reference receipt");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        if(q3_mode){
+            require(ok.q3_reader_overlap==1&&ok.q3_distinct_threads==3&&ok.q3_first_capture==1&&ok.q3_publications==2&&
+                    ok.q3_old_rows==10009&&ok.q3_first_rows==10009&&ok.q3_final_rows==10009&&ok.q3_post_owner_pins==3&&ok.q3_post_owner_asks==12&&
+                    ok.q3_weak_expiry==3&&ok.q3_cancel_controls==2,"APC exact concurrent reader root custody receipt");
+            std::cout<<"APC_CONCURRENT_READ_REFERENCE "<<reverse<<' '<<reverse_actor<<' '<<ok.q3_reader_overlap<<' '
+                <<ok.q3_distinct_threads<<' '<<ok.q3_first_capture<<' '<<ok.q3_publications<<' '
+                <<ok.q3_old_rows<<' '<<ok.q3_first_rows<<' '<<ok.q3_final_rows<<' '<<ok.q3_post_owner_pins<<' '<<ok.q3_post_owner_asks<<' '
+                <<ok.q3_weak_expiry<<' '<<ok.q3_cancel_controls<<" private reader and two-caller reference only; no production or timing\n";
+            return;
+        }
+#endif
         std::cout<<"APC_OWNER_REFERENCE "<<reverse<<' '<<reverse_actor<<' '<<ok.owner_overlap<<' '
             <<ok.owner_publications<<' '<<ok.owner_first_actor<<' '<<ok.owner_retained<<' '
             <<ok.owner_committed_input<<' '<<ok.owner_published_logical_credit<<' '
@@ -354,6 +376,10 @@ int main(){try{trial(false);trial(true);trial(false,true);negative();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
     apc_trial(false,false,false,false,true,false);
     apc_trial(true,false,false,false,true,true);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+    apc_trial(false,false,false,false,true,false,true);
+    apc_trial(true,false,false,false,true,true,true);
+#endif
 #endif
 #endif
     std::cout<<"TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}}

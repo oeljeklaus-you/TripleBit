@@ -9054,7 +9054,11 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         const Store& independent_first, const Store& independent_final,
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor, bool read_mode, bool q3_mode) {
+#else
         std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor, bool read_mode) {
+#endif
 #else
         std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor) {
 #endif
@@ -9269,9 +9273,72 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         check();
         return std::make_shared<const Capsule>(Capsule{scope,std::move(bucket),std::move(incoming),retained,row_capacity});
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+        const auto read_shell=[&](const std::shared_ptr<const View>& root){
+            need(root&&root->anchor==anchor&&root->count<=2&&!base.apc_read_shell()&&
+                 !base.on_disk()&&!base.has_dataset_blanks()&&base.canonical_terms_&&base.frozen_dictionary_&&
+                 base.statistics_.empty()&&base.dictionary_.empty()&&base.ids_.empty(),
+                 "APC reader concrete frozen anchor scope");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+            need(!base.frozen_endpoints_&&base.incoming_overrides_.empty(),"APC reader inline anchor postings");
+#endif
+            auto shell=std::make_shared<G>();
+            shell->dictionary_.clear();shell->frozen_dictionary_=base.frozen_dictionary_;
+            shell->triple_count_=base.triple_count_;shell->canonical_terms_=base.canonical_terms_;
+            auto& v=shell->apc_read_;
+            v.root=root;v.anchor=root->anchor.get();v.count=root->count;
+            for(std::size_t i=0;i<root->count;++i){
+                const auto& capsule=root->patches[i];
+                need(capsule&&base.buckets_.contains(capsule->scope.predicate),"APC reader exact bucket scope");
+                v.buckets[i]={capsule->scope.predicate,&capsule->bucket};
+                for(std::size_t j=0;j<2;++j){
+                    const auto& x=capsule->incoming[j];
+                    need(x.id!=0,"APC reader incoming identity");
+                    v.incoming[2*i+j]={x.id,x.value?&*x.value:nullptr};
+                }
+            }
+            need(shell->buckets_.empty()&&shell->incoming_.empty()&&shell->outgoing_.empty()&&
+                 shell->dictionary_.empty()&&shell->ids_.empty()&&shell->frozen_dictionary_==base.frozen_dictionary_,
+                 "APC reader no graph payload copy");
+            return std::shared_ptr<const G>(std::move(shell));
+        };
+        const auto parse_read=[&](std::string_view request,Query::Form form,std::stop_token token){
+            check_token(token);
+            if(request.empty()||request.size()>1024*1024)throw std::length_error("APC reader request size");
+            std::istringstream in{std::string(request)};auto query=parse_query(in);
+            if(query.form!=form||query.has_dataset_clause()||query.group||
+               query.distinct||query.limit||query.offset||!query.order.empty()||
+               !query.aggregates.empty()||!query.group_by.empty()||!query.group_expressions.empty()||
+               !query.having.empty()||query.trailing_values||!query.select_expressions.empty())
+                throw std::invalid_argument("APC reader supports plain default SELECT and ASK");
+            return query;
+        };
+        const auto account=[](std::size_t& rows,std::size_t& remaining,const Store::Row& row){
+            if(++rows>100000)throw std::length_error("APC reader result row limit");
+            for(const auto term:row){
+                if(!remaining||term.size()>remaining-1)throw std::length_error("APC reader result byte limit");
+                remaining-=term.size()+1;
+            }
+        };
+        const auto bounded_select=[&](const Store& store,std::string_view request,auto&& emit,std::stop_token token){
+            const auto query=parse_read(request,Query::Form::Select,token);
+            std::size_t rows=0,remaining=16*1024*1024;
+            store.select_parallel(query,[&](const Store::Row& row){
+                account(rows,remaining,row);check_token(token);emit(row);
+            },1,token);
+            check_token(token);
+        };
+        const auto read_ask=[&](const Store& store,std::string_view request,std::stop_token token){
+            const auto query=parse_read(request,Query::Form::Ask,token);
+            return store.ask_parallel(query,1,token);
+        };
+#endif
     auto old_root=std::make_shared<const View>(View{anchor,{},0});
     std::shared_ptr<const View> first_root,final_root;
     std::shared_ptr<const Capsule> ca,cb;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+    need(!q3_mode||(owner_mode&&!read_mode&&fault==ApcFault::None),"APC concurrent reader exact mode");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
     using Owner = experimental::apc_test::Owner<View,Capsule,Scope>;
     std::unique_ptr<Owner> owner_ref;
@@ -9286,8 +9353,98 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         std::array<std::exception_ptr,2> errors{};
         std::array<typename Owner::Commit,2> receipts{};
         std::array<std::size_t,2> frames{};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        // Q3 test orchestration only: private gate never used by production
+        // owner or query executor. The query is live before either writer starts.
+        std::mutex q3_mu;
+        std::condition_variable q3_cv;
+        bool q3_aborted=false,q3_reader_held=false,q3_reader_completed=false;
+        std::shared_ptr<const View> q3_first,q3_final;
+        std::array<std::thread::id,2> q3_actor_ids{};
+        std::thread::id q3_reader_id{};
+        std::exception_ptr q3_reader_error;
+        using Q3Bag=std::vector<std::array<std::string,3>>;
+        Q3Bag old_bag;
+        std::exception_ptr q3_first_error,q3_first_concrete_error;
+        const auto q3_peer_notice=[](const std::exception_ptr& error) noexcept {
+            try{std::rethrow_exception(error);}
+            catch(const std::runtime_error& e){
+                const std::string_view message=e.what();
+                return message=="APC concurrent read peer aborted"||
+                       message=="APC reference peer aborted"||
+                       message=="APC reference peer aborted before reserve"||
+                       message=="APC reference peer aborted before registration"||
+                       message=="APC reference peer aborted before publication";
+            }catch(...){return false;}
+        };
+        const auto q3_record_failure=[&](std::exception_ptr error) noexcept {
+            // All errors abort both gates. A known downstream notification
+            // is retained as fallback, never preferred over a concrete fault.
+            // The first concrete record is ordered by this mutex, not wall time.
+            const bool peer=q3_peer_notice(error);
+            std::lock_guard lock(q3_mu);
+            if(!q3_first_error)q3_first_error=error;
+            if(!peer&&!q3_first_concrete_error)q3_first_concrete_error=error;
+            q3_aborted=true;q3_cv.notify_all();
+        };
+        const auto q3_rethrow_failure=[&]{
+            // Called only after all relevant threads have joined.
+            std::exception_ptr error;
+            {
+                std::lock_guard lock(q3_mu);
+                error=q3_first_concrete_error?q3_first_concrete_error:q3_first_error;
+            }
+            if(error)std::rethrow_exception(error);
+        };
+        const auto q3_wait=[&](std::unique_lock<std::mutex>& lock,auto pred){
+            if(!q3_cv.wait_for(lock,std::chrono::seconds(10),[&]{return q3_aborted||pred();})){
+                q3_aborted=true;q3_cv.notify_all();
+                throw std::runtime_error("APC concurrent read barrier timeout");
+            }
+            if(q3_aborted)throw std::runtime_error("APC concurrent read peer aborted");
+        };
+        constexpr std::string_view q3_request="SELECT ?s ?p ?o WHERE { ?s ?p ?o }";
+        const auto q3_copy=[&](Q3Bag& bag,const Store::Row& row){
+            need(row.size()==3,"APC concurrent read exact lexical row width");
+            bag.push_back({std::string(row[0]),std::string(row[1]),std::string(row[2])});
+        };
+        const auto q3_bag=[&](const Store& store){
+            Q3Bag result;
+            bounded_select(store,q3_request,[&](const Store::Row& row){q3_copy(result,row);},stop);
+            std::sort(result.begin(),result.end());return result;
+        };
+        const auto q3_reader=[&]{
+            try{
+                q3_reader_id=std::this_thread::get_id();
+                need(owner.current()==old_root,"APC actual old root captured before writers");
+                const Store reader(read_shell(old_root));
+                bounded_select(reader,q3_request,[&](const Store::Row& row){
+                    q3_copy(old_bag,row);
+                    if(old_bag.size()==1){
+                        std::unique_lock lock(q3_mu);
+                        need(!q3_reader_held&&!q3_first&&!q3_final&&owner.current()==old_root,
+                             "APC actual old query first callback before writer admission");
+                        q3_reader_held=true;q3_cv.notify_all();
+                        q3_wait(lock,[&]{return bool(q3_final);});
+                        need(q3_first&&q3_first->count==1&&q3_final->count==2&&owner.current()==q3_final,
+                             "APC old query resumes only after both actual publications");
+                    }
+                },stop);
+                std::sort(old_bag.begin(),old_bag.end());
+                {
+                    std::lock_guard lock(q3_mu);
+                    need(q3_reader_held&&q3_final&&q3_first&&!q3_reader_completed,
+                         "APC old reader completion after final");
+                    q3_reader_completed=true;q3_cv.notify_all();
+                }
+            }catch(...){q3_reader_error=std::current_exception();q3_record_failure(q3_reader_error);owner.abort();}
+        };
+#endif
         const auto worker=[&](std::size_t actor){
             try{
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+                if(q3_mode)q3_actor_ids[actor]=std::this_thread::get_id();
+#endif
                 // Ticket lifetime is outermost. Every unpublished local parser,
                 // capsule, candidate root and strong pin dies before credit release.
                 auto ticket=owner.reserve(actor,old_root,requests[actor].size());
@@ -9301,24 +9458,120 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
                     [&]{owner.scratch_barrier(ticket);});
                 owner.ready_barrier(ticket);
                 auto predecessor=owner.turn(ticket,first_actor);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+                if(q3_mode&&actor!=first_actor){
+                    std::unique_lock lock(q3_mu);
+                    q3_wait(lock,[&]{return bool(q3_first);});
+                    need(q3_first==predecessor&&q3_reader_held&&!q3_reader_completed,
+                         "APC concurrent reader exact first pin before second publish");
+                }
+#endif
                 auto next_value=*predecessor;
                 next_value.patches[next_value.count++]=capsule;
                 auto next=std::make_shared<const View>(std::move(next_value));
                 owner.track_candidate(ticket,next);
                 receipts[actor]=owner.publish(ticket,predecessor,std::move(next),std::move(capsule),stop);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+                if(q3_mode){
+                    const auto now=owner.current();
+                    std::unique_lock lock(q3_mu);
+                    need(q3_reader_held&&!q3_reader_completed,"APC actual reader callback held across publication");
+                    if(actor==first_actor){
+                        need(now&&now->count==1&&!q3_first&&!q3_final,"APC exact first publication capture");
+                        q3_first=now;
+                    }else{
+                        need(q3_first==predecessor&&now&&now->count==2&&!q3_final,
+                             "APC exact final publication capture");
+                        q3_final=now;
+                    }
+                    q3_cv.notify_all();
+                }
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+            }catch(...){errors[actor]=std::current_exception();if(q3_mode)q3_record_failure(errors[actor]);owner.abort();}
+#else
             }catch(...){errors[actor]=std::current_exception();owner.abort();}
+#endif
         };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        if(q3_mode){
+            // Default threads declared before construction so every failure
+            // releases both independent gates before join/destruction.
+            std::jthread reader,t0,t1;
+            try{
+                reader=std::jthread(q3_reader);
+                {
+                    std::unique_lock lock(q3_mu);
+                    q3_wait(lock,[&]{return q3_reader_held;});
+                }
+                t0=std::jthread(worker,0);t1=std::jthread(worker,1);
+                t0.join();t1.join();reader.join();
+            }catch(...){
+                // Preserve concrete launch/EAGAIN or reader/writer errors;
+                // release both gates before joining every started thread.
+                const auto original=std::current_exception();
+                q3_record_failure(original);owner.abort();
+                if(t0.joinable())t0.join();
+                if(t1.joinable())t1.join();
+                if(reader.joinable())reader.join();
+                q3_rethrow_failure();
+                std::rethrow_exception(original);
+            }
+            q3_rethrow_failure();
+            if(q3_reader_error)std::rethrow_exception(q3_reader_error);
+        }else{
+            std::jthread t0(worker,0);
+            try{
+                std::jthread t1(worker,1);
+                t0.join();t1.join();
+            }catch(...){owner.abort();throw;}
+        }
+#else
         std::jthread t0(worker,0);
         try{
             std::jthread t1(worker,1);
             t0.join();t1.join();
         }catch(...){owner.abort();throw;}
+#endif
         for(const auto& err:errors)if(err)std::rethrow_exception(err);
         first_root=owner.intermediate();final_root=owner.current();
         need(first_root&&final_root&&first_root->count==1&&final_root->count==2&&owner.actual_overlap()&&
              receipts[first_actor].previous==0&&receipts[first_actor].current==1&&
              receipts[1-first_actor].previous==1&&receipts[1-first_actor].current==2,"APC actual two-caller overlap and consecutive publication identities");
         ca=first_root->patches[0];cb=final_root->patches[1];
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        if(q3_mode){
+            // All threads joined before examining their independent results.
+            need(!q3_aborted&&q3_reader_held&&q3_reader_completed&&q3_first==first_root&&q3_final==final_root&&
+                 q3_reader_id!=std::thread::id{}&&q3_actor_ids[0]!=std::thread::id{}&&q3_actor_ids[1]!=std::thread::id{}&&
+                 q3_reader_id!=q3_actor_ids[0]&&q3_reader_id!=q3_actor_ids[1]&&q3_actor_ids[0]!=q3_actor_ids[1],
+                 "APC actual three distinct threads and read callback held across both publications");
+            need(old_bag.size()==current.size()&&old_bag==q3_bag(current),"APC actual old full lexical bag after final");
+            evidence.q3_old_rows=old_bag.size();
+            Q3Bag{}.swap(old_bag);
+            const auto compare_q3=[&](const std::shared_ptr<const View>& root,const Store& expected){
+                const Store reader(read_shell(root));
+                const auto actual=q3_bag(reader);
+                need(actual.size()==expected.size()&&actual==q3_bag(expected),"APC exact published root full lexical bag");
+                for(const auto& scope:{ca->scope,cb->scope})for(Id id:{scope.removed,scope.inserted}){
+                    bool changed=false;
+                    for(std::size_t i=0;i<root->count;++i)changed|=root->patches[i]->scope.predicate==scope.predicate;
+                    const bool truth=changed?(id==scope.inserted):(id==scope.removed);
+                    const std::string request="ASK WHERE { "+std::string(base.term(scope.subject))+" "+
+                        std::string(base.term(scope.predicate))+" "+std::string(base.term(id))+" }";
+                    need(read_ask(reader,request,stop)==truth&&read_ask(expected,request,stop)==truth,
+                         "APC exact published root changed ASK");
+                }
+                return actual.size();
+            };
+            // First root was acquired while it was live and before second
+            // publish; only read it after both publications have completed.
+            evidence.q3_first_rows=compare_q3(q3_first,independent_first);
+            evidence.q3_final_rows=compare_q3(q3_final,independent_final);
+            evidence.q3_reader_overlap=1;evidence.q3_distinct_threads=3;
+            evidence.q3_first_capture=1;evidence.q3_publications=2;
+        }
+#endif
         const auto ledger=owner.ledger();
         need(ledger.active==0&&ledger.reservations==0&&ledger.reserved_input==0&&ledger.reserved_credit==0&&
              ledger.committed_input==first.size()+second.size()&&ledger.published_credit==2*Owner::ticket_credit&&
@@ -9595,63 +9848,9 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
     if(read_mode){
         using Triple=detail::Triple;
         need(!owner_mode&&fault==ApcFault::None,"APC serial reader scope");
-        const auto read_shell=[&](const std::shared_ptr<const View>& root){
-            need(root&&root->anchor==anchor&&root->count<=2&&!base.apc_read_shell()&&
-                 !base.on_disk()&&!base.has_dataset_blanks()&&base.canonical_terms_&&base.frozen_dictionary_&&
-                 base.statistics_.empty()&&base.dictionary_.empty()&&base.ids_.empty(),
-                 "APC reader concrete frozen anchor scope");
-#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
-            need(!base.frozen_endpoints_&&base.incoming_overrides_.empty(),"APC reader inline anchor postings");
-#endif
-            auto shell=std::make_shared<G>();
-            shell->dictionary_.clear();shell->frozen_dictionary_=base.frozen_dictionary_;
-            shell->triple_count_=base.triple_count_;shell->canonical_terms_=base.canonical_terms_;
-            auto& v=shell->apc_read_;
-            v.root=root;v.anchor=root->anchor.get();v.count=root->count;
-            for(std::size_t i=0;i<root->count;++i){
-                const auto& capsule=root->patches[i];
-                need(capsule&&base.buckets_.contains(capsule->scope.predicate),"APC reader exact bucket scope");
-                v.buckets[i]={capsule->scope.predicate,&capsule->bucket};
-                for(std::size_t j=0;j<2;++j){
-                    const auto& x=capsule->incoming[j];
-                    need(x.id!=0,"APC reader incoming identity");
-                    v.incoming[2*i+j]={x.id,x.value?&*x.value:nullptr};
-                }
-            }
-            need(shell->buckets_.empty()&&shell->incoming_.empty()&&shell->outgoing_.empty()&&
-                 shell->dictionary_.empty()&&shell->ids_.empty()&&shell->frozen_dictionary_==base.frozen_dictionary_,
-                 "APC reader no graph payload copy");
-            return std::shared_ptr<const G>(std::move(shell));
-        };
         const auto text=[&](Id id){return std::string(base.term(id));};
         const auto lexical_triple=[&](const Scope& scope,Id object){
             return text(scope.subject)+" "+text(scope.predicate)+" "+text(object);
-        };
-        const auto parse_read=[&](std::string_view request,Query::Form form,std::stop_token token){
-            check_token(token);
-            if(request.empty()||request.size()>1024*1024)throw std::length_error("APC reader request size");
-            std::istringstream in{std::string(request)};auto query=parse_query(in);
-            if(query.form!=form||query.has_dataset_clause()||query.group||
-               query.distinct||query.limit||query.offset||!query.order.empty()||
-               !query.aggregates.empty()||!query.group_by.empty()||!query.group_expressions.empty()||
-               !query.having.empty()||query.trailing_values||!query.select_expressions.empty())
-                throw std::invalid_argument("APC reader supports plain default SELECT and ASK");
-            return query;
-        };
-        const auto account=[](std::size_t& rows,std::size_t& remaining,const Store::Row& row){
-            if(++rows>100000)throw std::length_error("APC reader result row limit");
-            for(const auto term:row){
-                if(!remaining||term.size()>remaining-1)throw std::length_error("APC reader result byte limit");
-                remaining-=term.size()+1;
-            }
-        };
-        const auto bounded_select=[&](const Store& store,std::string_view request,auto&& emit,std::stop_token token){
-            const auto query=parse_read(request,Query::Form::Select,token);
-            std::size_t rows=0,remaining=16*1024*1024;
-            store.select_parallel(query,[&](const Store::Row& row){
-                account(rows,remaining,row);check_token(token);emit(row);
-            },1,token);
-            check_token(token);
         };
         // Exact accounting boundary using a small reused lexical view (not
         // an engine query with 16 MiB materialized or an allocator measurement).
@@ -9664,10 +9863,6 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
             try{account(rows,remaining,row);}catch(const std::length_error& e){rejected=std::string_view(e.what())=="APC reader result byte limit";}
             need(rejected,"APC reader byte limit one extra row refusal");++evidence.read_accounting_checks;
         }
-        const auto read_ask=[&](const Store& store,std::string_view request,std::stop_token token){
-            const auto query=parse_read(request,Query::Form::Ask,token);
-            return store.ask_parallel(query,1,token);
-        };
         const auto& a=ca->scope;const auto& b=cb->scope;
         Triple cold{};
         for(const auto& [p,bucket]:base.buckets_){
@@ -9831,8 +10026,57 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
     if(owner_mode){
         std::weak_ptr<const View> old_weak=old_root,first_weak=first_root,final_weak=final_root;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        std::array<std::shared_ptr<const G>,3> q3_shells{};
+        const std::array<Scope,2> q3_scopes{ca->scope,cb->scope};
+        if(q3_mode)q3_shells={read_shell(old_root),read_shell(first_root),read_shell(final_root)};
+#endif
         ca.reset();cb.reset();old_root.reset();first_root.reset();final_root.reset();
         owner_ref.reset();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        if(q3_mode){
+            // No Owner or explicit root handle remains. The three nonescaping
+            // shell handles are sole root custody. Release independently;
+            // later roots do not retain predecessor roots.
+            const std::array<std::weak_ptr<const View>,3> roots{old_weak,first_weak,final_weak};
+            for(const auto& w:roots)need(!w.expired(),"APC reader root survives owner destruction");
+            for(std::size_t i=0;i<q3_shells.size();++i){
+                {
+                    const Store reader(q3_shells[i]);
+                    need(read_ask(reader,"ASK WHERE { ?s ?p ?o }",stop),"APC live shell after owner destruction");
+                    ++evidence.q3_post_owner_pins;
+                    for(std::size_t k=0;k<q3_scopes.size();++k){
+                        const auto& scope=q3_scopes[k];
+                        for(Id id:{scope.removed,scope.inserted}){
+                            const bool truth=i>k?(id==scope.inserted):(id==scope.removed);
+                            const std::string request="ASK WHERE { "+std::string(base.term(scope.subject))+" "+
+                                std::string(base.term(scope.predicate))+" "+std::string(base.term(id))+" }";
+                            need(read_ask(reader,request,stop)==truth,"APC exact post-owner changed ASK");
+                            ++evidence.q3_post_owner_asks;
+                        }
+                    }
+                    if(i==0){
+                        std::size_t calls=0;std::stop_source cancelled;cancelled.request_stop();
+                        bool rejected=false;
+                        try{bounded_select(reader,"SELECT ?s WHERE { ?s ?p ?o }",
+                                [&](const Store::Row&){++calls;},cancelled.get_token());}
+                        catch(const std::runtime_error&){rejected=true;}
+                        need(rejected&&calls==0,"APC post-owner pre-stop control");++evidence.q3_cancel_controls;
+                        std::stop_source mid;rejected=false;
+                        try{bounded_select(reader,"SELECT ?s WHERE { ?s ?p ?o }",
+                                [&](const Store::Row&){++calls;mid.request_stop();},mid.get_token());}
+                        catch(const std::runtime_error&){rejected=true;}
+                        need(rejected&&calls==1&&read_ask(reader,"ASK WHERE { ?s ?p ?o }",stop),
+                             "APC post-owner callback-stop preserves reader pin");++evidence.q3_cancel_controls;
+                    }
+                }
+                q3_shells[i].reset();
+                need(roots[i].expired(),"APC exact root expiry after last shell pin");
+                for(std::size_t j=i+1;j<roots.size();++j)need(!roots[j].expired(),"APC independent later reader root lifetime");
+                ++evidence.q3_weak_expiry;
+            }
+        }
+#endif
         need(old_weak.expired()&&first_weak.expired()&&final_weak.expired(),
              "APC owner root reclamation after final read pins");
         evidence.owner_reclaimed_roots=3;

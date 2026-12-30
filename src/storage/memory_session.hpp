@@ -1,6 +1,11 @@
 #pragma once
 
 #include <triplebit.hpp>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE)
+#error "APC concurrent reader reference requires qualified serial reader"
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
 #if !defined(TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE) || !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)
 #error "APC reader reference requires qualified private owner and frozen dictionary"
@@ -57,6 +62,11 @@ public:
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
         std::size_t read_roots{},read_masks{},read_scalar_rows{},read_batches{},read_batch_rows{},
                     read_metadata{},read_chunks{},read_queries{},read_refusals{},read_pins{},read_row_limit_checks{},read_accounting_checks{};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        std::size_t q3_reader_overlap{},q3_distinct_threads{},q3_first_capture{},q3_publications{},
+                    q3_old_rows{},q3_first_rows{},q3_final_rows{},q3_post_owner_pins{},q3_post_owner_asks{},q3_weak_expiry{},
+                    q3_cancel_controls{};
+#endif
 #endif
 #endif
     };
@@ -67,7 +77,11 @@ public:
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
         std::stop_token stop, ApcFault fault = ApcFault::None,
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+        bool owner_mode = false, bool reverse_actor = false, bool read_mode = false, bool q3_mode = false);
+#else
         bool owner_mode = false, bool reverse_actor = false, bool read_mode = false);
+#endif
 #else
         bool owner_mode = false, bool reverse_actor = false);
 #endif
