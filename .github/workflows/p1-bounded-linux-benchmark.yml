@@ -1,12 +1,12 @@
-name: Bounded P1 Linux benchmark
+name: Bounded P1 Linux benchmark - exit boundary qualification
 on:
   push:
-    branches: [validation/linux-ci-p1-bounded-20261230]
+    branches: [validation/linux-ci-p1-exit-race-20261230]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-linux-ci-p1-bounded-20261230
+  group: validation-linux-ci-p1-exit-race-20261230
   cancel-in-progress: false
 jobs:
   benchmark:
@@ -57,8 +57,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker pull python:3.13-slim-trixie
-          BASE="$(docker image inspect python:3.13-slim-trixie --format '{{index .RepoDigests 0}}')"
+          BASE="python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
+          docker pull "$BASE"
           [[ "$BASE" =~ ^(docker\.io/library/)?python@sha256:[0-9a-f]{64}$ ]]
           printf '%s\n' "$BASE"
           docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-p1-bounded:local \

@@ -6,10 +6,10 @@ import observe_probe as observer
 import recovery_guard as g
 
 CODE=pathlib.Path('/bench-code')
-GUARD_SHA='fd9ecb236173e422eb653c9fbee63bffcc99732360c2abcab88d51ef67f4756d'
-LAUNCHER_SHA='30120391776eefb6ea1521d5665e5e45cc6a82bc1c63297bf6902af4ab97a317'
-OBSERVER_SHA='d883583f0fbec3604b7afe5b0ecb8c1cb814288837766c25cb468272a61043ca'
-AUTH_REF='independent-linux-ci-product-abba-v1'
+GUARD_SHA='5aa70eb617b8b9fb6b42d496fb481c95b9a8573dd1f3168a4cb82b248d9db145'
+LAUNCHER_SHA='9913a36e0f4bbcad0765c5f3492928582e7379c3c3ce4e740f678ec954d8e7d4'
+OBSERVER_SHA='fa9104f0a1a6f37bacb46cbfe11f4dd47098c7bd703842d8cec2b85060375207'
+AUTH_REF='independent-linux-ci-exit-race-product-abba-v1'
 SEQUENCE=['off','on','on','off']
 SCOPE={'p1':'P1 one sequential ABBA under unchanged caps','b1':'B1 one sequential ABBA under unchanged caps'}
 PAIR={'p1':'a65063a7a8d2690210c9af6c2d4ff00da59c98a42a03b243ac3ce5e9b2743ac3','b1':'a9d212ca2a49f81607a3724039a8d1f4412d8fab38aca887ab4199eda46f1e97'}

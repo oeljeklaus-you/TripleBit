@@ -1,6 +1,6 @@
 """Observe exactly four fresh guarded processes in matched OFF/ON/ON/OFF order."""
 from __future__ import annotations
-import argparse, hashlib, importlib, json, math, os, pathlib, stat, subprocess, sys, time
+import argparse, errno, hashlib, importlib, json, math, os, pathlib, select, stat, subprocess, sys, time
 import recovery_guard as g
 import ci_admission as c
 NEED=g.need
@@ -11,11 +11,33 @@ def read_native(path,limit):
         data=f.read(limit+1);b=os.fstat(f.fileno())
         NEED(len(data)==a.st_size and all(getattr(a,n)==getattr(b,n) for n in ('st_size','st_dev','st_ino','st_mtime_ns','st_ctime_ns')),'stable exact native bytes')
         return data
+def verify_exit_race(d,ready,exe,stdout,stderr,gate):
+    # Independently bind the narrow race exception to the already verified
+    # live identity and the exact native capture. Never accept a missing proof.
+    q=d['exit_race'];NEED(q is None or (type(q) is dict and set(q)=={'exception','identity_before_missing','phase','pidfd_number','pidfd_fdinfo','pidfd_poll_events','waited_pid','wait_status','remaining_owned_children','drained_eof','stdout_sha256','stderr_sha256','status_sha256','stdout_bytes','stderr_bytes','post_reap_sample','complete'}),'explicit null or strict complete exit-race schema')
+    if q is None:return
+    ident=ready['identity']
+    NEED(q['complete'] is True and exe['identity']==ident and ready['pidfd_positive'] is True and exe['pidfd_positive'] is True and exe['exec_status_eof'] is True,'race follows exact positive live exec')
+    NEED(q['identity_before_missing']==ident and type(q['waited_pid']) is int and q['waited_pid']==ident['pid'] and type(q['wait_status']) is int and q['wait_status']==0 and d['child_reaped'] is True and d['exitcode']==0,'race exact same child waitpid zero')
+    NEED(q['remaining_owned_children']==[] and d['remaining_owned_children']==[] and d['cleanup_errors']==[] and d['cleanup_oserrors']==[],'race confirmed empty cleanup')
+    NEED(q['stdout_sha256']==g.sha(stdout) and q['stderr_sha256']==g.sha(stderr) and q['status_sha256']==g.sha(gate) and type(q['stdout_bytes']) is int and q['stdout_bytes']==len(stdout) and type(q['stderr_bytes']) is int and q['stderr_bytes']==len(stderr),'race exact drained native output proof')
+    pid=ident['pid'];ex=q['exception']
+    NEED(q['phase']=='executed' and type(ex) is dict and ex=={'errno':errno.ENOENT,'path':f'/proc/{pid}/exe','type':'FileNotFoundError'} and type(ex['errno']) is int,'only exact post-exec proc exe ENOENT')
+    fd=q['pidfd_number'];info=q['pidfd_fdinfo'];events=q['pidfd_poll_events']
+    NEED(type(fd) is int and fd>=0 and type(info) is str and info.isascii() and 0<len(info)<=65536 and '\0' not in info,'exact bounded same PIDFD evidence')
+    matches=[line.split() for line in info.splitlines() if line.startswith('Pid:')]
+    NEED(matches==[['Pid:',str(pid)]] and events==[[fd,select.POLLIN]] and type(events[0][0]) is int and type(events[0][1]) is int,'same PIDFD readable before exact waitpid')
+    NEED(q['drained_eof']==['status','stderr','stdout'] and gate==b'' and q['status_sha256']==g.sha(b''),'fully drained native descriptors with no exec error')
+    x=q['post_reap_sample'];NEED(type(x) is dict and set(x)=={'elapsed_s','rss','workspace','tmp','scratch'},'exact post-reap resource sample')
+    NEED(type(x['elapsed_s']) in (int,float) and math.isfinite(x['elapsed_s']) and 0<=x['elapsed_s']<g.DEADLINE-g.CLEANUP_RESERVE and x['elapsed_s']<=d['elapsed_s']<g.DEADLINE,'post-reap sample within unchanged deadline and reserve')
+    NEED(all(type(x[k]) is int for k in ('rss','workspace','tmp','scratch')) and 0<x['rss']<=d['peak_aggregate_rss']<=g.RSS_MAX and x['workspace']>=d['workspace_free_min']>=g.WORK_MIN and x['tmp']>=d['tmp_free_min']>=g.TMP_MIN and 0<=x['scratch']<=d['scratch_peak']<=g.SCRATCH_MAX,'post-reap sample independently inside original resource bounds')
 def verify_arm(a,spec,ret,out,elapsed):
     NEED(type(ret) is dict and ret.get('final_event')=='PASS' and 0<elapsed<g.DEADLINE,'actual bounded result')
     raw=g.read_regular(out/'terminal.json',g.MIB);marker=g.read_regular(out/'completion.json',4096);d=g.unique_json(raw)
     NEED(raw==g.canon({**ret,'final_event':'PASS_PENDING_COMPLETION_MARKER'})+b'\n' and marker==g.canon({'kind':'new-guard-completion-candidate-v1','terminal_sha256':g.sha(raw),'completion_candidate':True})+b'\n','exact disk candidate and returned evidence')
     NEED(d['kind']=='new-guard-recovery-candidate-v1' and d['original_guard_recovered'] is False and d['scope']==spec.scope and d['phase']=='pass' and d['failure'] is None and d['cleanup_errors']==[] and d['remaining_owned_children']==[] and d['child_reaped'] is True and d['exitcode']==0 and d['typed_native_failure'] is None,'actual complete normal validated arm and cleanup')
+    NEED('exit_race' in d and 'failure_oserror' in d and 'cleanup_oserrors' in d and d['failure_oserror'] is None and d['cleanup_oserrors']==[],'explicit corrected terminal fields and no OS error')
+    NEED(g.exit_race_terminal(d) is True,'exact corrected exit-race terminal proof')
     NEED(len(d['quiet_cpu_samples'])==5 and all(type(v) in (float,int) and math.isfinite(v) and 0<=v<=25 for v in d['quiet_cpu_samples']),'exact five quiet samples')
     NEED(0<d['elapsed_s']<g.DEADLINE and 0<d['peak_aggregate_rss']<=g.RSS_MAX and d['workspace_free_min']>=g.WORK_MIN and d['tmp_free_min']>=g.TMP_MIN and 0<=d['scratch_peak']<=g.SCRATCH_MAX,'actual unchanged resource evidence')
     ready=d['positive_preexec'];exe=d['positive_exec'];ident=ready['identity'];st=spec.binary.stat()
@@ -28,6 +50,7 @@ def verify_arm(a,spec,ret,out,elapsed):
     NEED(not stderr and not gate and len(stdout)==d['stdout_bytes']>0 and d['stderr_bytes']==0 and g.sha(stdout)==d['stdout_sha256'] and g.sha(stderr)==d['stderr_sha256'] and g.sha(gate)==d['gate_status_sha256'],'exact bounded native output')
     result=g.unique_json(g.canon(a.verify_receipts(stdout,stderr)))
     NEED(result==d['result'] and result['verified'] is True and result['validated']==512 and result['triple_edits']==1024 and result['lane_versions']==[160]*4,'independent strict receipt oracle')
+    verify_exit_race(d,ready,exe,stdout,stderr,gate)
     return d,result,g.sha(raw),g.sha(marker)
 def summary(lane,arms):
     NEED(len(arms)==4 and [a['mode'] for a in arms]==c.SEQUENCE,'complete fixed ABBA')
@@ -58,7 +81,7 @@ def execute(workspace,lane,plan_sha,observed_sha):
         NEED(child.returncode==0 and not child.stderr and 0<len(child.stdout)<=g.MIB and 0<elapsed<g.DEADLINE and time.monotonic()<end,'actual normal bounded isolated controller exit')
         ret=g.unique_json(child.stdout);NEED(child.stdout==g.canon(ret)+b'\n','exact canonical normal controller return')
         d,res,terminal,marker=verify_arm(a,spec,ret,work/f'{lane}-arm-{i}',elapsed)
-        observation={'kind':'paired-ci-arm-observed-v1','lane':lane,'index':i,'mode':mode,'approval_sha256':approval_sha,'probe_observed_sha256':observed_sha,'actual_normal_return':True,'ci':approval['ci'],'terminal_sha256':terminal,'completion_candidate_sha256':marker,'returned_stdout_sha256':g.sha(child.stdout),'result':res,'peak_aggregate_rss':d['peak_aggregate_rss'],'controller_elapsed_s':elapsed,'native_resource_evidence':{k:d[k] for k in ('quiet_cpu_samples','scratch_peak','workspace_free_min','tmp_free_min')}}
+        observation={'kind':'paired-ci-arm-observed-v1','lane':lane,'index':i,'mode':mode,'approval_sha256':approval_sha,'probe_observed_sha256':observed_sha,'actual_normal_return':True,'ci':approval['ci'],'terminal_sha256':terminal,'completion_candidate_sha256':marker,'returned_stdout_sha256':g.sha(child.stdout),'result':res,'peak_aggregate_rss':d['peak_aggregate_rss'],'controller_elapsed_s':elapsed,'exit_race':d['exit_race'],'native_resource_evidence':{k:d[k] for k in ('quiet_cpu_samples','scratch_peak','workspace_free_min','tmp_free_min')}}
         e=g.canon(observation)+b'\n';g.write_new(proof/f'arm-{i}-observed.json',e);NEED(g.read_regular(proof/f'arm-{i}-observed.json',g.MIB)==e,'exact observed receipt persistence')
         NEED(g.logical_size((work,))<=g.SCRATCH_MAX,'whole batch scratch limit after arm')
         arms.append(observation)

@@ -1,16 +1,16 @@
 {
   "allocator": "single-arena",
-  "authorization_ref": "independent-linux-ci-product-abba-v1",
+  "authorization_ref": "independent-linux-ci-exit-race-product-abba-v1",
   "files": {
     "arm_runner.py": "167a3f541e00de3a9731850165afce64aa018c9dd126862cf6e935b2c8c165d6",
-    "benign_probe.py": "30120391776eefb6ea1521d5665e5e45cc6a82bc1c63297bf6902af4ab97a317",
-    "ci_admission.py": "579b435cd5c28291a9b31159194f7fe08510bde6218c0d66504380aea5e3decf",
-    "observe_probe.py": "d883583f0fbec3604b7afe5b0ecb8c1cb814288837766c25cb468272a61043ca",
+    "benign_probe.py": "9913a36e0f4bbcad0765c5f3492928582e7379c3c3ce4e740f678ec954d8e7d4",
+    "ci_admission.py": "6b7c43bc72b99ebf03c70e99a6b61b9b02d73c02f80dce9e1ae89959a2e32cbe",
+    "observe_probe.py": "fa9104f0a1a6f37bacb46cbfe11f4dd47098c7bd703842d8cec2b85060375207",
     "p1-provider.json": "f804717775f5ee1e839ee2065e9fd2d95b8ccb2d1a834a200abdbf30d1618b14",
     "p1_adapter.py": "c5df1848d168be6fa2d261e06207b1a82c71758c2272618e9339361b9f42e9c0",
-    "paired_batch.py": "ba19507d21e2852f872ba6bc08e2e9aaf436b4f0c0cb717fee16a94f41128403",
+    "paired_batch.py": "f3bb439c3f0df22a580574c5ea03bc6b65d3f68ca8df56ac8c4edab8127ee94e",
     "prepare_sources.py": "9260f04d013b28d17a133ee3c0be626823243dbc07f9edb99618a5aed1ce8f2f",
-    "recovery_guard.py": "fd9ecb236173e422eb653c9fbee63bffcc99732360c2abcab88d51ef67f4756d"
+    "recovery_guard.py": "5aa70eb617b8b9fb6b42d496fb481c95b9a8573dd1f3168a4cb82b248d9db145"
   },
   "first_attempt_only": true,
   "kind": "triplebit-paired-ci-reviewed-plan-v1",

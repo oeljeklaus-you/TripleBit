@@ -3,7 +3,7 @@ This module contains the generic mechanism only. It has no command-line entry
 point and is not a workload authorization or benchmark result.
 """
 from __future__ import annotations
-import contextlib, ctypes, dataclasses, errno, fcntl, hashlib, json, math, os, pathlib, re, resource, selectors, shutil, signal, stat, struct, time, zipfile
+import contextlib, ctypes, dataclasses, errno, fcntl, hashlib, json, math, os, pathlib, re, resource, select, selectors, shutil, signal, stat, struct, time, zipfile
 from collections import Counter
 
 MIB=1024**2; GIB=1024**3; AS_SOFT=256*MIB; AS_HARD=GIB; RSS_MAX=GIB
@@ -168,6 +168,61 @@ def logical_size(roots,expected_roots=None,*,walk=os.walk,lstat=os.lstat):
 def live_exec_check(identity, observed, limits, expected_fds, observed_fds, actual_exe, pidfd_ok):
     need(identity==observed and limits==(AS_SOFT,AS_HARD) and expected_fds==observed_fds and actual_exe==(identity.dev,identity.ino) and pidfd_ok,'unchanged live executable/identity/limits/FD/PIDFD')
 
+def os_error_detail(exc):
+    """Retain the exact actual errno and filename, not only OSError repr."""
+    if not isinstance(exc,OSError):return None
+    fname=exc.filename
+    return {'errno':exc.errno,'path':os.fsdecode(fname) if fname is not None else None,'type':type(exc).__name__}
+
+def exit_race_path(exc,pid,observed,identity,phase,executed,reaped,ready,positive_exec):
+    """Pure narrow admission: only the owned executable disappearing after proof."""
+    detail=os_error_detail(exc)
+    need(isinstance(exc,FileNotFoundError) and detail=={'errno':errno.ENOENT,'path':f'/proc/{pid}/exe','type':'FileNotFoundError'},'only exact owned /proc/PID/exe ENOENT')
+    need(type(pid) is int and pid>0 and identity is not None and observed==identity and pid==identity.pid and phase=='executed' and executed is True and reaped is False and type(ready) is dict and type(positive_exec) is dict,'actual prior positive executed gate and current identity before exit')
+    ident=dataclasses.asdict(identity)
+    need(ready['identity']==positive_exec['identity']==ident and ready['pidfd_positive'] is True and positive_exec['pidfd_positive'] is True and positive_exec['exec_status_eof'] is True and ready['limits']==positive_exec['limits']==[AS_SOFT,AS_HARD] and positive_exec['actual_exe']==[identity.dev,identity.ino],'same proven preexec/exec identity and limits')
+    return detail
+
+def exit_pidfd_binding(raw,pid):
+    need(type(raw) is bytes and 0<len(raw)<=65536,'bounded actual PIDFD fdinfo')
+    rows=[s.split() for s in raw.decode('ascii').splitlines() if s.startswith('Pid:')]
+    need(len(rows)==1 and len(rows[0])==2 and rows[0][1]==str(pid),'same unreaped owned PIDFD binding')
+    return pid
+
+def exit_poll_ready(pidfd,events):
+    need(type(pidfd) is int and pidfd>=0 and events==[(pidfd,select.POLLIN)],'exact actual PIDFD POLLIN before wait')
+    return True
+
+def exit_wait_zero(pid,waited,status):
+    need(type(waited) is int and waited==pid and type(status) is int and status==0 and os.WIFEXITED(status) and os.WEXITSTATUS(status)==0,'exact owned waitpid normal zero exit')
+    return True
+
+def exit_race_terminal(terminal):
+    """Independent logical verifier of exact new terminal evidence.
+
+    It cannot fabricate runtime observation. Runtime admission also requires
+    pinned guard source, actual positive controller return and marker readback.
+    """
+    need(type(terminal) is dict and 'exit_race' in terminal and 'failure_oserror' in terminal and 'cleanup_oserrors' in terminal,'new exact exit-race-aware terminal schema')
+    x=terminal['exit_race']
+    need(terminal['failure'] is None and terminal['failure_oserror'] is None and terminal['cleanup_errors']==terminal['cleanup_oserrors']==[] and terminal['remaining_owned_children']==[] and terminal['child_reaped'] is True and terminal['exitcode']==0 and terminal['phase']=='pass','normal completion and clean exact reaping')
+    if x is None:return True
+    need(type(x) is dict and set(x)=={'exception','identity_before_missing','phase','pidfd_number','pidfd_fdinfo','pidfd_poll_events','waited_pid','wait_status','remaining_owned_children','drained_eof','stdout_sha256','stderr_sha256','status_sha256','stdout_bytes','stderr_bytes','post_reap_sample','complete'},'exact complete exit race evidence schema')
+    ready=terminal['positive_preexec'];exe=terminal['positive_exec'];ident=x['identity_before_missing'];i=Identity(**ident)
+    d=x['exception'];need(type(d) is dict and d=={'errno':errno.ENOENT,'path':f'/proc/{i.pid}/exe','type':'FileNotFoundError'},'exact actual owned executable ENOENT record')
+    exc=FileNotFoundError(d['errno'],'record verification',d['path'])
+    exit_race_path(exc,i.pid,i,i,x['phase'],True,False,ready,exe)
+    need(type(x['pidfd_fdinfo']) is str,'actual bounded PIDFD fdinfo text')
+    exit_pidfd_binding(x['pidfd_fdinfo'].encode('ascii'),i.pid)
+    need(type(x['pidfd_poll_events']) is list and all(type(row) is list for row in x['pidfd_poll_events']),'canonical poll frames')
+    exit_poll_ready(x['pidfd_number'],[tuple(row) for row in x['pidfd_poll_events']])
+    exit_wait_zero(i.pid,x['waited_pid'],x['wait_status'])
+    need(x['remaining_owned_children']==[] and x['drained_eof']==['status','stderr','stdout'] and x['complete'] is True,'no adopted/owned descendants, complete stream EOF, completion record')
+    need(x['stdout_sha256']==terminal['stdout_sha256'] and x['stderr_sha256']==terminal['stderr_sha256'] and x['status_sha256']==terminal['gate_status_sha256'] and x['stdout_bytes']==terminal['stdout_bytes'] and x['stderr_bytes']==terminal['stderr_bytes'] and type(x['stdout_bytes']) is int and type(x['stderr_bytes']) is int and 0<=x['stdout_bytes'] and 0<=x['stderr_bytes'] and x['stdout_bytes']+x['stderr_bytes']<=OUTPUT_MAX and x['status_sha256']==sha(b''),'exact capped drained streams')
+    p=x['post_reap_sample'];need(type(p) is dict and set(p)=={'elapsed_s','rss','workspace','tmp','scratch'},'exact post-reap resource sample')
+    need(type(p['elapsed_s']) in (float,int) and 0<=p['elapsed_s']<DEADLINE-CLEANUP_RESERVE and p['elapsed_s']<=terminal['elapsed_s']<DEADLINE and all(type(p[k]) is int for k in ('rss','workspace','tmp','scratch')) and 0<p['rss']<=terminal['peak_aggregate_rss']<=RSS_MAX and WORK_MIN<=terminal['workspace_free_min']<=p['workspace'] and TMP_MIN<=terminal['tmp_free_min']<=p['tmp'] and 0<=p['scratch']<=terminal['scratch_peak']<=SCRATCH_MAX,'same original post-reap resource/disk/deadline limits')
+    return True
+
 def cpu_ticks():
     line=proc_bytes('/proc/stat',65536).splitlines()[0].split();need(line[0]==b'cpu' and len(line)>=9,'actual CPU ticks')
     t=list(map(int,line[1:9]));return sum(t),t[3]+t[4]
@@ -230,7 +285,7 @@ class Driver:
     Distinct external approval and gate-only qualification are required.
     """
     def __init__(self,workspace,root,spec):
-        self.workspace=workspace;self.root=root;self.spec=spec;self.state=GateState(time.monotonic());self.pid=None;self.pidfd=None;self.reaped=False;self.code=None;self.identity=None;self.openfds=set();self.owned={};self.out=bytearray();self.err=bytearray();self.status=bytearray();self.eof=set();self.cleanup_errors=[];self.sel=selectors.DefaultSelector();self.execfd=None;self.quiet_samples=[];self.ready_evidence=None;self.exec_evidence=None;self.expected_post=None;self.scratch_identities=root_inventory((*self.spec.artifact_roots,self.root))
+        self.workspace=workspace;self.root=root;self.spec=spec;self.state=GateState(time.monotonic());self.pid=None;self.pidfd=None;self.reaped=False;self.code=None;self.identity=None;self.openfds=set();self.owned={};self.out=bytearray();self.err=bytearray();self.status=bytearray();self.eof=set();self.cleanup_errors=[];self.cleanup_oserrors=[];self.exit_race=None;self.sel=selectors.DefaultSelector();self.execfd=None;self.quiet_samples=[];self.ready_evidence=None;self.exec_evidence=None;self.expected_post=None;self.scratch_identities=root_inventory((*self.spec.artifact_roots,self.root))
     def fd(self,f):self.openfds.add(f);return f
     def close(self,f):
         if f in self.openfds:
@@ -247,10 +302,48 @@ class Driver:
             if self.identity is not None:
                 observed=proc_identity(self.pid,self.identity.dev,self.identity.ino);need(observed==self.identity,'PID reuse or session change')
                 if self.state.executed:
-                    exe=os.stat(f'/proc/{self.pid}/exe');live_exec_check(self.identity,observed,proc_limits(self.pid),self.expected_post,proc_fds(self.pid),(exe.st_dev,exe.st_ino),check_pidfd(self.pidfd,self.pid))
-            desc=proc_children(self.pid);rss+=proc_rss(self.pid)
+                    # Only this single volatile executable symlink can disappear
+                    # on normal exit after the initial positive exec proof.
+                    try:exe=os.stat(f'/proc/{self.pid}/exe')
+                    except FileNotFoundError as exc:
+                        return self.recover_exe_exit_race(exc,observed,cleanup)
+                    live_exec_check(self.identity,observed,proc_limits(self.pid),self.expected_post,proc_fds(self.pid),(exe.st_dev,exe.st_ino),check_pidfd(self.pidfd,self.pid))
+            desc=proc_children(self.pid);need(not desc,'unexpected owned descendant');rss+=proc_rss(self.pid)
         s=Sample(time.monotonic(),rss,shutil.disk_usage(self.workspace).free,shutil.disk_usage('/tmp').free,logical_size((*self.spec.artifact_roots,self.root),self.scratch_identities),tuple(sorted(desc)),True)
         self.state.check(s,cleanup);return s
+    def post_reap_sample(self):
+        parent=os.getpid();remaining=proc_children(parent)
+        need(self.reaped and self.code==0 and not remaining,'exact empty owned/adopted child inventory after zero exit')
+        s=Sample(time.monotonic(),proc_rss(parent),shutil.disk_usage(self.workspace).free,shutil.disk_usage('/tmp').free,logical_size((*self.spec.artifact_roots,self.root),self.scratch_identities),(),True)
+        self.state.check(s);return s
+    def recover_exe_exit_race(self,exc,observed,cleanup):
+        # Record exact actual path even if the narrow recovery HOLDs. No
+        # arbitrary /proc failures, no preexec/initial exec/cleanup fallback.
+        need(self.exit_race is None,'only one owned exit transition')
+        self.exit_race={'exception':os_error_detail(exc),'complete':False}
+        need(cleanup is False,'no exit recovery during cleanup')
+        exit_race_path(exc,self.pid,observed,self.identity,self.state.phase,self.state.executed,self.reaped,self.ready_evidence,self.exec_evidence)
+        self.exit_race.update({'identity_before_missing':dataclasses.asdict(observed),'phase':self.state.phase})
+        need(self.pidfd is not None and check_pidfd(self.pidfd,self.pid),'same live bound PIDFD before exit check')
+        fdinfo=proc_bytes(f'/proc/self/fdinfo/{self.pidfd}')
+        exit_pidfd_binding(fdinfo,self.pid)
+        self.exit_race.update({'pidfd_number':self.pidfd,'pidfd_fdinfo':fdinfo.decode('ascii')})
+        poller=select.poll();poller.register(self.pidfd,select.POLLIN)
+        events=poller.poll(0);self.exit_race['pidfd_poll_events']=[list(row) for row in events]
+        exit_poll_ready(self.pidfd,events)
+        p,status=os.waitpid(self.pid,os.WNOHANG)
+        self.exit_race.update({'waited_pid':p,'wait_status':status})
+        if p==self.pid:
+            self.reaped=True;self.code=os.waitstatus_to_exitcode(status)
+        exit_wait_zero(self.pid,p,status)
+        need(self.reaped and self.code==0,'actual controller observed normal exact owner reap')
+        s=self.post_reap_sample()
+        while not {'stdout','stderr','status'}<=self.eof:
+            self.pump();s=self.post_reap_sample()
+        need(self.eof=={'stdout','stderr','status'} and not self.status and not proc_children(os.getpid()),'drain all exact capped pipes and confirm no adopted descendants')
+        s=self.post_reap_sample()
+        self.exit_race.update({'remaining_owned_children':[],'drained_eof':sorted(self.eof),'stdout_sha256':sha(self.out),'stderr_sha256':sha(self.err),'status_sha256':sha(self.status),'stdout_bytes':len(self.out),'stderr_bytes':len(self.err),'post_reap_sample':{'elapsed_s':s.now-self.state.start,'rss':s.rss,'workspace':s.workspace,'tmp':s.tmp,'scratch':s.scratch},'complete':True})
+        return s
     def pump(self,timeout=POLL):
         for key,_ in self.sel.select(timeout):
             fd=key.fd;kind=key.data
@@ -325,10 +418,10 @@ class Driver:
                 if self.pidfd is not None:signal.pidfd_send_signal(self.pidfd,signal.SIGKILL)
                 else:os.kill(self.pid,signal.SIGKILL)
             except ProcessLookupError:pass
-            except BaseException as exc:self.cleanup_errors.append(repr(exc))
+            except BaseException as exc:self.cleanup_errors.append(repr(exc));self.cleanup_oserrors.extend([os_error_detail(exc)] if isinstance(exc,OSError) else [])
             while time.monotonic()<end and not self.reaped:
                 try:self.poll_exit()
-                except BaseException as exc:self.cleanup_errors.append(repr(exc));break
+                except BaseException as exc:self.cleanup_errors.append(repr(exc));self.cleanup_oserrors.extend([os_error_detail(exc)] if isinstance(exc,OSError) else []);break
                 if not self.reaped:time.sleep(.02)
         # An adopted child is conclusively owned by this dedicated subreaper
         # after a verified empty baseline. Open PIDFD and snapshot identity before
@@ -344,23 +437,23 @@ class Driver:
                         fd=os.pidfd_open(p,0);check_pidfd(fd,p);need(p in proc_children(os.getpid()),'owned adopted child')
                         signal.pidfd_send_signal(fd,signal.SIGKILL)
                     except ProcessLookupError:pass
-                    except BaseException as exc:self.cleanup_errors.append(repr(exc))
+                    except BaseException as exc:self.cleanup_errors.append(repr(exc));self.cleanup_oserrors.extend([os_error_detail(exc)] if isinstance(exc,OSError) else [])
                     finally:
                         if fd is not None:os.close(fd)
                     try:os.waitpid(p,os.WNOHANG)
                     except ChildProcessError:pass
                 time.sleep(.02)
             remaining=sorted(proc_children(os.getpid()))
-        except BaseException as exc:remaining=None;self.cleanup_errors.append(repr(exc))
+        except BaseException as exc:remaining=None;self.cleanup_errors.append(repr(exc));self.cleanup_oserrors.extend([os_error_detail(exc)] if isinstance(exc,OSError) else [])
         # Preserve already buffered failure evidence where bounded capture remains possible.
         try:
             while time.monotonic()<end and self.sel.get_map() and not {'stdout','stderr','status'}<=self.eof:
                 before=(len(self.out),len(self.err),len(self.status),len(self.eof));self.pump(0)
                 if before==(len(self.out),len(self.err),len(self.status),len(self.eof)):break
-        except BaseException as exc:self.cleanup_errors.append(repr(exc))
+        except BaseException as exc:self.cleanup_errors.append(repr(exc));self.cleanup_oserrors.extend([os_error_detail(exc)] if isinstance(exc,OSError) else [])
         for f in list(self.openfds):
             try:self.close(f)
-            except BaseException as exc:self.cleanup_errors.append(repr(exc))
+            except BaseException as exc:self.cleanup_errors.append(repr(exc));self.cleanup_oserrors.extend([os_error_detail(exc)] if isinstance(exc,OSError) else [])
         self.sel.close()
         return remaining
 
@@ -394,20 +487,24 @@ def run_arm(workspace,output,spec,coordination_lock):
     lock=os.open(lockpath,os.O_CREAT|os.O_RDWR|os.O_CLOEXEC|os.O_NOFOLLOW,0o600)
     try:
         need(stat.S_ISREG(os.fstat(lock).st_mode),'regular lock file');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        output.mkdir(mode=0o700);d=Driver(workspace,output,spec);result=None;failure=None;remaining=None
+        output.mkdir(mode=0o700);d=Driver(workspace,output,spec);result=None;failure=None;failure_oserror=None;remaining=None
         try:result=d.execute()
-        except BaseException as e:failure=repr(e)
+        except BaseException as e:failure=repr(e);failure_oserror=os_error_detail(e)
         finally:
             try:remaining=d.cleanup()
-            except BaseException as e:d.cleanup_errors.append(repr(e))
+            except BaseException as e:d.cleanup_errors.append(repr(e));d.cleanup_oserrors.extend([os_error_detail(e)] if isinstance(e,OSError) else [])
         if failure is None and d.state.phase!='pass':failure='no positive PASS state'
         if d.cleanup_errors or remaining!=[] or (d.pid is not None and not d.reaped):failure=(failure or '')+'; owned cleanup HOLD'
         try:
             write_new(output/'native.stdout',d.out);write_new(output/'native.stderr',d.err);write_new(output/'gate-status.partial',d.status)
             now=time.monotonic();need(now<d.state.end,'180s overall guard including cleanup/capture')
             need(shutil.disk_usage(workspace).free>=WORK_MIN and shutil.disk_usage('/tmp').free>=TMP_MIN and logical_size((*spec.artifact_roots,output),d.scratch_identities)<=SCRATCH_MAX,'final disk gates')
-        except BaseException as e:failure=(failure or '')+'; '+repr(e)
-        terminal={'kind':'new-guard-recovery-candidate-v1','original_guard_recovered':False,'scope':spec.scope,'final_event':'HOLD' if failure else 'PASS','failure':failure,'phase':d.state.phase,'quiet_cpu_samples':d.quiet_samples,'positive_preexec':d.ready_evidence,'positive_exec':d.exec_evidence,'result':result if failure is None else None,'typed_native_failure':spec.diagnose_failure(bytes(d.out),bytes(d.err)) if failure and d.code==2 and hasattr(spec,'diagnose_failure') else None,'cleanup_errors':d.cleanup_errors,'remaining_owned_children':remaining,'child_reaped':d.reaped,'exitcode':d.code,'stdout_sha256':sha(d.out),'stderr_sha256':sha(d.err),'stdout_bytes':len(d.out),'stderr_bytes':len(d.err),'gate_status_sha256':sha(d.status),'peak_aggregate_rss':d.state.peak,'workspace_free_min':d.state.min_work,'tmp_free_min':d.state.min_tmp,'scratch_peak':d.state.peak_scratch,'elapsed_s':time.monotonic()-d.state.start}
+        except BaseException as e:failure=(failure or '')+'; '+repr(e);failure_oserror=failure_oserror or os_error_detail(e)
+        terminal={'kind':'new-guard-recovery-candidate-v1','original_guard_recovered':False,'scope':spec.scope,'final_event':'HOLD' if failure else 'PASS','failure':failure,'failure_oserror':failure_oserror,'exit_race':d.exit_race,'cleanup_oserrors':d.cleanup_oserrors,'phase':d.state.phase,'quiet_cpu_samples':d.quiet_samples,'positive_preexec':d.ready_evidence,'positive_exec':d.exec_evidence,'result':result if failure is None else None,'typed_native_failure':spec.diagnose_failure(bytes(d.out),bytes(d.err)) if failure and d.code==2 and hasattr(spec,'diagnose_failure') else None,'cleanup_errors':d.cleanup_errors,'remaining_owned_children':remaining,'child_reaped':d.reaped,'exitcode':d.code,'stdout_sha256':sha(d.out),'stderr_sha256':sha(d.err),'stdout_bytes':len(d.out),'stderr_bytes':len(d.err),'gate_status_sha256':sha(d.status),'peak_aggregate_rss':d.state.peak,'workspace_free_min':d.state.min_work,'tmp_free_min':d.state.min_tmp,'scratch_peak':d.state.peak_scratch,'elapsed_s':time.monotonic()-d.state.start}
+        if failure is None:
+            try:exit_race_terminal(terminal)
+            except BaseException as e:
+                failure=repr(e);terminal['failure']=failure;terminal['failure_oserror']=os_error_detail(e);terminal['result']=None;terminal['final_event']='HOLD'
         # PASS exists only as the actual returned result after exact marker/readback
         # and deadline. Disk marker is deliberately a *candidate*, not standalone PASS.
         # The CI controller must observe normal completion + returned result and verify files;
