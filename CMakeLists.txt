@@ -146,6 +146,13 @@ if(BUILD_TESTING)
         set_tests_properties(endpoint_incidence_exact PROPERTIES TIMEOUT 90)
     endif()
     # Separate genuine analyzed resident union correctness only.
+    # Isolated matched compiler artifact; never enabled or run by ordinary CTest.
+    option(TRIPLEBIT_BUILD_EEIE_RESIDENT_BENCH "Build the genuine resident matched read helper" OFF)
+    if(TRIPLEBIT_BUILD_EEIE_RESIDENT_BENCH)
+        add_executable(triplebit_eeie_resident_bench tests/eeie_resident_bench.cpp)
+        target_link_libraries(triplebit_eeie_resident_bench PRIVATE triplebit_core)
+    endif()
+
     option(TRIPLEBIT_BUILD_EEIE_RESIDENT_TESTS "Build genuine resident incidence exact validation" OFF)
     if(TRIPLEBIT_BUILD_EEIE_RESIDENT_TESTS)
         add_executable(triplebit_endpoint_incidence_resident_test tests/endpoint_incidence_resident.cpp)

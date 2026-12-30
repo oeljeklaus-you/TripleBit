@@ -1,0 +1,67 @@
+name: EEIE genuine resident matched pair compiler only
+on:
+  push:
+    branches: [validation/eeie-resident-matched-compile-20261231]
+permissions:
+  contents: read
+jobs:
+  compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/eeie-resident-matched-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact qualified lineage and default stack nohook compile-only pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f8db4a8b5ca287b6b0b38ec31d90f88a123ff47e
+          test "$(git rev-parse HEAD^^{tree})" = f8a126ffcc648cf3af938a5943a230708fb03a06
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C
+          compiler="$(readlink -f /usr/bin/c++)"
+          test "$compiler" = /usr/bin/x86_64-linux-gnu-g++-13
+          out="$RUNNER_TEMP/eeie-resident-matched-pair"
+          test ! -e "$out"
+          mkdir "$out"
+          for mode in off on; do
+            test ! -e build
+            flags=
+            if [[ "$mode" == on ]]; then flags=-DTRIPLEBIT_EXPERIMENTAL_ENDPOINT_INCIDENCE=1; fi
+            cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_EEIE_TESTS=OFF -DTRIPLEBIT_BUILD_EEIE_RESIDENT_TESTS=OFF -DTRIPLEBIT_BUILD_EEIE_RESIDENT_BENCH=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+            log="$RUNNER_TEMP/eeie-resident-matched-$mode.log"
+            set +e
+            cmake --build build --parallel 2 --verbose --target triplebit_eeie_resident_bench 2>&1 | tee "$log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/$mode-build-pipe-status.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/eeie_resident_bench_build.py "$mode" "$out" "$log"
+            test ! -e "$RUNNER_TEMP/eeie-resident-matched-build-$mode"
+            mv build "$RUNNER_TEMP/eeie-resident-matched-build-$mode"
+          done
+          cp tests/eeie_resident_bench_plan.json "$out/plan.json"
+          printf '%s\n' 'Compiler-only; default stack paired actual static artifacts. Never execute ELF. No timing or original disk claim.' > "$out/state.txt"
+          python3 - "$out" <<'PY'
+          import sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert sum(x.stat().st_size for x in p.rglob('*') if x.is_file())<=28*1024**2
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: eeie-resident-matched-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/eeie-resident-matched-pair/
+          if-no-files-found: error
+          retention-days: 7
