@@ -5,6 +5,8 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#include "storage/domain_chunk_test.hpp"
+#include "domain_degree_test.hpp"
 
 #include <algorithm>
 #include <array>
@@ -319,7 +321,8 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
             if (domain.size() > probe_budget) break;
             probe_budget -= domain.size();
             const auto& adjacent = patterns[edge->pattern];
-            std::erase_if(domain, [&](Id candidate) {
+            const auto reject_by_scan = [&](Id candidate) {
+                detail::observe_domain_chunk(detail::DomainChunkStage::PointProbe, 1);
                 cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
                              profile ? &profile->patterns[edge->pattern].reduction : nullptr);
                 while (cursor.next(triple)) {
@@ -327,7 +330,68 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     if (matches_domains(adjacent, triple, slot)) return false;
                 }
                 return true;
-            });
+            };
+#if defined(TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE) && !defined(TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE)
+            // Exact existential membership in the original SP/OP aggregate
+            // posting index. This is not a planner estimate: with one
+            // endpoint fixed, no equality and no opposite domain, a
+            // positive degree proves a witness and zero proves absence.
+            const auto free_opposite = [&](unsigned endpoint) {
+                const auto& key = adjacent[endpoint];
+                const auto& other = adjacent[2 - endpoint];
+                return key.variable && key.slot == slot && other.variable &&
+                    other.slot != slot && domains.find(other.slot) == domains.end();
+            };
+            if (!storage.on_disk() && !adjacent[1].variable && adjacent[1].constant &&
+                (free_opposite(0) || free_opposite(2))) {
+                std::erase_if(domain, [&](Id candidate) {
+                    // Native domain candidates are nonzero actual RDF IDs.
+                    // Preserve the original path for unexpected zero.
+                    if (!candidate) return reject_by_scan(candidate);
+                    check_cancelled(cancellation);
+                    const auto values = scan_values(adjacent, slot, candidate);
+                    detail::observe_domain_degree_probe();
+                    return storage.eager_count(values[0], values[1], values[2]) == 0;
+                });
+                continue;
+            }
+#endif
+#if !defined(TRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK)
+            // A pre-existing opposite domain makes exact degree alone
+            // insufficient. Coalesce only this distinct endpoint shape.
+            if (!storage.on_disk() && !adjacent[1].variable && adjacent[1].constant &&
+                domain.size() >= 64) {
+                const bool incoming = adjacent[2].variable && adjacent[2].slot == slot;
+                const auto& key = adjacent[incoming ? 2 : 0];
+                const auto& other = adjacent[incoming ? 0 : 2];
+                if (key.variable && key.slot == slot && other.variable && other.slot != slot) {
+                    const auto opposite = domains.find(other.slot);
+                    if (opposite != domains.end() && !opposite->second.empty()) {
+                        check_cancelled(cancellation);
+                        std::vector<Id> keys(domain.begin(), domain.end());
+                        std::sort(keys.begin(), keys.end());
+                        check_cancelled(cancellation);
+                        std::vector<Graph::DomainProbeDecision> decisions(keys.size());
+                        if (storage.coalesce_domain_clusters(adjacent[1].constant, incoming, keys,
+                                opposite->second, decisions,
+                                profile ? &profile->patterns[edge->pattern].reduction : nullptr, cancellation)) {
+                            for (std::size_t i = 0; i < keys.size(); ++i) {
+                                check_cancelled(cancellation);
+                                using D = Graph::DomainProbeDecision;
+                                if (decisions[i] == D::Absent ||
+                                    (decisions[i] == D::Unresolved && reject_by_scan(keys[i]))) {
+                                    domain.erase(keys[i]);
+                                }
+                            }
+                            continue;
+                        }
+                        // No admitted cluster: exactly the original unordered
+                        // point path, not a claim of reduced work.
+                    }
+                }
+            }
+#endif
+            std::erase_if(domain, reject_by_scan);
         }
         if (domain.empty()) return false;
     }

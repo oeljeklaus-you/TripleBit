@@ -1,3 +1,4 @@
+#include "domain_chunk_test.hpp"
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
@@ -179,10 +180,13 @@ void Graph::Direction::build_index() {
 }
 
 std::pair<std::size_t, std::size_t> Graph::Direction::chunk_range(Id key) const {
+    observe_domain_chunk(DomainChunkStage::ChunkRangeLookup, 1);
     if (!index.empty()) {
+        observe_domain_chunk(DomainChunkStage::LearnedRangeLookup, 1);
         return {index[0].lower_bound(blocks, key, true),
                 index[1].lower_bound(blocks, std::uint64_t{key} + 1, false)};
     }
+    observe_domain_chunk(DomainChunkStage::HeaderRangeLookup, 1);
     const auto first = std::lower_bound(blocks.begin(), blocks.end(), key,
         [](const Block& block, Id value) { return block.max_key < value; });
     const auto last = std::upper_bound(first, blocks.end(), key,

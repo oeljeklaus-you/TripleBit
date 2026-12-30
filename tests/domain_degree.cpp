@@ -1,0 +1,151 @@
+// Static qualification draft: exact SP/OP existential-domain reduction.
+// Native execution requires separately approved independent CI.
+#include <triplebit.hpp>
+#include "query/domain_degree_test.hpp"
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <iostream>
+#include <map>
+#include <random>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+using Store=triplebit::Store;
+using Query=triplebit::Query;
+using Triple=std::array<std::string,3>;
+using Rows=std::vector<std::vector<std::string>>;
+using Set=std::set<Triple>;
+#if defined(TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE) && !defined(TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE)
+constexpr bool enabled=true;
+#else
+constexpr bool enabled=false;
+#endif
+void require(bool b,const char* s){if(!b) throw std::runtime_error(s);}
+std::string term(const char* prefix,unsigned n){return std::string("<urn:")+prefix+std::to_string(n)+">";}
+Query parse(const std::string& q){std::istringstream s(q);return triplebit::parse_query(s);}
+std::string serialize(const Set& triples){
+    std::string s;for(const auto& t:triples)s+=t[0]+" "+t[1]+" "+t[2]+" .\n";return s;
+}
+Rows oracle(const Set& triples,const Query& q){
+    using Binding=std::map<std::string,std::string>;
+    std::vector<Binding> states(1);
+    for(const auto& p:q.patterns){
+        std::vector<Binding> next;
+        const std::array terms{p.subject,p.predicate,p.object};
+        for(const auto& b:states)for(const auto& t:triples){
+            auto copy=b;bool good=true;
+            for(unsigned i=0;i<3;++i){
+                if(!terms[i].variable){good=good&&terms[i].text==t[i];}
+                else {auto [pos,inserted]=copy.emplace(terms[i].text,t[i]);good=good&&(inserted||pos->second==t[i]);}
+                if(!good)break;
+            }
+            if(good)next.push_back(std::move(copy));
+        }
+        states=std::move(next);
+    }
+    Rows r;
+    for(const auto& b:states){auto& row=r.emplace_back();for(const auto& name:q.projection)row.push_back(b.at(name));}
+    std::sort(r.begin(),r.end());if(q.distinct)r.erase(std::unique(r.begin(),r.end()),r.end());
+    return r;
+}
+#ifdef TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS
+thread_local std::size_t degree_probes=0;
+thread_local std::stop_source* cancel_probe=nullptr;
+struct Hook {
+    decltype(triplebit::detail::domain_degree_test_hook) old;
+    Hook():old(triplebit::detail::domain_degree_test_hook) {
+        degree_probes=0;
+        triplebit::detail::domain_degree_test_hook=[] {++degree_probes;if(cancel_probe)cancel_probe->request_stop();};
+    }
+    ~Hook(){triplebit::detail::domain_degree_test_hook=old;cancel_probe=nullptr;}
+};
+#endif
+triplebit::QueryProfile check(const Store& store,const Set& triples,const std::string& query,
+                              std::size_t expected_probes,bool disk=false){
+    const auto q=parse(query);Rows actual;
+#ifdef TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS
+    Hook hook;
+#endif
+    auto emit=[&](const Store::Row& r){actual.emplace_back(r.begin(),r.end());};
+    auto profile=disk ? store.profile_runtime(q,emit) :
+        store.profile_join(q,Store::JoinAlgorithm::Candidate,emit);
+    std::sort(actual.begin(),actual.end());
+    require(actual==oracle(triples,q),"exact independent BGP multiset");
+#ifdef TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS
+    require(degree_probes==(enabled?expected_probes:0),"exact degree shortcut admission/fallback count");
+#endif
+    return profile;
+}
+int main(){
+    try {
+        Set triples;
+        for(unsigned i=0;i<128;++i){
+            auto a=term("a",i);triples.insert({a,"<urn:seed>","<urn:yes>"});
+            if(i%4!=0){
+                triples.insert({a,"<urn:p>","<urn:b0>"});
+                triples.insert({"<urn:b0>","<urn:q>",a});
+                triples.insert({"<urn:b1>","<urn:q>",a});
+                if(i%3==0)triples.insert({a,"<urn:p>","<urn:b1>"});
+            }
+            if(i%17==0)triples.insert({a,"<urn:p>",a});
+        }
+        triples.insert({"<urn:b0>","<urn:tail>","<urn:yes>"});
+        triples.insert({"<urn:b1>","<urn:tail>","<urn:yes>"});
+        std::istringstream input(serialize(triples));const auto store=Store::build(input);
+        const std::string so="SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?b }";
+        const std::string os="SELECT ?a { ?a <urn:seed> <urn:yes> . ?b <urn:q> ?a }";
+        for(const auto& q:{so,os}){
+            const auto p=check(store,triples,q,128);
+            if(enabled)require(p.patterns[1].reduction.opens==0&&p.patterns[1].reduction.decoded_bytes==0,
+                              "exact degree shortcut no target cursor or decode");
+            else require(p.patterns[1].reduction.opens==128,"legacy candidate probes unchanged");
+        }
+        check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> <urn:b0> }",0);
+        check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?a }",0);
+        check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a ?p ?b }",0);
+        check(store,triples,"SELECT ?a { ?a <urn:seed> <urn:yes> . ?a <urn:p> ?b . ?b <urn:tail> <urn:yes> }",2);
+        // Disabled or enabled: pre-cancel and no output.
+        {
+            std::stop_source stop;stop.request_stop();std::size_t rows=0;bool cancelled=false;
+            try{store.profile_join(parse(so),Store::JoinAlgorithm::Candidate,[&](const Store::Row&){++rows;},stop.get_token());}
+            catch(const std::runtime_error& e){cancelled=std::string(e.what())=="query cancelled";}
+            require(cancelled&&rows==0,"pre-cancellation preserved");
+        }
+#ifdef TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS
+        if(enabled){
+            Hook hook;std::stop_source stop;cancel_probe=&stop;std::size_t rows=0;bool cancelled=false;
+            try{store.profile_join(parse(so),Store::JoinAlgorithm::Candidate,[&](const Store::Row&){++rows;},stop.get_token());}
+            catch(const std::runtime_error& e){cancelled=std::string(e.what())=="query cancelled";}
+            require(cancelled&&rows==0&&degree_probes==1,"per-candidate cancellation");
+        }
+#endif
+        // Actual disk/WAL read after one inserted triple, never eager shortcut.
+        struct Temp {
+            std::filesystem::path p;
+            Temp(){
+                auto root=std::filesystem::temp_directory_path();
+                std::random_device random;
+                for(unsigned i=0;i<16;++i){
+                    auto trial=root/("triplebit-degree-audit-"+std::to_string(random())+"-"+std::to_string(random()));
+                    if(std::filesystem::create_directory(trial)){p=std::move(trial);return;}
+                }
+                throw std::runtime_error("scratch directory creation");
+            }
+            ~Temp(){std::error_code e;std::filesystem::remove_all(p,e);}
+        } temp;
+        auto path=temp.p/"graph.tb";store.save(path);
+        Triple inserted{term("a",4),"<urn:p>","<urn:new>"};
+        std::istringstream patch(serialize(Set{inserted}));
+        require(Store::edit_snapshot(path,patch,Store::Edit::Insert,64*1024*1024)==1,"overlay insertion");
+        triples.insert(inserted);
+        const auto disk=Store::open_disk(path,64*1024*1024);
+        check(disk,triples,so,0,true);
+        std::cout<<"domain-degree exact qualification passed (no latency assertion)\n";
+        return 0;
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}
