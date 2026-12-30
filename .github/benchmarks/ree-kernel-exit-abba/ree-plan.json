@@ -1,0 +1,95 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-ree-kernel-exit-abba-v2",
+  "files": {
+    "arm_runner.py": "7009f9140fed8fc7fff3042e3ffce512bbd9554c539f2e16628f565c986542f8",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "e8d3759d4996f731969b96740ad9de24fa1199859e68b203ff064d4a06d77237",
+    "prepare_approval.py": "703d65a6b7739a466aea2d3a537c11d8ddf5c93c0ccd6f90391cbaa60a9db852",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "ree-build-manifest.json": "e6dd0482d64a893c97fc62f0aefc4cfd54057cc7bd9a96661d49e493f693ad6e",
+    "ree-build-pins.json": "a5bfbc30344a9eed6c6451b58fd0d42e46f02800192461e4ffe34f1584693001",
+    "ree_adapter.py": "da85234f613a8fa89b6741c9e01d6ed358504e9c5b78082b6642a82cfb05634b",
+    "ree_admission.py": "2f3a60928b686bb2e457f46e0199e41c75ea5df1ce9cc9d17132228f793c913d",
+    "ree_kernel_exit_observer.py": "4cbdd718ef40e01203e2f2021d50260697228276e9c952295f8ca6eae4075d00",
+    "ree_observe.py": "9607d3f78df7c8f49eb543977b606c6fb4f56af08c7a99839a394fc44bf5e6a5",
+    "ree_provider.py": "f1f1f34ac44e21192d2b2741c1d38011a6b2c1a21ef9cba1cdb6d7d0b23f39c1",
+    "ree_root_distinct_timing_receipts.py": "9f77bade994d82dd16a96207dad6ddf620a7e0da5ac57e98046345c5be1f24c9",
+    "ree_trace_prework_guard.py": "0d9cd173076c467c6da087ae5015541c713a9af74b0cab30e6ad48db84312e49",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "full_commit": "d29c248bbd6ea7452ed2752aabf6d59cdab02be7",
+  "full_tree": "d2df60227f602e711ccfb0bda12f53f46968400c",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "ree-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "pair_commit": "fcd30b27b12ae2d4ad56d236ec71a7ecf39dda7b",
+  "pair_pins_sha256": "a5bfbc30344a9eed6c6451b58fd0d42e46f02800192461e4ffe34f1584693001",
+  "pair_tree": "4586cbbbf124c2af87c360b3f9246cb5d3e02b5e",
+  "performance_decision": {
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_qps_ratio_at_least": [
+      19,
+      20
+    ],
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      6,
+      5
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_qps_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      0,
+      1
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "0d9cd173076c467c6da087ae5015541c713a9af74b0cab30e6ad48db84312e49",
+  "product_oracle_sha256": "4cbdd718ef40e01203e2f2021d50260697228276e9c952295f8ca6eae4075d00",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "REE one synthetic single-worker in-memory read ABBA, 8 fixed classes 53376 exact DISTINCT set samples per arm, no durable/HTTP/universal throughput claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "053fa831cb872efcdca51dc79d969056d3ed4daa",
+  "source_tree": "d2efde5c3ec14e44c04a748239d2b82e0e486c4e",
+  "synthetic_only": true
+}
