@@ -1,0 +1,228 @@
+name: SPRC revised ABI lossless buffered matched pair build only
+on:
+  push:
+    branches: [validation/sprc-abi-buffered-pair-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: sprc-abi-buffered-pair-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/sprc-abi-buffered-pair-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact qualified source and fixed static oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/validation/sprc-abi-buffered-pair-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = a4436695dd47fc6705666d560a3255669c82c216
+          test "$(git rev-parse HEAD^^{tree})" = ed698256bf806646ebdcdcbb84e6710fd17dbfc7
+          test "$(git show -s --format=%P HEAD | wc -w)" = 1
+          git diff --check HEAD^ HEAD
+          diff -u <(printf '%s\n' .github/workflows/ci.yml .github/workflows/sprc-abi-buffered-pair.yml CMakeLists.txt tests/{benchmark_sprc_abi_buffered.cpp,benchmark_sprc_abi_buffer_receipts.py} | LC_ALL=C sort) <(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 5bb499d947bda777c018a7ef122d80777c596949
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 6f05ff09a4ce09d9499742856e365dcf328831c6
+          diff -u <(git show HEAD^:CMakeLists.txt) <(head -n "$(git show HEAD^:CMakeLists.txt | wc -l)" CMakeLists.txt)
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 4fe3ae2e8e97ae45607fc6ece03b6ef53a82f542
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = 5032bdcc2f6ed302e7690a65438d973bfdd4158a
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 6e89551b568be59581dd0c9bf5198bfe94de7a27
+          test "$(git rev-parse HEAD:tests/posting_rank.cpp)" = 05deacf308ec3e7749a66a55a93f8bbf26a20eca
+          printf '%s  %s\n' \
+            7d13b76522fa790939e7b49559d64d862ff5c937180d41c35d7def4d251a98b3 tests/benchmark_sprc_abi_buffered.cpp \
+            9f9e9b56b49a3618024cad7d677659680b8bed25171031276221bddd1d0db7d1 tests/benchmark_sprc_abi_buffer_receipts.py \
+            ac7d2a2a0eb3b0194195c0a1a7581d98beb522986bf5d524d1156ff0992c1d93 CMakeLists.txt | sha256sum -c -
+          grep -F 'B1_WORKLOAD_READY_V1' tests/benchmark_sprc_abi_buffered.cpp
+          grep -F 'No diagnostic timing hooks' tests/benchmark_sprc_abi_buffered.cpp
+          test ! -e "$RUNNER_TEMP/sprc-abi-buffered-artifact"
+          mkdir "$RUNNER_TEMP/sprc-abi-buffered-artifact"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/sprc-abi-buffered-artifact/source.txt"
+          python3 -B tests/benchmark_sprc_abi_buffer_receipts.py > "$RUNNER_TEMP/sprc-abi-buffered-artifact/model.json"
+          printf '%s  %s\n' 52674a949bac3719b8ed8e03c07c2e722d072c5d819ed7105af467c51e93c795 "$RUNNER_TEMP/sprc-abi-buffered-artifact/model.json" | sha256sum -c -
+      - name: Compile exact OFF and ON pair without launching either executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler=/usr/bin/g++
+          test "$(command -v g++)" = "$compiler"
+          python3 -B - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          configured=Path('/usr/bin/g++')
+          resolved=configured.resolve(strict=True)
+          with resolved.open('rb') as f:sha=hashlib.file_digest(f,'sha256').hexdigest()
+          version=subprocess.check_output([str(configured),'--version'],text=True)
+          assert version.splitlines()[0]=='g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0',version
+          proof={'configured':str(configured),'resolved':str(resolved),'sha256':sha,'version':version}
+          out=Path(os.environ['RUNNER_TEMP'])/'sprc-abi-buffered-artifact'
+          (out/'compiler-start.json').write_text(json.dumps(proof,sort_keys=True,separators=(',',':'))+'\n')
+          PY
+          test ! -e "$RUNNER_TEMP/sprc-abi-buffered-off"
+          test ! -e "$RUNNER_TEMP/sprc-abi-buffered-on"
+          for mode in off on; do
+            flags=''
+            if [[ "$mode" == on ]]; then flags="-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1"; fi
+            dir="$RUNNER_TEMP/sprc-abi-buffered-$mode"
+            cmake -S . -B "$dir" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags"
+            cmake --build "$dir" --target triplebit_sprc_abi_buffered_bench --parallel 2
+          done
+          # Identity only: read ELF bytes and build metadata, never run product binary.
+          python3 -B - <<'PY'
+          import hashlib,json,os,re,shlex,shutil,subprocess
+          from pathlib import Path
+          root=Path.cwd().resolve()
+          temp=Path(os.environ['RUNNER_TEMP']).resolve()
+          out=temp/'sprc-abi-buffered-artifact'
+          macro='-DTRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS=1'
+          common=[]
+          expected_sources=[
+              'src/retrieval/hybrid.cpp','src/retrieval/text.cpp','src/retrieval/vector.cpp',
+              'src/rdf/regex.cpp','src/rdf/digest.cpp','src/rdf/rdf_value.cpp','src/rdf/shacl.cpp',
+              'src/sparql/syntax.cpp','src/sparql/sparql_update.cpp',
+              'src/query/algebra.cpp','src/query/execution.cpp','src/query/explore.cpp',
+              'src/query/parallel/parallel_scan.cpp','src/query/parallel/query_workers.cpp',
+              'src/storage/storage.cpp','src/storage/wal_changes.cpp','src/storage/wal_dictionary.cpp',
+              'src/storage/scan.cpp','src/storage/snapshot.cpp','src/storage/dataset_backup.cpp','src/storage/dataset_vacuum.cpp']
+          expected_objects=[x+'.o' for x in expected_sources]
+          expected_members=[Path(x).name for x in expected_objects]
+          assert len(expected_sources)==len(set(expected_sources))==len(set(expected_members))==21
+          compiler_start=json.loads((out/'compiler-start.json').read_text())
+          compiler_path=Path(compiler_start['configured'])
+          compiler_real=compiler_path.resolve(strict=True)
+          assert str(compiler_real)==compiler_start['resolved']
+          helper_rel='CMakeFiles/triplebit_sprc_abi_buffered_bench.dir/tests/benchmark_sprc_abi_buffered.cpp.o'
+          binary_rel='triplebit_sprc_abi_buffered_bench'
+          core_rel='libtriplebit_core.a'
+          ar=Path('/usr/bin/ar').resolve(strict=True)
+          def sha(p):
+              with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          def canon(x):return json.dumps(x,sort_keys=True,separators=(',',':')).encode()
+          def gp(*args):return subprocess.check_output(['git',*args],text=True).strip()
+          assert sha(compiler_real)==compiler_start['sha256']
+          assert subprocess.check_output([str(compiler_path),'--version'],text=True)==compiler_start['version']
+          ar_proof={'resolved':str(ar),'sha256':sha(ar),'version':subprocess.check_output([str(ar),'--version'],text=True)}
+          def same_flags(args,on):
+              assert args[0]==str(compiler_path) and Path(args[0]).resolve(strict=True)==compiler_real,args[0]
+              hits=[t for t in args if 'TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS' in t]
+              assert hits==([macro] if on else []),hits
+              for flag in common:assert [t for t in args if flag[2:].split('=')[0] in t]==[flag]
+              assert not any('TRIPLEBIT_PRIVATE_MEMORY_' in t or 'TRIPLEBIT_TEST_POSTING_WORK_COUNTERS' in t or 'TRIPLEBIT_FORCE_SCALAR_ID_DECODE' in t or 'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS' in t or 'TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS' in t or t.startswith('@') for t in args),args
+          def norm(args,bd):return [x.replace(str(bd),'<build>').replace(str(root),'<source>') for x in args if x!=macro]
+          proofs={}; normalized={};links={}
+          for mode in ('off','on'):
+              bd=temp/('sprc-abi-buffered-'+mode);on=mode=='on'
+              db=json.loads((bd/'compile_commands.json').read_text());entries=[]
+              assert db
+              core_tus=[];helper_tus=[]
+              for entry in db:
+                  args=entry.get('arguments') or shlex.split(entry['command'])
+                  same_flags(args,on)
+                  source=str(Path(entry['file']).resolve().relative_to(root))
+                  assert Path(entry['directory']).resolve()==bd
+                  assert args.count('-o')==1,args
+                  output=(bd/args[args.index('-o')+1]).resolve().relative_to(bd).as_posix()
+                  if output.startswith('CMakeFiles/triplebit_core.dir/'):
+                      assert output=='CMakeFiles/triplebit_core.dir/'+source+'.o',(source,output)
+                      core_tus.append(source)
+                  if output==helper_rel:helper_tus.append(source)
+                  entries.append((source,norm(args,bd)))
+              assert sorted(core_tus)==sorted(expected_sources) and helper_tus==['tests/benchmark_sprc_abi_buffered.cpp']
+              normalized[mode]=sorted(entries)
+              # Actual core objects from the built target; same source set exactly.
+              obj_root=bd/'CMakeFiles/triplebit_core.dir'
+              objects={p.relative_to(obj_root).as_posix():sha(p) for p in sorted(obj_root.rglob('*.cpp.o'))}
+              assert sorted(objects)==sorted(expected_objects)
+              dependency_sets={}
+              for object_rel in objects:
+                  dep_path=obj_root/(object_rel+'.d')
+                  flattened=dep_path.read_text().replace(chr(92)+chr(10),' ')
+                  deps=shlex.split(flattened.split(':',1)[1])
+                  repo=sorted({x[len(str(root))+1:] for x in deps if x.startswith(str(root)+'/')})
+                  assert repo and object_rel[:-2] in repo,(object_rel,repo)
+                  dependency_sets[object_rel]=repo
+              (out/(mode+'-core-dependencies.json')).write_bytes(canon(dependency_sets)+b'\n')
+              core=bd/core_rel
+              members=subprocess.check_output([str(ar),'t',str(core)],text=True).splitlines()
+              assert members==expected_members,(members,expected_members)
+              member_hashes={}
+              for object_rel,member in zip(expected_objects,members,strict=True):
+                  payload=subprocess.check_output([str(ar),'p',str(core),member])
+                  digest=hashlib.sha256(payload).hexdigest()
+                  assert digest==objects[object_rel],(member,digest,objects[object_rel])
+                  member_hashes[member]=digest
+              (out/(mode+'-archive-members.json')).write_bytes(canon(dict(order=members,hashes=member_hashes))+b'\n')
+              helper_object=bd/helper_rel
+              dep=helper_object.with_name(helper_object.name+'.d')
+              dep_raw=dep.read_bytes()
+              # Make continuation syntax only; repository filenames contain no spaces.
+              flattened=dep_raw.decode('utf-8').replace(chr(92)+chr(10),' ')
+              deps=shlex.split(flattened.split(':',1)[1])
+              repo_deps=sorted({x[len(str(root))+1:] for x in deps if x.startswith(str(root)+'/')})
+              assert {'tests/benchmark_sprc_abi_buffered.cpp','src/storage/graph.hpp','include/triplebit.hpp','src/storage/dataset_blanks.hpp','src/storage/wal_dictionary.hpp','src/storage/wal_changes.hpp','src/storage/overlay_estimates.hpp'}<=set(repo_deps),repo_deps
+              shutil.copy2(dep,out/(mode+'-helper-dependency.d'))
+              binary=bd/binary_rel
+              link=shlex.split((bd/'CMakeFiles/triplebit_sprc_abi_buffered_bench.dir/link.txt').read_text())
+              same_flags(link,on);links[mode]=norm(link,bd)
+              assert link.count('-o')==1 and link[link.index('-o')+1]==binary_rel
+              assert link.count(helper_rel)==1 and link.count(core_rel)==1
+              paths=[x for i,x in enumerate(link) if i and not x.startswith('-') and link[i-1]!='-o']
+              expected_libs=['/usr/lib/x86_64-linux-gnu/libpcre2-8.so','/usr/lib/x86_64-linux-gnu/libcrypto.so']
+              assert paths==[helper_rel,core_rel,*expected_libs],paths
+              libs={p:{'resolved':str(Path(p).resolve(strict=True)),'sha256':sha(Path(p).resolve(strict=True))} for p in expected_libs}
+              with binary.open('rb') as f:
+                  head=f.read(20)
+              assert head[:4]==b'\x7fELF' and head[4]==2 and head[5]==1 and int.from_bytes(head[18:20],'little')==62,head.hex()
+              target=out/('sprc-abi-buffered-'+mode);shutil.copy2(binary,target);assert target.stat().st_mode&0o111
+              assert sha(binary)==sha(target)
+              proofs[mode]={'binary':{'file':target.name,'bytes':target.stat().st_size,'sha256':sha(target)},
+               'core_archive_sha256':sha(core),'core_objects':objects,'helper_object_sha256':sha(helper_object),
+               'helper_dependency_sha256':sha(dep),'repo_dependencies':repo_deps,
+               'core_repo_dependency_sets_sha256':sha(out/(mode+'-core-dependencies.json')),
+               'archive_members_sha256':sha(out/(mode+'-archive-members.json')),'archive_member_count':len(members),
+               'link_inputs':paths,'link_libraries':libs,
+               'compiled_entries':len(entries),'compile_tokens_sha256':hashlib.sha256(canon(normalized[mode])).hexdigest(),
+               'link_tokens_sha256':hashlib.sha256(canon(links[mode])).hexdigest()}
+              shutil.copy2(bd/'compile_commands.json',out/(mode+'-compile_commands.json'))
+              (out/(mode+'-link.txt')).write_text(' '.join(link)+'\n')
+          assert normalized['off']==normalized['on'] and links['off']==links['on'],'nonmacro compiler/link mismatch'
+          assert proofs['off']['link_libraries']==proofs['on']['link_libraries']
+          assert sha(compiler_real)==compiler_start['sha256']
+          assert subprocess.check_output([str(compiler_path),'--version'],text=True)==compiler_start['version']
+          assert sha(ar)==ar_proof['sha256']
+          assert set(proofs['off']['core_objects'])==set(proofs['on']['core_objects'])
+          assert proofs['off']['core_repo_dependency_sets_sha256']==proofs['on']['core_repo_dependency_sets_sha256']
+          assert proofs['off']['repo_dependencies']==proofs['on']['repo_dependencies']
+          assert proofs['off']['binary']['sha256']!=proofs['on']['binary']['sha256']
+          different=sorted(k for k in proofs['off']['core_objects'] if proofs['off']['core_objects'][k]!=proofs['on']['core_objects'][k])
+          assert different==['src/storage/storage.cpp.o'],'revised nohook Iterator ABI unchanged; unexpected core object change HOLD'
+          assert not gp('status','--porcelain','--untracked-files=no'),'tracked products changed'
+          manifest={'kind':'sprc-abi-buffered-exact-nohook-pair-build-v1','source_commit':gp('rev-parse','HEAD'),'source_tree':gp('rev-parse','HEAD^{tree}'),
+           'parent':gp('rev-parse','HEAD^'),'parent_tree':gp('rev-parse','HEAD^^{tree}'),'run_id':os.environ['GITHUB_RUN_ID'],
+           'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'job':os.environ['GITHUB_JOB'],
+           'compiler':compiler_start,'archiver':ar_proof,'expected_core_sources':expected_sources,
+           'macro_off':common,'macro_on':common+[macro],'different_core_objects':different,'pair':proofs,
+           'helper_source_sha256':sha(root/'tests/benchmark_sprc_abi_buffered.cpp'),
+           'model_source_sha256':sha(root/'tests/benchmark_sprc_abi_buffer_receipts.py'),
+           'model_result_sha256':sha(out/'model.json'),
+           'prework':{'marker_hex':'42315f574f524b4c4f41445f52454144595f56310a','grant_hex':'47','require_eof':True,'protocol':'B1 exact main-entry G+EOF'},
+           'native_executions':0}
+          (out/'manifest.json').write_bytes(canon(manifest)+b'\n')
+          (out/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.name}\n' for p in sorted(out.iterdir()) if p.is_file()))
+          print(json.dumps({'source':manifest['source_commit'],'different_core_objects':different,'pair':{x:proofs[x]['binary'] for x in proofs},'native_executions':0},sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sprc-abi-buffered-exact-pair-build-${{ github.sha }}
+          path: ${{ runner.temp }}/sprc-abi-buffered-artifact/
+          retention-days: 2
+          if-no-files-found: error
