@@ -172,6 +172,25 @@ std::size_t Graph::ChunkIndex::lower_bound(const std::vector<Block>& blocks,
 }
 
 void Graph::Direction::build_index() {
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+    // Construction-time proof only, never scan all headers on the query path.
+    // Encoders/eager loader supply exact nonzero fences; missing or unordered
+    // data disables the entire Direction's pair-fence admission.
+    if (!blocks.empty()) {
+        bool complete = blocks.size() > 1;
+        Pair previous{};
+        if (complete) for (const auto& block : blocks) {
+            const Pair fence{block.max_key, block.last_value};
+            if (!block.size || !block.min_key || block.min_key > block.max_key ||
+                !block.last_value || fence <= previous) {
+                complete = false;
+                break;
+            }
+            previous = fence;
+        }
+        blocks.front().pair_fences_complete = complete;
+    }
+#endif
     if (blocks.size() < 8 || blocks.size() > std::numeric_limits<Id>::max()) return;
     index.resize(2);
     index[0].build(blocks, true);
@@ -372,6 +391,9 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
         Block block;
         block.min_key = pairs[first].first;
         block.max_key = pairs[last - 1].first;
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+        block.last_value = pairs[last - 1].second;
+#endif
         block.size = last - first;
         block.object_first = object_first;
         const auto key_role = object_first ? 0x80U : 0U;
