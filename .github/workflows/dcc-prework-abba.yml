@@ -1,0 +1,113 @@
+name: DCC bounded synthetic prework ABBA
+on:
+  push:
+    branches: [validation/dcc-prework-abba-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-dcc-prework-abba-20261230
+  cancel-in-progress: false
+jobs:
+  dcc-prework-abba:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-prework-abba-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=1b772639d791ba72836d48390a25620ccc15bcda
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 2b5cf4ce876fe9d52b5717c92473f02557c977fe
+          CODE=.github/benchmarks/dcc-prework-abba
+          printf '%s  %s\n' cb40330f0d30920839ed12a6308de828e3e58a102082f17472cac7015ab2e029 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 07f8749d2342309907fc39f325d63731354db82cadc74a649584c460697a1c63 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual ordinary, focused, compile-only and benign provider proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/dcc-provider"
+          BENIGN_META="$RUNNER_TEMP/dcc-benign-provider"
+          BENCH="$RUNNER_TEMP/dcc-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/dcc-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/dcc-benign.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/dcc-prework-abba
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52668976839" "$META/ordinary-run.json"
+          fetch "$API/actions/runs/52668976839/jobs?per_page=100" "$META/ordinary-jobs.json"
+          fetch "$API/actions/runs/52668976871" "$META/correct-run.json"
+          fetch "$API/actions/runs/52668976871/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52670752120" "$META/build-run.json"
+          fetch "$API/actions/runs/52670752120/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/actions/runs/52670752120/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/git/commits/1b772639d791ba72836d48390a25620ccc15bcda" "$META/source-commit.json"
+          fetch "$API/git/commits/1d33a55803bc9001b9736ddf5424e2a41b096ce7" "$META/build-commit.json"
+          fetch "$API/actions/artifacts/18208380154/zip" "$ZIP_PAIR"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          python3 -B "$CODE/dcc_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" > "$BENCH/dcc-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-dcc-prework-abba:local --file .github/benchmarks/dcc-prework-abba/Dockerfile .github/benchmarks/dcc-prework-abba
+          IMAGE_ID="$(docker image inspect triplebit-dcc-prework-abba:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'DCC_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded DCC ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/dcc-prework-abba,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/dcc-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$DCC_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact DCC receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dcc-prework-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/dcc-benign-provider/verification.json
+            ${{ runner.temp }}/dcc-bounded/dcc-provider-sha.txt
+            ${{ runner.temp }}/dcc-bounded/prework-probe-proof/
+            ${{ runner.temp }}/dcc-bounded/prework-probe-run1/
+            ${{ runner.temp }}/dcc-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/dcc-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/dcc-bounded/dcc-batch-proof/
+            ${{ runner.temp }}/dcc-bounded/dcc-batch-return.json
+            ${{ runner.temp }}/dcc-bounded/dcc-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
