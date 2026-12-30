@@ -1,0 +1,29 @@
+name: BFC focused exact Linux correctness
+on:
+  push:
+    branches: [validation/bfc-focused-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  focused-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bfc-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact native OFF ON BFC lexical correctness, no timing
+        run: python3 -B tests/private_bfc/qualify.py --manifest-sha256 33a05f67e3b5db71daf8eb6131478fe05c90857ef8f88e090a76c588fb1663e6 --task focused-pair
+  sanitizer-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bfc-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact BFC ON ASan UBSan LSan correctness, no timing
+        run: python3 -B tests/private_bfc/qualify.py --manifest-sha256 33a05f67e3b5db71daf8eb6131478fe05c90857ef8f88e090a76c588fb1663e6 --task sanitizer-on
