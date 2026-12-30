@@ -118,6 +118,14 @@ private:
         Id min_key = 0, max_key = 0;
         std::size_t size = 0;
         bool object_first = false;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS) || defined(TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS)
+#error "BKR requires separate immutable payload combination qualification"
+#endif
+        // Volatile-only, never serialized. Zero key-offset is legal only here.
+        bool bkr_relative = false;
+        std::vector<std::uint8_t> legacy_bytes() const;
+#endif
         std::vector<std::uint8_t> bytes;
         std::vector<std::uint16_t> restarts;
 
@@ -126,6 +134,17 @@ private:
         Pair decode(std::size_t& offset) const;
         Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    struct LegacyBlockLayout {
+        Id min_key=0,max_key=0;
+        std::size_t size=0;
+        bool object_first=false;
+        std::vector<std::uint8_t> bytes;
+        std::vector<std::uint16_t> restarts;
+    };
+    static_assert(sizeof(Block)==sizeof(LegacyBlockLayout),"BKR tag must fit existing Block padding");
+    static_assert(alignof(Block)==alignof(LegacyBlockLayout));
+#endif
     struct ChunkIndex {
         struct Segment {
             Id last_key = 0;
@@ -182,13 +201,13 @@ private:
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
-                                const BlankEncoder& encode = {});
+                                const BlankEncoder& encode = {}, bool volatile_rebase = false);
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
-    static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);
+    static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary, bool volatile_rebase = false);
     void register_bucket(Id predicate, Bucket bucket);
-    static Direction encode(const std::vector<Pair>& pairs, bool object_first);
+    static Direction encode(const std::vector<Pair>& pairs, bool object_first, bool volatile_rebase = false);
     static void index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings);
     void seal_indexes();
     const Posting* posting(const Postings& postings, Id key) const;

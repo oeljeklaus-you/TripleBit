@@ -24,6 +24,22 @@ void append_id(std::vector<std::uint8_t>& bytes, std::uint64_t value, unsigned r
     } while (value != 0);
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+unsigned id_width(std::uint64_t value) noexcept {
+    unsigned width=1;
+    while (value>=128) { value>>=7; ++width; }
+    return width;
+}
+
+void append_pair(std::vector<std::uint8_t>& bytes, Id key, Id value, unsigned role, Id base=0) {
+    if (key<base) throw std::logic_error("invalid BKR encode key bound");
+    append_id(bytes, std::uint64_t{key}-base, role);
+    const auto delta = std::int64_t{value}-key;
+    const auto encoded_delta = delta<0 ? -2*delta-1 : 2*delta;
+    append_id(bytes, static_cast<std::uint64_t>(encoded_delta), role^0x80U);
+}
+#endif
+
 std::uint64_t read_id(const std::vector<std::uint8_t>& bytes, std::size_t& offset, unsigned role) {
 #ifndef TRIPLEBIT_FORCE_SCALAR_ID_DECODE
     // The high bit changes role between adjacent key/delta IDs. With eight
@@ -82,9 +98,18 @@ bool Graph::Block::word_decoder_enabled() noexcept {
 
 Pair Graph::Block::decode(std::size_t& offset) const {
     const auto key_role = object_first ? 0x80U : 0U;
-    const auto key = read_id(bytes, offset, key_role);
+    auto key = read_id(bytes, offset, key_role);
     const auto encoded_delta = read_id(bytes, offset, key_role ^ 0x80U);
     constexpr auto max_id = std::numeric_limits<Id>::max();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    if (bkr_relative) {
+        // Check range before addition; key arithmetic remains 64-bit even
+        // at the maximum ID. Legacy malformed-offset behavior is unchanged.
+        if (!min_key || min_key>max_key || key>std::uint64_t{max_key}-min_key)
+            throw std::runtime_error("invalid Triple Matrix rebased key");
+        key+=std::uint64_t{min_key};
+    }
+#endif
     if (key == 0 || key > max_id || encoded_delta > 2 * std::uint64_t{max_id}) {
         throw std::runtime_error("invalid Triple Matrix ID value");
     }
@@ -94,6 +119,31 @@ Pair Graph::Block::decode(std::size_t& offset) const {
     if (value <= 0 || value > max_id) throw std::runtime_error("invalid Triple Matrix ID delta");
     return {static_cast<Id>(key), static_cast<Id>(value)};
 }
+
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+std::vector<std::uint8_t> Graph::Block::legacy_bytes() const {
+    if (!bkr_relative || !size || size>Graph::block_rows ||
+        !min_key || min_key>max_key ||
+        restarts.size()!=(size+restart_interval-1)/restart_interval)
+        throw std::logic_error("invalid BKR transcode block");
+    std::vector<std::uint8_t> raw;
+    raw.reserve(size*10); // At most one bounded legacy block, no full graph copy.
+    std::size_t offset=0;Pair prior{};
+    const auto role=object_first?0x80U:0U;
+    for (std::size_t row=0;row<size;++row) {
+        if (row%restart_interval==0 && restarts[row/restart_interval]!=offset)
+            throw std::logic_error("invalid BKR restart in transcode");
+        const auto pair=decode(offset);
+        if ((!row && pair.first!=min_key) || (row && !(prior<pair)))
+            throw std::logic_error("invalid BKR transcode ordering");
+        append_pair(raw,pair.first,pair.second,role);
+        prior=pair;
+    }
+    if (offset!=bytes.size() || prior.first!=max_key || raw.size()>size*10)
+        throw std::logic_error("invalid BKR transcode boundary");
+    return raw;
+}
+#endif
 
 Pair Graph::Block::at(std::size_t row, QueryProfile::Scan* stats) const {
     const auto start = restarts[row / restart_interval];
@@ -364,7 +414,7 @@ Id Graph::intern(const std::string& term) {
     return id;
 }
 
-Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first) {
+Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first, bool volatile_rebase) {
     Direction result;
     result.blocks.reserve(pairs.size() / block_rows + (pairs.size() % block_rows != 0));
     for (std::size_t first = 0; first < pairs.size();) {
@@ -374,16 +424,34 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
         block.max_key = pairs[last - 1].first;
         block.size = last - first;
         block.object_first = object_first;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        Id base_key=0;
+        // O(1) conservative given existing bounds: every absolute key is
+        // at least min_key and every offset at most max_key-min_key. Require
+        // at least one provable saved byte per row, and a non-tiny block.
+        if (volatile_rebase && block.size>=256 && block.min_key &&
+            block.min_key<=block.max_key &&
+            id_width(block.min_key)>id_width(std::uint64_t{block.max_key}-block.min_key)) {
+            block.bkr_relative=true;
+            base_key=block.min_key;
+        }
+#else
+        (void)volatile_rebase;
+#endif
         const auto key_role = object_first ? 0x80U : 0U;
         for (auto row = first; row < last; ++row) {
             if ((row - first) % Block::restart_interval == 0) {
                 block.restarts.push_back(static_cast<std::uint16_t>(block.bytes.size()));
             }
             const auto [key, value] = pairs[row];
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+            append_pair(block.bytes,key,value,key_role,base_key);
+#else
             append_id(block.bytes, key, key_role);
             const auto delta = std::int64_t{value} - key;
             const auto encoded_delta = delta < 0 ? -2 * delta - 1 : 2 * delta;
             append_id(block.bytes, static_cast<std::uint64_t>(encoded_delta), key_role ^ 0x80U);
+#endif
         }
         result.blocks.push_back(std::move(block));
         first = last;
@@ -415,14 +483,18 @@ void Graph::add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary,
     register_bucket(predicate, std::move(bucket));
 }
 
-Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
-    if (primary.blocks.empty()) primary = encode(pairs, false);
+Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary, bool volatile_rebase) {
+    if (primary.blocks.empty()) primary = encode(pairs, false, volatile_rebase);
     for (auto& [subject, object] : pairs) std::swap(subject, object);
     std::sort(pairs.begin(), pairs.end());
-    return {std::move(primary), encode(pairs, true), pairs.size()};
+    return {std::move(primary), encode(pairs, true, volatile_rebase), pairs.size()};
 }
 
-std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode, bool volatile_rebase) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    if (volatile_rebase && (on_disk() || has_dataset_blanks() || !canonical_terms_ || journal || encode))
+        throw std::logic_error("BKR encode policy requires standalone volatile canonical DATA stage");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -464,7 +536,7 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
             }
         }
         if (merged.empty()) buckets_.erase(current);
-        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}, volatile_rebase));
     }
     if (changed == 0) return 0;
     if (edit == Store::Edit::Insert) {

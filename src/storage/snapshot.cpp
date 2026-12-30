@@ -1784,7 +1784,17 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
             for (const auto& expected : direction->blocks) {
                 check_batch(chunk_index);
                 disk.load_block(chunk_index++, expected.object_first, actual);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+                std::vector<std::uint8_t> legacy;
+                const auto* persisted=&expected.bytes;
+                if (expected.bkr_relative) {
+                    legacy=expected.legacy_bytes();
+                    persisted=&legacy;
+                }
+                if (actual.size != expected.size || actual.bytes != *persisted) {
+#else
                 if (actual.size != expected.size || actual.bytes != expected.bytes) {
+#endif
                     invalid("disk chunk differs from snapshot");
                 }
             }
@@ -2392,12 +2402,25 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         for (const auto* direction : {&bucket.so, &bucket.os}) {
             auto& postings = direction == &bucket.so ? outgoing : incoming;
             for (const auto& block : direction->blocks) {
-                out.number(static_cast<std::uint32_t>(block.bytes.size()));
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+                // Persist exact legacy absolute key stream, never the volatile
+                // mode tag or rebased bytes. Scratch lives for this block only.
+                std::vector<std::uint8_t> legacy;
+                const auto* persisted=&block.bytes;
+                if (block.bkr_relative) {
+                    legacy=block.legacy_bytes();
+                    persisted=&legacy;
+                }
+                const auto& raw=*persisted;
+#else
+                const auto& raw=block.bytes;
+#endif
+                out.number(static_cast<std::uint32_t>(raw.size()));
                 Checksum checksum;
-                checksum.update(block.bytes.data(), block.bytes.size());
-                chunks.push_back({block.min_key, block.max_key, out.position(), block.bytes.size(),
+                checksum.update(raw.data(), raw.size());
+                chunks.push_back({block.min_key, block.max_key, out.position(), raw.size(),
                                   checksum.value(), block.size});
-                out.bytes(block.bytes.data(), block.bytes.size());
+                out.bytes(raw.data(), raw.size());
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
                     const auto key = block.decode(offset).first;
@@ -2440,8 +2463,11 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
 }
 
 void Snapshot::write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed) {
-    const auto direction = Graph::encode(pairs, reversed);
+    const auto direction = Graph::encode(pairs, reversed, false); // Bulk/checkpoint legacy raw.
     const auto& block = direction.blocks.front();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    if (block.bkr_relative) throw std::logic_error("BKR relative block reached bulk writer");
+#endif
     Checksum crc;
     crc.update(block.bytes.data(), block.bytes.size());
     out.number(static_cast<std::uint32_t>(block.bytes.size()));
@@ -3983,6 +4009,10 @@ void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes
 }
 
 void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    // Reusable disk scratch is always legacy raw, including prior mode state.
+    block.bkr_relative=false;
+#endif
     const auto entry = record(Chunks, index);
     const auto [min, max, position, bytes, crc, rows] = entry;
     if (min == 0 || min > max || max > count(Terms) || rows == 0 || rows > block_rows ||
@@ -8451,6 +8481,58 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+experimental::MemorySession::BkrProof experimental::MemorySession::verify_bkr_legacy_roundtrip(
+        const Store& current, const Store& reopened) {
+    const auto& a=*current.graph_; const auto& b=*reopened.graph_;
+    if (a.on_disk() || b.on_disk() || a.triple_count_!=b.triple_count_ ||
+        a.dictionary_view()!=b.dictionary_view() || a.buckets_.size()!=b.buckets_.size())
+        throw std::logic_error("BKR roundtrip graph identity mismatch");
+    BkrProof proof;
+    const auto add=[](std::uint64_t& n,std::uint64_t value) {
+        if (value>std::numeric_limits<std::uint64_t>::max()-n) throw std::length_error("BKR proof overflow");
+        n+=value;
+    };
+    for (const auto& [p,bucket] : a.buckets_) {
+        const auto& rhs=b.buckets_.at(p);
+        if (bucket.size!=rhs.size) throw std::logic_error("BKR roundtrip bucket mismatch");
+        for (bool reverse : {false,true}) {
+            const auto& x=reverse?bucket.os.blocks:bucket.so.blocks;
+            const auto& y=reverse?rhs.os.blocks:rhs.so.blocks;
+            if (x.size()!=y.size()) throw std::logic_error("BKR roundtrip block count mismatch");
+            for (std::size_t i=0;i<x.size();++i) {
+                const auto& left=x[i];const auto& right=y[i];
+                if (right.bkr_relative || left.size!=right.size || left.min_key!=right.min_key ||
+                    left.max_key!=right.max_key || left.object_first!=right.object_first ||
+                    left.restarts.size()!=right.restarts.size())
+                    throw std::logic_error("BKR roundtrip raw block metadata mismatch");
+                std::vector<std::uint8_t> legacy;
+                const auto* raw=&left.bytes;
+                if (left.bkr_relative) {
+                    ++proof.relative_blocks;
+                    legacy=left.legacy_bytes();raw=&legacy;
+                }
+                if (*raw!=right.bytes) throw std::logic_error("BKR roundtrip raw stream mismatch");
+                // Compare every absolute pair and both existing restart
+                // indices independently; different codec byte offsets are fine.
+                std::size_t lo=0,ro=0;
+                for (std::size_t j=0;j<left.size;++j) {
+                    if (j%detail::Graph::Block::restart_interval==0 &&
+                        (left.restarts[j/detail::Graph::Block::restart_interval]!=lo ||
+                         right.restarts[j/detail::Graph::Block::restart_interval]!=ro))
+                        throw std::logic_error("BKR roundtrip restart mismatch");
+                    if (left.decode(lo)!=right.decode(ro)) throw std::logic_error("BKR roundtrip pair mismatch");
+                }
+                if (lo!=left.bytes.size() || ro!=right.bytes.size()) throw std::logic_error("BKR roundtrip EOF mismatch");
+                ++proof.blocks;add(proof.stream_bytes,left.bytes.size());add(proof.legacy_bytes,raw->size());
+                add(proof.restart_bytes,std::uint64_t{left.restarts.size()}*sizeof(std::uint16_t));
+            }
+        }
+    }
+    return proof;
+}
+#endif
+
 experimental::MemorySession::Staged experimental::MemorySession::stage(
         const Store& current, std::istream& request, std::stop_token stop) {
     const auto check = [&] {
@@ -8720,7 +8802,13 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                         dir.blocks[plan.index].size != plan.rows.size() ||
                         dir.blocks[plan.index].object_first != object_first)
                         throw std::logic_error("B1 replacement partition invariant");
-                    auto result = detail::Graph::encode(plan.rows, object_first);
+                    auto result = detail::Graph::encode(plan.rows, object_first,
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+                                                    true
+#else
+                                                    false
+#endif
+                );
                     if (result.blocks.size() != 1 || !result.index.empty() ||
                         result.blocks.front().size != plan.rows.size() ||
                         result.blocks.front().object_first != object_first ||
@@ -8749,7 +8837,11 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 return std::uint64_t{1};
             }
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+            return next->apply_changes(triples, action, nullptr, {}, next->canonical_terms_);
+#else
             return next->apply_changes(triples, action);
+#endif
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION

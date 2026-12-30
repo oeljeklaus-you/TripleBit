@@ -1,0 +1,62 @@
+name: BKR isolated legacy cross-build correctness
+on:
+  push:
+    branches: [validation/bkr-legacy-cross-focused-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: bkr-legacy-cross-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  correctness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bkr-legacy-cross-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cross, b1, sanitize]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, dependency and isolated scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          def git(*args):return subprocess.check_output(['git',*args])
+          parent='c488ccf8c06819e51d739878225f368909c0ad56'
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/bkr-legacy-cross-focused-20261230' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          assert git('rev-parse','HEAD').decode().strip()==os.environ['GITHUB_SHA']
+          assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
+          subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
+          expected=['.github/workflows/bkr-legacy-cross-focused.yml', '.github/workflows/ci.yml', 'src/storage/graph.hpp', 'src/storage/memory_session.hpp', 'src/storage/snapshot.cpp', 'src/storage/storage.cpp', 'tests/frozen_dictionary.cpp', 'tests/private_bkr/run_correctness.sh', 'tests/private_bkr/verify_cross.py', 'tests/swar_decode.cpp']
+          changed=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
+          assert sorted(changed)==expected
+          pins={'tests/swar_decode.cpp': '2ea9e4a82a2f878b508874a55dff9b492221c347', 'tests/frozen_dictionary.cpp': 'f8d5748ceaa6c04a04f055fabdc05de8599cc9fe', '.github/workflows/ci.yml': 'c119a5e580d51bd18b197c681bd5b103c2f8e379', 'tests/private_bkr/verify_cross.py': 'aac19f5c74f0729e41ac33199763946923fc1ed9', 'tests/private_bkr/run_correctness.sh': '5a5a4501cdef95f97230a92defaee73a08dbede8', 'src/storage/snapshot.cpp': '590ef043eb42255521970e3783e34647b7e3048a', 'src/storage/storage.cpp': 'f648f5a6c1f5a16b47fd5edb24e2e2d6011cba2c', 'src/storage/graph.hpp': '6ae836c11258f02a709006822f0f567cbe5180c5', 'src/storage/memory_session.hpp': 'b2fe9a3899a8d97fbb081062cd1d9feb25af1e03', 'CMakeLists.txt': '34ee19e6802b36a2e9751f0716960ce46bd51ab9', 'src/storage/checksum.hpp': '7338b59b3063bd7014929c3667897441b2afa606', 'src/storage/disk.hpp': 'efe873352dd641fd86f6af2e10c26705b44ca68f'}
+          for path,sha in pins.items():
+              data=Path(path).read_bytes()
+              assert git('rev-parse','HEAD:'+path).decode().strip()==sha,path
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==sha,path
+          Path('evidence/source.json').write_text(json.dumps(dict(head=os.environ['GITHUB_SHA'],parent=parent,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=expected,pins=pins),sort_keys=True)+'\n')
+          PY
+      - name: Build exact uniform ABI and run fixed focused correctness only
+        shell: bash
+        run: bash tests/private_bkr/run_correctness.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: bkr-legacy-cross-focused-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 7
