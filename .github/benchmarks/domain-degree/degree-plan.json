@@ -1,0 +1,139 @@
+{
+  "allocator": "single-arena",
+  "artifact": {
+    "id": 18213991049,
+    "name": "domain-combined-pair-b102e054cd9d320e6118bde37a7e621073902ab8",
+    "sha256": "682a601932eb76fc0a531e7032483c34837e52953760bafd06162f691705eeec",
+    "size": 4964836
+  },
+  "build_job": 163045962255,
+  "build_run": 52684402531,
+  "code": {
+    "base_oracle.py": "5fcfb00e21983b8e02f7ed6bd8d70b90ba031628a6031b916ec14ea3156520eb",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "degree_runtime.py": "153cb6f0278f3ac22b5789e8fc9c7b32f876e3857f1020bdda997b05b1d9ff5e",
+    "long_receipt_oracle.py": "8422b35165a1c543e429132cccc187aada9d8238c883d1c9c087e9f0c7a6dc40",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0"
+  },
+  "dedicated": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "736b13e195a85200999d856921a8232d01556d56",
+    "jobs": {
+      "combined-focused (off, off, off)": {
+        "conclusion": "success",
+        "id": 163047218241
+      },
+      "combined-focused (off, on, off)": {
+        "conclusion": "success",
+        "id": 163047218526
+      },
+      "combined-focused (on, off, off)": {
+        "conclusion": "success",
+        "id": 163047218549
+      },
+      "combined-focused (on, on, off)": {
+        "conclusion": "success",
+        "id": 163047218571
+      },
+      "combined-focused (on, on, on)": {
+        "conclusion": "success",
+        "id": 163047218505
+      }
+    },
+    "run_id": 52684791258
+  },
+  "explicit_root_review": true,
+  "files": {
+    "SHA256SUMS": {
+      "sha256": "cb730744a6167cd7f7d333cf0f8bb602760b32bb035216f6fc6f7b12ea66ddb1",
+      "size": 380
+    },
+    "dcc-off": {
+      "sha256": "96473802773fd44540229ce5ddaf899dcbb34a859751f7b03df7fdfc2035d171",
+      "size": 3017184
+    },
+    "dcc-on": {
+      "sha256": "1f30846435bddc2f976d7670fafbcc7b976b3ee892c4af208ca5a0219f7d4866",
+      "size": 3027768
+    },
+    "degree-off": {
+      "sha256": "2a9b533a0dafb1df64ebf688656854494d48ed92cf9347b0d84782192e4776ed",
+      "size": 3020056
+    },
+    "degree-on": {
+      "sha256": "26e540430cae32764bcf4cd98c1bf34a41eb7843577ffdb36b3f44e8bf6418c0",
+      "size": 3034736
+    },
+    "manifest.json": {
+      "sha256": "5d2f02861be73f45fa0ba2f851c0fefac2e9e705a298eaf16c33981bf01f6fac",
+      "size": 27166
+    }
+  },
+  "job": "degree-runtime",
+  "kind": "degree-runtime-reviewed-actual-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "ordinary": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "95cf445c08372fdc112e3509e359bb1f613ec011",
+    "jobs": {
+      "build (macos-latest)": {
+        "conclusion": "success",
+        "id": 163043275725
+      },
+      "build (ubuntu-latest)": {
+        "conclusion": "success",
+        "id": 163043275741
+      },
+      "container": {
+        "conclusion": "success",
+        "id": 163043275447
+      },
+      "publish-release": {
+        "conclusion": "skipped",
+        "id": 163053942349
+      },
+      "release-artifacts": {
+        "conclusion": "skipped",
+        "id": 163043277099
+      },
+      "sanitizer": {
+        "conclusion": "success",
+        "id": 163043275804
+      }
+    },
+    "run_id": 52683585801
+  },
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "qualification": "standalone-benign-same-job-positive-required",
+  "qualified": "95cf445c08372fdc112e3509e359bb1f613ec011",
+  "schedule": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "scope": "exact synthetic single-reader SP/OP degree 61440 interleaved query ABBA arm, no writes / durable / HTTP",
+  "source": {
+    "head": "b102e054cd9d320e6118bde37a7e621073902ab8",
+    "parent": "95cf445c08372fdc112e3509e359bb1f613ec011",
+    "tree": "5792091241354abdff4ebd913e8689f2b6f983c5"
+  }
+}
