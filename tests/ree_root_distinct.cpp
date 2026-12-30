@@ -60,7 +60,7 @@ struct Brute {
         }
     }
 };
-enum class Expected {Fast,Shape,Sample,Cap,Wide,Bound,Untouched};
+enum class Expected {Fast,Shape,Structural,Sample,Cap,Wide,Bound,Incidence,Untouched};
 void counters(const char* label,Expected expected,const Answers& want,std::uint64_t bag){
 #if defined(TRIPLEBIT_PRIVATE_REE_ROOT_DISTINCT) && defined(TRIPLEBIT_REE_WORK_COUNTERS)
     const auto w=diag::read();
@@ -70,6 +70,8 @@ void counters(const char* label,Expected expected,const Answers& want,std::uint6
         need(w.attempted==1&&w.fallback==1&&!w.completed&&!w.emitted,"exact no-partial fallback");
         switch(expected){
             case Expected::Shape:need(w.shape_reject==1,"shape fallback");break;
+            case Expected::Structural:need(w.shape_reject==1&&!w.metadata_lookups&&!w.sample_rows&&!w.degree_probes&&!w.group_probes,"structural reject before metadata/sample");break;
+            case Expected::Incidence:need(w.incidence_bound_reject==1&&w.metadata_lookups>=2&&!w.admitted&&!w.sample_rows&&!w.scan_rows&&!w.degree_probes&&!w.group_probes&&!w.support_membership&&!w.max_support_ids,"exact incidence bound rejection before sample/probes/support");break;
             case Expected::Sample:need(w.sample_reject==1&&!w.admitted,"sample fallback");break;
             case Expected::Cap:need(w.cap_reject==1,"cap fallback");break;
             case Expected::Wide:need(w.wide_reject==1,"wide posting fallback");break;
@@ -77,7 +79,7 @@ void counters(const char* label,Expected expected,const Answers& want,std::uint6
             default:break;
         }
     }
-    std::cout<<"REE case="<<label<<" bag="<<bag<<" roots="<<want.size()<<" admitted="<<w.admitted<<" completed="<<w.completed<<" sample="<<w.sample_rows<<" scans="<<w.scan_rows<<" degrees="<<w.degree_probes<<" groups="<<w.group_probes<<" membership="<<w.support_membership<<" peak="<<w.max_support_ids<<" fallback="<<w.fallback<<" bound="<<w.driver_bound_reject<<"\n";
+    std::cout<<"REE case="<<label<<" bag="<<bag<<" roots="<<want.size()<<" admitted="<<w.admitted<<" completed="<<w.completed<<" sample="<<w.sample_rows<<" scans="<<w.scan_rows<<" degrees="<<w.degree_probes<<" groups="<<w.group_probes<<" membership="<<w.support_membership<<" peak="<<w.max_support_ids<<" fallback="<<w.fallback<<" bound="<<w.driver_bound_reject<<" incidence="<<w.incidence_bound_reject<<" metadata="<<w.metadata_lookups<<"\n";
 #else
     (void)expected;const auto w=diag::read();need(!w.attempted&&!w.completed&&!w.emitted,"OFF exact");
     std::cout<<"REE off case="<<label<<" bag="<<bag<<" roots="<<want.size()<<"\n";
@@ -127,15 +129,15 @@ void positive(){
 }
 void fallback(){
     auto rdf=fixture();auto s=build(rdf);auto q=direct(star());
-    auto low=fixture(16,1);exact("low-fanout",low,build(low),q,Expected::Sample);
+    auto low=fixture(16,1);exact("low-fanout",low,build(low),q,Expected::Incidence);
     auto wide=fixture(16,4,true);exact("wide-WAH-posting",wide,build(wide),q,Expected::Wide);
     auto cap=fixture(4097,4);exact("support-cap",cap,build(cap),q,Expected::Bound);
-    exact("parallel-repeated-edge",rdf,s,direct({edge("root",0,"a"),edge("root",0,"a")}),Expected::Shape);
-    exact("root-leaf",rdf,s,direct({edge("root",0,"a"),edge("a",0,"b")}),Expected::Shape);
+    exact("parallel-repeated-edge",rdf,s,direct({edge("root",0,"a"),edge("root",0,"a")}),Expected::Structural);
+    exact("root-leaf",rdf,s,direct({edge("root",0,"a"),edge("a",0,"b")}),Expected::Structural);
     exact("missing-predicate",rdf,s,direct({star()[0],edge("root",99,"b")}),Expected::Shape);
-    exact("self-edge",rdf,s,direct({star()[0],edge("root",0,"root")}),Expected::Shape);
-    exact("cycle",rdf,s,direct({star()[0],star()[1],edge("a",0,"b")}),Expected::Shape);
-    exact("disconnected",rdf,s,direct({star()[0],edge("other",1,"b")}),Expected::Shape);
+    exact("self-edge",rdf,s,direct({star()[0],edge("root",0,"root")}),Expected::Structural);
+    exact("cycle",rdf,s,direct({star()[0],star()[1],edge("a",0,"b")}),Expected::Structural);
+    exact("disconnected",rdf,s,direct({star()[0],edge("other",1,"b")}),Expected::Structural);
     diag::reset();need(uniq(collect(s,q,2))==uniq(profile(s,q,2)),"parallel fallback");counters("parallel",Expected::Untouched,{},0);
     Query grouped=q;auto explicit_group=std::make_shared<Query::Group>();
     for(const auto& p:q.patterns){Query::Step step;step.pattern=p;explicit_group->steps.push_back(std::move(step));}
@@ -193,6 +195,49 @@ void driver_bound(){
     for(unsigned k=0;k<4093;++k)internal.insert({term("unrelated",k),pred(2),term("child",0)});
     exact("internal-driver-4097",internal,build(internal),direct({star()[0],star()[1],edge("a",2,"c")}),Expected::Bound);
 }
+void root_incidence(){
+    auto q=direct(star());
+    auto at=fixture(8,4); // 32 + 32 rows, exactly 16 incidence slots.
+    exact("incidence-exact-16",at,build(at),q,Expected::Fast);
+    auto under=at;under.erase({term("h",0),pred(0),term("a",0)});
+    exact("incidence-exact-15",under,build(under),q,Expected::Incidence);
+    // Large row counts are not sufficient: all roots have low degree.
+    auto spread=fixture(32,1);
+    exact("incidence-passes-sampling-rejects",spread,build(spread),q,Expected::Sample);
+    // A third sparse driver must not block another TWO high edges. The
+    // old sample observes eight distinct keys through that driver.
+    auto third=at;
+    for(unsigned r=0;r<8;++r)third.insert({term("h",r),pred(2),term("third",r)});
+    auto three=direct({star()[0],star()[1],edge("root",2,"c")});
+    exact("incidence-three-with-sparse-driver",third,build(third),three,Expected::Fast);
+    third.erase({term("h",0),pred(2),term("third",0)});
+    exact("incidence-driver-seven",third,build(third),three,Expected::Incidence);
+    // Same predicate twice, different leaf variables: each logical edge
+    // may contribute independently to a qualifying root.
+    auto repeated=direct({edge("root",0,"a"),edge("root",0,"b")});
+    exact("incidence-repeated-predicate-32",at,build(at),repeated,Expected::Fast);
+    exact("incidence-repeated-predicate-31",under,build(under),repeated,Expected::Incidence);
+    // Nonempty ordinary controls matching the actual timing shape.
+    auto controls=fixture();
+    for(unsigned i=0;i<4;++i)controls.insert({term("a",i),pred(2),term("b",i)});
+    const auto ctrl=build(controls);
+    exact("incidence-root-leaf-nonempty",controls,ctrl,
+          direct({star()[0],edge("a",2,"b")}),Expected::Structural);
+    exact("incidence-cycle-nonempty",controls,ctrl,
+          direct({star()[0],star()[1],edge("a",2,"b")}),Expected::Structural);
+    exact("incidence-repeated-edge-nonempty",controls,ctrl,
+          direct({star()[0],star()[0]}),Expected::Structural);
+    exact("incidence-invalid-shape-missing-predicate",controls,ctrl,
+          direct({edge("root",99,"a"),edge("a",2,"b")}),Expected::Structural);
+    // Eight qualifying keys may have different pairs of high edges.
+    RDF distributed;
+    for(unsigned r=0;r<8;++r)for(unsigned p=0;p<3;++p){
+        unsigned fan=(r%3==p)?1:4;
+        for(unsigned k=0;k<fan;++k)distributed.insert({term("h",r),pred(p),term("distributed",k)});
+    }
+    exact("incidence-rotating-high-edge-pairs",distributed,build(distributed),
+          direct({edge("root",0,"a"),edge("root",1,"b"),edge("root",2,"c")}),Expected::Fast);
+}
 void lifetime(){
     auto rdf=fixture();const auto old=build(rdf);auto q=direct(star());
     std::istringstream in("DELETE DATA { <urn:ree:h0> <urn:ree:p0> <urn:ree:a0> . }");
@@ -226,4 +271,4 @@ void lifetime(){
     try{old.select_parallel(q,[&](const Store::Row&){++emitted;mid.request_stop();},1,mid.get_token());}catch(const std::runtime_error&e){stopped=std::string(e.what())=="query cancelled";}
     need(stopped&&emitted==1,"cancelled after exactly one callback");
 }
-int main(){try{positive();fallback();driver_bound();lifetime();std::cout<<"PASS REE lexical brute bag-to-set, scope, cap, exact profiles and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{positive();fallback();driver_bound();root_incidence();lifetime();std::cout<<"PASS REE lexical brute bag-to-set, scope, cap, exact profiles and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}

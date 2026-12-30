@@ -40,7 +40,7 @@ inline bool try_ree_root_distinct(const Graph& graph,const Query& q,
         if(nc==nodes_cap)return none;
         names[nc]=name;return nc++;
     };
-    std::uint64_t total_rows=0;
+    // Finish lexical shape validation before touching graph metadata.
     for(unsigned i=0;i<ec;++i){
         check();const auto& [s,p,o]=q.patterns[i];
         if(!s.variable||!o.variable||s.text==o.text||!name_ok(s.text)||!name_ok(o.text)||
@@ -48,11 +48,6 @@ inline bool try_ree_root_distinct(const Graph& graph,const Query& q,
             return reject(&Work::shape_reject);
         auto& e=edges[i];e.s=node(s.text);e.o=node(o.text);
         if(e.s==none||e.o==none)return reject(&Work::shape_reject);
-        e.predicate=graph.lookup(p.text);
-        if(!e.predicate)return reject(&Work::shape_reject); // ordinary missing-term handling.
-        e.rows=graph.eager_count(0,e.predicate,0);
-        if(!e.rows||e.rows>scan_cap-sample_cap-total_rows)return reject(&Work::cap_reject);
-        total_rows+=e.rows;
     }
     if(nc!=ec+1)return reject(&Work::shape_reject);
     // Connected tree rooted at projection. Reject repeated pairs, cycles and
@@ -75,6 +70,31 @@ inline bool try_ree_root_distinct(const Graph& graph,const Query& q,
         }
     }
     if(visited!=nc||child_count[0]<2)return reject(&Work::shape_reject);
+    // Count the exact canonical predicate relation once per logical edge,
+    // after shape validation. Repeated predicates across distinct edges
+    // remain distinct logical incidences, regardless of orientation.
+    std::uint64_t total_rows=0;
+    for(unsigned i=0;i<ec;++i){
+        check();auto& e=edges[i];add(&Work::metadata_lookups);
+        e.predicate=graph.lookup(q.patterns[i].predicate.text);
+        if(!e.predicate)return reject(&Work::shape_reject);
+        e.rows=graph.eager_count(0,e.predicate,0);
+        if(!e.rows||e.rows>scan_cap-sample_cap-total_rows)return reject(&Work::cap_reject);
+        total_rows+=e.rows;
+    }
+    // Necessary condition of the unchanged root sample: choose any eight
+    // distinct qualifying keys. Each needs >=4 rows in >=2 logical edges.
+    // Each edge can contribute at most min(8, floor(rows / 4)) incidences,
+    // and the driver must have >=8 rows just to observe eight keys.
+    // This is only a safe rejection, never sufficient for admission.
+    std::uint64_t min_driver=scan_cap;
+    unsigned capacity=0;
+    for(unsigned j=0;j<child_count[0];++j){
+        const auto rows=edges[child[0][j]].rows;
+        min_driver=std::min(min_driver,rows);
+        capacity=std::min(16u,capacity+static_cast<unsigned>(std::min<std::uint64_t>(8,rows/4)));
+    }
+    if(min_driver<8||capacity<16)return reject(&Work::incidence_bound_reject);
     const auto other_node=[&](unsigned n,const Edge&e){return e.s==n?e.o:e.s;};
     // Choose an exact minimum-row driver for every rooted subtree.
     for(unsigned n=0;n<nc;++n)

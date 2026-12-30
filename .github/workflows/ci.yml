@@ -5,6 +5,7 @@ on:
     branches-ignore:
       - validation/ree-root-distinct-first-20261230
       - validation/ree-driver-bound-first-20261230
+      - validation/ree-root-incidence-first-20261230
   pull_request:
 
 jobs:
