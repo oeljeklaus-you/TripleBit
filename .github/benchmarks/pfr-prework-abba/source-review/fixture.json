@@ -1,0 +1,237 @@
+{
+  "scope": "fixed public SELECT exact resident bag, per-class lossless duration and batch totals; compile only, future protected runtime separate",
+  "groups": [
+    {
+      "group": 1,
+      "classes": [
+        1,
+        2,
+        9
+      ],
+      "queries": 1572864
+    },
+    {
+      "group": 2,
+      "classes": [
+        3,
+        4,
+        10
+      ],
+      "queries": 1572864
+    },
+    {
+      "group": 3,
+      "classes": [
+        5,
+        6,
+        11
+      ],
+      "queries": 1572864
+    },
+    {
+      "group": 4,
+      "classes": [
+        7,
+        8,
+        12
+      ],
+      "queries": 1572864
+    }
+  ],
+  "classes": [
+    {
+      "scene": 1,
+      "group": 1,
+      "role": "target",
+      "name": "SO-late-miss",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 0,
+      "old_decoded_bytes": 180,
+      "new_decoded_bytes": 0
+    },
+    {
+      "scene": 2,
+      "group": 1,
+      "role": "target",
+      "name": "SO-early-miss",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 1,
+      "old_decoded_bytes": 103,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 3,
+      "group": 2,
+      "role": "target",
+      "name": "SO-late-hit",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 210,
+      "new_decoded_bytes": 30
+    },
+    {
+      "scene": 4,
+      "group": 2,
+      "role": "target",
+      "name": "SO-early-hit",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 137,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 5,
+      "group": 3,
+      "role": "target",
+      "name": "OS-late-miss",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 0,
+      "old_decoded_bytes": 180,
+      "new_decoded_bytes": 0
+    },
+    {
+      "scene": 6,
+      "group": 3,
+      "role": "target",
+      "name": "OS-early-miss",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10241,
+      "output_rows": 0,
+      "old_chunks": 4,
+      "new_chunks": 1,
+      "old_decoded_bytes": 103,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 7,
+      "group": 4,
+      "role": "target",
+      "name": "OS-late-hit",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 210,
+      "new_decoded_bytes": 30
+    },
+    {
+      "scene": 8,
+      "group": 4,
+      "role": "target",
+      "name": "OS-early-hit",
+      "queries": 393216,
+      "queries_per_batch": 6144,
+      "graph_rows": 10242,
+      "output_rows": 1,
+      "old_chunks": 5,
+      "new_chunks": 1,
+      "old_decoded_bytes": 137,
+      "new_decoded_bytes": 22
+    },
+    {
+      "scene": 9,
+      "group": 1,
+      "role": "control",
+      "name": "tiny-hit",
+      "queries": 786432,
+      "queries_per_batch": 12288,
+      "graph_rows": 4,
+      "output_rows": 1
+    },
+    {
+      "scene": 10,
+      "group": 2,
+      "role": "control",
+      "name": "tiny-miss",
+      "queries": 786432,
+      "queries_per_batch": 12288,
+      "graph_rows": 4,
+      "output_rows": 0
+    },
+    {
+      "scene": 11,
+      "group": 3,
+      "role": "control",
+      "name": "tiny-single-bound",
+      "queries": 786432,
+      "queries_per_batch": 12288,
+      "graph_rows": 4,
+      "output_rows": 2
+    },
+    {
+      "scene": 12,
+      "group": 4,
+      "role": "control",
+      "name": "tiny-full-scan",
+      "queries": 786432,
+      "queries_per_batch": 12288,
+      "graph_rows": 4,
+      "output_rows": 4
+    }
+  ],
+  "queries_total": 6291456,
+  "batches": 64,
+  "prework": "b1-main-entry-grant-eof-v1",
+  "source_parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "criteria": {
+    "min_per_class_ns": 100000000,
+    "target_qps_factor": 1.1,
+    "target_query_p95_ratio": 0.9,
+    "target_batch_p95_ratio": 0.9,
+    "control_qps_factor": 0.95,
+    "control_query_p95_ratio": 1.05,
+    "control_batch_p95_ratio": 1.05,
+    "all_query_p99_max": 1.05,
+    "batch_p99_review": 1.2
+  },
+  "prior_hold": {
+    "run": 52733814330,
+    "head": "8666f74bade7d2443671f8c84468c2bc24631f1c",
+    "manifest": "329b233b9a3cc4cda97a02b7e73658a23f0852e19b45d5cd48f417a9ba23e3cb",
+    "result": "HOLD_INSUFFICIENT_DURATION_G1_G2_AND_CONTROL_VALIDATOR_HOLD_G3_G4",
+    "validator_correction_manifest": "d3bd2cae36ca42f04fc5375ef02252bcf25749a3a01d34e5472981ffcab5b6da",
+    "validator_corrected_receipt_sha256": "56b5fcd0c7bbe0f4ffa88b54621c03dffe5551b571125a1a5538fa912bead614"
+  },
+  "long_scope": {
+    "uniform_repeat_factor": 3,
+    "same_12_classes_and_four_groups": true,
+    "batches_per_class": 64,
+    "target_batch_queries": 6144,
+    "control_batch_queries": 12288,
+    "new_batch_total_unit_not_compared_to_first_run": true,
+    "same_host_per_group_ABBA_no_cross_group_aggregate": true,
+    "gamma_conservative_total_api_ns": 180000000000,
+    "max_calls_per_group_arm": 1572864,
+    "gamma_bits_upper_bound": 5302750,
+    "base64_bytes_including_padding_upper_bound": 883804,
+    "framing_bytes_upper_bound": 22511,
+    "raw_group_upper_bound_bytes": 906315,
+    "max_class_vector_bytes": 6291456,
+    "original_guard_caps_unchanged": true,
+    "raw_cap_slack_bytes": 142261,
+    "gamma_bound_method": "exact rational proof: D*=cube_root(2*S*Q*C/e^2)<612597643/1000 certified by 41-term exp(2) lower sum; ln(2) lower bound via 25-term atanh(1/3); upper ceil(6*D_upper/ln2_lower); each class base64 4*ceil(bits_i/24); all framing integer fields bounded 20 decimal digits including every line"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "corrected_receipt_sha256": "56b5fcd0c7bbe0f4ffa88b54621c03dffe5551b571125a1a5538fa912bead614",
+  "correction": "only classes11/12 exact zero [chunks,decoded_bytes,scan.rows] profile receipts, independently measured old OFF native; retain paired exact all control counters, exact profile output_rows and every-call RDF bag validated by original immutable native helper, target work and all prior caps/criteria intact",
+  "original_artifacts": {
+    "g3": 18233168276,
+    "g4": 18232844147
+  },
+  "original_receipt_sha256": "c61c8cbc0cfbd4d1375ea3f24d8b3893444171b66a86e99be7f71fb920389dfa",
+  "original_runtime_head": "8666f74bade7d2443671f8c84468c2bc24631f1c",
+  "original_runtime_manifest": "329b233b9a3cc4cda97a02b7e73658a23f0852e19b45d5cd48f417a9ba23e3cb",
+  "original_runtime_run": 52733814330,
+  "patch_sha256": "70cfec0799b6bb3c96bbc5bf78794c6afaf5ee8b30bbede67692d4944eb14f93",
+  "scope": "source-only exact narrow validator correction; not a runtime candidate, no remote or native execution; original first run HOLD; duration inadequacy separately remains"
+}

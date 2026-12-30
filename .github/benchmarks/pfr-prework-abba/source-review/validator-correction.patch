@@ -1,0 +1,10 @@
+--- qualified/pfr_receipts.py
++++ proposed/pfr_receipts.py
+@@ -71,6 +71,7 @@
+    # public planner/profile work; keep exact actual counts in receipt and do
+    # not allow more than the independently qualified native point work.
+    need(work==[x[('old' if mode=='off' else 'new')+'_chunks'],x[('old' if mode=='off' else 'new')+'_decoded_bytes'],truth],'exact per-mode focused route/decoded/result work')
++  elif i in (11,12):need(work==[0,0,0],'exact tiny single-bound/full-scan profile work; public output bag verified separately')
+   else:need(work[2]==truth,'exact ordinary control rows')
+   ns=[]
+   for b in range(BATCHES):

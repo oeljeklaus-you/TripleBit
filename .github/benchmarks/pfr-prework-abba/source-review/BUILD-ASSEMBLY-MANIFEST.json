@@ -1,0 +1,88 @@
+{
+  "branch": "validation/pfr-prework-long-build-20261230",
+  "files": [
+    {
+      "before": [
+        "100644",
+        "400d60f38585b653ba43669643e69bf5716bd361"
+      ],
+      "bytes": 43971,
+      "git_blob": "0d6c7a00fee87ad164d6f8ad489d271f83ccefe5",
+      "path": ".github/workflows/ci.yml",
+      "sha256": "26d4c57c5ad4a6facac4f399748ed5714920a054f01b1ff4168f5184ba2f5278"
+    },
+    {
+      "before": null,
+      "bytes": 1534,
+      "git_blob": "69e52485d59b6e7e92f2286494093efa3b84af3b",
+      "path": ".github/workflows/pfr-prework-build.yml",
+      "sha256": "edfa73f47b60f277246d91e491d1417c21d201ceaac0d4a7b1d9b17303596f77"
+    },
+    {
+      "before": [
+        "100644",
+        "597cec6b4f2e830e7920150bee26806b444e2dd9"
+      ],
+      "bytes": 14938,
+      "git_blob": "663ff7a959011818c9911385dca3743d4aa6a240",
+      "path": "src/storage/graph.hpp",
+      "sha256": "2d31fae2415e835615d524a7a26a3d6efbe8c4f6bc7f4b2fa4fd1839db9d7e2a"
+    },
+    {
+      "before": [
+        "100644",
+        "57f1d8f80a81c98c6dbd8db47a265d57da942c16"
+      ],
+      "bytes": 20297,
+      "git_blob": "be4a45cb077a0f330a1ed4be4008d53bfd2cc430",
+      "path": "src/storage/scan.cpp",
+      "sha256": "509ebb77ea47c79691435927b3dd8f0be116239e6dfd19783dbaee7f78475628"
+    },
+    {
+      "before": [
+        "100644",
+        "fc8329302a1c93db32e651ebcd4153dcadd6b75b"
+      ],
+      "bytes": 494981,
+      "git_blob": "3654fe7bd6a645459337ebc97145d03aa29595b9",
+      "path": "src/storage/snapshot.cpp",
+      "sha256": "5fcd40204998b9615ca5ae2ffab6fcdf88a536d1bfd7850c8813419fc3391047"
+    },
+    {
+      "before": [
+        "100644",
+        "53b7a5ec5a3d52245b5b4560a3bad394d9118c8d"
+      ],
+      "bytes": 42177,
+      "git_blob": "6c02e918f1b7abbb1fffe0d34f1d2995eb63c028",
+      "path": "src/storage/storage.cpp",
+      "sha256": "dadff667566e59884cdae753d4fb73d243e87c7f93b97cc9ba3209f0f7f25e74"
+    },
+    {
+      "before": null,
+      "bytes": 13429,
+      "git_blob": "9ab7b3e777ad4d78d52ef624e4ddc2965670339d",
+      "path": "tests/private_pfr_pair/build_pair.py",
+      "sha256": "f42a0c1cc10c6a97392d11b32041b79d3c371502899d64a18978047967f8fb57"
+    },
+    {
+      "before": null,
+      "bytes": 9791,
+      "git_blob": "832a9bcc88097ac79288cbb2c1c4d0e99c4118a4",
+      "path": "tests/private_pfr_pair/counter.cpp",
+      "sha256": "a15a155020e4419487b3b277170c1cf48d8bf965e5e7751df37e2d4cea88160d"
+    },
+    {
+      "before": null,
+      "bytes": 6036,
+      "git_blob": "69ef8144df40103841b477d7294c0a50f3ecb483",
+      "path": "tests/private_pfr_pair/fixture.json",
+      "sha256": "f717a228cadcfffeaf188895489499b6c9b1d18330e1dd7466fb23376ebe069e"
+    }
+  ],
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+  "scope": "exact PFR uniform 3x long compile-only nohook pair; four same groups/12 scenes/64 batches each, exact per-query gamma raw and public SELECT bag, each group1572864 calls, prior HOLD pinned and exact validator correction for later runtime, unchanged caps, no native execution",
+  "state": "local source only awaiting exact root approval",
+  "tree": "3213625329a658b5745938bb62cfb1455a96ab2f"
+}
