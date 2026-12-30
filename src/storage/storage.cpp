@@ -1,5 +1,8 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
+#ifdef TRIPLEBIT_SPIP_WORK_COUNTERS
+#include "spip_test.hpp"
+#endif
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
 
@@ -507,6 +510,120 @@ void Graph::rebuild_postings() {
     seal_indexes();
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+void Graph::rebuild_postings_spip() {
+    // Sole predicate in a canonical private volatile changed graph. No
+    // other caller (raw import/snapshot/WAL) may construct this state.
+    if (!spip_admitted()) throw std::logic_error("invalid SPIP admission");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    frozen_endpoints_.reset();
+    incoming_overrides_.clear();
+#endif
+    outgoing_.clear();
+    incoming_.clear();
+    const auto& [predicate, bucket] = *buckets_.begin();
+    if (!predicate || !bucket.size) throw std::logic_error("invalid SPIP predicate");
+    const auto build = [&](const Direction& direction, Postings& postings) {
+        Id previous = 0;
+        for (const auto& block : direction.blocks) {
+            std::size_t offset = 0;
+            for (std::size_t row = 0; row < block.size; ++row) {
+                const auto id = block.decode(offset).first;
+                auto& posting = postings[id];
+                if (id != previous) posting.first_group = predicate;
+                ++posting.total;
+                previous = id;
+            }
+        }
+    };
+    build(bucket.so, outgoing_);
+    build(bucket.os, incoming_);
+    // The seal step independently checks the inline count fits Id and
+    // all state fields are valid; no potentially overflowing uint32 add.
+    seal_indexes();
+}
+#endif
+
+#ifdef TRIPLEBIT_SPIP_WORK_COUNTERS
+void Graph::observe_spip_postings() const {
+    // Compare private state size/alignment to a baseline with the exact
+    // original data members; member list in Posting remains unchanged.
+    struct LegacyPostingShape {
+        std::uint64_t total;
+        std::vector<std::pair<Id,Id>> entries;
+        std::uint64_t first_group;
+        std::vector<std::uint8_t> bits;
+        std::vector<Id> counts;
+    };
+    static_assert(sizeof(Posting)==sizeof(LegacyPostingShape));
+    static_assert(alignof(Posting)==alignof(LegacyPostingShape));
+    auto& w=experimental::spip_test::work;
+    ++w.rebuilt;
+    w.buckets=buckets_.size();
+    w.posting_size=sizeof(Posting);w.posting_alignment=alignof(Posting);
+    w.reference_size=sizeof(LegacyPostingShape);w.reference_alignment=alignof(LegacyPostingShape);
+    // Entire independent decoded row reference per direction; not part of
+    // the uninstrumented product. Validate exact memberships and counts.
+    const auto audit=[&](const Postings& actual,bool incoming){
+        std::map<Id,std::map<Id,std::uint64_t>> expected;
+        for (const auto& [predicate,bucket]:buckets_) {
+            const auto& dir=incoming?bucket.os:bucket.so;
+            std::uint64_t rows=0;
+            Pair prev{};
+            for (const auto& block:dir.blocks) {
+                if (!block.size || block.object_first!=incoming)
+                    throw std::logic_error("SPIP diagnostic block shape");
+                std::size_t offset=0;
+                for (std::size_t i=0;i<block.size;++i) {
+                    const auto pair=block.decode(offset);
+                    if(pair<=prev||!pair.first||!pair.second||
+                       pair.first>=dictionary_view().size()||pair.second>=dictionary_view().size())
+                        throw std::logic_error("SPIP diagnostic invalid source row");
+                    prev=pair;++expected[pair.first][predicate];++rows;
+                }
+                if(offset!=block.bytes.size())throw std::logic_error("SPIP diagnostic exact source consumption");
+            }
+            if(rows!=bucket.size)throw std::logic_error("SPIP diagnostic exact bucket count");
+            w.reference_rows+=rows;
+        }
+        if(actual.size()!=expected.size())throw std::logic_error("SPIP diagnostic endpoint cardinality");
+        for (const auto& [key,counts]:expected) {
+            const auto found=actual.find(key);
+            if(found==actual.end())throw std::logic_error("SPIP diagnostic missing endpoint");
+            const auto& posting=found->second;
+            if(posting.size()!=counts.size())throw std::logic_error("SPIP diagnostic predicate count");
+            Posting::Iterator it;std::uint64_t total=0;std::size_t rank=0;
+            for(const auto& [p,n]:counts){
+                if(it.next(posting)!=p||posting.degree(p)!=n||!n||n>std::numeric_limits<Id>::max())
+                    throw std::logic_error("SPIP diagnostic exact predicate degree");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+                if(posting.count_at(rank)!=n)throw std::logic_error("SPIP diagnostic exact rank count");
+#endif
+                ++rank;total+=n;
+            }
+            if(it.next(posting)||posting.degree(0)||posting.total!=total)
+                throw std::logic_error("SPIP diagnostic cardinality or sentinel");
+            ++w.endpoints;w.logical_entries+=counts.size();w.vector_capacity+=posting.entries.capacity();
+            if(!posting.bits.empty())++w.wah_postings;
+            if(counts.size()==1){
+                ++w.singleton_entries;w.singleton_capacity+=posting.entries.capacity();
+                const bool inline_state=posting.bits.empty()&&posting.entries.empty()&&posting.first_group!=0;
+                if(inline_state){
+                    if(posting.entries.capacity()||posting.bits.capacity()||posting.counts.capacity()||posting.first_group!=counts.begin()->first)
+                        throw std::logic_error("SPIP diagnostic singleton allocated vector payload or wrong predicate");
+                    ++w.inline_postings;
+                } else {
+                    if(posting.entries.size()!=1||posting.entries.capacity()<1)
+                        throw std::logic_error("SPIP diagnostic ordinary singleton storage");
+                    ++w.legacy_singletons;
+                }
+            }
+        }
+    };
+    audit(outgoing_,false);audit(incoming_,true);
+}
+#endif
+
 void Graph::register_bucket(Id predicate, Bucket bucket) {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
@@ -541,10 +658,17 @@ bool Graph::stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id 
         throw std::logic_error("invalid endpoint staging state");
     const auto degree = [&](const Posting* posting) -> std::uint64_t {
         if (!posting) return 0;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+        if (!posting->bits.empty() || posting->size() != 1 ||
+            posting->total == 0 || posting->total > triple_count_ ||
+            posting->total > std::numeric_limits<Id>::max() ||
+            posting->degree(predicate) != posting->total)
+#else
         if (!posting->bits.empty() || posting->entries.size() != 1 ||
             posting->entries.front().first != predicate ||
             posting->entries.front().second != posting->total ||
             posting->total == 0 || posting->total > triple_count_)
+#endif
             throw std::logic_error("invalid single-predicate endpoint posting");
         return posting->total;
     };
@@ -619,6 +743,14 @@ const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
 }
 
 void Graph::Posting::seal() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+    if (inline_single()) {
+        if (first_group > std::numeric_limits<Id>::max() || !total ||
+            total > std::numeric_limits<Id>::max() || !counts.empty())
+            throw std::logic_error("invalid SPIP singleton bounds");
+        return;
+    }
+#endif
     if (entries.size() < 8) return;
 
     // A literal encodes one 7-bit group. A fill encodes 1–63 repeated
@@ -662,8 +794,21 @@ void Graph::Posting::seal() {
     std::vector<std::pair<Id, Id>>{}.swap(entries);
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+Id Graph::Posting::count_at(std::size_t index) const {
+    if (inline_single()) {
+        if(index!=0)throw std::out_of_range("SPIP singleton rank");
+        return static_cast<Id>(total);
+    }
+    return bits.empty()?entries.at(index).second:counts.at(index);
+}
+#endif
+
 Id Graph::Posting::degree(Id predicate) const {
     if (bits.empty()) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+        if (inline_single()) return first_group==predicate?static_cast<Id>(total):0;
+#endif
         const auto entry = std::lower_bound(entries.begin(), entries.end(), predicate,
             [](const auto& item, Id id) { return item.first < id; });
         return entry == entries.end() || entry->first != predicate ? 0 : entry->second;
@@ -696,6 +841,13 @@ Id Graph::Posting::degree(Id predicate) const {
 
 Id Graph::Posting::Iterator::next(const Posting& posting) {
     if (posting.bits.empty()) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+        if (posting.inline_single()) {
+            if(entry)return 0;
+            ++entry;
+            return static_cast<Id>(posting.first_group);
+        }
+#endif
         return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
     }
     if (byte == 0) group = posting.first_group;
@@ -842,7 +994,11 @@ std::vector<std::pair<Id, std::uint64_t>> Graph::eager_predicate_counts(
         std::size_t index = 0;
         for (Id predicate = iterator.next(*entries); predicate; predicate = iterator.next(*entries), ++index) {
             check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+            const auto rows = entries->count_at(index);
+#else
             const auto rows = entries->bits.empty() ? entries->entries.at(index).second : entries->counts.at(index);
+#endif
             if (rows) result.emplace_back(predicate, rows);
         }
     }

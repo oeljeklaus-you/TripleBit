@@ -173,7 +173,15 @@ private:
         std::vector<Id> counts;
 
         void seal();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+        // Disjoint eager-only singleton representation. The original
+        // first_group is a WAH group index only while bits is nonempty.
+        bool inline_single() const noexcept { return bits.empty() && entries.empty() && first_group != 0; }
+        std::size_t size() const { return inline_single() ? 1 : (bits.empty() ? entries.size() : counts.size()); }
+        Id count_at(std::size_t index) const;
+#else
         std::size_t size() const { return bits.empty() ? entries.size() : counts.size(); }
+#endif
         Id degree(Id predicate) const;
     };
     using Postings = std::unordered_map<Id, Posting>;
@@ -184,6 +192,15 @@ private:
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
     void rebuild_postings();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+    bool spip_admitted() const {
+        return canonical_terms_ && !on_disk() && !has_dataset_blanks() && buckets_.size() == 1;
+    }
+    void rebuild_postings_spip();
+#endif
+#ifdef TRIPLEBIT_SPIP_WORK_COUNTERS
+    void observe_spip_postings() const;
+#endif
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);

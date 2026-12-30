@@ -8773,13 +8773,29 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     } else {
         prepare(next->outgoing_, base.frozen_endpoints_ ? base.frozen_endpoints_->outgoing : base.outgoing_);
         prepare(next->incoming_, base.frozen_endpoints_ ? base.frozen_endpoints_->incoming : base.incoming_);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+        if(next->spip_admitted()) next->rebuild_postings_spip();
+        else next->rebuild_postings();
+#else
         next->rebuild_postings();
+#endif
+#ifdef TRIPLEBIT_SPIP_WORK_COUNTERS
+        next->observe_spip_postings();
+#endif
         next->freeze_inline_endpoints();
     }
 #else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SPIP
+    if(next->spip_admitted()) next->rebuild_postings_spip();
+    else next->rebuild_postings();
+#else
     next->rebuild_postings();
+#endif
+#ifdef TRIPLEBIT_SPIP_WORK_COUNTERS
+    next->observe_spip_postings();
+#endif
 #endif
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
