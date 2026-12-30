@@ -8,6 +8,7 @@
 #include <triplebit.hpp>
 
 #include <array>
+#include <cstddef>
 #include <map>
 #include <memory_resource>
 #include <unordered_map>
@@ -118,6 +119,13 @@ private:
         Id min_key = 0, max_key = 0;
         std::size_t size = 0;
         bool object_first = false;
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+        // Volatile metadata in the existing 64-bit ABI alignment gap. A
+        // nonzero value is the exact last pair's opposite endpoint.
+        // Only the first block's readiness bit is meaningful for a whole Direction.
+        bool pair_fences_complete = false;
+        Id last_value = 0;
+#endif
         std::vector<std::uint8_t> bytes;
         std::vector<std::uint16_t> restarts;
 
@@ -126,6 +134,20 @@ private:
         Pair decode(std::size_t& offset) const;
         Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
     };
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+    struct LegacyBlockLayout {
+        Id min_key, max_key;
+        std::size_t size;
+        bool object_first;
+        std::vector<std::uint8_t> bytes;
+        std::vector<std::uint16_t> restarts;
+    };
+    // Opt-in only where actual compiler ABI preserves the legacy layout.
+    static_assert(sizeof(Id) == 4 && sizeof(Block) == sizeof(LegacyBlockLayout));
+    static_assert(alignof(Block) == alignof(LegacyBlockLayout));
+    static_assert(offsetof(Block, bytes) == offsetof(LegacyBlockLayout, bytes));
+    static_assert(offsetof(Block, restarts) == offsetof(LegacyBlockLayout, restarts));
+#endif
     struct ChunkIndex {
         struct Segment {
             Id last_key = 0;
