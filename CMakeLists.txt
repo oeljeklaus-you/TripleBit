@@ -37,7 +37,10 @@ if(NOT APPLE)
 endif()
 target_compile_features(triplebit_core PUBLIC cxx_std_20)
 # Default eager SP/OP degree reduction; linked tests use the same policy.
-target_compile_definitions(triplebit_core PUBLIC TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1)
+option(TRIPLEBIT_DEGREE_VALIDATION_OFF "Validation-only standalone degree OFF control" OFF)
+if(NOT TRIPLEBIT_DEGREE_VALIDATION_OFF)
+    target_compile_definitions(triplebit_core PUBLIC TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE=1)
+endif()
 target_include_directories(triplebit_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -434,3 +437,11 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+
+# Validation-only synthetic timing helper. Build workflow never executes it.
+option(TRIPLEBIT_BUILD_DEGREE_B1_TIMING "Build synthetic standalone degree timing helper" OFF)
+if(TRIPLEBIT_BUILD_DEGREE_B1_TIMING)
+    add_executable(triplebit_domain_degree_timing tests/domain_degree_timing.cpp)
+    target_link_libraries(triplebit_domain_degree_timing PRIVATE triplebit_core)
+endif()
