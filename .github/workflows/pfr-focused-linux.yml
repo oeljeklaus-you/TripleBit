@@ -1,0 +1,40 @@
+name: PFR exact focused Linux correctness
+on:
+  push:
+    branches: [validation/pfr-focused-range-first-20261230]
+permissions:
+  contents: read
+jobs:
+  focused-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-focused-range-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: OFF and ON exact layout and pair routing, no timing
+        run: python3 -B tests/private_pfr/qualify.py --manifest-sha256 0188c202f747321af85f9196875f37fb583d954ead096b82accd46f12f3ac795 --task focused-pair
+  sanitizer-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-focused-range-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: ON exact scoped ASan UBSan LSan, no timing
+        run: python3 -B tests/private_pfr/qualify.py --manifest-sha256 0188c202f747321af85f9196875f37fb583d954ead096b82accd46f12f3ac795 --task sanitizer-on
+  max-combo:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pfr-focused-range-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: ON plus max Frozen/P1/B1 exact old pins, no timing
+        run: python3 -B tests/private_pfr/qualify.py --manifest-sha256 0188c202f747321af85f9196875f37fb583d954ead096b82accd46f12f3ac795 --task max-combo
