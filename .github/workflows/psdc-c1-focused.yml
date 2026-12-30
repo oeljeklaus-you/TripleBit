@@ -1,0 +1,156 @@
+name: PSDC C1 isolated lifetime correctness
+on:
+  push:
+    branches: ['validation/psdc-c1-lifetime-focused-20261230']
+permissions:
+  contents: read
+concurrency:
+  group: psdc-c1-lifetime-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/psdc-c1-lifetime-focused-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: default-off
+            mode: default
+          - lane: b1-control
+            mode: b1
+          - lane: c1-on
+            mode: c1
+          - lane: c1-asan-ubsan-fault
+            mode: fault
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and isolated first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          def git(*args):return subprocess.check_output(['git',*args])
+          parent='c488ccf8c06819e51d739878225f368909c0ad56'
+          expected={
+              'src/storage/graph.hpp':'02cbeb05367a46c2a45b8e7bcc2ae25289101ecf',
+              'src/storage/memory_session.hpp':'7793e8b6be4f6b08ab8f66b33fa2e5e8354ef327',
+              'src/storage/scan.cpp':'cfaf653f3f6da856e566f2f1189b1bc76bbc0b9d',
+              'src/storage/snapshot.cpp':'f12758305d3e38a8433c1806a8bb46b1d692c013',
+              'src/storage/storage.cpp':'2e01fcf1d0ee1cf0d8f3e8ed1d38a1c8329ff2ae',
+              'tests/frozen_dictionary.cpp':'f4fb66848c37592e5e57d9b77bd1c430b04e98d2',
+              'tests/swar_decode.cpp':'fee5eafe49e6e718be6d9797fd124892ca8f776d'}
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/psdc-c1-lifetime-focused-20261230'
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          head=git('rev-parse','HEAD').decode().strip()
+          assert head==os.environ['GITHUB_SHA']
+          assert git('show','-s','--format=%P','HEAD').decode().strip()==parent
+          assert git('rev-parse','HEAD^^{tree}').decode().strip()=='109d22dd74be764bb604a05f738b98ec49ecacb1'
+          subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
+          changed=git('diff','--name-only','-z','HEAD^','HEAD').decode().split('\0')[:-1]
+          assert sorted(changed)==sorted([*expected,'.github/workflows/ci.yml','.github/workflows/psdc-c1-focused.yml'])
+          pins=dict(expected,**{'CMakeLists.txt':'34ee19e6802b36a2e9751f0716960ce46bd51ab9'})
+          for path,sha in pins.items():
+              data=Path(path).read_bytes()
+              assert git('rev-parse','HEAD:'+path).decode().strip()==sha,path
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==sha,path
+          Path('evidence/source.json').write_text(json.dumps(dict(head=head,parent=parent,tree=git('rev-parse','HEAD^{tree}').decode().strip(),changed=sorted(changed),pins=pins),sort_keys=True)+'\n')
+          print('exact source scope, parent, tree and source blob pins PASS')
+          PY
+      - name: Build exact focused tests with uniform ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=''
+          linker=''
+          typ=Release
+          compiler=c++
+          case "$MODE" in
+            default) ;;
+            b1) flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1' ;;
+            c1) flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS=1' ;;
+            fault)
+              flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS=1 -DTRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS=1 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+              linker='-fsanitize=address,undefined'
+              typ=Debug
+              compiler=clang++
+              ;;
+            *) exit 1 ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler"
+          cp build/compile_commands.json evidence/compile_commands.json
+          python3 - <<'PY'
+          import json,os,shlex
+          from pathlib import Path
+          mode=os.environ['MODE'];entries=json.loads(Path('build/compile_commands.json').read_text())
+          enabled={'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY': mode!='default',
+                   'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION': mode!='default',
+                   'TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS': mode in ('c1','fault'),
+                   'TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS': mode=='fault',
+                   'TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS':False,
+                   'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':False}
+          assert entries
+          scalar=0;frozen=0
+          for entry in entries:
+              args=entry.get('arguments') or shlex.split(entry['command'])
+              for name,active in enabled.items():
+                  defs=[x for x in args if x=='-D'+name or x.startswith('-D'+name+'=') or x=='-U'+name]
+                  assert defs==(['-D'+name+'=1'] if active else []),(entry['file'],name,defs)
+              assert ('-fsanitize=address,undefined' in args)==(mode=='fault')
+              if entry['file'].endswith('/src/storage/storage.cpp') and '-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1' in args:scalar+=1
+              if entry['file'].endswith('/tests/frozen_dictionary.cpp'):frozen+=1
+          assert scalar==1 and frozen==1
+          Path('evidence/abi.json').write_text(json.dumps(dict(mode=mode,entries=len(entries),flags=enabled,scalar_storage=scalar,frozen_test=frozen),sort_keys=True)+'\n')
+          PY
+          cmake --build build --parallel 2 --target triplebit_frozen_dictionary_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test
+      - name: Exact focused CTest and C1 ownership and fault receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R '^(frozen_dictionary_generations|swar_decode_default|swar_decode_scalar)$' | tee evidence/ctest.txt
+          cp build/Testing/Temporary/LastTest.log evidence/last-test.log
+          python3 - <<'PY'
+          import json,os,re,xml.etree.ElementTree as ET
+          from pathlib import Path
+          mode=os.environ['MODE']
+          names={'frozen_dictionary_generations','swar_decode_default','swar_decode_scalar'}
+          cases=list(ET.parse('evidence/ctest.junit.xml').getroot().iter('testcase'))
+          assert len(cases)==len(names) and {c.attrib['name'] for c in cases}==names
+          assert all(c.attrib.get('status')=='run' and not list(c.iter('failure')) and not list(c.iter('error')) and not list(c.iter('skipped')) for c in cases)
+          def stdout(name):return ''.join(x.text or '' for c in cases if c.attrib['name']==name for x in c.iter('system-out'))
+          frozen=stdout('frozen_dictionary_generations')
+          pattern=r'^c1_shared=(\d+) c1_before_stream=(\d+) c1_after_stream=(\d+) c1_shared_stream=(\d+) c1_before_restarts=(\d+) c1_after_restarts=(\d+) c1_shared_restarts=(\d+)$'
+          matches=re.findall(pattern,frozen,re.M);assert len(matches)==1
+          share,before,after,shared,rb,ra,rs=map(int,matches[0])
+          on=mode in ('c1','fault')
+          assert before>0 and after>0 and rb==ra==4096
+          assert (share,rs)==((14,3584) if on else (0,0))
+          assert (0<shared<min(before,after)) if on else shared==0
+          faults=re.findall(r'^c1_fault=(\w+) c1_fault_sealed=(\d+) c1_live_unchanged=(\d+)$',frozen,re.M)
+          assert faults==([('cancel','1','16'),('allocation','1','16')] if mode=='fault' else [])
+          for name in names-{'frozen_dictionary_generations'}:
+              out=stdout(name)
+              assert re.search(r'^PASS (?:default-word|portable-scalar|forced-scalar) cases=106368 accepted=\d+ rejected=\d+ SO=2051 OS=2051$',out,re.M)
+          result=dict(mode=mode,tests=sorted(names),shared=share,before_stream=before,after_stream=after,shared_stream=shared,before_restarts=rb,after_restarts=ra,shared_restarts=rs,faults=faults,scope='logical live encoded stream/restart elements, not RSS or timing')
+          Path('evidence/result.json').write_text(json.dumps(result,sort_keys=True)+'\n')
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: psdc-c1-focused-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 7

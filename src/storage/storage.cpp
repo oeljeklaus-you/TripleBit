@@ -11,6 +11,7 @@
 #endif
 #include <iterator>
 #include <limits>
+#include <new>
 #include <stdexcept>
 
 namespace triplebit::detail {
@@ -82,6 +83,7 @@ bool Graph::Block::word_decoder_enabled() noexcept {
 
 Pair Graph::Block::decode(std::size_t& offset) const {
     const auto key_role = object_first ? 0x80U : 0U;
+    const auto& bytes = bytes_view();
     const auto key = read_id(bytes, offset, key_role);
     const auto encoded_delta = read_id(bytes, offset, key_role ^ 0x80U);
     constexpr auto max_id = std::numeric_limits<Id>::max();
@@ -96,7 +98,10 @@ Pair Graph::Block::decode(std::size_t& offset) const {
 }
 
 Pair Graph::Block::at(std::size_t row, QueryProfile::Scan* stats) const {
-    const auto start = restarts[row / restart_interval];
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+    if (row >= size) throw std::out_of_range("C1 block row outside live range");
+#endif
+    const auto start = restarts_view()[row / restart_interval];
     std::size_t offset = start;
     for (std::size_t i = 0; i < row % restart_interval; ++i) decode(offset);
     const auto pair = decode(offset);
@@ -377,13 +382,13 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
         const auto key_role = object_first ? 0x80U : 0U;
         for (auto row = first; row < last; ++row) {
             if ((row - first) % Block::restart_interval == 0) {
-                block.restarts.push_back(static_cast<std::uint16_t>(block.bytes.size()));
+                block.inline_restarts().push_back(static_cast<std::uint16_t>(block.bytes_view().size()));
             }
             const auto [key, value] = pairs[row];
-            append_id(block.bytes, key, key_role);
+            append_id(block.inline_bytes(), key, key_role);
             const auto delta = std::int64_t{value} - key;
             const auto encoded_delta = delta < 0 ? -2 * delta - 1 : 2 * delta;
-            append_id(block.bytes, static_cast<std::uint64_t>(encoded_delta), key_role ^ 0x80U);
+            append_id(block.inline_bytes(), static_cast<std::uint64_t>(encoded_delta), key_role ^ 0x80U);
         }
         result.blocks.push_back(std::move(block));
         first = last;
@@ -391,6 +396,45 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
     result.build_index();
     return result;
 }
+
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+void Graph::freeze_inline_block_payloads(std::stop_token stop) {
+    if (!canonical_terms_ || !frozen_dictionary_ || on_disk() || has_dataset_blanks()) return;
+    std::size_t slots = 0;
+    // All direction slots count, including those in ineligible small buckets.
+    // On growth over cap preserve old immutable owners; create no new owner.
+    for (const auto& [predicate, bucket] : buckets_) {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+        for (const auto* direction : {&bucket.so, &bucket.os}) {
+            if (!c1_fits_slots(slots, direction->blocks.size())) return;
+            slots += direction->blocks.size();
+        }
+    }
+    for (auto& [predicate, bucket] : buckets_) {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+        if (bucket.size < 4096 || bucket.size > 65536) continue;
+        for (auto* direction : {&bucket.so, &bucket.os}) {
+            for (auto& block : direction->blocks) {
+                if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+                if (!c1_eligible(bucket.size, block.size) || block.shared_payload_identity()) continue;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS
+                if (auto* fault=c1_freeze_fault_; fault && *fault->completed==fault->after) {
+                    // Exactly before the next owner allocation, after at
+                    // least one actual previous seal. Do not alter the base.
+                    if (fault->allocation) throw std::bad_alloc();
+                    fault->stop->request_stop();
+                }
+                if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+#endif
+                block.seal_payload();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS
+                if (auto* fault=c1_freeze_fault_) ++*fault->completed;
+#endif
+            }
+        }
+    }
+}
+#endif
 
 void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings) {
     for (std::size_t first = 0; first < pairs.size();) {

@@ -1784,7 +1784,7 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
             for (const auto& expected : direction->blocks) {
                 check_batch(chunk_index);
                 disk.load_block(chunk_index++, expected.object_first, actual);
-                if (actual.size != expected.size || actual.bytes != expected.bytes) {
+                if (actual.size != expected.size || actual.bytes_view() != expected.bytes_view()) {
                     invalid("disk chunk differs from snapshot");
                 }
             }
@@ -2008,11 +2008,11 @@ std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem
                 const auto length = in.number<std::uint32_t>();
                 if (length < rows * 2 || length > rows * 10) invalid("invalid Triple Matrix block length");
                 const auto position = in.position();
-                block.bytes.resize(length);
+                block.inline_bytes().resize(length);
                 block.size = static_cast<std::size_t>(rows);
-                in.bytes(block.bytes.data(), block.bytes.size());
+                in.bytes(block.inline_bytes().data(), block.bytes_view().size());
                 Checksum crc;
-                crc.update(block.bytes.data(), block.bytes.size());
+                crc.update(block.bytes_view().data(), block.bytes_view().size());
                 std::size_t offset = 0;
                 Id min = 0, max = 0;
                 for (std::size_t i = 0; i < block.size; ++i) {
@@ -2047,7 +2047,7 @@ std::optional<std::uint64_t> Snapshot::verify_static_index(const std::filesystem
                             invalid("SO and OS contain different triples");
                     }
                 }
-                if (offset != block.bytes.size()) invalid("unexpected bytes in Triple Matrix block");
+                if (offset != block.bytes_view().size()) invalid("unexpected bytes in Triple Matrix block");
                 if (record(Disk::Chunks, chunk++) != Disk::Record{min, max, position, length, crc.value(), rows})
                     invalid("disk chunk differs from snapshot");
                 first += rows;
@@ -2392,12 +2392,12 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         for (const auto* direction : {&bucket.so, &bucket.os}) {
             auto& postings = direction == &bucket.so ? outgoing : incoming;
             for (const auto& block : direction->blocks) {
-                out.number(static_cast<std::uint32_t>(block.bytes.size()));
+                out.number(static_cast<std::uint32_t>(block.bytes_view().size()));
                 Checksum checksum;
-                checksum.update(block.bytes.data(), block.bytes.size());
-                chunks.push_back({block.min_key, block.max_key, out.position(), block.bytes.size(),
+                checksum.update(block.bytes_view().data(), block.bytes_view().size());
+                chunks.push_back({block.min_key, block.max_key, out.position(), block.bytes_view().size(),
                                   checksum.value(), block.size});
-                out.bytes(block.bytes.data(), block.bytes.size());
+                out.bytes(block.bytes_view().data(), block.bytes_view().size());
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
                     const auto key = block.decode(offset).first;
@@ -2443,10 +2443,10 @@ void Snapshot::write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pa
     const auto direction = Graph::encode(pairs, reversed);
     const auto& block = direction.blocks.front();
     Checksum crc;
-    crc.update(block.bytes.data(), block.bytes.size());
-    out.number(static_cast<std::uint32_t>(block.bytes.size()));
-    chunks.append({block.min_key, block.max_key, out.position(), block.bytes.size(), crc.value(), block.size});
-    out.bytes(block.bytes.data(), block.bytes.size());
+    crc.update(block.bytes_view().data(), block.bytes_view().size());
+    out.number(static_cast<std::uint32_t>(block.bytes_view().size()));
+    chunks.append({block.min_key, block.max_key, out.position(), block.bytes_view().size(), crc.value(), block.size});
+    out.bytes(block.bytes_view().data(), block.bytes_view().size());
 }
 
 std::uint64_t Snapshot::write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget) {
@@ -3210,12 +3210,12 @@ Graph Snapshot::read(Descriptor& fd, Access access, std::stop_token stop) {
                 if (length < block.size * 2 || length > block.size * 10) {
                     invalid("invalid Triple Matrix block length");
                 }
-                block.bytes.resize(length);
-                in.bytes(block.bytes.data(), block.bytes.size());
+                block.inline_bytes().resize(length);
+                in.bytes(block.inline_bytes().data(), block.bytes_view().size());
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
                     if (row % Graph::Block::restart_interval == 0) {
-                        block.restarts.push_back(static_cast<std::uint16_t>(offset));
+                        block.inline_restarts().push_back(static_cast<std::uint16_t>(offset));
                     }
                     const auto pair = block.decode(offset);
                     if (pair.first > terms || pair.second > terms) invalid("Triple Matrix ID out of range");
@@ -3224,7 +3224,7 @@ Graph Snapshot::read(Descriptor& fd, Access access, std::stop_token stop) {
                     block.max_key = pair.first;
                     pairs.push_back(pair);
                 }
-                if (offset != block.bytes.size()) invalid("unexpected bytes in Triple Matrix block");
+                if (offset != block.bytes_view().size()) invalid("unexpected bytes in Triple Matrix block");
                 first += block.size;
                 direction.blocks.push_back(std::move(block));
             }
@@ -3983,6 +3983,7 @@ void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes
 }
 
 void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) const {
+    if (block.shared_payload_identity()) throw std::logic_error("immutable block passed to disk scratch loader");
     const auto entry = record(Chunks, index);
     const auto [min, max, position, bytes, crc, rows] = entry;
     if (min == 0 || min > max || max > count(Terms) || rows == 0 || rows > block_rows ||
@@ -3992,24 +3993,24 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
     block.max_key = static_cast<Id>(max);
     block.size = static_cast<std::size_t>(rows);
     block.object_first = reversed;
-    block.bytes.reserve(block_rows * 10);
-    block.restarts.reserve(block_rows / Block::restart_interval);
-    block.bytes.resize(static_cast<std::size_t>(bytes));
-    read(position, block.bytes.data(), block.bytes.size());
+    block.inline_bytes().reserve(block_rows * 10);
+    block.inline_restarts().reserve(block_rows / Block::restart_interval);
+    block.inline_bytes().resize(static_cast<std::size_t>(bytes));
+    read(position, block.inline_bytes().data(), block.bytes_view().size());
     Checksum checksum;
-    checksum.update(block.bytes.data(), block.bytes.size());
+    checksum.update(block.bytes_view().data(), block.bytes_view().size());
     if (checksum.value() != crc) invalid("disk chunk checksum mismatch");
-    block.restarts.clear();
+    block.inline_restarts().clear();
     std::size_t offset = 0;
     Pair previous{};
     for (std::size_t row = 0; row < block.size; ++row) {
-        if (row % Block::restart_interval == 0) block.restarts.push_back(static_cast<std::uint16_t>(offset));
+        if (row % Block::restart_interval == 0) block.inline_restarts().push_back(static_cast<std::uint16_t>(offset));
         const auto pair = block.decode(offset);
         if (pair.first > count(Terms) || pair.second > count(Terms) || pair <= previous ||
             (row == 0 && pair.first != min)) invalid("invalid disk chunk row");
         previous = pair;
     }
-    if (offset != block.bytes.size() || previous.first != max) invalid("invalid disk chunk boundaries");
+    if (offset != block.bytes_view().size() || previous.first != max) invalid("invalid disk chunk boundaries");
 }
 
 namespace {
@@ -8451,6 +8452,78 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
+experimental::MemorySession::BlockSharing experimental::MemorySession::inspect_block_sharing(
+        const Store& before, const Store& after) {
+    const auto& base = *before.graph_;
+    const auto& next = *after.graph_;
+    if (base.on_disk() || next.on_disk())
+        throw std::invalid_argument("C1 block diagnostics require eager graphs");
+    BlockSharing result;
+    const auto add = [](std::uint64_t& n, std::uint64_t m) {
+        if (m > std::numeric_limits<std::uint64_t>::max() - n)
+            throw std::length_error("C1 logical byte count overflow");
+        n += m;
+    };
+    const auto count = [&](const auto& graph, auto& blocks, auto& sealed, auto& stream, auto& restarts) {
+        for (const auto& [predicate, bucket] : graph.buckets_) {
+            for (const auto* dir : {&bucket.so, &bucket.os}) {
+                for (const auto& block : dir->blocks) {
+                    ++blocks;
+                    if (block.shared_payload_identity()) ++sealed;
+                    add(stream, block.bytes_view().size());
+                    add(restarts, std::uint64_t{block.restarts_view().size()} * sizeof(std::uint16_t));
+                }
+            }
+        }
+    };
+    count(base, result.before_blocks, result.before_sealed, result.before_stream, result.before_restarts);
+    count(next, result.after_blocks, result.after_sealed, result.after_stream, result.after_restarts);
+    for (const auto& [predicate, bucket] : base.buckets_) {
+        const auto found = next.buckets_.find(predicate);
+        if (found == next.buckets_.end()) continue;
+        for (bool reverse : {false, true}) {
+            const auto& a = reverse ? bucket.os.blocks : bucket.so.blocks;
+            const auto& b = reverse ? found->second.os.blocks : found->second.so.blocks;
+            for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+                const auto id = a[i].shared_payload_identity();
+                if (!id || id != b[i].shared_payload_identity()) continue;
+                if (a[i].size != b[i].size || a[i].min_key != b[i].min_key ||
+                    a[i].max_key != b[i].max_key || a[i].object_first != b[i].object_first ||
+                    &a[i].bytes_view() != &b[i].bytes_view() ||
+                    &a[i].restarts_view() != &b[i].restarts_view())
+                    throw std::logic_error("C1 shared block metadata mismatch");
+                ++result.shared_blocks;
+                add(result.shared_stream, a[i].bytes_view().size());
+                add(result.shared_restarts, std::uint64_t{a[i].restarts_view().size()} * sizeof(std::uint16_t));
+            }
+        }
+    }
+    return result;
+}
+
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS
+experimental::MemorySession::Staged experimental::MemorySession::stage_c1_fault(
+        const Store& current, std::istream& request, C1Fault fault,
+        std::size_t after, std::size_t& completed) {
+    if (!after || after >= detail::Graph::c1_max_block_slots || detail::Graph::c1_freeze_fault_ ||
+        (fault!=C1Fault::Cancel && fault!=C1Fault::Allocation))
+        throw std::invalid_argument("invalid C1 fault scope");
+    std::stop_source source;
+    completed=0;
+    detail::Graph::C1FreezeFault state{&source,after,&completed,fault==C1Fault::Allocation};
+    detail::Graph::c1_freeze_fault_=&state;
+    const auto clear=[] { detail::Graph::c1_freeze_fault_=nullptr; };
+    try {
+        auto result=stage(current,request,source.get_token());
+        clear();
+        return result;
+    } catch (...) {
+        clear();
+        throw;
+    }
+}
+#endif
+
 experimental::MemorySession::Staged experimental::MemorySession::stage(
         const Store& current, std::istream& request, std::stop_token stop) {
     const auto check = [&] {
@@ -8578,12 +8651,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 const auto expected = std::min(block_rows, count - i * block_rows);
                 constexpr auto interval = detail::Graph::Block::restart_interval;
                 if (!expected || block.size != expected || block.object_first != object_first ||
-                    !block.min_key || block.min_key > block.max_key || block.bytes.empty() ||
-                    block.restarts.size() != (expected + interval - 1) / interval ||
-                    block.restarts.empty() || block.restarts.front() != 0 ||
-                    block.restarts.back() >= block.bytes.size() ||
-                    std::adjacent_find(block.restarts.begin(), block.restarts.end(),
-                                       std::greater_equal<>{}) != block.restarts.end())
+                    !block.min_key || block.min_key > block.max_key || block.bytes_view().empty() ||
+                    block.restarts_view().size() != (expected + interval - 1) / interval ||
+                    block.restarts_view().empty() || block.restarts_view().front() != 0 ||
+                    block.restarts_view().back() >= block.bytes_view().size() ||
+                    std::adjacent_find(block.restarts_view().begin(), block.restarts_view().end(),
+                                       std::greater_equal<>{}) != block.restarts_view().end())
                     throw std::logic_error("B1 block metadata invariant");
                 return block;
             };
@@ -8604,11 +8677,11 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             std::size_t offset = 0;
             constexpr auto interval = detail::Graph::Block::restart_interval;
             for (std::size_t row = 0; row < block.size; ++row) {
-                if (row % interval == 0 && block.restarts[row / interval] != offset)
+                if (row % interval == 0 && block.restarts_view()[row / interval] != offset)
                     throw std::logic_error("B1 block restart invariant");
                 rows.push_back(block.decode(offset));
             }
-            if (offset != block.bytes.size() || rows.front().first != block.min_key ||
+            if (offset != block.bytes_view().size() || rows.front().first != block.min_key ||
                 rows.back().first != block.max_key ||
                 std::adjacent_find(rows.begin(), rows.end(), std::greater_equal<>{}) != rows.end())
                 throw std::logic_error("B1 block ordering invariant");
@@ -8789,6 +8862,10 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     constexpr std::size_t frozen_minimum_slots = 16384;
     if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
         next->freeze_inline_dictionary();
+    check();
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+    next->freeze_inline_block_payloads(stop);
     check();
 #endif
     return {Store(std::move(next)), result};

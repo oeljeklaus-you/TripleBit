@@ -22,11 +22,22 @@ struct SwarDecodeOutcome {
 
 struct SwarDecodeTestAccess {
     static bool word_decoder_enabled() noexcept { return Graph::Block::word_decoder_enabled(); }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+    static_assert(Graph::c1_fits_slots(1023,1));
+    static_assert(!Graph::c1_fits_slots(1023,2));
+    static_assert(!Graph::c1_fits_slots(1025,0));
+    static_assert(Graph::c1_eligible(4096,256));
+    static_assert(Graph::c1_eligible(65536,1024));
+    static_assert(!Graph::c1_eligible(4095,1024));
+    static_assert(!Graph::c1_eligible(65537,1024));
+    static_assert(!Graph::c1_eligible(8192,255));
+    static_assert(!Graph::c1_eligible(8192,1025));
+#endif
     static SwarDecodeOutcome decode(bool object_first, const std::vector<std::uint8_t>& bytes,
                                     std::size_t offset) {
         Graph::Block block;
         block.object_first = object_first;
-        block.bytes = bytes;
+        block.inline_bytes() = bytes;
         SwarDecodeOutcome out;
         try { out.pair = block.decode(offset); }
         catch (const std::runtime_error& e) { out.error = e.what(); }
@@ -59,7 +70,7 @@ struct SwarDecodeTestAccess {
                 encode(expected,zigzag,role^128U);
                 ends.push_back(expected.size());
             }
-            check(block.bytes == expected && block.restarts == restarts, "exact byte/restart format");
+            check(block.bytes_view() == expected && block.restarts_view() == restarts, "exact byte/restart format");
             std::size_t offset = 0;
             for (auto i = first; i < last; ++i) {
                 const auto row = i-first;
@@ -68,7 +79,50 @@ struct SwarDecodeTestAccess {
                 check(block.at(row,&profile) == pairs[i] &&
                       profile.decoded_bytes == ends[row]-restarts[row/8], "restart seek and exact bytes");
             }
-            check(offset == block.bytes.size(), "exact block EOF");
+            check(offset == block.bytes_view().size(), "exact block EOF");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+            auto sealed=block;sealed.seal_payload();
+            const auto owner=sealed.shared_payload_identity();
+            const auto clone=sealed;
+            check(owner&&clone.shared_payload_identity()==owner&&
+                  clone.bytes_view()==expected&&clone.restarts_view()==restarts,
+                  "C1 byte-exact immutable payload copy");
+            bool bad_bytes=false,bad_restarts=false;
+            try{(void)sealed.inline_bytes();}catch(const std::logic_error&){bad_bytes=true;}
+            try{(void)sealed.inline_restarts();}catch(const std::logic_error&){bad_restarts=true;}
+            check(bad_bytes&&bad_restarts,"C1 shared mutation rejected");
+            std::size_t pos=0;
+            for(auto i=first;i<last;++i)
+                check(clone.decode(pos)==pairs[i]&&pos==ends[i-first],"C1 immutable exact decode");
+            auto move_source=clone;
+            auto moved=std::move(move_source);
+            check(moved.shared_payload_identity()==owner&&
+                  !move_source.shared_payload_identity()&&move_source.size==0&&
+                  move_source.bytes_view().empty()&&move_source.restarts_view().empty(),
+                  "C1 moved-from block is empty inline");
+            Graph::Block assigned;
+            assigned=std::move(moved);
+            check(assigned.shared_payload_identity()==owner&&
+                  moved.size==0&&moved.bytes_view().empty()&&moved.restarts_view().empty(),
+                  "C1 move assignment resets source");
+            std::size_t moved_offset=0;bool moved_decode=false,moved_seek=false;
+            try{(void)moved.decode(moved_offset);}catch(const std::runtime_error&){moved_decode=true;}
+            try{(void)moved.at(0);}catch(const std::out_of_range&){moved_seek=true;}
+            check(moved_decode&&moved_seek,"C1 invalid moved-from reads rejected");
+            assigned=block;
+            check(!assigned.shared_payload_identity()&&assigned.bytes_view()==expected&&
+                  assigned.restarts_view()==restarts&&clone.shared_payload_identity()==owner,
+                  "C1 strong inline assignment preserves shared source");
+            assigned=clone;
+            check(assigned.shared_payload_identity()==owner,"C1 shared assignment identity");
+            std::vector<Graph::Block> relocating;
+            relocating.reserve(1);
+            relocating.push_back(clone);
+            relocating.push_back(block);
+            check(relocating[0].shared_payload_identity()==owner&&
+                  relocating[0].bytes_view()==expected&&relocating[1].bytes_view()==expected,
+                  "C1 vector relocation preserves both payloads");
+#endif
             first = last;
         }
         check(first == pairs.size(), "full chunk count");

@@ -10,7 +10,15 @@
 #include <array>
 #include <map>
 #include <memory_resource>
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
+#include <variant>
 #include <unordered_map>
+
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS) && !defined(TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS)
+#error "C1 correctness fault injection requires C1"
+#endif
 
 namespace triplebit::detail {
 
@@ -118,14 +126,123 @@ private:
         Id min_key = 0, max_key = 0;
         std::size_t size = 0;
         bool object_first = false;
-        std::vector<std::uint8_t> bytes;
-        std::vector<std::uint16_t> restarts;
+    private:
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY) || !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION)
+#error "C1 requires frozen dictionary and B1"
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+#error "C1 and shared buckets require separate combination qualification"
+#endif
+        struct Payload {
+            std::vector<std::uint8_t> bytes;
+            std::vector<std::uint16_t> restarts;
+        };
+        using Shared = std::shared_ptr<const Payload>;
+        std::variant<Payload, Shared> payload_{Payload{}};
+        const Payload& payload_view() const {
+            if (const auto* owner = std::get_if<Shared>(&payload_)) {
+                if (!*owner) throw std::logic_error("C1 null immutable block owner");
+                return **owner;
+            }
+            const auto* value = std::get_if<Payload>(&payload_);
+            if (!value) throw std::logic_error("C1 invalid block payload state");
+            return *value;
+        }
+        Payload& inline_payload() {
+            if (auto* value = std::get_if<Payload>(&payload_)) return *value;
+            throw std::logic_error("C1 immutable or invalid block payload cannot be mutated");
+        }
+        void reset_moved_from() noexcept {
+            static_assert(std::is_nothrow_default_constructible_v<Payload>);
+            // Both variant alternatives are no-throw destructible, and default
+            // inline construction allocates nothing. Never retain a null
+            // Shared alternative in the source of a successful move.
+            payload_.emplace<Payload>();
+            min_key=max_key=0; size=0; object_first=false;
+        }
+#else
+        std::vector<std::uint8_t> bytes_;
+        std::vector<std::uint16_t> restarts_;
+#endif
+    public:
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+        Block() = default;
+        Block(const Block&) = default;
+        Block(Block&& other) noexcept
+            : min_key(other.min_key), max_key(other.max_key), size(other.size),
+              object_first(other.object_first), payload_(std::move(other.payload_)) {
+            static_assert(std::is_nothrow_move_constructible_v<decltype(payload_)>);
+            other.reset_moved_from();
+        }
+        Block& operator=(Block&& other) noexcept {
+            static_assert(std::is_nothrow_move_assignable_v<decltype(payload_)>);
+            if (this != &other) {
+                payload_=std::move(other.payload_);
+                min_key=other.min_key; max_key=other.max_key; size=other.size; object_first=other.object_first;
+                other.reset_moved_from();
+            }
+            return *this;
+        }
+        Block& operator=(const Block& other) {
+            // Copy inline vectors before touching the destination. A failure
+            // leaves it unchanged; successful install is no-throw.
+            if (this != &other) { Block private_copy(other); *this=std::move(private_copy); }
+            return *this;
+        }
+#endif
+        const std::vector<std::uint8_t>& bytes_view() const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+            return payload_view().bytes;
+#else
+            return bytes_;
+#endif
+        }
+        const std::vector<std::uint16_t>& restarts_view() const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+            return payload_view().restarts;
+#else
+            return restarts_;
+#endif
+        }
+        std::vector<std::uint8_t>& inline_bytes() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+            return inline_payload().bytes;
+#else
+            return bytes_;
+#endif
+        }
+        std::vector<std::uint16_t>& inline_restarts() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+            return inline_payload().restarts;
+#else
+            return restarts_;
+#endif
+        }
+        // Non-owning identity for the private untimed live-pin oracle.
+        const void* shared_payload_identity() const noexcept {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+            if (const auto* owner = std::get_if<Shared>(&payload_)) return owner->get();
+#endif
+            return nullptr;
+        }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+        void seal_payload() {
+            if (shared_payload_identity()) return;
+            static_assert(std::is_nothrow_move_constructible_v<Payload>);
+            static_assert(std::is_nothrow_move_constructible_v<Shared>);
+            // make_shared allocates before constructing/moving inline vectors.
+            auto owner = std::make_shared<const Payload>(std::move(inline_payload()));
+            payload_.emplace<Shared>(std::move(owner));
+        }
+#endif
 
         // Internal regression oracle: identifies the linked decoder policy.
         static bool word_decoder_enabled() noexcept;
         Pair decode(std::size_t& offset) const;
         Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
     };
+    static_assert(std::is_nothrow_move_constructible_v<Block>);
     struct ChunkIndex {
         struct Segment {
             Id last_key = 0;
@@ -158,6 +275,26 @@ private:
         std::uint64_t size;
     };
     using Buckets = std::map<Id, Bucket>;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+    static constexpr std::size_t c1_max_block_slots=1024;
+    static constexpr bool c1_fits_slots(std::size_t used, std::size_t added) noexcept {
+        return used <= c1_max_block_slots && added <= c1_max_block_slots - used;
+    }
+    static constexpr bool c1_eligible(std::uint64_t rows, std::size_t block_rows) noexcept {
+        return rows>=4096 && rows<=65536 && block_rows>=256 && block_rows<=Graph::block_rows;
+    }
+    void freeze_inline_block_payloads(std::stop_token stop);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS
+    // Correctness-only, thread-local and scoped by MemorySession test wrapper.
+    // Neither the symbol nor the per-owner branch exists in timing builds.
+    struct C1FreezeFault {
+        std::stop_source* stop;
+        std::size_t after, *completed;
+        bool allocation;
+    };
+    inline static thread_local C1FreezeFault* c1_freeze_fault_=nullptr;
+#endif
+#endif
     struct Posting {
         struct Iterator {
             Id next(const Posting& posting);
