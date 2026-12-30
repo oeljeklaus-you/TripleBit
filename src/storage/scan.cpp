@@ -283,14 +283,22 @@ void Graph::Cursor::range(const Block& block) {
     // comparison decodes one pair, and at most one restart interval remains
     // to scan. Restrict the finishing scan to [first,last), including when
     // either bound falls inside a restart interval.
-    const auto seek = [&](std::size_t first, std::size_t last, auto before) {
+    const auto seek = [&](std::size_t first, std::size_t last, auto before
+#ifdef TRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY
+                          , auto anchor_before
+#endif
+                          ) {
         if (first == last) return first;
         constexpr auto interval = Block::restart_interval;
         const auto first_anchor = (first + interval - 1) / interval;
         const auto last_anchor = (last + interval - 1) / interval;
+#ifdef TRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY
+        const auto anchor = partition_point(first_anchor, last_anchor, anchor_before);
+#else
         const auto anchor = partition_point(first_anchor, last_anchor, [&](auto i) {
             return before(block.at(i * interval, stats_));
         });
+#endif
         const auto finish = std::min(last, anchor * interval);
         auto i = anchor == 0 ? first : std::max(first, (anchor - 1) * interval);
         if (i == finish) return finish;
@@ -305,16 +313,42 @@ void Graph::Cursor::range(const Block& block) {
         // Both endpoints are fixed. Pairs are unique and ordered in either
         // direction, so one lexicographic seek can find the exact pair.
         const Pair target{key_filter, value_filter};
-        row = seek(row, end, [&](Pair pair) { return pair < target; });
+        row = seek(row, end, [&](Pair pair) { return pair < target; }
+#ifdef TRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY
+                   , [&](auto i) {
+            return block.at(i * Block::restart_interval, stats_) < target;
+        }
+#endif
+                   );
         end = row < end && block.at(row, stats_) == target ? row + 1 : row;
         return;
     }
+#ifdef TRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY
+    const auto key_range = [&](auto anchor_key) {
+        if (block.min_key < key_filter) {
+            row = seek(row, end, [&](Pair pair) { return pair.first < key_filter; },
+                       [&](auto i) { return anchor_key(i) < key_filter; });
+        }
+        if (block.max_key > key_filter) {
+            end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; },
+                       [&](auto i) { return anchor_key(i) <= key_filter; });
+        }
+    };
+    // Dispatch once per block: preserve complete pair comparisons on every
+    // disk anchor and avoid testing the backing mode inside a binary search.
+    if (graph_->disk_) {
+        key_range([&](auto i) { return block.at(i * Block::restart_interval, stats_).first; });
+    } else {
+        key_range([&](auto i) { return block.resident_restart_key(i, stats_); });
+    }
+#else
     if (block.min_key < key_filter) {
         row = seek(row, end, [&](Pair pair) { return pair.first < key_filter; });
     }
     if (block.max_key > key_filter) {
         end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; });
     }
+#endif
 }
 
 bool Graph::Cursor::next_bucket() {

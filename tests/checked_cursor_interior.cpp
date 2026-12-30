@@ -128,6 +128,11 @@ void test(bool incoming,const std::filesystem::path& path){
     const auto total_chunks=(target_rows+1023)/1024;
     corrupt(*first+total_chunks-1,false);
     require(rows(Store::open_disk(damaged,memory),query)==expected,"untouched distant payload stays scoped");
+    // Eager publication also refuses a damaged payload before any resident seek.
+    corrupt(*first,false);
+    bool eager_rejected=false;
+    try{(void)Store::open(damaged);}catch(const std::runtime_error&){eager_rejected=true;}
+    require(eager_rejected,"corrupt eager snapshot refused before resident publication");
     for(bool descriptor:{false,true}){
         corrupt(*first,descriptor);bool failure=false;
         try{(void)rows(Store::open_disk(damaged,memory),query);}

@@ -100,6 +100,7 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+    friend struct ResidentRestartKeyTestAccess;
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;
@@ -125,6 +126,8 @@ private:
         static bool word_decoder_enabled() noexcept;
         Pair decode(std::size_t& offset) const;
         Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
+        // Cursor key-only restart probes on resident, validated blocks only.
+        Id resident_restart_key(std::size_t restart, QueryProfile::Scan* stats) const;
     };
     struct ChunkIndex {
         struct Segment {

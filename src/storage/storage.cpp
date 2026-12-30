@@ -104,6 +104,22 @@ Pair Graph::Block::at(std::size_t row, QueryProfile::Scan* stats) const {
     return pair;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_RESIDENT_RESTART_KEY
+Id Graph::Block::resident_restart_key(std::size_t restart, QueryProfile::Scan* stats) const {
+    // The resident block has been encoded internally or fully decoded and
+    // validated before publication. A single-bound anchor comparison needs
+    // its key, not the opposite endpoint. Do not use this in disk validation,
+    // lexicographic pair seeks, or the finishing row scan.
+    const auto start = restarts[restart];
+    std::size_t offset = start;
+    const auto key = read_id(bytes, offset, object_first ? 0x80U : 0U);
+    if (key == 0 || key > std::numeric_limits<Id>::max())
+        throw std::runtime_error("invalid Triple Matrix ID value");
+    if (stats) stats->decoded_bytes += offset - start;
+    return static_cast<Id>(key);
+}
+#endif
+
 double Graph::ChunkIndex::Segment::predict(double key) const {
     return std::clamp(std::fma(slope, key - origin, intercept),
                       0.0, static_cast<double>(end - first));
