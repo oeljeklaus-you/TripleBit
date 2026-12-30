@@ -1,0 +1,54 @@
+{
+  "artifact": 18238280176,
+  "run": 52742482533,
+  "job": 163238911324,
+  "zip_sha256": "c62e4822d406529d5bdf67f6f3659750e48d99814c4b6c4374ef23b86fb9d6f1",
+  "zip_size": 2490568,
+  "manifest_sha256": "a436f18669fcf68ec1bce2b55e4fa5c87b88c370f8be196cb694deeeef766531",
+  "members": {
+    "SHA256SUMS": {
+      "size": 227,
+      "sha256": "826dfb9e785ca7c472d4152f753a64f8b726ca1c5322b38a9e31244706e3a37c"
+    },
+    "rwc-off": {
+      "size": 3031344,
+      "sha256": "6079866f901c1a86546d25966ae1d71f1672e2511822f4f95c034a8d545357a2"
+    },
+    "manifest.json": {
+      "size": 19760,
+      "sha256": "a436f18669fcf68ec1bce2b55e4fa5c87b88c370f8be196cb694deeeef766531"
+    },
+    "rwc-on": {
+      "size": 3035440,
+      "sha256": "c436914f3d63a727824a7868cf23a68399680a7e2cc4818955bfbd89e6ec1cda"
+    }
+  },
+  "modes": {
+    "OFF": {
+      "size": 3031344,
+      "sha256": "6079866f901c1a86546d25966ae1d71f1672e2511822f4f95c034a8d545357a2",
+      "helper_object": "b012426ff841824829bddf0da92eb622ba4c840f5cdc17b3d2f676455b90b963",
+      "core": "65365094a327d27e28f71409cb6f255ee853569aa0614d198a40851a88cbc2dc"
+    },
+    "ON": {
+      "size": 3035440,
+      "sha256": "c436914f3d63a727824a7868cf23a68399680a7e2cc4818955bfbd89e6ec1cda",
+      "helper_object": "bdcaaaf6b2f1e5c36846527b1655c8c8761a75aa65019bacd6bdabefc73a2874",
+      "core": "7404e66f0233c344d11393405ef2f2437ce729e432df68cd5325e86f26c83fe1"
+    }
+  },
+  "core_object_delta": [
+    "src/storage/scan.cpp"
+  ],
+  "source": "d40012995cf9696303c62bbd2aa7bd2090996192",
+  "tree": "670be1c5dfca5d4df25e293c8e0643f5cbe02034",
+  "short_build_parent": "ee0786aada219ddec386cad622f2e52c4dc1357d",
+  "short_build_tree": "bd0627e05a2794b517c91d5ce85ff1ebec70a603",
+  "qualified_source": "aaec1ddbdfbbd976b852dbd34bd2728e3d2923ff",
+  "qualified_tree": "aa7898c4607d6c49b89fc268bac9e40a75c60b88",
+  "prior_core_and_recipes_identical": true,
+  "native_executed": false,
+  "dcc_enabled_both": true,
+  "configured_tus": 28,
+  "cohort": "genuine-compact-class-buffered-12-class-rwc-3072"
+}

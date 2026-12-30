@@ -1,0 +1,85 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-dcc-rwc-long-buffered-prework-abba-v1",
+  "first_attempt_only": true,
+  "kind": "dcc-prework-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_merge_or_release": true,
+  "pair_commit": "d40012995cf9696303c62bbd2aa7bd2090996192",
+  "pair_pins_sha256": "0514d87c385b5491727b1f82693d59c0ba047f758b4ae1c8a31c41096d3173bf",
+  "pair_tree": "670be1c5dfca5d4df25e293c8e0643f5cbe02034",
+  "predeclared_controls": {
+    "all_p50_max_pct": 5,
+    "all_p95_max_pct": 5,
+    "all_p99_max_pct": 5,
+    "all_qps_min_pct": -5,
+    "eligible_benefit_min_pct": 5,
+    "eligible_so": [
+      1,
+      2,
+      8
+    ],
+    "eligible_os": [
+      5,
+      6,
+      10
+    ],
+    "noneligible_controls": [
+      0,
+      3,
+      4,
+      7,
+      9,
+      11
+    ],
+    "require_same_metric_both_matched_pairs": true,
+    "require_benefit_both_orientations": true,
+    "min_timed_ns": 100000000,
+    "report_raw_p99": true,
+    "no_outlier_deletion": true,
+    "min_class_wall_ns": 100000000
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "DCC enabled both modes, default other optional flags OFF; RWC OFF versus ON fully class-buffered compact synthetic single-worker in-memory read ABBA, 12 exact classes 3072 samples each including missing and split-absent witnesses, explicit API sum and class wall; no durable/HTTP/writes/concurrency/universal throughput or SP/OP combination claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "aaec1ddbdfbbd976b852dbd34bd2728e3d2923ff",
+  "source_tree": "aa7898c4607d6c49b89fc268bac9e40a75c60b88",
+  "synthetic_only": true,
+  "files": {
+    "arm_runner.py": "32e14451f24bc8df97d2697da846f731aa74b9ed7dc5c38e76d0253b85bc5806",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "dcc-build-manifest.json": "a436f18669fcf68ec1bce2b55e4fa5c87b88c370f8be196cb694deeeef766531",
+    "dcc-build-pins.json": "0514d87c385b5491727b1f82693d59c0ba047f758b4ae1c8a31c41096d3173bf",
+    "dcc_adapter.py": "3bbc804fa62d0e95843357c52074a57b15896799d9ed93cd594d1a8b9f11c24e",
+    "dcc_admission.py": "f25c5a6e8a9fec553762bee928f6045753de3c3f3bde4cea97d6fe12dc855aae",
+    "dcc_observe.py": "7f1df43ced488b847bb40d0431bcace0c3609b4cd1df2ce952678e3bf1bd3f79",
+    "dcc_provider.py": "51b8c8b4e3f5efffe566495978a2e7150adb462dc29cc396652e6f84809ad83e",
+    "domain_chunk_timing_receipts.py": "9b5a0c0203c2f5cd41a507bf53c5277f4424ba0ca81eeeac0465e615a98b07e7",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "paired_batch.py": "56a075dc25950fc734398ad6a290a0868a2a29519844fe8f8a14970a9c0110ee",
+    "prepare_approval.py": "0b5d31e2a2e9c2b94b781b1c03dca51b38945b09c07f92e2431bcb0b9360c2c9",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0"
+  }
+}
