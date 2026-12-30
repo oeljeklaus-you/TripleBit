@@ -1,20 +1,21 @@
-"""One-owner same-graph paired grid and equal-work replay (Linux CI only).
+"""One-owner same-graph single-arena feasibility diagnostic (Linux CI only).
 
 This public-fixture runner requires prior observed benign gate proof in the
 same job, pinned guard/probe/adapter/runner code, and existing actual build/CI
 artifacts. Each native arm is a fresh guarded Python controller. No artifact
 retrieval, no build/publish, no automatic retries. The parent launches only
-fixed arms under its exact predetermined schedule.
+six fixed diagnostic arms under its predetermined conditional schedule. No timing comparison.
 """
 from __future__ import annotations
 import argparse, io, json, math, os, pathlib, re, stat, subprocess, sys, time, zipfile
 import recovery_guard as g
 import samegraph_adapter as a
 from samegraph_ci_probe_verify import verify_probe
+import samegraph_parent_observer as parent_observer
 
 SOURCE_FILES=('same_graph_baseline.cpp','model.py','inputs.json','qualify.py','same-graph-baseline-validation.yml','base-CMakeLists.txt')
 MODES=('frozen-off','frozen-on')
-SHAPES=('above','below')
+SHAPES=('above',)
 PIN_ENV={
  'TRIPLEBIT_CI_GUARD_SHA256':'recovery_guard.py',
  'TRIPLEBIT_CI_PROBE_SHA256':'benign_probe.py',
@@ -22,6 +23,7 @@ PIN_ENV={
  'TRIPLEBIT_CI_SAMEGRAPH_ADAPTER_SHA256':'samegraph_adapter.py',
  'TRIPLEBIT_CI_SAMEGRAPH_PROBE_VERIFY_SHA256':'samegraph_ci_probe_verify.py',
  'TRIPLEBIT_CI_SAMEGRAPH_RUNNER_SHA256':'samegraph_ci_runner.py',
+ 'TRIPLEBIT_CI_SAMEGRAPH_PARENT_OBSERVER_SHA256':'samegraph_parent_observer.py',
 }
 CI_ENV=('GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_SHA','GITHUB_JOB','GITHUB_ACTIONS')
 NEED=g.need
@@ -83,10 +85,11 @@ def actual_approval(workspace,source,probe):
     observed=verify_probe(workspace)
     NEED(observed==probe,'same unchanged separately observed job gate')
     record={
-      'kind':'samegraph-ci-reviewed-observation-v1','guard_sha256':os.environ['TRIPLEBIT_CI_GUARD_SHA256'],
+      'kind':'samegraph-single-arena-ci-reviewed-observation-v1','guard_sha256':os.environ['TRIPLEBIT_CI_GUARD_SHA256'],
       'adapter_sha256':os.environ['TRIPLEBIT_CI_SAMEGRAPH_ADAPTER_SHA256'],
+      'runner_sha256':os.environ['TRIPLEBIT_CI_SAMEGRAPH_RUNNER_SHA256'],'parent_observer_sha256':os.environ['TRIPLEBIT_CI_SAMEGRAPH_PARENT_OBSERVER_SHA256'],
       'ordinary_sha256':a.ORDINARY_SHA,'manifest_sha256':a.MANIFEST_SHA,
-      'scope':'samegraph one sequential control/grid/accepted-ID replay arm under unchanged caps',
+      'scope':a.DIAG_SCOPE,'allocator':a.DIAG_ALLOCATOR,'diagnostic_schedule':a.DIAG_SCHEDULE,
       'probe_observation_sha256':observed['observation_sha256'],
       'probe_terminal_sha256':observed['terminal_sha256'],
       'probe_completion_sha256':observed['completion_candidate_sha256'],
@@ -99,13 +102,10 @@ def task_key(mode,shape,kind,n,occurrence=1):
     return f'{shape}-{kind}-n{n}-{mode}-a{occurrence}'
 
 def schedule():
-    # Fixed controls, ABOVE grid first, then BELOW, then serial equal-accepted
-    # replay on fixed first OFF anchors for each N=2/4/8. No redundant main
-    # execution (main and frozen-off binaries are byte-identical).
-    cs=[(m,s,'controls',1,1) for s in ('below','above') for m in MODES]
-    gs=[(m,s,'grid',n,1) for s in SHAPES for n in (1,2,4,8) for m in MODES]
-    rs=[(m,s,'equal-work',n,i) for s in SHAPES for n in (4,8,2) for m,i in (('frozen-off',1),('frozen-on',1),('frozen-on',2),('frozen-off',2))]
-    return cs+gs+rs
+    # Distinct fixed feasibility schedule. Both fresh above typed controls
+    # precede OFF/ON N4. Both N4 positive completions must precede N8.
+    # No repeat, no old failed throughput baseline, no replay/ratio claim.
+    return [(m,'above','controls',1,1) for m in MODES]+[(m,'above','grid',n,1) for n in (4,8) for m in MODES]
 
 def completed_names(results):
     names=[]
@@ -122,7 +122,7 @@ def prior_for(workspace,mode,shape,kind,n):
     result_root=workspace/'samegraph-results'
     control=None;anchor=None
     if kind!='controls': control=previous_attested(result_root/task_key(mode,shape,'controls',1))
-    if kind=='equal-work': anchor=previous_attested(result_root/task_key('frozen-off',shape,'grid',n))
+    NEED(kind in ('controls','grid'),'only distinct feasibility arms')
     return control,anchor
 
 def task_from_json(raw):
@@ -142,6 +142,16 @@ def controller(workspace,arm_key,approval_sha):
     NEED(not target.exists() and not target.is_symlink(),'fresh arm output')
     controls,anchor=prior_for(workspace,mode,shape,kind,n)
     source=workspace/'samegraph-source';artifact=workspace/'samegraph-artifact'
+    if kind=='grid' and n==8:
+        # N8 is admitted only after both actual same-job, same-allocator N4
+        # arms were positively observed with exact full semantic receipts.
+        # No historical default-allocator or incomplete HOLD can serve here.
+        m=a.load_model(source,'above');a.fixture_check(m,a.validate_source(source),'above')
+        for n4mode in MODES:
+            d,att,digest=previous_attested(root/task_key(n4mode,'above','grid',4))
+            raw,actual=a.prior_arm(d,att,digest,n4mode,'above','grid',4,a.ORDINARY_SHA,approval_sha)
+            verified=a.grid(m,4,raw)
+            NEED(verified['verified'] is True and verified['counts']['accepted']==128 and all(verified[k]==actual[k] for k in ('counts','accepted_ids','expected_final_bag_sha256','raw_attempts')),'actual complete prior same-arena N4 semantic feasibility')
     spec=a.Adapter(mode,shape,kind,n,artifact,source,source/'ordinary-actual-green.json',a.ORDINARY_SHA,source/'samegraph-ci-admission.json',approval_sha,control=controls,anchor=anchor,probe_workspace=workspace,additional_roots=tuple(root/p for p in prior))
     terminal=g.run_arm(workspace,target,spec,workspace/'samegraph-exclusive.lock')
     # Parent independently records the actual return and reviews all files.
@@ -181,43 +191,54 @@ def observe_arm(workspace,arm_key,approval_sha,completed):
     NEED(spec.verify_ordinary_ci() is True and spec.verify_runtime_approval() is True and spec.verify_provenance() is True,'independent actual context/readback')
     result=spec.verify_receipts(stdout,b'')
     NEED(g.canon(result)==g.canon(disk['result']),'independent exact receipt/result equality')
-    att={'kind':'samegraph-root-observed-completion-v1','returned_pass_observed':True,'terminal_sha256':g.sha(raw),'completion_sha256':g.sha(marker),'stdout_sha256':g.sha(stdout),'stderr_sha256':g.sha(b''),'source':a.S,'mode':mode,'shape':shape,'workload':kind,'n':n,'ordinary_sha256':a.ORDINARY_SHA,'approval_sha256':approval_sha}
+    att={'kind':'samegraph-single-arena-ci-observed-completion-v1','returned_pass_observed':True,'terminal_sha256':g.sha(raw),'completion_sha256':g.sha(marker),'stdout_sha256':g.sha(stdout),'stderr_sha256':g.sha(b''),'source':a.S,'mode':mode,'shape':shape,'workload':kind,'n':n,'ordinary_sha256':a.ORDINARY_SHA,'approval_sha256':approval_sha,'allocator':a.DIAG_ALLOCATOR,'diagnostic_schedule':a.DIAG_SCHEDULE}
     ar=g.canon(att)+b'\n';g.write_new(target/'samegraph-observed-completion.json',ar)
     check=a.prior_arm(target,target/'samegraph-observed-completion.json',g.sha(ar),mode,shape,kind,n,a.ORDINARY_SHA,approval_sha)
     NEED(check[0]==stdout and g.canon(check[1])==g.canon(result),'positive actual attestation readback')
     return result,disk
 
-def summaries(results):
+def summaries(results,stage):
+    need_count={'N4-both':4,'N8-both':6}
+    NEED(stage in need_count and len(results)==need_count[stage] and [x[0] for x in results]==schedule()[:need_count[stage]],'exact predeclared completed feasibility prefix')
     rows=[]
-    for key,result,disk in results:
-       mode,shape,kind,n,occ=key
-       row={'mode':mode,'shape':shape,'kind':kind,'n':n,'occurrence':occ,'peak_aggregate_rss_bytes':disk['peak_aggregate_rss']}
-       if kind=='controls': row.update(typed_outcomes=result['control_outcomes'])
-       elif kind=='grid':
-           row.update(status_counts=result['counts'],offered_per_s=result['offered_per_s'],accepted_per_s=result['accepted_per_s'],accepted_ids=result['accepted_ids'])
-           for k in ('success_only','all_offered','raw_wall_ns','expected_final_bag_sha256'):
-               if k in result: row[k]=result[k]
-       else: row.update({k:result[k] for k in ('accepted_ids','accepted','all_successful_api','wall_ns','accepted_per_s','expected_final_bag_sha256')})
-       rows.append(row)
-    # Ratios deliberately omitted for offered grids: scheduler-dependent IDs
-    # can differ, and same-graph legacy writes serialize on one version owner.
-    # Serial replay comparisons require complete OFF/ON/ON/OFF per fixed ID
-    # sequence, matching final model bag, and actual positive observed proof.
-    replay=[]
-    for shape in SHAPES:
-      for n in (4,8,2):
-        r=[x for x in rows if x['shape']==shape and x['kind']=='equal-work' and x['n']==n]
-        NEED([(x['mode'],x['occurrence']) for x in r]==[('frozen-off',1),('frozen-on',1),('frozen-on',2),('frozen-off',2)],'complete predetermined replay ABBA')
-        NEED(all(x['accepted_ids']==r[0]['accepted_ids'] and x['accepted']==512//n and x['expected_final_bag_sha256']==r[0]['expected_final_bag_sha256'] for x in r),'exact equal replay work and final lexical RDF')
-        replay.append({'shape':shape,'anchor_n':n,'accepted':512//n,'frozen_off_1':r[0],'frozen_on_1':r[1],'frozen_on_2':r[2],'frozen_off_2':r[3],'scope':'serial committed-work comparison, NOT concurrent writer scaling'})
-    return {'kind':'samegraph-complete-schedule-v1','scope':'synthetic volatile one-owner exact grid and serial fixed script; no durable/production/multiwriter scaling claim','grid_ratios_omitted':'accepted identities may differ','p99_claim_allowed':False,'rows':rows,'complete_equal_work_replay_groups':replay}
+    for key,result,disk,telemetry in results:
+        mode,shape,kind,n,occ=key
+        NEED(result['verified'] is True and result['allocator']==a.DIAG_ALLOCATOR and result['diagnostic_schedule']==a.DIAG_SCHEDULE and telemetry['allocator_requested']==a.DIAG_ALLOCATOR and telemetry['native_live_allocator_env_mismatch'] is False,'exact approved diagnostic identity and no observed environment mismatch')
+        row={'mode':mode,'shape':shape,'kind':kind,'n':n,'occurrence':occ,'allocator':a.DIAG_ALLOCATOR,'peak_aggregate_rss_bytes':disk['peak_aggregate_rss'],'parent_memory_observation':telemetry}
+        if kind=='controls':
+            row.update(typed_outcomes=result['control_outcomes'])
+        else:
+            NEED(result['offered']==512 and result['counts']['accepted']==512//n and len(result['accepted_ids'])==512//n and result.get('expected_final_bag_sha256') is not None,'actual exact old/new and accepted script evidence')
+            row.update(offered=result['offered'],status_counts=result['counts'],accepted_ids=result['accepted_ids'],expected_final_bag_sha256=result['expected_final_bag_sha256'])
+        rows.append(row)
+    return {'kind':'samegraph-single-arena-feasibility-v1','stage':stage,'scope':a.DIAG_SCOPE,'allocator':a.DIAG_ALLOCATOR,'diagnostic_schedule':a.DIAG_SCHEDULE,'physical_or_virtual_cause_proven':False,'full_schedule_complete':stage=='N8-both','comparison_allowed':False,'timing_claim_allowed':False,'rows':rows}
+
+def persist_parent_observation(workspace,key,collector):
+    target=workspace/'samegraph-results'/task_key(*key)
+    terminal=None
+    tp=target/'terminal.json'
+    if tp.is_file() and not tp.is_symlink():
+        terminal=g.unique_json(g.read_regular(tp,g.MIB))
+    record=collector.report(terminal)
+    if target.is_dir() and not target.is_symlink():
+        raw=g.canon(record)+b'\n';g.write_new(target/'parent-memory-observation.json',raw)
+        NEED(g.read_regular(target/'parent-memory-observation.json',g.MIB,g.sha(raw))==raw,'exact readback optional outer-parent diagnostics')
+    return record
+
+def write_summary(workspace,rows,stage):
+    out=summaries(rows,stage);raw=g.canon(out)+b'\n'
+    name='samegraph-n4-feasibility.json' if stage=='N4-both' else 'samegraph-complete-summary.json'
+    g.write_new(workspace/name,raw)
+    NEED(g.read_regular(workspace/name,g.MIB,g.sha(raw))==raw,'exact diagnostic-only summary readback')
+    print('SAMEGRAPH_FEASIBILITY '+stage+' '+g.sha(raw),flush=True)
+
 
 def run(workspace,archive):
     pins();env=ci_child_env();probe=verify_probe(workspace)
     archive=pathlib.Path(archive)
     NEED(archive==pathlib.Path('/bench-input/samegraph.zip') and archive.resolve(strict=True)==archive and os.statvfs(archive.parent).f_flag&os.ST_RDONLY,'fixed existing original provider ZIP read-only mount')
     NEED({p.name for p in workspace.iterdir()}=={'gate-probe-proof','gate-probe-run1','gate-probe-exclusive.lock','gate-probe-observed.json'},'exact dedicated scratch inventory before workload')
-    NEED(not any((workspace/n).exists() or (workspace/n).is_symlink() for n in ('samegraph-source','samegraph-artifact','samegraph-results','samegraph-complete-summary.json','samegraph-run-hold.json')),'fresh one-schedule workspace')
+    NEED(not any((workspace/n).exists() or (workspace/n).is_symlink() for n in ('samegraph-source','samegraph-artifact','samegraph-results','samegraph-complete-summary.json','samegraph-n4-feasibility.json','samegraph-run-hold.json')),'fresh one-schedule workspace')
     source=setup_source(workspace); materialize(workspace,archive,source);approval=actual_approval(workspace,source,probe)
     (workspace/'samegraph-results').mkdir(mode=0o700);rows=[]
     for key in schedule():
@@ -225,21 +246,22 @@ def run(workspace,archive):
         print('ARM_BEGIN '+task_key(*key),flush=True)
         args=[sys.executable,'-B',str(HERE/'samegraph_ci_runner.py'),'--workspace',str(workspace),'--controller-arm',text,'--approval-sha256',approval]
         start=time.monotonic()
-        completed=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=workspace,timeout=180,check=False)
+        completed,collector=parent_observer.capture(args,env,workspace,workspace/'samegraph-artifact'/a.MODES[key[0]])
         NEED(time.monotonic()-start<180,'whole observed controller arm within same 180s ceiling')
-        # Native failure stops the entire schedule; don't start more arms.
-        if completed.returncode!=0:
-            raw={'kind':'samegraph-ci-arm-hold-v1','arm':task_key(*key),'returncode':completed.returncode,'controller_stdout_sha256':g.sha(completed.stdout),'controller_stderr_sha256':g.sha(completed.stderr),'completed_prior_arms':len(rows),'performance_claim_allowed':False}
+        telemetry=persist_parent_observation(workspace,key,collector)
+        # Native failure or positive live allocator-env mismatch always stops.
+        # Lack of optional samples is not claimed as evidence or used to
+        # override the exact guard's independent normal-return requirement.
+        if completed.returncode!=0 or telemetry['native_live_allocator_env_mismatch']:
+            raw={'kind':'samegraph-single-arena-diag-arm-hold-v1','arm':task_key(*key),'allocator':a.DIAG_ALLOCATOR,'diagnostic_schedule':a.DIAG_SCHEDULE,'returncode':completed.returncode,'controller_stdout_sha256':g.sha(completed.stdout),'controller_stderr_sha256':g.sha(completed.stderr),'completed_prior_arms':len(rows),'parent_memory_observation':telemetry,'comparison_allowed':False,'performance_claim_allowed':False}
             g.write_new(workspace/'samegraph-run-hold.json',g.canon(raw)+b'\n')
-            raise g.Hold('arm HOLD; exact prior proof preserved, no next arm')
+            raise g.Hold('diagnostic arm HOLD; no next arm')
         result,disk=observe_arm(workspace,key,approval,completed)
         print('ARM_OBSERVED '+task_key(*key),flush=True)
-        rows.append((key,result,disk))
-    NEED(len(rows)==len(schedule())==44,'complete exact fixed schedule')
-    out=summaries(rows)
-    raw=g.canon(out)+b'\n';g.write_new(workspace/'samegraph-complete-summary.json',raw)
-    NEED(g.read_regular(workspace/'samegraph-complete-summary.json',8*g.MIB,g.sha(raw))==raw,'complete exact schedule summary readback')
-    print('SAMEGRAPH_COMPLETE '+g.sha(raw),flush=True)
+        rows.append((key,result,disk,telemetry))
+        if len(rows)==4:write_summary(workspace,rows,'N4-both')
+    NEED(len(rows)==len(schedule())==6,'complete distinct conditional schedule')
+    write_summary(workspace,rows,'N8-both')
     return 0
 
 def main():

@@ -8,6 +8,9 @@ G_SHA=os.environ.get('TRIPLEBIT_CI_GUARD_SHA256','')
 need=g.need
 need(g.shape(G_SHA) and g.sha(pathlib.Path(g.__file__).read_bytes())==G_SHA,'exact independently pinned portable guard')
 ORDINARY_SHA='feddc42c8e94801e5f5d13005036a10937a0360978f466ee7250ccf3fb2f871b'
+DIAG_ALLOCATOR='single-arena'
+DIAG_SCHEDULE='above-control-off,on;above-grid-n4-off,on;then-n8-off,on-only-after-both-n4-pass'
+DIAG_SCOPE='samegraph above-shape same-256MiB single-arena feasibility diagnostic; controls then N4 both then N8 both; no timing comparison'
 S='23ea96504c4561413fe572e75bb7ab1cf56c7684';T='dd0a9561757835153eae68bcc41bb49161b667a2'
 P='a9b081a1a4b71d9c3b949dea5653acb16e088128';PT='0178604db080f87beba4f232c60cee9baa260557'
 F='2b7d35ae5c75a69d64107ce5730e1b01c3680595';FT='281f556cfd2f3ff4bd26fe5af823fc5fca87bb12'
@@ -234,7 +237,7 @@ def prior_arm(path,attestation,attestation_sha,mode,shape,kind,n,ordinary_sha,ap
     # returned PASS and exact marker/terminal/receipt readback. No made-up PASS.
     need(g.shape(attestation_sha),'root authenticated prior completion attestation SHA')
     a=g.unique_json(g.read_regular(attestation,g.MIB,attestation_sha))
-    need(set(a)=={'kind','returned_pass_observed','terminal_sha256','completion_sha256','stdout_sha256','stderr_sha256','source','mode','shape','workload','n','ordinary_sha256','approval_sha256'} and a['kind']=='samegraph-root-observed-completion-v1' and a['returned_pass_observed'] is True and a['source']==S and a['mode']==mode and a['shape']==shape and a['workload']==kind and a['n']==n and a['ordinary_sha256']==ordinary_sha and a['approval_sha256']==approval_sha,'exact actual root completion attestation')
+    need(set(a)=={'kind','returned_pass_observed','terminal_sha256','completion_sha256','stdout_sha256','stderr_sha256','source','mode','shape','workload','n','ordinary_sha256','approval_sha256','allocator','diagnostic_schedule'} and a['kind']=='samegraph-single-arena-ci-observed-completion-v1' and a['returned_pass_observed'] is True and a['source']==S and a['mode']==mode and a['shape']==shape and a['workload']==kind and a['n']==n and a['ordinary_sha256']==ordinary_sha and a['approval_sha256']==approval_sha and a['allocator']==DIAG_ALLOCATOR and a['diagnostic_schedule']==DIAG_SCHEDULE,'exact distinct single-arena CI completion attestation')
     t=g.unique_json(g.read_regular(path/'terminal.json',g.MIB,a['terminal_sha256']));marker=g.unique_json(g.read_regular(path/'completion.json',4096,a['completion_sha256']))
     need(marker=={'kind':'new-guard-completion-candidate-v1','terminal_sha256':a['terminal_sha256'],'completion_candidate':True},'exact candidate marker')
     need(t['kind']=='new-guard-recovery-candidate-v1' and t['original_guard_recovered'] is False and t['final_event']=='PASS_PENDING_COMPLETION_MARKER' and t['phase']=='pass' and t['failure'] is None and t['exitcode']==0 and t['child_reaped'] is True and t['remaining_owned_children']==[] and t['cleanup_errors']==[] and t['positive_preexec'] and t['positive_exec'] and len(t['quiet_cpu_samples'])==5 and all(0<=v<=25 for v in t['quiet_cpu_samples']) and t['elapsed_s']<g.DEADLINE,'exact positive prior arm gate evidence')
@@ -247,7 +250,7 @@ def prior_arm(path,attestation,attestation_sha,mode,shape,kind,n,ordinary_sha,ap
         after=os.fstat(fd);need((st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)==(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns),'stable empty stderr')
     finally:os.close(fd)
     need(a['stderr_sha256']==g.sha(b'') and t['stdout_sha256']==a['stdout_sha256'] and t['stderr_sha256']==a['stderr_sha256'],'exact raw receipt hashes')
-    need(t['result']['verified'] is True and t['result']['source']==S and t['result']['tree']==T and t['result']['manifest_sha256']==MANIFEST_SHA and t['result']['mode']==mode and t['result']['shape']==shape and t['result']['kind']==kind and t['result']['n']==n and t['result']['ordinary_sha256']==ordinary_sha and t['result']['approval_sha256']==approval_sha and t['result']['stdout_sha256']==a['stdout_sha256'] and t['result']['stderr_sha256']==a['stderr_sha256'],'exact verified prior result context')
+    need(t['result']['verified'] is True and t['result']['source']==S and t['result']['tree']==T and t['result']['manifest_sha256']==MANIFEST_SHA and t['result']['mode']==mode and t['result']['shape']==shape and t['result']['kind']==kind and t['result']['n']==n and t['result']['ordinary_sha256']==ordinary_sha and t['result']['approval_sha256']==approval_sha and t['result']['stdout_sha256']==a['stdout_sha256'] and t['result']['stderr_sha256']==a['stderr_sha256'] and t['result']['allocator']==DIAG_ALLOCATOR and t['result']['diagnostic_schedule']==DIAG_SCHEDULE,'exact verified prior result context')
     return raw,t['result']
 
 class Adapter:
@@ -257,22 +260,22 @@ class Adapter:
     treated as prior positive evidence.
     """
     def __init__(self,mode,shape,kind,n,directory,source_root,ordinary_pin,ordinary_sha,approval_pin,approval_sha,control=None,anchor=None,probe_workspace=None,additional_roots=()):
-        need(mode in ('frozen-off','frozen-on') and shape in ('below','above') and kind in ('controls','grid','equal-work'),'exact frozen pair shape/workload')
-        need((kind=='controls' and n==1 and control is None and anchor is None) or (kind=='grid' and n in (1,2,4,8) and control is not None and anchor is None) or (kind=='equal-work' and n in (2,4,8) and control is not None and anchor is not None),'exact prior controls/replay anchor')
+        need(mode in ('frozen-off','frozen-on') and shape=='above' and kind in ('controls','grid'),'exact separate above-shape single-arena diagnostic only')
+        need((kind=='controls' and n==1 and control is None and anchor is None) or (kind=='grid' and n in (4,8) and control is not None and anchor is None),'exact separate N4/N8 diagnostic and fresh same-mode controls')
         self.mode=mode;self.shape=shape;self.kind=kind;self.n=n;self.directory=pathlib.Path(directory);self.source_root=pathlib.Path(source_root)
         self.ordinary_pin=pathlib.Path(ordinary_pin);self.ordinary_sha=ordinary_sha;self.approval_pin=pathlib.Path(approval_pin);self.approval_sha=approval_sha
         self.control=control;self.anchor=anchor;self.model=None;self.accepted_ids=None
         need(probe_workspace is not None,'actual same-job probe workspace required')
         self.probe_workspace=pathlib.Path(probe_workspace)
         self.binary=self.directory/MODES[mode];self.binary_sha=BINARIES[MODES[mode]]['sha256'];self.binary_size=BINARIES[MODES[mode]]['size']
-        self.allocator='default'
+        self.allocator=DIAG_ALLOCATOR
         extra=tuple(pathlib.Path(x) for x in additional_roots)
         need(len(set(extra))==len(extra),'distinct prior arm scratch roots')
         proof=(self.probe_workspace/'gate-probe-proof',self.probe_workspace/'gate-probe-run1')
         core=(self.directory,self.source_root,*proof,*tuple(pathlib.Path(x[0]) for x in (control,anchor) if x is not None))
         need(len(set(core))==len(core),'distinct proof/scratch roots')
         self.artifact_roots=(*core,*tuple(p for p in extra if p not in core))
-        self.scope=f'samegraph one owner {mode} {shape} {kind} n={n}; no same-graph concurrent success or durable claim'
+        self.scope=f'samegraph single-arena above diagnostic {mode} {kind} n={n}; no throughput comparison or real parallel write claim'
         self.argv=[str(self.binary),shape,'controls' if kind=='controls' else str(n) if kind=='grid' else 'equal-work']
     def verify_ordinary_ci(self):
         verify_ordinary_pin(self.ordinary_pin,self.ordinary_sha);return True
@@ -280,8 +283,13 @@ class Adapter:
         need(g.shape(self.approval_sha),'root-authenticated actual gate approval SHA')
         p=g.unique_json(g.read_regular(self.approval_pin,g.MIB,self.approval_sha))
         from samegraph_ci_probe_verify import verify_probe
-        expected={'kind':'samegraph-ci-reviewed-observation-v1','guard_sha256':G_SHA,'adapter_sha256':os.environ.get('TRIPLEBIT_CI_SAMEGRAPH_ADAPTER_SHA256',''),'ordinary_sha256':self.ordinary_sha,'manifest_sha256':MANIFEST_SHA,'scope':'samegraph one sequential control/grid/accepted-ID replay arm under unchanged caps'}
+        expected={'kind':'samegraph-single-arena-ci-reviewed-observation-v1','guard_sha256':G_SHA,'adapter_sha256':os.environ.get('TRIPLEBIT_CI_SAMEGRAPH_ADAPTER_SHA256',''),'runner_sha256':os.environ.get('TRIPLEBIT_CI_SAMEGRAPH_RUNNER_SHA256',''),'parent_observer_sha256':os.environ.get('TRIPLEBIT_CI_SAMEGRAPH_PARENT_OBSERVER_SHA256',''),'ordinary_sha256':self.ordinary_sha,'manifest_sha256':MANIFEST_SHA,'scope':DIAG_SCOPE,'allocator':DIAG_ALLOCATOR,'diagnostic_schedule':DIAG_SCHEDULE}
         need(g.shape(expected['adapter_sha256']) and g.sha(pathlib.Path(__file__).read_bytes())==expected['adapter_sha256'],'exact independently pinned CI adapter')
+        code=pathlib.Path(__file__).resolve().parent
+        need(g.shape(expected['runner_sha256']) and g.shape(expected['parent_observer_sha256']),'exact independently pinned diagnostic schedule and parent observer')
+        g.read_regular(code/'samegraph_ci_runner.py',g.MIB,expected['runner_sha256'])
+        g.read_regular(code/'samegraph_parent_observer.py',g.MIB,expected['parent_observer_sha256'])
+
         observed=verify_probe(self.probe_workspace)
         expected.update(probe_observation_sha256=observed['observation_sha256'],probe_terminal_sha256=observed['terminal_sha256'],probe_completion_sha256=observed['completion_candidate_sha256'],ci=observed['ci'])
         need(p==expected,'exact actual separately observed same-job benign qualification and reviewed CI pins')
@@ -306,7 +314,7 @@ class Adapter:
         if self.kind=='controls':r=controls(self.model,stdout,stderr)
         elif self.kind=='grid':r=grid(self.model,self.n,stdout,stderr)
         else:need(self.accepted_ids is not None,'exact prior accepted script');r=equal_work(self.model,self.n,stdout,self.accepted_ids,stderr)
-        r.update(source=S,tree=T,manifest_sha256=MANIFEST_SHA,mode=self.mode,shape=self.shape,kind=self.kind,n=self.n,ordinary_sha256=self.ordinary_sha,approval_sha256=self.approval_sha,stdout_sha256=g.sha(stdout),stderr_sha256=g.sha(stderr))
+        r.update(source=S,tree=T,manifest_sha256=MANIFEST_SHA,mode=self.mode,shape=self.shape,kind=self.kind,n=self.n,ordinary_sha256=self.ordinary_sha,approval_sha256=self.approval_sha,stdout_sha256=g.sha(stdout),stderr_sha256=g.sha(stderr),allocator=DIAG_ALLOCATOR,diagnostic_schedule=DIAG_SCHEDULE)
         return r
     def diagnose_failure(self,stdout,stderr):
         return typed_grid_failure(stdout,stderr,self.model,self.n) if self.model is not None and self.kind=='grid' else None

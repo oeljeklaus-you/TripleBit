@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/linux-ci-samegraph-readiness-20261230]
+    branches-ignore: [validation/linux-ci-samegraph-arena-20261230]
   pull_request:
 
 jobs:

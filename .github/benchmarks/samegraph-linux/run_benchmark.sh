@@ -20,7 +20,8 @@ APPROVAL="$(python3 -B /bench-code/prepare_probe_approval.py --workspace /bench 
 [[ "$APPROVAL" =~ ^[0-9a-f]{64}$ ]]
 python3 -B /bench-code/observe_probe.py --workspace /bench --approval-sha256 "$APPROVAL" --guard-sha256 "$GUARD" --launcher-sha256 "$PROBE" --observer-sha256 "$OBSERVER"
 export TRIPLEBIT_CI_GUARD_SHA256="$GUARD" TRIPLEBIT_CI_PROBE_SHA256="$PROBE" TRIPLEBIT_CI_PROBE_OBSERVER_SHA256="$OBSERVER"
-export TRIPLEBIT_CI_SAMEGRAPH_ADAPTER_SHA256=eb55c3bb38a41bf3a629a4f8bc13a74b3c279487832bf2ab76cbc7bfe00db8e3
+export TRIPLEBIT_CI_SAMEGRAPH_ADAPTER_SHA256=9b5d15056cde833c0fa0879c5f29d6bc45f8e5b63aa1b6eecdeacb9c3068ffef
 export TRIPLEBIT_CI_SAMEGRAPH_PROBE_VERIFY_SHA256=c4e65508f4b1e3ff045cc4a83889adbc67e98fc7449447099fb86a92bda60975
-export TRIPLEBIT_CI_SAMEGRAPH_RUNNER_SHA256=18e5e4a02602c562a4c7a435682204f35e7e6dccd4364e6c0c676d38fdce91ea
+export TRIPLEBIT_CI_SAMEGRAPH_RUNNER_SHA256=a41fdc5100c4031b054430a949fd6e36ca6c82dc8c0225a5329584b9c9082ac4
+export TRIPLEBIT_CI_SAMEGRAPH_PARENT_OBSERVER_SHA256=bc1ce6a68fc80c1fcf284e4f0701f968ba43762dd386ca55dc5cf53e26faa162
 python3 -B /bench-code/samegraph_ci_runner.py --workspace /bench --archive /bench-input/samegraph.zip
