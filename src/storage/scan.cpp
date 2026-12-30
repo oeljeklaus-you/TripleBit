@@ -343,6 +343,23 @@ bool Graph::Cursor::next_bucket() {
                                               : direction->chunk_range(key_filter);
     block_index = first;
     block_end = last;
+#ifdef TRIPLEBIT_PRIVATE_PAIR_FENCE_ROUTING
+    // A target full pair can occur in at most the FIRST block whose last
+    // full pair is >= target. Strict ordered unique rows make every earlier
+    // block too small and every later block too large. The ordinary in-block
+    // range() still proves exact membership; no persistence or disk changes.
+    if (key_filter && value_filter && first < last && last - first > 1 &&
+        last <= direction->blocks.size() && direction->blocks.front().pair_fences_complete) {
+        const Pair target{key_filter, value_filter};
+        const auto begin = direction->blocks.begin();
+        const auto chosen = std::lower_bound(begin + first, begin + last, target,
+            [](const Block& block, Pair value) {
+                return Pair{block.max_key, block.last_value} < value;
+            });
+        block_index = static_cast<std::size_t>(chosen - begin);
+        block_end = block_index < last ? block_index + 1 : block_index;
+    }
+#endif
     return true;
 }
 
