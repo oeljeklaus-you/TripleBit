@@ -2522,6 +2522,56 @@ std::uint64_t run_factorized_star_count(const Graph& graph,
     return count;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_HEADER_GROUP_COUNT
+// Narrow parsed/direct public COUNT(*) endpoint grouping, rooted in one
+// immutable eager graph. No other modifiers or expression algebra.
+std::optional<std::pair<Id, bool>> plan_header_group_count(
+        const Graph& graph, const Query::Group& root, const Query& query) {
+    if (graph.on_disk() || graph.has_dataset_blanks() ||
+        query.form != Query::Form::Select || query.has_dataset_clause() ||
+        query.distinct || query.limit || query.offset || !query.order.empty() ||
+        query.group_by.size() != 1 || !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values ||
+        query.projection.size() != 2 || query.aggregates.size() != 1 ||
+        root.steps.size() != 1 || !root.filters.empty() || root.has_anonymous)
+        return {};
+    const auto& agg = query.aggregates.front();
+    if (agg.kind != Query::Aggregate::Kind::Count || !agg.star || agg.distinct ||
+        agg.alias.empty()) return {};
+    const auto& step = root.steps.front();
+    const auto& [s, p, o] = step.pattern;
+    if (step.kind != Query::Step::Kind::Triple || step.has_path() ||
+        p.variable || p.text.size() < 2 || p.text.front() != '<' || p.text.back() != '>' ||
+        !s.variable || !o.variable || s.text.empty() || o.text.empty() || s.text == o.text)
+        return {};
+    const auto& group = query.group_by.front();
+    if (group.empty() || group.starts_with('@') || (group != s.text && group != o.text))
+        return {};
+    std::string_view output_alias = agg.alias;
+    if (!agg.hidden) {
+        if (!query.select_expressions.empty() || output_alias.starts_with('@')) return {};
+    } else {
+        if (agg.alias != "@aggregate:0" || query.select_expressions.size() != 1 ||
+            agg.expression.op != Op::Term || agg.expression.term.variable ||
+            !agg.expression.term.text.empty() || !agg.expression.args.empty() ||
+            agg.expression.pattern) return {};
+        const auto& selected = query.select_expressions.front();
+        const auto& expr = selected.expression;
+        if (selected.alias.empty() || selected.alias.starts_with('@') ||
+            expr.op != Op::Term || !expr.term.variable || expr.term.text != agg.alias ||
+            !expr.args.empty() || expr.pattern) return {};
+        output_alias = selected.alias;
+    }
+    if (output_alias == group || output_alias == s.text || output_alias == o.text ||
+        std::count(query.projection.begin(), query.projection.end(), group) != 1 ||
+        std::count(query.projection.begin(), query.projection.end(), output_alias) != 1)
+        return {};
+    const auto pred = graph.lookup(p.text);
+    if (!pred) return {};
+    return std::pair{pred, group == o.text};
+}
+#endif
+
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
                   std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
@@ -3100,6 +3150,69 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 return consume(extended);
             });
         };
+#ifdef TRIPLEBIT_PRIVATE_HEADER_GROUP_COUNT
+        // Keep profiling, explain, finite-workspace, named graph, correlated
+        // and nested execution on the exact existing path. No result is
+        // emitted until all bounded ID groups and lexical keys are proved.
+        if (!plan && !profile && !spillable && !workspace && !parent_memory &&
+            !source.correlation && source.scope.empty() && named.empty() && workers == 1) {
+            if (const auto hp = plan_header_group_count(graph, root, query)) {
+                const auto trial = graph.eager_header_group_counts(hp->first, hp->second, stop);
+#ifdef TRIPLEBIT_PRIVATE_HOGC_DIAGNOSTICS
+                ++header_group_diagnostics.attempts;
+                header_group_diagnostics.status = trial.status;
+                header_group_diagnostics.headers = trial.headers;
+                header_group_diagnostics.groups = trial.count;
+                header_group_diagnostics.decoded = trial.decoded;
+                header_group_diagnostics.folded = trial.folded;
+#endif
+                if (trial.status == HeaderGroupStatus::Ready) {
+                    Budget header_memory(64 * 1024, nullptr, &memory);
+                    std::pmr::map<Text, std::uint64_t> header_groups(&header_memory);
+                    bool complete = false;
+                    try {
+                        for (std::size_t i = 0; i < trial.count; ++i) {
+                            evaluator.check();
+                            const auto [id, count] = trial.groups[i];
+                            Text key(&header_memory);
+                            key_part(key, graph.term(id));
+                            auto& rows = header_groups[std::move(key)];
+                            if (count > trial.total - rows)
+                                throw std::logic_error("header lexical group count overflow");
+                            rows += count;
+                        }
+                        complete = true;
+                    } catch (const BudgetExceeded&) {
+                        // No output, and no cancellation/other exception is swallowed.
+                        header_groups.clear();
+#ifdef TRIPLEBIT_PRIVATE_HOGC_DIAGNOSTICS
+                        ++header_group_diagnostics.budget_fallback;
+#endif
+                    }
+                    if (complete) {
+                        while (!header_groups.empty()) {
+                            evaluator.check();
+                            auto node = header_groups.extract(header_groups.begin());
+                            AggregateGroup group_value(&memory, query.aggregates);
+                            std::string_view key = node.key();
+                            group_value.values.try_emplace(query.group_by.front(), next_part(key));
+                            group_value.accumulators.front().add_count(node.mapped());
+                            const auto done = emit_group(group_value);
+#ifdef TRIPLEBIT_PRIVATE_HOGC_DIAGNOSTICS
+                            ++header_group_diagnostics.emitted;
+#endif
+                            if (done) {
+                                finish_graph();
+                                return;
+                            }
+                        }
+                        finish_graph();
+                        return;
+                    }
+                }
+            }
+        }
+#endif
         // Keep a small bounded ID table; if cardinality or lexical keys
         // exceed its allowance, discard the trial before producing any rows
         // and replay the original spillable grouping path. No result is
