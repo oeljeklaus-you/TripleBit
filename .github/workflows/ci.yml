@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/aggregate-producer-v1c1-linux-first-20261230]
   pull_request:
 
 jobs:
