@@ -1,0 +1,118 @@
+name: Bounded A0 Linux hot-only benchmark - independent input qualification
+on:
+  push:
+    branches: [validation/linux-ci-a0-input-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-linux-ci-a0-input-20261230
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed branch delta and source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=425aec3acfd80e2a877a701d4a354d9326c10fde
+          test "$GITHUB_REF" = refs/heads/validation/linux-ci-a0-input-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = d12ebdc2b23f245373348fd5c1bf0a72ccff7b2f
+          CODE=.github/benchmarks/a0-linux
+          printf '%s  %s\n' e5413ce59a2bfdb6cb9209987470b1c9891d444e2606055dd0fa67d5989cef76 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE"; sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+          python3 -B "$CODE/audit_input_order.py"
+      - name: Verify exact prior CI and materialize original paired artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          BENCH_ROOT="$RUNNER_TEMP/a0-bounded"
+          META="$RUNNER_TEMP/a0-provider-readback"
+          ZIP="$RUNNER_TEMP/a0-original-qualified.zip"
+          test ! -e "$BENCH_ROOT" && test ! -e "$META" && test ! -e "$ZIP"
+          mkdir -m 700 "$BENCH_ROOT" "$META"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52521187823" "$META/ordinary-run.json"
+          fetch "$API/actions/runs/52521187823/jobs?per_page=100" "$META/ordinary-jobs.json"
+          fetch "$API/actions/runs/52521187927" "$META/dedicated-run.json"
+          fetch "$API/actions/runs/52521187927/jobs?per_page=100" "$META/dedicated-jobs.json"
+          fetch "$API/actions/runs/52521187927/artifacts?per_page=100" "$META/dedicated-artifacts.json"
+          fetch "$API/git/commits/fa3a76797cdbb11f03817574ab6b3059dac4e541" "$META/source-commit.json"
+          fetch "$API/git/commits/1c937500c0a47107cddea98dbf7bafb86a2f3a6b" "$META/base-commit.json"
+          python3 -B .github/benchmarks/a0-linux/verify_provider.py .github/benchmarks/a0-linux/a0-provider.json "$META"
+          fetch "$API/actions/artifacts/18147690290/zip" "$ZIP"
+          unset GH_TOKEN
+          printf '%s  %s\n' f56d9058fce96815a264c3feedc00b382daef23a402f7f89fb6356d7e282c873 "$ZIP" | sha256sum --check
+          test "$(stat -c %s "$ZIP")" = 2483913
+          python3 -B .github/benchmarks/a0-linux/a0_artifact_verify.py --zip "$ZIP" --output "$BENCH_ROOT/a0-artifact" > "$META/extraction-receipt.json"
+          cmp "$ZIP" "$BENCH_ROOT/a0-artifact/artifact.zip"
+          test "$(stat -c %u "$BENCH_ROOT/a0-artifact")" = "$(id -u)"
+          test "$(stat -c %g "$BENCH_ROOT/a0-artifact")" = "$(id -g)"
+          test -x "$BENCH_ROOT/a0-artifact/a0-worker-off"
+          test -x "$BENCH_ROOT/a0-artifact/a0-worker-on"
+          echo "Original exact paired synthetic A0 artifact verified without runtime"
+      - name: Prepare pinned nonprivileged Debian 13 test image (no product build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
+          docker pull "$BASE"
+          [[ "$BASE" =~ ^(docker\.io/library/)?python@sha256:[0-9a-f]{64}$ ]]
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-a0-bounded:local \
+            --file .github/benchmarks/a0-linux/Dockerfile .github/benchmarks/a0-linux
+          IMAGE_ID="$(docker image inspect triplebit-a0-bounded:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'A0_BENCH_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Same-job output gate then distinct input gate then exact A0 hot-only ABBA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/a0-linux,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/a0-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$A0_BENCH_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact synthetic gate and arm evidence, including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: a0-bounded-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/a0-bounded/gate-probe-proof/
+            ${{ runner.temp }}/a0-bounded/gate-probe-run1/
+            ${{ runner.temp }}/a0-bounded/gate-probe-observed.json
+            ${{ runner.temp }}/a0-bounded/gate-probe-return.json
+            ${{ runner.temp }}/a0-bounded/input-gate-probe-proof/
+            ${{ runner.temp }}/a0-bounded/input-gate-probe-run1/
+            ${{ runner.temp }}/a0-bounded/input-gate-probe-observed.json
+            ${{ runner.temp }}/a0-bounded/input-gate-probe-return.json
+            ${{ runner.temp }}/a0-bounded/a0-hot-only-batch-proof/
+            ${{ runner.temp }}/a0-bounded/a0-hot-only-batch-return.json
+            ${{ runner.temp }}/a0-bounded/a0-hot-only-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

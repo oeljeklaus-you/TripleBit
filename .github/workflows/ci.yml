@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/linux-ci-a0-input-20261230]
   pull_request:
 
 jobs:

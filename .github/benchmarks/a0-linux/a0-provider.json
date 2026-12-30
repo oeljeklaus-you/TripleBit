@@ -1,0 +1,155 @@
+{
+  "kind": "a0-actual-public-ci-and-artifact-proof-v1",
+  "ordinary": {
+    "run": {
+      "id": 52521187823,
+      "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+      "head_branch": "validation/a0-adaptive-point-1c937500",
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 162490756642,
+        "name": "container",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187823,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490757122,
+        "name": "sanitizer",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187823,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490757235,
+        "name": "build (ubuntu-latest)",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187823,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490757497,
+        "name": "build (macos-latest)",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187823,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490758850,
+        "name": "release-artifacts",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187823,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "id": 162521570577,
+        "name": "publish-release",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187823,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "skipped"
+      }
+    ]
+  },
+  "dedicated": {
+    "run": {
+      "id": 52521187927,
+      "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+      "head_branch": "validation/a0-adaptive-point-1c937500",
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "jobs": [
+      {
+        "id": 162490755746,
+        "name": "strict-sanitizer",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187927,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490756167,
+        "name": "correctness (ubuntu-latest, on)",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187927,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490756193,
+        "name": "correctness (macos-latest, off)",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187927,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490756220,
+        "name": "correctness (ubuntu-latest, off)",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187927,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162490756266,
+        "name": "correctness (macos-latest, on)",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187927,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 162509722663,
+        "name": "paired-artifact",
+        "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "run_id": 52521187927,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 18147690290,
+        "name": "a0-release-owner-pair-fa3a76797cdbb11f03817574ab6b3059dac4e541",
+        "size_in_bytes": 2483913,
+        "digest": "sha256:f56d9058fce96815a264c3feedc00b382daef23a402f7f89fb6356d7e282c873",
+        "expired": false,
+        "created_at": "2026-12-29T13:07:24Z",
+        "expires_at": "2027-01-05T13:07:23Z",
+        "workflow_run": {
+          "id": 52521187927,
+          "repository_id": 1478038091,
+          "head_repository_id": 1478038091,
+          "head_branch": "validation/a0-adaptive-point-1c937500",
+          "head_sha": "fa3a76797cdbb11f03817574ab6b3059dac4e541"
+        }
+      }
+    ]
+  }
+}
