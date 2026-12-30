@@ -1,0 +1,59 @@
+{
+  "artifact": 18213991049,
+  "run": 52684402531,
+  "job": 163045962255,
+  "zip_sha256": "682a601932eb76fc0a531e7032483c34837e52953760bafd06162f691705eeec",
+  "zip_size": 4964836,
+  "manifest_sha256": "5d2f02861be73f45fa0ba2f851c0fefac2e9e705a298eaf16c33981bf01f6fac",
+  "members": {
+    "SHA256SUMS": {
+      "size": 380,
+      "sha256": "cb730744a6167cd7f7d333cf0f8bb602760b32bb035216f6fc6f7b12ea66ddb1"
+    },
+    "dcc-on": {
+      "size": 3027768,
+      "sha256": "1f30846435bddc2f976d7670fafbcc7b976b3ee892c4af208ca5a0219f7d4866"
+    },
+    "dcc-off": {
+      "size": 3017184,
+      "sha256": "96473802773fd44540229ce5ddaf899dcbb34a859751f7b03df7fdfc2035d171"
+    },
+    "degree-off": {
+      "size": 3020056,
+      "sha256": "2a9b533a0dafb1df64ebf688656854494d48ed92cf9347b0d84782192e4776ed"
+    },
+    "degree-on": {
+      "size": 3034736,
+      "sha256": "26e540430cae32764bcf4cd98c1bf34a41eb7843577ffdb36b3f44e8bf6418c0"
+    },
+    "manifest.json": {
+      "size": 27166,
+      "sha256": "5d2f02861be73f45fa0ba2f851c0fefac2e9e705a298eaf16c33981bf01f6fac"
+    }
+  },
+  "modes": {
+    "OFF": {
+      "size": 3017184,
+      "sha256": "96473802773fd44540229ce5ddaf899dcbb34a859751f7b03df7fdfc2035d171",
+      "helper_object": "9a55e703a665faa1df453d499e14715feecca2ec1fb74a649b78b5666437db32",
+      "core": "10669afd8bb8245b8a4b9ea2d5e5a6cc0a791eeec64d6e393737abdd91601e5d"
+    },
+    "ON": {
+      "size": 3027768,
+      "sha256": "1f30846435bddc2f976d7670fafbcc7b976b3ee892c4af208ca5a0219f7d4866",
+      "helper_object": "11edfe7aefc8509f955142f5b73d9279984354f577e2a049176ca4f09d94bda4",
+      "core": "e4bd4314a23baa6c13074930e8d2b989201c7f02a75e54869dd852d57996d09b"
+    }
+  },
+  "core_object_delta": [
+    "src/query/execution.cpp",
+    "src/storage/scan.cpp"
+  ],
+  "source": "b102e054cd9d320e6118bde37a7e621073902ab8",
+  "tree": "5792091241354abdff4ebd913e8689f2b6f983c5",
+  "qualified_source": "95cf445c08372fdc112e3509e359bb1f613ec011",
+  "qualified_tree": "bd1712144bf0121f7c9b29d1037a457aa04e27ed",
+  "native_executed": false,
+  "helpers_exact_prior_mode_hashes": true,
+  "core_objects_both_off_exact_prior_dcc": true
+}

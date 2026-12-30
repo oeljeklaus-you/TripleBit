@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/domain-degree-chunk-combined-build-20261230]
+    branches-ignore: [validation/domain-degree-chunk-combined-build-20261230, validation/dcc-combined-buffered-prework-abba-20261230]
   pull_request:
 
 jobs:
