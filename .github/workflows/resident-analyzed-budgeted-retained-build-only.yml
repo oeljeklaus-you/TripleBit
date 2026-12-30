@@ -1,0 +1,41 @@
+name: Resident budgeted analyzed stats retained RSS compiler only
+on:
+  push:
+    branches: [validation/resident-analyzed-budgeted-retained-build-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: resident-analyzed-budgeted-retained-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-budgeted-retained-build-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and fixed independent pure model; compile only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = e3746567dbf75f645d3adcc84350ae9a680279ac
+          test "$(git rev-parse HEAD^^{tree})" = 6a9bfe4b552370852c1594266dab9326b38742d3
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 1d4358316a172f855c6789d4a8a84b25f615fcf37e31644c55e94ec4dcf5bdb3 tests/resident_analyzed_budgeted_retained.cpp | sha256sum -c -
+          printf '%s  %s\n' 46c3a54a5884cc9052872b147e2933dadafe37254da825e7a0fa41f18962f058 tests/resident_analyzed_budgeted_retained_validate.py | sha256sum -c -
+          printf '%s  %s\n' 832872278623fa32101f170589494a93f2fdb95e415cdf167b7724d153f04150 tests/resident_analyzed_budgeted_retained_build.py | sha256sum -c -
+          python3 -B tests/resident_analyzed_budgeted_retained_validate.py
+          python3 -B tests/resident_analyzed_budgeted_retained_build.py --selftest
+          python3 -B tests/resident_analyzed_budgeted_retained_build.py
+          (cd "$RUNNER_TEMP/resident-analyzed-budgeted-retained-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: resident-analyzed-budgeted-retained-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/resident-analyzed-budgeted-retained-build-only/
+          retention-days: 7
+          if-no-files-found: error
