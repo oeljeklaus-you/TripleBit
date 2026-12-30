@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/sprc-early-gate-focused-20261230]
+    branches-ignore: [validation/sprc-early-gate-focused-20261230, validation/sprc-early-gate-full-20261230]
   pull_request:
 
 jobs:
