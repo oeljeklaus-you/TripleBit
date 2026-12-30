@@ -1,0 +1,209 @@
+{
+  "allocator": "single-arena",
+  "artifact": {
+    "id": 18223421775,
+    "name": "domain-degree-b1-max-pair-50897e74f17708121bb2b232f4cb5f5786a78f80",
+    "sha256": "05f05f7a5becf86d3c7019001a6abd01fe61b77ce8e5fa2ec22dd27927876d9a",
+    "size": 2515618
+  },
+  "build_job": 163127528534,
+  "build_run": 52709369982,
+  "code": {
+    "base_oracle.py": "5fcfb00e21983b8e02f7ed6bd8d70b90ba031628a6031b916ec14ea3156520eb",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "degree_buffered_acceptance.py": "19217c75581e7eec2f4973326e34a05198fdac3e955c78c08e6da9a52f9503e2",
+    "degree_runtime.py": "95191d777578407d8507bfc61f10be2f8db2f12befee97c985a0150408b2ab36",
+    "long_receipt_oracle.py": "8422b35165a1c543e429132cccc187aada9d8238c883d1c9c087e9f0c7a6dc40",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0"
+  },
+  "dedicated": {
+    "attempt": 1,
+    "conclusion": "failure",
+    "head": "a1fd864f6b4b26f3551144854a48fc677251acc4",
+    "jobs": {
+      "focused (b1, off)": {
+        "conclusion": "success",
+        "id": 163079063805
+      },
+      "focused (b1, on)": {
+        "conclusion": "success",
+        "id": 163079064146
+      },
+      "focused (default, off)": {
+        "conclusion": "success",
+        "id": 163079064101
+      },
+      "focused (default, on)": {
+        "conclusion": "success",
+        "id": 163079064160
+      },
+      "focused (frozen, off)": {
+        "conclusion": "success",
+        "id": 163079064116
+      },
+      "focused (frozen, on)": {
+        "conclusion": "success",
+        "id": 163079064058
+      },
+      "focused (max, off)": {
+        "conclusion": "success",
+        "id": 163079064086
+      },
+      "focused (max, on)": {
+        "conclusion": "success",
+        "id": 163079064176
+      },
+      "focused (p1, off)": {
+        "conclusion": "success",
+        "id": 163079064096
+      },
+      "focused (p1, on)": {
+        "conclusion": "success",
+        "id": 163079064212
+      },
+      "maximum (macos-latest, off)": {
+        "conclusion": "cancelled",
+        "id": 163079063767
+      },
+      "maximum (macos-latest, on)": {
+        "conclusion": "cancelled",
+        "id": 163079063957
+      },
+      "maximum (ubuntu-latest, off)": {
+        "conclusion": "success",
+        "id": 163079063828
+      },
+      "maximum (ubuntu-latest, on)": {
+        "conclusion": "success",
+        "id": 163079063864
+      },
+      "maximum-sanitizer (off)": {
+        "conclusion": "failure",
+        "id": 163079063729
+      },
+      "maximum-sanitizer (on)": {
+        "conclusion": "failure",
+        "id": 163079063423
+      }
+    },
+    "run_id": 52694541003
+  },
+  "explicit_root_review": true,
+  "files": {
+    "SHA256SUMS": {
+      "sha256": "e1ea5acaa512a572401f1458fbc73e342db47a6ca2d63de4948e5d016dca2b1a",
+      "size": 233
+    },
+    "degree-off": {
+      "sha256": "9878429ea2e397edbcc07a65f8513325f023c99ce9995d24220fece130770537",
+      "size": 3056744
+    },
+    "degree-on": {
+      "sha256": "724f0597de4d3c779df556885e8e5481a5ce24756e439f1a8cecdcfbdc0f4a4e",
+      "size": 3057152
+    },
+    "manifest.json": {
+      "sha256": "4b6b35e842d043494e18a6138204d635a3ea7929ce7ab015ffcb47656a48c3df",
+      "size": 24711
+    }
+  },
+  "job": "degree-runtime",
+  "kind": "degree-runtime-reviewed-actual-plan-v2",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "mac": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "b63b08069bac9bb453ee2ed1c321414c2745208e",
+    "jobs": {
+      "maximum-mac (off)": {
+        "conclusion": "success",
+        "id": 163111118713
+      },
+      "maximum-mac (on)": {
+        "conclusion": "success",
+        "id": 163111119114
+      }
+    },
+    "run_id": 52704365700
+  },
+  "mac_review_sha256": "5d2230c07a6c48548cf45c22cc9c7bf7acf5a9e12ecbb812c64e7a6a59eebd6f",
+  "ordinary": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "7ec6ae11c8765420984849545fcb583e48eaf2eb",
+    "jobs": {
+      "build (macos-latest)": {
+        "conclusion": "success",
+        "id": 163064381709
+      },
+      "build (ubuntu-latest)": {
+        "conclusion": "success",
+        "id": 163064381694
+      },
+      "container": {
+        "conclusion": "success",
+        "id": 163064381674
+      },
+      "publish-release": {
+        "conclusion": "skipped",
+        "id": 163074945595
+      },
+      "release-artifacts": {
+        "conclusion": "skipped",
+        "id": 163064383873
+      },
+      "sanitizer": {
+        "conclusion": "success",
+        "id": 163064381407
+      }
+    },
+    "run_id": 52690043753
+  },
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "qualification": "standalone-benign-same-job-positive-required",
+  "qualified": "7ec6ae11c8765420984849545fcb583e48eaf2eb",
+  "schedule": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "scope": "exact synthetic single-reader SP/OP degree 61440 interleaved query ABBA arm, no writes / durable / HTTP",
+  "scoped": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "416d4a043c0ca254ffb400871b8421ca374f7102",
+    "jobs": {
+      "maximum-sanitizer-scoped (off)": {
+        "conclusion": "success",
+        "id": 163109115562
+      },
+      "maximum-sanitizer-scoped (on)": {
+        "conclusion": "success",
+        "id": 163109115148
+      }
+    },
+    "run_id": 52703743574
+  },
+  "source": {
+    "head": "50897e74f17708121bb2b232f4cb5f5786a78f80",
+    "parent": "7ec6ae11c8765420984849545fcb583e48eaf2eb",
+    "tree": "3db535cbcbc31efb39c1fbda2132194e51f4768b"
+  }
+}
