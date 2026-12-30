@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/eeie-endpoint-incidence-focused-20261231]
+    branches-ignore: [validation/eeie-endpoint-incidence-focused-20261231, validation/eeie-endpoint-incidence-full-linux-20261231]
   pull_request:
 
 jobs:

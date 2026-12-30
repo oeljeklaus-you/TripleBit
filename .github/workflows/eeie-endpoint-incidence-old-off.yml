@@ -1,0 +1,73 @@
+name: Endpoint incidence original c488 versus candidate OFF compile-only identity
+on:
+  push:
+    branches: [validation/eeie-endpoint-incidence-full-linux-20261231]
+permissions:
+  contents: read
+jobs:
+  old-off:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/eeie-endpoint-incidence-full-linux-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact focused-qualified parent and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 36d9d7a8e452be7f9dc151aaf7e5f3884d55f481
+          test "$(git rev-parse HEAD^^{tree})" = ef098eeb90aceded74f4a5a2429bead86baf65e5
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --check HEAD^ HEAD
+          git diff --quiet HEAD^ HEAD -- src CMakeLists.txt tests/endpoint_incidence.cpp tests/eeie_focused_verify.py
+          test "$(git rev-parse HEAD:tests/eeie_focused_verify.py)" = 6b5350518243feb9ccc5d21b12638eea4fb7e59b
+          test "$(sha256sum tests/eeie_full_verify.py | cut -d' ' -f1)" = aa77d4c500d899c8858c4de894ec9d40bb1599ce94c2144987c586370d3d6ae2
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Compile-only same absolute path exact 21 core objects and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          scratch="$(mktemp -d "$RUNNER_TEMP/eeie-oldoff.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(readlink -f /usr/bin/c++)"; ar="$(readlink -f /usr/bin/ar)"; ran="$(readlink -f /usr/bin/ranlib)"
+          test -x "$compiler" && test -x "$ar" && test -x "$ran"
+          sha256sum "$compiler" "$ar" "$ran" > evidence/tools.sha256
+          "$compiler" --version > evidence/compiler.version
+          "$ar" --version > evidence/ar.version
+          for mode in old candidate-off; do
+            out="$PWD/evidence/$mode"; mkdir "$out" "$src"
+            if [[ "$mode" == old ]]; then
+              git archive c488ccf8c06819e51d739878225f368909c0ad56 | tar -xf - -C "$src"
+            else
+              git archive "$GITHUB_SHA" | tar -xf - -C "$src"
+            fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS= "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_AR=$ar" "-DCMAKE_RANLIB=$ran"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --verbose --target triplebit_core 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build.status"
+            cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/link.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/eeie_full_verify.py oldcore "$src" "$build" "$out" "$compiler" "$ar" "$ran"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          cmp evidence/old/result.json evidence/candidate-off/result.json
+          sha256sum -c evidence/tools.sha256
+          printf '%s\n' 'EEIE_C488_VS_CANDIDATE_OFF_21_CORE_OBJECTS_AND_ARCHIVE_BYTE_IDENTICAL' | tee evidence/exact.txt
+          # No product binary or helper built/executed; only static core.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eeie-old-off-objects-linux
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

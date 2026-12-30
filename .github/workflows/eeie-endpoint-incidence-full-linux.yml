@@ -1,0 +1,155 @@
+name: Endpoint incidence full ordinary Linux nohook correctness
+on:
+  push:
+    branches: [validation/eeie-endpoint-incidence-full-linux-20261231]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/eeie-endpoint-incidence-full-linux-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        schedule: [release-pair, sanitizer]
+    env:
+      SCHEDULE: ${{ matrix.schedule }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact focused-qualified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 36d9d7a8e452be7f9dc151aaf7e5f3884d55f481
+          test "$(git rev-parse HEAD^^{tree})" = ef098eeb90aceded74f4a5a2429bead86baf65e5
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --check HEAD^ HEAD
+          git diff --quiet HEAD^ HEAD -- src CMakeLists.txt tests/endpoint_incidence.cpp tests/eeie_focused_verify.py
+          test "$(git rev-parse HEAD:tests/eeie_focused_verify.py)" = 6b5350518243feb9ccc5d21b12638eea4fb7e59b
+          test "$(sha256sum tests/eeie_full_verify.py | cut -d' ' -f1)" = aa77d4c500d899c8858c4de894ec9d40bb1599ce94c2144987c586370d3d6ae2
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+      - name: Full ordinary stock CTest and applicable sanitizer nohook
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          if [[ "$SCHEDULE" == release-pair ]]; then modes=(off on); else test "$SCHEDULE" = sanitizer; modes=(san); fi
+          for mode in "${modes[@]}"; do
+            out="$PWD/evidence/$mode"; mkdir "$out"
+            test ! -e build
+            flags=; link=; typ=Release; compiler="$(readlink -f /usr/bin/c++)"
+            build_args=(); test_args=()
+            if [[ "$mode" != off ]]; then flags='-DTRIPLEBIT_EXPERIMENTAL_ENDPOINT_INCIDENCE=1'; fi
+            if [[ "$mode" == san ]]; then
+              compiler=/usr/bin/clang++
+              flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+              link=-fsanitize=address,undefined; typ=Debug
+              build_args=(--target triplebit_endpoint_incidence_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_overlay_estimates_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+              test_args=(-R '^(endpoint_incidence_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|overlay_estimates|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar)$')
+            fi
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n%s\n' "$compiler" "$resolved" > "$out/compiler.driver"
+            "$compiler" --version > "$out/compiler.version"
+            sha256sum "$resolved" > "$out/compiler.sha256"
+            cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_EEIE_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link"
+            cp build/compile_commands.json "$out/"
+            set +e
+            cmake --build build --parallel 2 --verbose "${build_args[@]}" 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build.status"
+            mkdir "$out/links"
+            find build/CMakeFiles -name link.txt -print | sort > "$out/link-inventory.txt"
+            while IFS= read -r p; do t="$(basename "$(dirname "$p")" .dir)"; cp "$p" "$out/links/$t.txt"; done < "$out/link-inventory.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            # Separate ordinary correctness scope uses the repository's stock
+            # complete suite semantics (no external 256MiB guard; individual
+            # stock tests enforce their own bounds). Focused capped run remains intact.
+            cat /proc/self/limits > "$out/actual-process-limits.txt"
+            ctest --test-dir build --show-only=json-v1 > "$out/ctest-inventory.json"
+            set +e
+            ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" --parallel 1 "${test_args[@]}" 2>&1 | tee "$out/ctest.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/ctest.status"
+            if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log "$out/last-test.log"; fi
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/eeie_full_verify.py receipt "$mode" "$compiler" "$out"
+            sha256sum -c "$out/compiler.sha256"
+            if [[ "$mode" != san ]]; then
+              (
+                set -x
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                python3 tests/p0_managed_maintenance_resources.py build/triplebit --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                python3 tests/p0_maintenance_restricted_procfs.py build/triplebit
+                cmake --install build --prefix "$RUNNER_TEMP/triplebit-eeie-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-eeie-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-eeie-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-eeie-$mode/bin/triplebit"
+                printf '%s\n' "EEIE_FULL_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "EEIE_FULL_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+            mv build "build-$mode"
+          done
+      - name: Exact opposite build checkpoint and native scene equality
+        if: matrix.schedule == 'release-pair'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir cross
+          python3 -B - <<'PY' | tee evidence/cross.txt
+          import json,hashlib,subprocess
+          from pathlib import Path
+          a,b=(json.loads((Path('evidence')/mode/'result.json').read_text()) for mode in ('off','on'))
+          assert a['native']['names']==b['native']['names'] and a['native']['eeie']['results']==b['native']['eeie']['results']
+          data=(''.join(f'<urn:k:{i}> <urn:target> <urn:v:{i}> .\n' for i in range(4096) if i%7)+''.join(f'<urn:k:{i}> <urn:seed> <urn:hub> .\n' for i in range(1024))).encode()
+          query=b'SELECT ?k ?v { ?k <urn:seed> <urn:hub> . ?k <urn:target> ?v }'
+          expected=sorted(f'<urn:k:{i}>\t<urn:v:{i}>'.encode() for i in range(1024) if i%7)
+          def invoke(mode,*args,data):
+              p=subprocess.run([f'build-{mode}/triplebit',*args],input=data,capture_output=True,check=True,timeout=120)
+              return p.stdout
+          files={}
+          for mode in ('off','on'):
+              path=Path('cross')/(mode+'.tb');invoke(mode,'build','-',str(path),data=data)
+              assert path.is_file() and not path.is_symlink()
+              files[mode]=hashlib.sha256(path.read_bytes()).hexdigest()
+          for writer,reader in (('off','on'),('on','off')):
+              got=invoke(reader,'query',str(Path('cross')/(writer+'.tb')),'-','--memory-mib','1',data=query)
+              assert sorted(got.splitlines())==expected and len(expected)==877
+              assert hashlib.sha256((Path('cross')/(writer+'.tb')).read_bytes()).hexdigest()==files[writer]
+              print('EEIE_FULL_CROSS',writer,reader,len(expected),hashlib.sha256(b'\n'.join(expected)).hexdigest(),files[writer])
+          print('EEIE_FULL_NATIVE_EXACT',len(a['native']['eeie']['results']),len(a['native']['names']))
+          PY
+      - name: Existing stock Makefile sanitizer nohook ON
+        if: matrix.schedule == 'sanitizer'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence/stock
+          set +e
+          make -j2 test BUILD=build-stock CXX=/usr/bin/clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_ENDPOINT_INCIDENCE=1" 2>&1 | tee evidence/stock/stock-sanitizer.log
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/stock/stock-sanitizer.status
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/eeie_full_verify.py stock evidence/stock
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eeie-full-${{ matrix.schedule }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
