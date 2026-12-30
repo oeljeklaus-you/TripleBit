@@ -199,6 +199,47 @@ Graph Graph::build(std::istream& triples) {
     return graph;
 }
 
+Graph Graph::build_analyzed(std::istream& triples, std::size_t max_predicates, std::stop_token stop) {
+    if (max_predicates == 0) throw std::invalid_argument("resident statistics predicate limit must be positive");
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    auto graph = build(triples);
+    check();
+    // Collect only on a fresh, complete resident graph. The ordinary builder's
+    // input grouping has already been released, and no Store owns this graph.
+    const auto predicates = graph.buckets_.size();
+    if (predicates > max_predicates ||
+        predicates > std::vector<PredicateStats>{}.max_size())
+        throw std::length_error("resident statistics predicate limit exceeded");
+    auto statistics = graph.collect_statistics(stop);
+    if (statistics.capacity() > max_predicates)
+        throw std::length_error("resident statistics predicate capacity exceeded");
+    if (statistics.size() != predicates)
+        throw std::logic_error("resident statistics predicate count mismatch");
+    std::uint64_t total = 0;
+    auto bucket = graph.buckets_.begin();
+    for (const auto& entry : statistics) {
+        check();
+        if (bucket == graph.buckets_.end() || entry.predicate != bucket->first ||
+            entry.rows != bucket->second.size || entry.rows == 0 || entry.rows > graph.size() - total)
+            throw std::logic_error("resident statistics row count mismatch");
+        for (const auto* endpoint : {&entry.subjects, &entry.objects}) {
+            if (!endpoint->distinct || endpoint->distinct > entry.rows || !endpoint->mode ||
+                !endpoint->peak || endpoint->peak > entry.rows - endpoint->distinct + 1)
+                throw std::logic_error("resident statistics endpoint mismatch");
+        }
+        total += entry.rows;
+        ++bucket;
+    }
+    if (total != graph.size()) throw std::logic_error("resident statistics total mismatch");
+    check();
+    graph.statistics_ = std::move(statistics);
+    check();
+    return graph;
+}
+
 Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode) {
     TripleGroups groups;
     const auto resolve = [&](const std::string& input) {
@@ -934,6 +975,12 @@ Store::Store(std::shared_ptr<const detail::Graph> graph) : graph_(std::move(grap
 
 Store Store::build(std::istream& triples) {
     return Store(std::make_shared<detail::Graph>(detail::Graph::build(triples)));
+}
+
+Store Store::build_analyzed(std::istream& triples, std::size_t max_predicates, std::stop_token stop) {
+    auto graph = std::make_shared<detail::Graph>(detail::Graph::build_analyzed(triples, max_predicates, stop));
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    return Store(std::move(graph));
 }
 
 std::uint64_t Store::size() const {
