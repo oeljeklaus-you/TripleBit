@@ -1,0 +1,180 @@
+name: Original WRI versus compact OFF compiler identity
+on:
+  push:
+    branches: [validation/wah-run-intersection-compact-full-linux-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: wri-compact-old-off-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  old-off-objects:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-compact-full-linux-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default, max]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Exact qualified WRI source and validation-only child
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 95770cbb7b87ca784e159f90dd28745638b03a90"
+          test "$(git rev-parse HEAD^^{tree})" = 83084289f2f3f6a43d967f7701123540317393eb
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wri-compact-full-linux.yml .github/workflows/wri-compact-old-off-linux.yml tests/wah_run_intersection_compact_full_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 18fbbb182598be03dfe0371b94cf7859bc50835b
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_compact_full_verify.py)" = af8fa84d3dd030cf46a3a7a36d6c8b37507cf76f
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 782ccff5bc14ab921a772f7fc5c9580970173e85
+          test "$(git rev-parse HEAD^:src/storage/graph.hpp)" = 782ccff5bc14ab921a772f7fc5c9580970173e85
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 0e831a001ff40c9e574c6d7e24b862d0de05b13d
+          test "$(git rev-parse HEAD^:src/storage/scan.cpp)" = 0e831a001ff40c9e574c6d7e24b862d0de05b13d
+          test "$(git rev-parse HEAD:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
+          test "$(git rev-parse HEAD^:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
+          test "$(git rev-parse HEAD:tests/wah_run_intersection.cpp)" = 1e8c0945204d3e6b1bdb432c6b2448678613b6be
+          test "$(git rev-parse HEAD^:tests/wah_run_intersection.cpp)" = 1e8c0945204d3e6b1bdb432c6b2448678613b6be
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_expected.json)" = 7ea7fdb10a41816d5e1331d4f6612eef3a23e102
+          test "$(git rev-parse HEAD^:tests/wah_run_intersection_expected.json)" = 7ea7fdb10a41816d5e1331d4f6612eef3a23e102
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD^:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD^:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD^:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:Makefile)" = 9cb93b692eba07601417ad96d8c69cdb70fa46ba
+          test "$(git rev-parse HEAD^:Makefile)" = 9cb93b692eba07601417ad96d8c69cdb70fa46ba
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Original qualified WRI versus corrected compact source same-path compile only compact OFF
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$(git rev-parse HEAD^^^)" = 4057ec065605a1ba5e14d3895acfc254b022f8fb
+          scratch="$(mktemp -d "$RUNNER_TEMP/wri-off.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(command -v c++)"
+          archiver="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          test -x "$compiler"
+          test -x "$archiver"
+          test -x "$ranlib"
+          sha256sum "$(readlink -f "$compiler")" "$archiver" "$ranlib" | tee evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          "$archiver" --version | tee evidence/archiver.version
+          flags="-DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION=1"
+          case "$STACK" in
+            default) ;;
+            max) flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1" ;;
+            *) exit 1 ;;
+          esac
+          for mode in old candidate-off; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            export GIT_INDEX_FILE="$scratch/index-$mode"
+            repo="$PWD"
+            if [[ "$mode" == old ]]; then
+              git -C "$repo" read-tree 4057ec065605a1ba5e14d3895acfc254b022f8fb
+              expected=ce526c28024b36522277cb971938ada77efa130f
+            else
+              git -C "$repo" read-tree 95770cbb7b87ca784e159f90dd28745638b03a90
+              expected=83084289f2f3f6a43d967f7701123540317393eb
+            fi
+            tree="$(git -C "$repo" write-tree)"
+            test "$tree" = "$expected"
+            printf '%s\n' "$tree" > "$out/clean-tree.txt"
+            git -C "$repo" archive "$tree" | tar -xf - -C "$src"
+            unset GIT_INDEX_FILE
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$archiver" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 - "$src" "$build" "$out" "$compiler" "$archiver" "$ranlib" "$STACK" <<'PY_CORE'
+          from pathlib import Path
+          import hashlib,json,shlex,subprocess,sys
+          src,build,out,compiler,ar,ranlib,stack=sys.argv[1:]
+          src,build,out=map(Path,(src,build,out))
+          expected='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
+          assert len(expected)==len(set(expected))==21
+          rows=json.loads((out/'compile_commands.json').read_text())
+          configured={}
+          flags={'-DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION=1'}
+          if stack=='max':
+              flags|={'-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1','-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1','-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'}
+          else:assert stack=='default'
+          for row in rows:
+              args=row.get('arguments') or shlex.split(row['command'])
+              if 'CMakeFiles/triplebit_core.dir/' not in row['command']:continue
+              file=str(Path(row['file']).relative_to(src))
+              assert file in expected and file not in configured and args[0]==compiler
+              defs=[a for a in args if a.startswith(('-DTRIPLEBIT_','-UTRIPLEBIT_'))]
+              assert len(defs)==len(flags) and set(defs)==flags and not any(a.startswith('-fsanitize=') for a in args)
+              assert '-O3' in args and '-DNDEBUG' in args
+              configured[file]=args
+          assert set(configured)==set(expected)
+          actual={}
+          for line in (out/'build.log').read_text().splitlines():
+              if not line.startswith(compiler+' '):continue
+              args=shlex.split(line)
+              if '-c' not in args:continue
+              file=str(Path(args[args.index('-c')+1]).relative_to(src))
+              if '-MD' in args:args.remove('-MD')
+              for dep in ('-MT','-MF'):
+                  if dep in args:
+                      i=args.index(dep);del args[i:i+2]
+              assert file not in actual and args==configured[file]
+              actual[file]=args
+          assert actual==configured
+          core=build/'CMakeFiles/triplebit_core.dir';archive=build/'libtriplebit_core.a'
+          members=subprocess.check_output([ar,'t',str(archive)]).decode().splitlines()
+          expected_members=[Path(f).name+'.o' for f in expected]
+          assert members==expected_members and len(set(members))==21
+          objects={}
+          for f,member in zip(expected,expected_members):
+              b=(core/(f+'.o')).read_bytes();archived=subprocess.check_output([ar,'p',str(archive),member])
+              assert b==archived
+              objects[f]={'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b),'member':member}
+          links=[shlex.split(x) for x in (out/'link.txt').read_text().splitlines()]
+          assert len(links)==2 and Path(links[0][0]).resolve()==Path(ar) and Path(links[1][0]).resolve()==Path(ranlib)
+          assert links[0][2]=='libtriplebit_core.a' and links[0][3:]==['CMakeFiles/triplebit_core.dir/'+f+'.o' for f in expected]
+          assert links[1][1:]==['libtriplebit_core.a']
+          record=dict(objects=objects,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),core_invocations=actual,archive_members=members,actual_archive_links=links,stack=stack)
+          (out/'core-proof.json').write_text(json.dumps(record,sort_keys=True)+'\n')
+          print('WRI_COMPILE_ONLY_OBJECTS_EXACT',len(objects),record['archive_sha256'])
+          PY_CORE
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          cmp evidence/old/core-proof.json evidence/candidate-off/core-proof.json
+          cmp "$scratch/build-old/libtriplebit_core.a" "$scratch/build-candidate-off/libtriplebit_core.a"
+          sha256sum -c evidence/tools.sha256
+          printf '%s\n' "ORIGINAL_WRI_VS_COMPACT_OFF_ALL_21_CORE_OBJECTS_AND_ARCHIVE_BYTE_IDENTICAL $STACK" | tee evidence/exact.txt
+          # No product executable or benchmark built or run in this job.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wri-compact-old-off-objects-linux-${{ matrix.stack }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
