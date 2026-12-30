@@ -1,0 +1,32 @@
+{
+  "members": {
+    "SHA256SUMS": {
+      "sha256": "76d60f2e363827d8a238d00e2698436425eaad5961c236ab6e430300e015adda",
+      "size": 227
+    },
+    "manifest.json": {
+      "sha256": "62119a85cd5c2c3468a35339fc874dd58d21dc67546f3a7f491cb4c54c2e4ae5",
+      "size": 20790
+    },
+    "rdp-off": {
+      "sha256": "2669a68ca7d52ffe03dbb9dac8df45972b0ff180bf8a8fd43a88d2dea2dab97b",
+      "size": 3036328
+    },
+    "rdp-on": {
+      "sha256": "2824152740a8cedc68d298b9d61cbcf4bebb47b656d2c115a4f09a02da295395",
+      "size": 3049240
+    }
+  },
+  "modes": {
+    "OFF": {
+      "sha256": "2669a68ca7d52ffe03dbb9dac8df45972b0ff180bf8a8fd43a88d2dea2dab97b",
+      "size": 3036328
+    },
+    "ON": {
+      "sha256": "2824152740a8cedc68d298b9d61cbcf4bebb47b656d2c115a4f09a02da295395",
+      "size": 3049240
+    }
+  },
+  "zip_sha256": "4b3e4c745a093775639388e8aab1c98e389de193e9ff60ee0c070a29e7f1d0d5",
+  "zip_size": 2495701
+}
