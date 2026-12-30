@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/mjs-nohook-full-20261230, validation/mjs-timing-build-expanded-20261230]
+    branches-ignore: [validation/mjs-nohook-full-20261230, validation/mjs-timing-build-expanded-20261230, validation/mjs-expanded-kernel-runtime-20261230]
   pull_request:
 
 jobs:
