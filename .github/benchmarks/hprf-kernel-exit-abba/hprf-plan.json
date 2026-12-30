@@ -1,0 +1,101 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-hprf-wah-bucket-proof-kernel-exit-abba-v1",
+  "files": {
+    "arm_runner.py": "96d6d18504435157bb13500088b9be29d4b75f34a3a96a4a5ecded466321ef71",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "compare.py": "698f6e20a563e09ae26caf105241570b6da30f77dcdfdada482015f2e3f1c282",
+    "hprf-build-manifest.json": "620e6636b27404ca34c51ae7647cbf79a3f8ed6610ff79978433b413bbfa93de",
+    "hprf-build-pins.json": "2a93f2712cf12ebb8a8acca2bec3ba32e41d1138518fda795dd1a4c04d7781f4",
+    "hprf_adapter.py": "c8ab49a1a51c9617de6272ac92543ced8565a8a4a125e19835dcc3e40012205b",
+    "hprf_admission.py": "d35e51baa1c939da23f8fdac9a4f26bf8717e6941b34cca9aad53175f95369e8",
+    "hprf_kernel_exit_observer.py": "24ff27927db511cde449c6bed83cc56c0dcaaf6b56c05cb6d74080369a60061a",
+    "hprf_observe.py": "318fc908c95024a8282d00073f47eea248ae70087f936f6f2b4a6ee376b7acae",
+    "hprf_provider.py": "80ec8911f13c83cfdbb34ed01ade71a0f4274d726ba950ab67ecdd362a93c624",
+    "hprf_timing_receipts.py": "af340b135e39833bd7fba2073c6ffdb12fa00e0a246674c69de8958ee92fdc99",
+    "hprf_trace_prework_guard.py": "1cfb1e47d7c74eaa14b2d7e576ad30e7c05d7a2f563fc633426836637cb62de4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "b036a7daa17455940506bdabed77a649371eb8104799d19cf94d0f67de90e16d",
+    "prepare_approval.py": "78d79167ea531ea84d10951ccf758c166ef8c8ea7b10966ea5e680da49371499",
+    "prepare_benign_input.py": "2a2e8823c0dfa9c77d2633e77cef1400382f37db1234aab2c34a1e3f4847290b",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  },
+  "first_attempt_only": true,
+  "full_commit": "6af2d395c28a343676d124968738ca362ea9046a",
+  "full_tree": "5066c664fc3eca0bcbee2e36af4a4defec8a994b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "kind": "hprf-kernel-exit-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "mac_commit": "767f0a91c6e5b375cb31fd59678b5b1c4db10fe6",
+  "mac_tree": "42d7600ee9c38d8bd7514c640ea5fb1db28e0c28",
+  "no_merge_or_release": true,
+  "pair_commit": "d755341edcbb07dfa87d092776ffa805525adcb6",
+  "pair_pins_sha256": "2a93f2712cf12ebb8a8acca2bec3ba32e41d1138518fda795dd1a4c04d7781f4",
+  "pair_tree": "09f19b605b5abca3fe3280292c6960d94261c269",
+  "performance_decision": {
+    "all_both_pairs_p95_ratio_at_most": [
+      21,
+      20
+    ],
+    "all_both_pairs_stage_rate_ratio_at_least": [
+      19,
+      20
+    ],
+    "min_total_api_ns_each_class_each_arm": 100000000,
+    "no_automatic_merge": true,
+    "p99_ratio_above_for_review": [
+      6,
+      5
+    ],
+    "primary_both_pairs_p95_ratio_at_most": [
+      9,
+      10
+    ],
+    "primary_both_pairs_stage_rate_ratio_at_least": [
+      11,
+      10
+    ],
+    "primary_classes": [
+      2
+    ],
+    "strict_adoption_p99_ratio_above_for_review": [
+      21,
+      20
+    ]
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "product_guard_sha256": "1cfb1e47d7c74eaa14b2d7e576ad30e7c05d7a2f563fc633426836637cb62de4",
+  "product_oracle_sha256": "24ff27927db511cde449c6bed83cc56c0dcaaf6b56c05cb6d74080369a60061a",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "same_job_standalone_prework_required": true,
+  "scope": "HPRF one synthetic serial in-memory MemorySession stage ABBA, 9 fixed classes 5760 exact changed stages per arm, no owner/durable/HTTP/multiwriter/universal throughput claim",
+  "sequence": [
+    "OFF",
+    "ON",
+    "ON",
+    "OFF"
+  ],
+  "source": "5cdf4df15ce37d8a284210c97b060453160489ef",
+  "source_tree": "fa66162dafab3cb39f440d7243ba573408745247",
+  "synthetic_only": true
+}
