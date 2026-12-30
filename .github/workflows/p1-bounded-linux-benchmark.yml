@@ -1,12 +1,12 @@
-name: Bounded P1 Linux benchmark - exit boundary qualification
+name: Bounded P1 Linux benchmark - PIDFD readiness qualification
 on:
   push:
-    branches: [validation/linux-ci-p1-exit-race-20261230]
+    branches: [validation/linux-ci-p1-readiness-20261230]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-linux-ci-p1-exit-race-20261230
+  group: validation-linux-ci-p1-readiness-20261230
   cancel-in-progress: false
 jobs:
   benchmark:

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/linux-ci-p1-exit-race-20261230]
+    branches-ignore: [validation/linux-ci-p1-readiness-20261230]
   pull_request:
 
 jobs:

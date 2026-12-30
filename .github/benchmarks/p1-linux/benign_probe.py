@@ -25,11 +25,11 @@ class Paths:
     @property
     def lock(self):return self.workspace/'gate-probe-exclusive.lock'
 
-AUTHORIZATION_REF='independent-linux-ci-exit-race-gate-only-v1'
+AUTHORIZATION_REF='independent-linux-ci-exit-readiness-gate-only-v1'
 BINARY=pathlib.Path('/usr/bin/sleep')
 ARGV=('/usr/bin/sleep','3')
 ALLOCATOR='single-arena'
-GUARD_SHA='5aa70eb617b8b9fb6b42d496fb481c95b9a8573dd1f3168a4cb82b248d9db145'
+GUARD_SHA='1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0'
 SCOPE='one harmless positive gate-only /usr/bin/sleep 3; no DB/network/writes; no product performance or CI claim'
 LIMITS={'as_soft':g.AS_SOFT,'as_hard':g.AS_HARD,'aggregate_rss':g.RSS_MAX,'workspace_min':g.WORK_MIN,'tmp_min':g.TMP_MIN,'scratch_max':g.SCRATCH_MAX,'output_max':g.OUTPUT_MAX,'deadline_s':180,'quiet_samples':5,'quiet_each_cpu_max_pct':25,'cleanup_reserve_s':5}
 need=g.need
@@ -96,7 +96,7 @@ def validate_completion(returned,raw,marker,x,elapsed):
     disk=g.unique_json(raw);m=g.unique_json(marker)
     need(disk==g.unique_json(g.canon({**returned,'final_event':'PASS_PENDING_COMPLETION_MARKER'})) and m=={'kind':'new-guard-completion-candidate-v1','terminal_sha256':g.sha(raw),'completion_candidate':True},'exact provisional terminal and completion marker readback')
     need(disk['kind']=='new-guard-recovery-candidate-v1' and disk['original_guard_recovered'] is False and disk['scope']==SCOPE and disk['failure'] is None and disk['phase']=='pass' and disk['cleanup_errors']==[] and disk['remaining_owned_children']==[] and disk['child_reaped'] is True and disk['exitcode']==0 and disk['result']==BenignProbe.verify_receipts(b'',b''),'positive exact gate-only result, cleanup, zero native exit')
-    need(g.exit_race_terminal(disk) is True,'independent exact normal or recovered owned-exit proof')
+    need(g.exit_race_terminal(disk) is True,'independent exact v3 normal or bounded recovered owned-exit proof')
     need(disk['stdout_bytes']==disk['stderr_bytes']==0 and disk['stdout_sha256']==disk['stderr_sha256']==g.sha(b'') and disk['typed_native_failure'] is None,'exact empty output proof')
     cpu=disk['quiet_cpu_samples'];need(len(cpu)==5 and all(type(y) in (int,float) and 0<=y<=25 for y in cpu),'actual five quiet samples')
     need(0<disk['elapsed_s']<180 and 0<disk['peak_aggregate_rss']<=g.RSS_MAX and disk['workspace_free_min']>=g.WORK_MIN and disk['tmp_free_min']>=g.TMP_MIN and 0<=disk['scratch_peak']<=g.SCRATCH_MAX,'actual original bounds')

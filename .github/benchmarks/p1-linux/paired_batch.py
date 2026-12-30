@@ -14,7 +14,7 @@ def read_native(path,limit):
 def verify_exit_race(d,ready,exe,stdout,stderr,gate):
     # Independently bind the narrow race exception to the already verified
     # live identity and the exact native capture. Never accept a missing proof.
-    q=d['exit_race'];NEED(q is None or (type(q) is dict and set(q)=={'exception','identity_before_missing','phase','pidfd_number','pidfd_fdinfo','pidfd_poll_events','waited_pid','wait_status','remaining_owned_children','drained_eof','stdout_sha256','stderr_sha256','status_sha256','stdout_bytes','stderr_bytes','post_reap_sample','complete'}),'explicit null or strict complete exit-race schema')
+    q=d['exit_race'];NEED(q is None or (type(q) is dict and set(q)=={'exception','identity_before_missing','phase','pidfd_number','pidfd_fdinfo','pidfd_poll_events','pidfd_initial_poll_events','pidfd_wait_reason','pidfd_wait_ms','pidfd_wait_start_elapsed_s','pidfd_wait_elapsed_s','pidfd_fdinfo_before_wait','pidfd_fdinfo_after_ready','waited_pid','wait_status','remaining_owned_children','drained_eof','stdout_sha256','stderr_sha256','status_sha256','stdout_bytes','stderr_bytes','post_reap_sample','complete'}),'explicit null or strict complete exit-race schema')
     if q is None:return
     ident=ready['identity']
     NEED(q['complete'] is True and exe['identity']==ident and ready['pidfd_positive'] is True and exe['pidfd_positive'] is True and exe['exec_status_eof'] is True,'race follows exact positive live exec')
@@ -27,16 +27,27 @@ def verify_exit_race(d,ready,exe,stdout,stderr,gate):
     NEED(type(fd) is int and fd>=0 and type(info) is str and info.isascii() and 0<len(info)<=65536 and '\0' not in info,'exact bounded same PIDFD evidence')
     matches=[line.split() for line in info.splitlines() if line.startswith('Pid:')]
     NEED(matches==[['Pid:',str(pid)]] and events==[[fd,select.POLLIN]] and type(events[0][0]) is int and type(events[0][1]) is int,'same PIDFD readable before exact waitpid')
+    initial=q['pidfd_initial_poll_events'];why=q['pidfd_wait_reason'];ms=q['pidfd_wait_ms'];start=q['pidfd_wait_start_elapsed_s'];spent=q['pidfd_wait_elapsed_s']
+    NEED(type(initial) is list and (initial==[] or initial==[[fd,select.POLLIN]]) and (not initial or type(initial[0][0]) is int and type(initial[0][1]) is int),'only initial empty or exact same PIDFD POLLIN')
+    NEED(q['pidfd_fdinfo_after_ready']==info and type(q['pidfd_fdinfo_after_ready']) is str,'same bounded PIDFD identity after readiness before waitpid')
+    NEED(type(ms) is int and type(spent) in (int,float) and math.isfinite(spent),'exact bounded wait record')
+    cutoff=g.DEADLINE-g.CLEANUP_RESERVE
+    if initial:
+        NEED(why=='immediate-ready' and ms==0 and start is None and spent==0 and q['pidfd_fdinfo_before_wait'] is None,'no readiness wait after immediate POLLIN')
+    else:
+        NEED(why=='exe-enoent-before-pidfd-ready' and type(start) in (int,float) and math.isfinite(start) and 0<=start<cutoff and q['pidfd_fdinfo_before_wait']==info and type(q['pidfd_fdinfo_before_wait']) is str,'single narrow readiness wait on same pre-wait PIDFD')
+        NEED(1<=ms<=50 and ms==min(50,math.floor((cutoff-start)*1000)) and 0<spent<=ms/1000 and start+spent<cutoff,'single measured wait within 50ms and unchanged reserve')
     NEED(q['drained_eof']==['status','stderr','stdout'] and gate==b'' and q['status_sha256']==g.sha(b''),'fully drained native descriptors with no exec error')
     x=q['post_reap_sample'];NEED(type(x) is dict and set(x)=={'elapsed_s','rss','workspace','tmp','scratch'},'exact post-reap resource sample')
     NEED(type(x['elapsed_s']) in (int,float) and math.isfinite(x['elapsed_s']) and 0<=x['elapsed_s']<g.DEADLINE-g.CLEANUP_RESERVE and x['elapsed_s']<=d['elapsed_s']<g.DEADLINE,'post-reap sample within unchanged deadline and reserve')
+    NEED(bool(initial) or start+spent<=x['elapsed_s'],'bounded readiness wait completed before post-reap sample')
     NEED(all(type(x[k]) is int for k in ('rss','workspace','tmp','scratch')) and 0<x['rss']<=d['peak_aggregate_rss']<=g.RSS_MAX and x['workspace']>=d['workspace_free_min']>=g.WORK_MIN and x['tmp']>=d['tmp_free_min']>=g.TMP_MIN and 0<=x['scratch']<=d['scratch_peak']<=g.SCRATCH_MAX,'post-reap sample independently inside original resource bounds')
 def verify_arm(a,spec,ret,out,elapsed):
     NEED(type(ret) is dict and ret.get('final_event')=='PASS' and 0<elapsed<g.DEADLINE,'actual bounded result')
     raw=g.read_regular(out/'terminal.json',g.MIB);marker=g.read_regular(out/'completion.json',4096);d=g.unique_json(raw)
     NEED(raw==g.canon({**ret,'final_event':'PASS_PENDING_COMPLETION_MARKER'})+b'\n' and marker==g.canon({'kind':'new-guard-completion-candidate-v1','terminal_sha256':g.sha(raw),'completion_candidate':True})+b'\n','exact disk candidate and returned evidence')
     NEED(d['kind']=='new-guard-recovery-candidate-v1' and d['original_guard_recovered'] is False and d['scope']==spec.scope and d['phase']=='pass' and d['failure'] is None and d['cleanup_errors']==[] and d['remaining_owned_children']==[] and d['child_reaped'] is True and d['exitcode']==0 and d['typed_native_failure'] is None,'actual complete normal validated arm and cleanup')
-    NEED('exit_race' in d and 'failure_oserror' in d and 'cleanup_oserrors' in d and d['failure_oserror'] is None and d['cleanup_oserrors']==[],'explicit corrected terminal fields and no OS error')
+    NEED(d.get('exit_readiness_revision')=='pidfd-single-bounded-wait-v3' and 'exit_race' in d and 'failure_oserror' in d and 'cleanup_oserrors' in d and d['failure_oserror'] is None and d['cleanup_oserrors']==[],'explicit v3 corrected terminal fields and no OS error')
     NEED(g.exit_race_terminal(d) is True,'exact corrected exit-race terminal proof')
     NEED(len(d['quiet_cpu_samples'])==5 and all(type(v) in (float,int) and math.isfinite(v) and 0<=v<=25 for v in d['quiet_cpu_samples']),'exact five quiet samples')
     NEED(0<d['elapsed_s']<g.DEADLINE and 0<d['peak_aggregate_rss']<=g.RSS_MAX and d['workspace_free_min']>=g.WORK_MIN and d['tmp_free_min']>=g.TMP_MIN and 0<=d['scratch_peak']<=g.SCRATCH_MAX,'actual unchanged resource evidence')
@@ -81,7 +92,7 @@ def execute(workspace,lane,plan_sha,observed_sha):
         NEED(child.returncode==0 and not child.stderr and 0<len(child.stdout)<=g.MIB and 0<elapsed<g.DEADLINE and time.monotonic()<end,'actual normal bounded isolated controller exit')
         ret=g.unique_json(child.stdout);NEED(child.stdout==g.canon(ret)+b'\n','exact canonical normal controller return')
         d,res,terminal,marker=verify_arm(a,spec,ret,work/f'{lane}-arm-{i}',elapsed)
-        observation={'kind':'paired-ci-arm-observed-v1','lane':lane,'index':i,'mode':mode,'approval_sha256':approval_sha,'probe_observed_sha256':observed_sha,'actual_normal_return':True,'ci':approval['ci'],'terminal_sha256':terminal,'completion_candidate_sha256':marker,'returned_stdout_sha256':g.sha(child.stdout),'result':res,'peak_aggregate_rss':d['peak_aggregate_rss'],'controller_elapsed_s':elapsed,'exit_race':d['exit_race'],'native_resource_evidence':{k:d[k] for k in ('quiet_cpu_samples','scratch_peak','workspace_free_min','tmp_free_min')}}
+        observation={'kind':'paired-ci-arm-observed-v1','lane':lane,'index':i,'mode':mode,'approval_sha256':approval_sha,'probe_observed_sha256':observed_sha,'actual_normal_return':True,'ci':approval['ci'],'terminal_sha256':terminal,'completion_candidate_sha256':marker,'returned_stdout_sha256':g.sha(child.stdout),'result':res,'peak_aggregate_rss':d['peak_aggregate_rss'],'controller_elapsed_s':elapsed,'exit_readiness_revision':d['exit_readiness_revision'],'exit_race':d['exit_race'],'native_resource_evidence':{k:d[k] for k in ('quiet_cpu_samples','scratch_peak','workspace_free_min','tmp_free_min')}}
         e=g.canon(observation)+b'\n';g.write_new(proof/f'arm-{i}-observed.json',e);NEED(g.read_regular(proof/f'arm-{i}-observed.json',g.MIB)==e,'exact observed receipt persistence')
         NEED(g.logical_size((work,))<=g.SCRATCH_MAX,'whole batch scratch limit after arm')
         arms.append(observation)

@@ -33,7 +33,7 @@ def verify_probe_files(paths,guard_sha,launcher_sha,ci,elapsed):
     # This reconstruction alone cannot establish a runtime PASS: main requires
     # the independently observed normal launcher result; consumers require its
     # exact observation envelope tied to the same reviewed CI run.
-    g.need(g.exit_race_terminal(disk) is True,'independent exact exit-race-aware terminal proof')
+    g.need(g.exit_race_terminal(disk) is True,'independent exact v3 bounded-readiness-aware terminal proof')
     returned={**disk,'final_event':'PASS'}
     v=b.validate_completion(returned,terminal,marker,x,elapsed)
     v.update({'approval_sha256':approval_sha,'guard_sha256':guard_sha,'launcher_sha256':launcher_sha,'attempt_sha256':g.sha(attempt),'ci':ci})

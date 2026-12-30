@@ -9,6 +9,7 @@ from collections import Counter
 MIB=1024**2; GIB=1024**3; AS_SOFT=256*MIB; AS_HARD=GIB; RSS_MAX=GIB
 WORK_MIN=5*GIB; TMP_MIN=2*GIB; SCRATCH_MAX=1280*MIB; OUTPUT_MAX=MIB
 DEADLINE=180.; CLEANUP_RESERVE=5.; POLL=.05
+EXIT_READINESS_REVISION='pidfd-single-bounded-wait-v3'
 class Hold(RuntimeError): pass
 
 def need(ok,msg):
@@ -193,6 +194,40 @@ def exit_poll_ready(pidfd,events):
     need(type(pidfd) is int and pidfd>=0 and events==[(pidfd,select.POLLIN)],'exact actual PIDFD POLLIN before wait')
     return True
 
+def exit_poll_initial(pidfd,events):
+    need(type(pidfd) is int and pidfd>=0 and (events==[] or events==[(pidfd,select.POLLIN)]),'initial PIDFD poll must be empty or exact POLLIN')
+    return bool(events)
+
+def exit_wait_budget_ms(start_elapsed):
+    need(type(start_elapsed) in (int,float) and math.isfinite(start_elapsed) and 0<=start_elapsed<DEADLINE-CLEANUP_RESERVE,'readiness wait before original cleanup reserve')
+    remaining_ms=math.floor((DEADLINE-CLEANUP_RESERVE-start_elapsed)*1000)
+    requested=min(int(POLL*1000),remaining_ms)
+    need(1<=requested<=50,'positive bounded readiness wait budget at most original 50ms interval')
+    return requested
+
+def exit_wait_interval(start_elapsed,requested_ms,elapsed):
+    need(type(requested_ms) is int and requested_ms==exit_wait_budget_ms(start_elapsed) and type(elapsed) in (int,float) and math.isfinite(elapsed) and 0<elapsed<=requested_ms/1000 and start_elapsed+elapsed<DEADLINE-CLEANUP_RESERVE,'one actual bounded readiness wait and unchanged cleanup reserve')
+    return True
+
+def exit_readiness_record(x,pid):
+    need(type(x['pidfd_fdinfo']) is str and type(x['pidfd_fdinfo_after_ready']) is str and x['pidfd_fdinfo_after_ready']==x['pidfd_fdinfo'],'same exact PIDFD fdinfo after readiness before waitpid')
+    exit_pidfd_binding(x['pidfd_fdinfo'].encode('ascii'),pid)
+    exit_pidfd_binding(x['pidfd_fdinfo_after_ready'].encode('ascii'),pid)
+    def events(name):
+        rows=x[name]
+        need(type(rows) is list and all(type(row) is list and len(row)==2 and all(type(v) is int for v in row) for row in rows),'canonical numeric poll frames')
+        return [tuple(row) for row in rows]
+    initial=exit_poll_initial(x['pidfd_number'],events('pidfd_initial_poll_events'))
+    exit_poll_ready(x['pidfd_number'],events('pidfd_poll_events'))
+    if initial:
+        need(x['pidfd_wait_reason']=='immediate-ready' and x['pidfd_fdinfo_before_wait'] is None and type(x['pidfd_wait_ms']) is int and x['pidfd_wait_ms']==0 and x['pidfd_wait_start_elapsed_s'] is None and type(x['pidfd_wait_elapsed_s']) in (int,float) and x['pidfd_wait_elapsed_s']==0,'no readiness wait for immediate POLLIN')
+    else:
+        need(x['pidfd_wait_reason']=='exe-enoent-before-pidfd-ready' and type(x['pidfd_fdinfo_before_wait']) is str and x['pidfd_fdinfo_before_wait']==x['pidfd_fdinfo'],'only exact prior empty poll and same PIDFD before one wait')
+        exit_pidfd_binding(x['pidfd_fdinfo_before_wait'].encode('ascii'),pid)
+        exit_wait_interval(x['pidfd_wait_start_elapsed_s'],x['pidfd_wait_ms'],x['pidfd_wait_elapsed_s'])
+        need(x['pidfd_wait_start_elapsed_s']+x['pidfd_wait_elapsed_s']<=x['post_reap_sample']['elapsed_s'],'readiness wait finished before actual post-reap sample')
+    return True
+
 def exit_wait_zero(pid,waited,status):
     need(type(waited) is int and waited==pid and type(status) is int and status==0 and os.WIFEXITED(status) and os.WEXITSTATUS(status)==0,'exact owned waitpid normal zero exit')
     return True
@@ -203,19 +238,16 @@ def exit_race_terminal(terminal):
     It cannot fabricate runtime observation. Runtime admission also requires
     pinned guard source, actual positive controller return and marker readback.
     """
-    need(type(terminal) is dict and 'exit_race' in terminal and 'failure_oserror' in terminal and 'cleanup_oserrors' in terminal,'new exact exit-race-aware terminal schema')
+    need(type(terminal) is dict and 'exit_race' in terminal and 'failure_oserror' in terminal and 'cleanup_oserrors' in terminal and terminal.get('exit_readiness_revision')==EXIT_READINESS_REVISION,'new exact bounded-readiness-aware terminal revision')
     x=terminal['exit_race']
     need(terminal['failure'] is None and terminal['failure_oserror'] is None and terminal['cleanup_errors']==terminal['cleanup_oserrors']==[] and terminal['remaining_owned_children']==[] and terminal['child_reaped'] is True and terminal['exitcode']==0 and terminal['phase']=='pass','normal completion and clean exact reaping')
     if x is None:return True
-    need(type(x) is dict and set(x)=={'exception','identity_before_missing','phase','pidfd_number','pidfd_fdinfo','pidfd_poll_events','waited_pid','wait_status','remaining_owned_children','drained_eof','stdout_sha256','stderr_sha256','status_sha256','stdout_bytes','stderr_bytes','post_reap_sample','complete'},'exact complete exit race evidence schema')
+    need(type(x) is dict and set(x)=={'exception','identity_before_missing','phase','pidfd_number','pidfd_fdinfo','pidfd_initial_poll_events','pidfd_wait_reason','pidfd_wait_ms','pidfd_wait_start_elapsed_s','pidfd_wait_elapsed_s','pidfd_fdinfo_before_wait','pidfd_fdinfo_after_ready','pidfd_poll_events','waited_pid','wait_status','remaining_owned_children','drained_eof','stdout_sha256','stderr_sha256','status_sha256','stdout_bytes','stderr_bytes','post_reap_sample','complete'},'exact complete exit race evidence schema')
     ready=terminal['positive_preexec'];exe=terminal['positive_exec'];ident=x['identity_before_missing'];i=Identity(**ident)
     d=x['exception'];need(type(d) is dict and d=={'errno':errno.ENOENT,'path':f'/proc/{i.pid}/exe','type':'FileNotFoundError'},'exact actual owned executable ENOENT record')
     exc=FileNotFoundError(d['errno'],'record verification',d['path'])
     exit_race_path(exc,i.pid,i,i,x['phase'],True,False,ready,exe)
-    need(type(x['pidfd_fdinfo']) is str,'actual bounded PIDFD fdinfo text')
-    exit_pidfd_binding(x['pidfd_fdinfo'].encode('ascii'),i.pid)
-    need(type(x['pidfd_poll_events']) is list and all(type(row) is list for row in x['pidfd_poll_events']),'canonical poll frames')
-    exit_poll_ready(x['pidfd_number'],[tuple(row) for row in x['pidfd_poll_events']])
+    need(exit_readiness_record(x,i.pid) is True,'independent exact immediate or one bounded readiness wait proof')
     exit_wait_zero(i.pid,x['waited_pid'],x['wait_status'])
     need(x['remaining_owned_children']==[] and x['drained_eof']==['status','stderr','stdout'] and x['complete'] is True,'no adopted/owned descendants, complete stream EOF, completion record')
     need(x['stdout_sha256']==terminal['stdout_sha256'] and x['stderr_sha256']==terminal['stderr_sha256'] and x['status_sha256']==terminal['gate_status_sha256'] and x['stdout_bytes']==terminal['stdout_bytes'] and x['stderr_bytes']==terminal['stderr_bytes'] and type(x['stdout_bytes']) is int and type(x['stderr_bytes']) is int and 0<=x['stdout_bytes'] and 0<=x['stderr_bytes'] and x['stdout_bytes']+x['stderr_bytes']<=OUTPUT_MAX and x['status_sha256']==sha(b''),'exact capped drained streams')
@@ -329,8 +361,34 @@ class Driver:
         exit_pidfd_binding(fdinfo,self.pid)
         self.exit_race.update({'pidfd_number':self.pidfd,'pidfd_fdinfo':fdinfo.decode('ascii')})
         poller=select.poll();poller.register(self.pidfd,select.POLLIN)
-        events=poller.poll(0);self.exit_race['pidfd_poll_events']=[list(row) for row in events]
+        initial=poller.poll(0);self.exit_race['pidfd_initial_poll_events']=[list(row) for row in initial]
+        if exit_poll_initial(self.pidfd,initial):
+            events=initial
+            self.exit_race.update({'pidfd_wait_reason':'immediate-ready','pidfd_wait_ms':0,'pidfd_wait_start_elapsed_s':None,'pidfd_wait_elapsed_s':0.0,'pidfd_fdinfo_before_wait':None})
+        else:
+            # Linux may remove the exact zombie-bound executable symlink
+            # immediately before pidfd becomes readable. Do not resume normal
+            # monitoring or workload: one poll within the original interval,
+            # with a fresh exact owner/PIDFD check and preserved cleanup reserve.
+            need(check_pidfd(self.pidfd,self.pid) and proc_children(os.getpid())=={self.pid},'exact bound owner still pending before one wait')
+            before_wait=proc_bytes(f'/proc/self/fdinfo/{self.pidfd}')
+            exit_pidfd_binding(before_wait,self.pid);need(before_wait==fdinfo,'unchanged exact PIDFD before one wait')
+            wait_begin=time.monotonic();wait_start=wait_begin-self.state.start
+            timeout=exit_wait_budget_ms(wait_start)
+            need(wait_begin+timeout/1000<=self.state.end-CLEANUP_RESERVE,'absolute readiness wait inside cleanup reserve')
+            self.exit_race.update({'pidfd_wait_reason':'exe-enoent-before-pidfd-ready','pidfd_wait_ms':timeout,'pidfd_wait_start_elapsed_s':wait_start,'pidfd_fdinfo_before_wait':before_wait.decode('ascii')})
+            events=poller.poll(timeout)
+            wait_end=time.monotonic();elapsed=wait_end-wait_begin
+            self.exit_race.update({'pidfd_wait_elapsed_s':elapsed,'pidfd_poll_events':[list(row) for row in events]})
+            exit_wait_interval(wait_start,timeout,elapsed);need(wait_end<self.state.end-CLEANUP_RESERVE,'actual unchanged absolute cleanup reserve')
+        self.exit_race['pidfd_poll_events']=[list(row) for row in events]
         exit_poll_ready(self.pidfd,events)
+        # Read the same still-unreaped PIDFD identity after positive readiness
+        # and before the exact owned waitpid. A different/missing binding HOLDs.
+        need(check_pidfd(self.pidfd,self.pid),'same actual bound PIDFD after readiness')
+        after_ready=proc_bytes(f'/proc/self/fdinfo/{self.pidfd}')
+        exit_pidfd_binding(after_ready,self.pid);need(after_ready==fdinfo,'unchanged exact PIDFD after readiness')
+        self.exit_race['pidfd_fdinfo_after_ready']=after_ready.decode('ascii')
         p,status=os.waitpid(self.pid,os.WNOHANG)
         self.exit_race.update({'waited_pid':p,'wait_status':status})
         if p==self.pid:
@@ -500,7 +558,7 @@ def run_arm(workspace,output,spec,coordination_lock):
             now=time.monotonic();need(now<d.state.end,'180s overall guard including cleanup/capture')
             need(shutil.disk_usage(workspace).free>=WORK_MIN and shutil.disk_usage('/tmp').free>=TMP_MIN and logical_size((*spec.artifact_roots,output),d.scratch_identities)<=SCRATCH_MAX,'final disk gates')
         except BaseException as e:failure=(failure or '')+'; '+repr(e);failure_oserror=failure_oserror or os_error_detail(e)
-        terminal={'kind':'new-guard-recovery-candidate-v1','original_guard_recovered':False,'scope':spec.scope,'final_event':'HOLD' if failure else 'PASS','failure':failure,'failure_oserror':failure_oserror,'exit_race':d.exit_race,'cleanup_oserrors':d.cleanup_oserrors,'phase':d.state.phase,'quiet_cpu_samples':d.quiet_samples,'positive_preexec':d.ready_evidence,'positive_exec':d.exec_evidence,'result':result if failure is None else None,'typed_native_failure':spec.diagnose_failure(bytes(d.out),bytes(d.err)) if failure and d.code==2 and hasattr(spec,'diagnose_failure') else None,'cleanup_errors':d.cleanup_errors,'remaining_owned_children':remaining,'child_reaped':d.reaped,'exitcode':d.code,'stdout_sha256':sha(d.out),'stderr_sha256':sha(d.err),'stdout_bytes':len(d.out),'stderr_bytes':len(d.err),'gate_status_sha256':sha(d.status),'peak_aggregate_rss':d.state.peak,'workspace_free_min':d.state.min_work,'tmp_free_min':d.state.min_tmp,'scratch_peak':d.state.peak_scratch,'elapsed_s':time.monotonic()-d.state.start}
+        terminal={'kind':'new-guard-recovery-candidate-v1','original_guard_recovered':False,'scope':spec.scope,'final_event':'HOLD' if failure else 'PASS','failure':failure,'failure_oserror':failure_oserror,'exit_readiness_revision':EXIT_READINESS_REVISION,'exit_race':d.exit_race,'cleanup_oserrors':d.cleanup_oserrors,'phase':d.state.phase,'quiet_cpu_samples':d.quiet_samples,'positive_preexec':d.ready_evidence,'positive_exec':d.exec_evidence,'result':result if failure is None else None,'typed_native_failure':spec.diagnose_failure(bytes(d.out),bytes(d.err)) if failure and d.code==2 and hasattr(spec,'diagnose_failure') else None,'cleanup_errors':d.cleanup_errors,'remaining_owned_children':remaining,'child_reaped':d.reaped,'exitcode':d.code,'stdout_sha256':sha(d.out),'stderr_sha256':sha(d.err),'stdout_bytes':len(d.out),'stderr_bytes':len(d.err),'gate_status_sha256':sha(d.status),'peak_aggregate_rss':d.state.peak,'workspace_free_min':d.state.min_work,'tmp_free_min':d.state.min_tmp,'scratch_peak':d.state.peak_scratch,'elapsed_s':time.monotonic()-d.state.start}
         if failure is None:
             try:exit_race_terminal(terminal)
             except BaseException as e:
