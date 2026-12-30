@@ -1,7 +1,7 @@
 name: DPC matched private stage compiler-only pair
 on:
   push:
-    branches: [validation/dpc-deferred-predicate-clone-matched-compile-20261231]
+    branches: [validation/dpc-deferred-predicate-clone-matched-pathfix-20261231]
 permissions:
   contents: read
 concurrency:
@@ -9,14 +9,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compile-only:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-matched-compile-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-matched-pathfix-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Verify fixed source, model and qualified ancestry
         shell: bash
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: dpc-matched-compile-pair-${{ github.sha }}-${{ github.run_id }}
+          name: dpc-matched-pathfix-pair-${{ github.sha }}-${{ github.run_id }}
           path: ${{ runner.temp }}/dpc-matched-artifact/
           retention-days: 2
           if-no-files-found: error

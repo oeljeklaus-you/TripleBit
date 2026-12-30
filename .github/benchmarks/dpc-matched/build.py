@@ -1,32 +1,35 @@
 """Compiler-only source/paired artifact qualification. Does not execute a native workload."""
 from pathlib import Path,PurePosixPath
 import hashlib,json,os,re,shlex,subprocess,sys,shutil
-ROOT=Path.cwd();PARENT='693ee28fde0bc03e0759edac1dd728f849468ef9';TREE='6a8a6884e671bfc793f15c026135aba038b42621'
+ROOT=Path.cwd();PARENT='3a3c1d6ed629614362c5101749d017673d54a194';TREE='8ce334859fee5d8cd47539fd95f267abab4864cb'
+QUALIFIED='693ee28fde0bc03e0759edac1dd728f849468ef9';QUALIFIED_TREE='6a8a6884e671bfc793f15c026135aba038b42621'
 CORE='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
 COMMON=['-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1','-DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1','-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1']
 DPC='-DTRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE=1'
 HEL='tests/dpc_matched/bench.cpp';TARGET='triplebit_dpc_matched'
 # source proof pins (fixed below), current full qualification same production.
 PINS={'src/retrieval/hybrid.cpp': 'dc2591b0076dc4bfeb1ddf5f02c1bc7f91d6dcb4', 'src/retrieval/text.cpp': '34b268b06159d31f58dcb3ad2732987c8be308f0', 'src/retrieval/vector.cpp': '7e1bb8d662386fc3a3325d56e8d90b7164531a4d', 'src/rdf/regex.cpp': '4ed4de7173958134293a569368b454038c7373d7', 'src/rdf/digest.cpp': '2baf796aa3a7db5b5da1b935df3bd155fa638dca', 'src/rdf/rdf_value.cpp': 'ac1b433bdd6ad177218cdc162ea92965baf5cdf9', 'src/rdf/shacl.cpp': '8a4e84668c4252a1508812aefa4116c8b84c6048', 'src/sparql/syntax.cpp': '66fe7b41a5b37af5ab64cdf0400614d85b6a1ab5', 'src/sparql/sparql_update.cpp': '26be0f97d3bad3974512c2dc3974b8e4bed7036d', 'src/query/algebra.cpp': '75e0698d0219202fc8224f30b7c150a4bb46d258', 'src/query/execution.cpp': 'd76b593df4deebecb5caa67c85e2342be7d588b1', 'src/query/explore.cpp': 'f33df2d7a73ebff68b009743b1a6c6f2c27380dc', 'src/query/parallel/parallel_scan.cpp': '760a6070300fecbb898dbed52646c3cd70d29987', 'src/query/parallel/query_workers.cpp': '56d2369a9ce54e18ec62fec0bba78693480fa251', 'src/storage/storage.cpp': '0f526840a5da5ca4e931bb7628ab10de19625c6b', 'src/storage/wal_changes.cpp': '80deea400233c350f45c617a228412987761f365', 'src/storage/wal_dictionary.cpp': 'f7c748a1d48f65f6151f829c5ff9c3900c8b5894', 'src/storage/scan.cpp': '57f1d8f80a81c98c6dbd8db47a265d57da942c16', 'src/storage/snapshot.cpp': '8ba7b96fa71cf597f9a028ceb8da2896ce21d847', 'src/storage/dataset_backup.cpp': 'f739ebfaef98c33e249b85b6fc85f662cdcbafc9', 'src/storage/dataset_vacuum.cpp': 'b69c2cb964784e2c2e78f669857a75d1b35e31a6', 'src/storage/graph.hpp': '5424cdca79e88fd332d66b87e80202e928169f6a', 'src/storage/memory_session.hpp': '737b1a4e8b785c4593fdc9994386dd67ab719414', 'include/triplebit.hpp': '9356be6b7a1e97e1f7d1a83572253cb3c1820241', 'src/storage/dpc_test.hpp': '2442047cf266bdad66f37fa35e654cb828cd54d2', 'tests/deferred_predicate_clone.cpp': '297384e7e1fcd70e36a77576255e47dd671292ee', 'CMakeLists.txt': '93bef1f1151d6b2ed51b1ce0abd09bd204ef2ac3', 'tests/dpc_matched/bench.cpp': '05e59cadc9def69eb0484ab7a31afedcfebcdfdc', 'tests/dpc_matched/model.py': 'c48f3db9545c0807e6c1cf88989354384df1b33e'}
-EXPECTED_CHANGES=['.github/benchmarks/dpc-matched/build.py','.github/workflows/ci.yml','.github/workflows/dpc-matched-compile.yml','CMakeLists.txt','tests/dpc_matched/bench.cpp','tests/dpc_matched/model.py']
+EXPECTED_CHANGES=['.github/benchmarks/dpc-matched/build.py','.github/workflows/ci.yml','.github/workflows/dpc-matched-compile.yml']
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def git(*args):return subprocess.check_output(['git',*args]).decode().strip()
 def canonical(x):return (json.dumps(x,sort_keys=True,separators=(',',':'))+'\n').encode()
 def src_proof(out):
- assert os.environ['GITHUB_REF']=='refs/heads/validation/dpc-deferred-predicate-clone-matched-compile-20261231' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+ assert os.environ['GITHUB_REF']=='refs/heads/validation/dpc-deferred-predicate-clone-matched-pathfix-20261231' and os.environ['GITHUB_RUN_ATTEMPT']=='1'
  head=git('rev-parse','HEAD');assert head==os.environ['GITHUB_SHA']
  assert git('show','-s','--format=%P','HEAD')==PARENT and git('rev-parse',PARENT+'^{tree}')==TREE
- assert git('show','-s','--format=%P',PARENT)=='2e412d17f80ed1fee37475978d4b50105700744c'
- assert git('rev-parse',PARENT+'^^{tree}')=='b795a9f82fd37da2643208d956397a78063abe6b'
+ assert git('show','-s','--format=%P',PARENT)==QUALIFIED and git('rev-parse',QUALIFIED+'^{tree}')==QUALIFIED_TREE
+ assert git('show','-s','--format=%P',QUALIFIED)=='2e412d17f80ed1fee37475978d4b50105700744c'
+ assert git('rev-parse',QUALIFIED+'^^{tree}')=='b795a9f82fd37da2643208d956397a78063abe6b'
  assert not git('status','--porcelain');assert sorted(git('diff','--name-only','HEAD^','HEAD').splitlines())==EXPECTED_CHANGES
  subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
  for p,v in PINS.items():
   b=Path(p).read_bytes();assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==v==git('rev-parse','HEAD:'+p)
  # CMake only appends validation target; complete preceding bytes exactly parent.
- old=subprocess.check_output(['git','show',PARENT+':CMakeLists.txt']);assert Path('CMakeLists.txt').read_bytes().startswith(old)
+ old=subprocess.check_output(['git','show',QUALIFIED+':CMakeLists.txt']);assert Path('CMakeLists.txt').read_bytes().startswith(old)
+ assert all(git('rev-parse',PARENT+':'+p)==git('rev-parse','HEAD:'+p) for p in ('CMakeLists.txt','tests/dpc_matched/bench.cpp','tests/dpc_matched/model.py'))
  assert Path('CMakeLists.txt').read_bytes().count(b'add_executable(triplebit_dpc_matched ')==1
  out.mkdir(exist_ok=False)
- (out/'source.json').write_bytes(canonical(dict(head=head,tree=git('rev-parse','HEAD^{tree}'),parent=PARENT,parent_tree=TREE,files=EXPECTED_CHANGES,pins=PINS)))
+ (out/'source.json').write_bytes(canonical(dict(head=head,tree=git('rev-parse','HEAD^{tree}'),parent=PARENT,parent_tree=TREE,qualified=QUALIFIED,qualified_tree=QUALIFIED_TREE,first_failed_compile_run=52815106293,files=EXPECTED_CHANGES,pins=PINS)))
 def checkflags(a,on):
  assert all(a.count(f)==1 for f in COMMON)
  assert [x for x in a if x.startswith(('-DTRIPLEBIT_PRIVATE_MEMORY_','-UTRIPLEBIT_PRIVATE_MEMORY_'))]==[x for x in a if x in COMMON+([DPC] if on else [])]
@@ -135,6 +138,9 @@ def elf_scope(dynamic,program,header):
  assert re.search(r'^\s*Class:\s+ELF64\b',header,re.M) and re.search(r'^\s*Machine:\s+Advanced Micro Devices X86-64\b',header,re.M)
  return {'needed':needed,'interpreter':interp[0],'load_segments':len(seg),'nonexec_stack':True,'rpath_runpath':False}
 def static_scope(obj,bin,d,nm,readelf,cxxfilt):
+ # Object and executable must remain original absolute non-symlink build Paths.
+ for path in (obj,bin):
+  assert isinstance(path,Path) and path.is_absolute() and path.is_file() and not path.is_symlink() and path.resolve(strict=True)==path
  def capture(name,cmd):
   p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
   (d/name).write_bytes(p.stdout);(d/(name+'.stderr')).write_bytes(p.stderr)
@@ -186,7 +192,7 @@ def pair_mode(src,build,out,mode,compiler,ar,ranlib,nm,readelf,cxxfilt):
  for f,n in zip(CORE,members):
   p=build/'CMakeFiles/triplebit_core.dir'/(f+'.o');assert p.read_bytes()==subprocess.check_output([ar,'p',str(archive),n])
   objects[f]={'bytes':p.stat().st_size,'sha256':sha(p),'member':n}
- obj=build/f'CMakeFiles/{TARGET}.dir'/(HEL+'.o');deps=obj.with_name(obj.name+'.d');raw=deps.read_text()
+ helper_obj=build/f'CMakeFiles/{TARGET}.dir'/(HEL+'.o');deps=helper_obj.with_name(helper_obj.name+'.d');raw=deps.read_text()
  dep_tokens=shlex.split(raw.replace(chr(92)+chr(10),' ').split(':',1)[1])
  actual_deps=sorted({x[len(str(src))+1:] for x in dep_tokens if x.startswith(str(src)+'/')})
  assert actual_deps==sorted([HEL,'src/storage/memory_session.hpp','include/triplebit.hpp'])
@@ -204,15 +210,16 @@ def pair_mode(src,build,out,mode,compiler,ar,ranlib,nm,readelf,cxxfilt):
    continue
   if '-c' in a:
    # CMake verbose actual calls include generated Make dependency flags omitted from compile_commands.json.
-   obj=a[a.index('-o')+1];i=a.index('-MD');assert a[i:i+5]==['-MD','-MT',obj,'-MF',obj+'.d']
+   compiled_obj=a[a.index('-o')+1];i=a.index('-MD');assert a[i:i+5]==['-MD','-MT',compiled_obj,'-MF',compiled_obj+'.d']
    assert a.count('-MD')==a.count('-MT')==a.count('-MF')==1
    seen.append(a[:i]+a[i+5:])
   else:links.append(a)
  assert sorted(seen)==sorted(commands) and links==[hlink],(len(seen),len(links))
  bin=build/TARGET;head=bin.read_bytes()[:20];assert head[:6]==b'\x7fELF\x02\x01' and int.from_bytes(head[18:20],'little')==62
- scope=static_scope(obj,bin,d,nm,readelf,cxxfilt)
+ assert helper_obj==build/f'CMakeFiles/{TARGET}.dir'/(HEL+'.o')
+ scope=static_scope(helper_obj,bin,d,nm,readelf,cxxfilt)
  dst=out/('dpc-'+mode);shutil.copy2(bin,dst);assert sha(dst)==sha(bin)
- record=dict(binary={'file':dst.name,'bytes':dst.stat().st_size,'sha256':sha(dst)},archive_sha256=sha(archive),core_objects=objects,archive_members=members,actual_core_compiles=actual_core,helper_compile=helper,helper_object_sha256=sha(obj),helper_dependency_sha256=sha(deps),repo_dependencies=actual_deps,compile_commands=all_args,core_link=core_link,normalized_helper_link=[x for x in hlink if x!=DPC],actual_compiles=len(seen),actual_links=len(links),static_scope=scope)
+ record=dict(binary={'file':dst.name,'bytes':dst.stat().st_size,'sha256':sha(dst)},archive_sha256=sha(archive),core_objects=objects,archive_members=members,actual_core_compiles=actual_core,helper_compile=helper,helper_object_sha256=sha(helper_obj),helper_dependency_sha256=sha(deps),repo_dependencies=actual_deps,compile_commands=all_args,core_link=core_link,normalized_helper_link=[x for x in hlink if x!=DPC],actual_compiles=len(seen),actual_links=len(links),static_scope=scope)
  (d/'proof.json').write_bytes(canonical(record));return record
 def reduce_pair(out,off,on,tools):
  assert off['compile_commands']==on['compile_commands'] and off['core_link']==on['core_link'] and off['normalized_helper_link']==on['normalized_helper_link']
