@@ -1,0 +1,238 @@
+{
+  "allocator": "single-arena",
+  "benign_build_expires_utc": "2026-12-31T02:46:10Z",
+  "decision": {
+    "build_wall_diagnostic_only": true,
+    "no_speed_ratio": true,
+    "no_automatic_merge": true,
+    "no_percentile": true,
+    "rss_hwm_review_pct": 5
+  },
+  "distinct_rows": 65536,
+  "exact_common_guard": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+  "exact_prior_kernel_guard": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+  "exact_prior_kernel_oracle": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+  "explicit_root_review": true,
+  "fixed_stack": "ABC000 nohook production default",
+  "job_bundles": {
+    "group-0": 0,
+    "group-1": 1,
+    "group-2": 2,
+    "group-3": 3,
+    "group-4": 4,
+    "group-5": 5
+  },
+  "kind": "resident-budgeted-retained-reviewed-kernel-exit-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "no_cross_host_pooling": true,
+  "no_teardown_or_leak_correctness_claim": true,
+  "one_build_per_arm": true,
+  "ordinary_proofs": {
+    "actual-focused-proof.json": "62db1fca82a1ac9a6cf2ab308236c4af9a64d75af1cba194e5c8011be2407226",
+    "actual-full-default-proof.json": "2dd8d66990ed5b52a34ced2655c14f018f2fad7ce3385f9ebbdcf031d7d1cb5f",
+    "actual-full-max-san-proof.json": "d29a3c4a12d1298fd460c34c0ce484a1718175f5408871d3ed49a1ee4d932387"
+  },
+  "pair": {
+    "artifact_id": 18268753319,
+    "artifact_name": "resident-analyzed-budgeted-retained-build-only-fcbe31dbb29f662bee864a336129e37827c0973b",
+    "head": "fcbe31dbb29f662bee864a336129e37827c0973b",
+    "independent_proof_sha256": "7e3ce9df4627d9e5e04559f16090cd131ee8d2bbf677b98e3d65e7ca097820d4",
+    "job": 163497474161,
+    "manifest_sha256": "5f505571cf056798c3bab4a71a14d8233a7da748514619bf17adaa631c72b52b",
+    "members": {
+      "SHA256SUMS": {
+        "sha256": "07df69a8804f0d768c73978bef1a8fad340bbe04e419572149b28a43ddc373aa",
+        "size": 1241
+      },
+      "compile-commands.normalized.json": {
+        "sha256": "b115dc8139ad3a925e351ae1631e4459c994b94e125fbb1b4e583c74db86891a",
+        "size": 24610
+      },
+      "compiler.log": {
+        "sha256": "3ee93730253e3ed5e98b619a74608989c3df264b4129af0b8f80562a1de2acbc",
+        "size": 23704
+      },
+      "core-archive-members.json": {
+        "sha256": "8a59e53b6b36c62426385b10d2b6c4f761b35e6d24ca995718db26d8349106d9",
+        "size": 4066
+      },
+      "elf-dynamic.txt": {
+        "sha256": "976d92d73164364fd0394eb8a0661b51b2b1c9debf278a2c7479e47785a554ef",
+        "size": 1826
+      },
+      "elf-headers.txt": {
+        "sha256": "72922e83ca63a72a81a5c5e0feeb0177cc62370186e98991af658e07adb21945",
+        "size": 3835
+      },
+      "helper-dependencies.json": {
+        "sha256": "d4f87be78ab16315f390ff88535cbcb3c1c1789030f79ac927a8e97d3dc45436",
+        "size": 13840
+      },
+      "helper-undefined-raw.json": {
+        "sha256": "7e72f387d8be8a515b54fdfdbc862c9bdd1c26ba77da824805e0465c9780b8e8",
+        "size": 8392
+      },
+      "helper-undefined-symbols.json": {
+        "sha256": "9faac5f24ff8159f016b632f455768347efaf1f62f74409dc7f38aab1a102fb9",
+        "size": 10205
+      },
+      "helper-undefined.nm.txt": {
+        "sha256": "f00f6e5ebd6fc52081f3e70896a9d94260f9f6298b0ecdb9207c3c2969e0a492",
+        "size": 2900
+      },
+      "helper.cpp.o": {
+        "sha256": "55ecb067058f887b956f44a9008ebee094d91f0df57a3a323dce0958802fb83c",
+        "size": 62832
+      },
+      "helper.cpp.o.d": {
+        "sha256": "eda76502e3d78f7e4e598f75c28c46d12a6189ef92e1bfeccfb559bfbaa80eec",
+        "size": 13857
+      },
+      "libtriplebit_core.a": {
+        "sha256": "7b66fd88730afb3e604fded043e88321e06c7017f66edff3f3db050e971971a3",
+        "size": 5400984
+      },
+      "manifest.json": {
+        "sha256": "5f505571cf056798c3bab4a71a14d8233a7da748514619bf17adaa631c72b52b",
+        "size": 26515
+      },
+      "triplebit_resident_analyzed_budgeted_retained": {
+        "sha256": "52b612a83e5ceec179f271b820fa55519eec4438b5b2300b42c59e3566dee41d",
+        "size": 2800360
+      }
+    },
+    "parent": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+    "run": 52818353761,
+    "tree": "7ac5b253250ab7b7c864f5b4ffc47b0ed1e7215f",
+    "zip_sha256": "aad88b29ec9ba2b62c1787f72ae9be2f26246c9050105000ca25529692a0deaa",
+    "zip_size": 2772443
+  },
+  "pair_expires_utc": "2027-01-06T18:59:00Z",
+  "parser_sha256": "46c3a54a5884cc9052872b147e2933dadafe37254da825e7a0fa41f18962f058",
+  "prior_failures": {
+    "first_compile_init": 52803670802,
+    "focused_eof": 52793509689
+  },
+  "prior_kernel_expires_utc": "2027-01-06T04:46:14Z",
+  "prior_kernel_pins_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "prior_kernel_summary_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "product_guard_sha256": "d449294256fe0cb30d6bfd70917de9b520c5e155d7db1fa174adea494bef18c8",
+  "product_oracle_sha256": "a99f8a86565c74f84d1ddb2fef18e7548a63e3ff5e8ac43fab925d21d6b8aa02",
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "runs": {
+    "build": {
+      "branch": "validation/resident-analyzed-budgeted-retained-build-only-20261231",
+      "conclusion": "success",
+      "head": "fcbe31dbb29f662bee864a336129e37827c0973b",
+      "parent": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+      "path": ".github/workflows/resident-analyzed-budgeted-retained-build-only.yml",
+      "run": 52818353761,
+      "tree": "7ac5b253250ab7b7c864f5b4ffc47b0ed1e7215f",
+      "workflow": 474765021
+    },
+    "focused": {
+      "branch": "validation/resident-analyzed-budgeted-focused-20261231",
+      "conclusion": "success",
+      "head": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+      "parent": "31f0396dec210999e364791f17ea14d15220bd72",
+      "path": ".github/workflows/resident-analyzed-budgeted-focused.yml",
+      "run": 52812546728,
+      "tree": "5dca8022ebfec025bcf3b2d4784cfaee98c14de7",
+      "workflow": 474729856
+    },
+    "full": {
+      "branch": "validation/resident-analyzed-budgeted-full-linux-20261231",
+      "conclusion": "success",
+      "head": "e3746567dbf75f645d3adcc84350ae9a680279ac",
+      "parent": "d66ec4b44fc470f9fbcbe062dd4a7d2b1bef2a6e",
+      "path": ".github/workflows/resident-analyzed-budgeted-full-linux.yml",
+      "run": 52814838940,
+      "tree": "6a9bfe4b552370852c1594266dab9326b38742d3",
+      "workflow": 474743882
+    },
+    "kernel": {
+      "branch": "validation/kernel-exit-stop-benign-20261230",
+      "conclusion": "success",
+      "head": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+      "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+      "path": ".github/workflows/kernel-exit-stop-benign.yml",
+      "run": 52681428756,
+      "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+      "workflow": 473896720
+    }
+  },
+  "scope": "Same-binary budgeted resident statistics retained external process RSS only; full vs budget and default vs budget separately; Linux nohook default stack; no speed/default/merge claim",
+  "sequence": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "shapes": [
+    [
+      4,
+      16384
+    ],
+    [
+      256,
+      256
+    ],
+    [
+      4096,
+      16
+    ]
+  ],
+  "source_artifacts_sha256": "4388d896e75a450ae20f847e690de181e7ff8a8b5f86dfb30a9b6956abf239f5",
+  "source_jobs_sha256": "a929378ecd6feb398472d7ee3d74cb81d4c2d8442173f9d4013144a2ec2ab2ad",
+  "budget_max_predicates": 256,
+  "min_predicate_rows": 1,
+  "group_api_pairs": {
+    "0": [
+      "full",
+      "budget"
+    ],
+    "1": [
+      "full",
+      "budget"
+    ],
+    "2": [
+      "full",
+      "budget"
+    ],
+    "3": [
+      "default",
+      "budget"
+    ],
+    "4": [
+      "default",
+      "budget"
+    ],
+    "5": [
+      "default",
+      "budget"
+    ]
+  },
+  "prior_short_build_hold": 52808737297,
+  "earliest_artifact_expiry": {
+    "artifact_id": 18205206873,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "live_expiry_sha256": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+  "prepare_benign_input_sha256": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36"
+}
