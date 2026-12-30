@@ -27,6 +27,8 @@ add_library(triplebit_core
     src/storage/dataset_backup.cpp
     src/storage/dataset_vacuum.cpp
 )
+# Validation-only activation of the exact previously qualified algebra source.
+set_property(SOURCE src/query/algebra.cpp APPEND PROPERTY COMPILE_DEFINITIONS TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH=1)
 find_path(PCRE2_INCLUDE_DIR pcre2.h REQUIRED)
 find_library(PCRE2_LIBRARY NAMES pcre2-8 REQUIRED)
 target_include_directories(triplebit_core PRIVATE "${PCRE2_INCLUDE_DIR}")
@@ -426,3 +428,13 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Independent focused exact no-hook bounded reverse fixed path oracle in ordinary validation.
+if(BUILD_TESTING)
+    add_executable(triplebit_private_bra_oracle tests/private_bra_oracle.cpp)
+    target_include_directories(triplebit_private_bra_oracle PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_private_bra_oracle PRIVATE triplebit_core)
+    target_compile_definitions(triplebit_private_bra_oracle PRIVATE TRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH=1)
+    add_test(NAME private_bra_oracle COMMAND triplebit_private_bra_oracle)
+    set_tests_properties(private_bra_oracle PROPERTIES TIMEOUT 240)
+endif()

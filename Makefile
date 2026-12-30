@@ -177,3 +177,6 @@ $(BUILD)/triplebit_eager_count_bench: $(OBJECTS) $(BUILD)/tests/benchmark_eager_
 -include $(BUILD)/tests/eager_factorized_star.d
 
 -include $(SWAR_TEST:.o=.d) $(SCALAR_SWAR_TEST:.o=.d) $(SCALAR_STORAGE:.o=.d)
+
+# Validation-only exact algebra object activation, including ASan and Docker.
+$(BUILD)/src/query/algebra.o: CPPFLAGS += -DTRIPLEBIT_PRIVATE_BOUNDED_REVERSE_PATH=1
