@@ -1,0 +1,363 @@
+name: V1a standalone Linux protected overhead ABBA
+on:
+  push:
+    branches: [validation/physical-v1a-protected-runtime-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: physical-v1a-protected-runtime-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  v1a-eager-controls:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-eager-controls-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-repeat-os:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-repeat-os-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-repeat-so:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-repeat-so-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-tiny-bound:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-tiny-bound-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-tiny-limit:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-tiny-limit-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-tiny-point:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-tiny-point-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-wide-os:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-wide-os-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+  v1a-wide-so:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-v1a-protected-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and public provider admission (no native)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=.github/benchmarks/v1a
+          printf '%s  %s\n' e119cb44f0242ec924f78f5daba60601e4fc7209fc3f9b350c5e3cbb4a20991a "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          /bin/bash "$CODE/host_prepare.sh"
+      - name: Prepare exact isolated image and host record
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_image.sh
+      - name: Actual same-job harmless gate then four exact protected arms
+        shell: bash
+        run: /bin/bash .github/benchmarks/v1a/host_run.sh
+      - name: Preserve bounded exact evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-v1a-runtime-v1a-wide-so-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v1a-provider/host-context.txt
+            ${{ runner.temp }}/v1a-provider/benign-verification.json
+            ${{ runner.temp }}/v1a-provider/v1a-verification.json
+            ${{ runner.temp }}/v1a-bounded/prework-probe-proof/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-run1/
+            ${{ runner.temp }}/v1a-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/v1a-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/v1a-bounded/v1a-proof/
+            ${{ runner.temp }}/v1a-bounded/v1a-result/
+            ${{ runner.temp }}/v1a-bounded/v1a-summary.json
+          if-no-files-found: warn
+          retention-days: 7

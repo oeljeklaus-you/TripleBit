@@ -1,0 +1,181 @@
+{
+  "actual_source_jobs_sha256": "63824d254bd97cfc448b9ecef5cc30c1bc57e1240aab8c983a13fba31abdf9ce",
+  "adverse": {
+    "max_p95_regression_pct": 5,
+    "max_p99_regression_pct": 5,
+    "max_qps_loss_pct": 5,
+    "max_wall_regression_pct": 5,
+    "min_api_wall_each_arm_ns": 100000000,
+    "rss_review_bytes_floor": 8388608,
+    "rss_review_pct": 10
+  },
+  "allocator": "single-arena",
+  "artifact": {
+    "id": 18251034041,
+    "name": "physical-v1a-matched-compile-8f2b97c3db4316c6fa711a893ecf12356c8d2b46",
+    "sha256": "4b590d6b7f46a45ca9e201fc168a788aec5232d8f1fb092ab8ccaca52438a38a",
+    "size": 3246183
+  },
+  "build_job": 163360207653,
+  "build_run": 52778250938,
+  "code": {
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "metrics.py": "308257784f8ecb04a3d50d41d49c13234141fe0d0bcf47cbb7c0a34a6670af97",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "pair_archive.py": "d8d8e843f045a27dd44f592393ecc69c4a62a7c52407e2e67a15ce0818ca51c1",
+    "prepare_v1a_provider.py": "2c63e657b9c78c679df485743c8ebcff1d8557f81562996a16d450c7e01d0f0a",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "receipt_oracle.py": "03d8245f07481d43b317e988b39669ba7ce3360b2155df31e111a9b501564813",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "source-jobs.json": "63824d254bd97cfc448b9ecef5cc30c1bc57e1240aab8c983a13fba31abdf9ce",
+    "v1a_runtime.py": "4dbab8a0d2a59b418e82a83a6a310635f4f024225d9cf558536f9580600af336"
+  },
+  "explicit_root_review": true,
+  "files": {
+    "off/SHA256SUMS": {
+      "sha256": "20e892b1a68e58b8b72116df4cf1493ecc1f4ea2eacd58e3e17fb3b11db94349",
+      "size": 356
+    },
+    "off/execution-machine.txt": {
+      "sha256": "9a77129e1e600116a2c913f1cf6cf2bf9f828e6c978629734be138f3acc3673b",
+      "size": 9089104
+    },
+    "off/execution-symbols.txt": {
+      "sha256": "9b970590c40e1740c9eca6f2b4d5bc1e0bd4a3681db408a9f19bed89b429a96d",
+      "size": 174057
+    },
+    "off/manifest.json": {
+      "sha256": "f83fcca1a1959d1e26d2e21f5fb79a7f09dfaca661f30599f28a52c879dfc2cb",
+      "size": 12716
+    },
+    "off/triplebit_physical_v1a_pair_bench": {
+      "sha256": "d29f7732a6cd99e530ce8a8014b21aca0bac0f1dfc6c7809171f49d6f89616e8",
+      "size": 2849376
+    },
+    "on/SHA256SUMS": {
+      "sha256": "c5d2acef6504c263526b28ef5d79ce2ba623512710aa6d59a7cea1fa652e7957",
+      "size": 356
+    },
+    "on/execution-machine.txt": {
+      "sha256": "0cd9d2c35231d72ae13d70adf3090d417b19eb9c5268ae8aa0a6a065710427ee",
+      "size": 8981812
+    },
+    "on/execution-symbols.txt": {
+      "sha256": "2fb577cea48b1a9ae5c9de1673d3230f42cbcec75fb12b759aeeb6fc5450af4b",
+      "size": 176954
+    },
+    "on/manifest.json": {
+      "sha256": "f03f6cbe7f008d9900674612e1145a67b2903e8af19bb64118b17b50ed1450b7",
+      "size": 13290
+    },
+    "on/triplebit_physical_v1a_pair_bench": {
+      "sha256": "95cb1ccd56e74528c825c18086621199cbf21628494ea1bfca5278cd1756f98d",
+      "size": 2850344
+    },
+    "pair.json": {
+      "sha256": "900da446f1bba830b35c6010b28eea2225fed891de1fad79f008d2e945fc5ac6",
+      "size": 1205
+    }
+  },
+  "job_cohort": {
+    "v1a-eager-controls": "eager-controls",
+    "v1a-repeat-os": "repeat-os",
+    "v1a-repeat-so": "repeat-so",
+    "v1a-tiny-bound": "tiny-bound",
+    "v1a-tiny-limit": "tiny-limit",
+    "v1a-tiny-point": "tiny-point",
+    "v1a-wide-os": "wide-os",
+    "v1a-wide-so": "wide-so"
+  },
+  "kind": "physical-v1a-protected-runtime-reviewed-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "native_executed": false,
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "provider_runs": {
+    "build": {
+      "branch": "validation/physical-v1a-matched-compile-20261230",
+      "head": "8f2b97c3db4316c6fa711a893ecf12356c8d2b46",
+      "parent": "c5d2dde55bf5aab1e4d86d961af0bd498da719c9",
+      "path": ".github/workflows/physical-v1a-matched-compile.yml",
+      "run": 52778250938,
+      "tree": "47ca5d7992795924bf254345a21a9f8ffd7145e6",
+      "workflow": 474510542
+    },
+    "focused": {
+      "branch": "validation/physical-plan-ordered-pair-v1a-20261230",
+      "head": "16489138fe0634f57d4be503361bac566946806a",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "path": ".github/workflows/physical-plan-ordered-pair-v1a.yml",
+      "run": 52767191848,
+      "tree": "64d6ff9137dc9b848384bf2369de35ef9ee7bff2",
+      "workflow": 474434572
+    },
+    "linux": {
+      "branch": "validation/physical-plan-ordered-pair-v1a-linux-logfix-20261230",
+      "head": "c5d2dde55bf5aab1e4d86d961af0bd498da719c9",
+      "parent": "d6ac9a9e1d9a29c5a839b4731fe414f0ab94099b",
+      "path": ".github/workflows/physical-plan-ordered-pair-v1a-linux-logfix.yml",
+      "run": 52773141207,
+      "tree": "aca02e8d4024e24555f3c0c99313250845d5cd50",
+      "workflow": 474474800
+    },
+    "oldoff": {
+      "branch": "validation/physical-plan-ordered-pair-v1a-full-linux-20261230",
+      "head": "d6ac9a9e1d9a29c5a839b4731fe414f0ab94099b",
+      "parent": "16489138fe0634f57d4be503361bac566946806a",
+      "path": ".github/workflows/physical-plan-ordered-pair-v1a-off-objects-linux.yml",
+      "run": 52770132084,
+      "tree": "3832a00cfe73b363fcd80d30472ec5cedbdbb5ce",
+      "workflow": 474453797
+    }
+  },
+  "qualification": {
+    "actual_focused_sha256": "fd331048d395ffaebf78a670b36095c3b0ca3681a81e9f7713787567871218a7",
+    "actual_linux_full_sha256": "ee9b687290cb1bd6f3fd975884c48506d33b03408b27cd2c5d594bc06cdf154a",
+    "actual_old_off_sha256": "fd537f63291f9669450b505e917af2ddebf060694d6529f52a83194b8290463e",
+    "actual_pair_sha256": "40516dcb19d73ef66314c9ba07bb8f6609a6ce7b16250d713d8e984a6c9d0f3f",
+    "failed_preliminary_linux_run": 52770132099,
+    "focused_run": 52767191848,
+    "linux_full_run": 52773141207,
+    "mac_default": "missing",
+    "mac_max": "missing",
+    "old_off_compiler_run": 52770132084
+  },
+  "same_job_benign": "required unchanged qualified B1",
+  "schedule": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "scratch_policy": "TMPDIR exact guarded output root, no leftovers allowed, same caps",
+  "source": {
+    "changed_files": {
+      ".github/workflows/ci.yml": "c629ee72109cdd67820083be204a78a8f4764acb5c5b234f15b194a19f8ea462",
+      ".github/workflows/physical-v1a-matched-compile.yml": "dad6faa7a51919c4fcfa83abfaf88c09f428bf864863f51a968a2644c543245b",
+      "CMakeLists.txt": "115fa32b84e23326f4d1993f720459731ec5a2d6b90e25b366b977cae91009d6",
+      "tests/benchmark_physical_v1a_pair.cpp": "722408719ab35605e9a1ece33fd8b84b2bce0c56dd9595f60bdec7a3a15848cd",
+      "tests/benchmark_physical_v1a_pair_build.py": "99fcf40079a50e621ba810e0006b3b2f61093ffbf8011000196067020347cf49",
+      "tests/benchmark_physical_v1a_pair_receipts.py": "03d8245f07481d43b317e988b39669ba7ce3360b2155df31e111a9b501564813"
+    },
+    "head": "8f2b97c3db4316c6fa711a893ecf12356c8d2b46",
+    "parent": "c5d2dde55bf5aab1e4d86d961af0bd498da719c9",
+    "parent_tree": "aca02e8d4024e24555f3c0c99313250845d5cd50",
+    "tree": "47ca5d7992795924bf254345a21a9f8ffd7145e6"
+  },
+  "state": "Linux-only independent timing scope; Mac default/MAX remain missing; no merge or generalization"
+}
