@@ -426,3 +426,12 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only PCM exact fixture. Feature remains OFF by default.
+if(BUILD_TESTING)
+    add_executable(triplebit_predicate_cover_test tests/predicate_cover.cpp)
+    target_include_directories(triplebit_predicate_cover_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_predicate_cover_test PRIVATE triplebit_core)
+    add_test(NAME predicate_cover_exact COMMAND triplebit_predicate_cover_test)
+    set_tests_properties(predicate_cover_exact PROPERTIES TIMEOUT 180)
+endif()

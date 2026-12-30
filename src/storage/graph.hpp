@@ -10,6 +10,9 @@
 #include <array>
 #include <map>
 #include <memory_resource>
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+#include <span>
+#endif
 #include <unordered_map>
 
 namespace triplebit::detail {
@@ -77,6 +80,12 @@ public:
     // Exact only for immutable eager graphs and at most one fixed endpoint.
     // This is never an approximate disk/WAL planner estimate.
     std::uint64_t eager_count(Id subject, Id predicate, Id object) const;
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+    // Exact resident existence only for a single endpoint and distinct
+    // fixed predicates in ascending order. No rank/count materialization.
+    bool eager_predicate_cover(Id endpoint, bool incoming, std::span<const Id> required,
+                               std::stop_token stop) const;
+#endif
     std::size_t eager_predicate_count_bound(Id subject, Id object) const;
     std::vector<std::pair<Id, std::uint64_t>> eager_predicate_counts(
         Id subject, Id object, std::size_t max_groups, std::stop_token stop) const;
@@ -175,6 +184,9 @@ private:
         void seal();
         std::size_t size() const { return bits.empty() ? entries.size() : counts.size(); }
         Id degree(Id predicate) const;
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+        bool covers(std::span<const Id> required, std::stop_token stop) const;
+#endif
     };
     using Postings = std::unordered_map<Id, Posting>;
 

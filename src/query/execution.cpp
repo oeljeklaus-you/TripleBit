@@ -316,6 +316,54 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
             if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
         }
         for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_PREDICATE_COVER
+            // Only group a complete terminal suffix on the final shared
+            // slot. Reserving the conservative original worst-case probe
+            // budget cannot change a later reduction decision; there is no
+            // later edge or slot. All remaining edges must be independently
+            // existential with the same orientation and distinct fixed
+            // predicates. The final join still emits original bindings.
+            const auto remaining = static_cast<std::size_t>(incident.end() - edge);
+            if (!storage.on_disk() && slot == shared.back() && !domain.empty() &&
+                remaining >= 2 && remaining <= 8 &&
+                domain.size() <= probe_budget / remaining) {
+                std::array<Id, 8> predicates{};
+                std::size_t n = 0;
+                const auto orientation = edge->endpoint;
+                bool eligible = orientation == 0 || orientation == 2;
+                if (eligible) {
+                    for (auto join = edge; join != incident.end(); ++join) {
+                        const auto& p = patterns[join->pattern];
+                        const auto& opposite = p[2 - orientation];
+                        if (join->endpoint != orientation || p[1].variable || !p[1].constant ||
+                            !p[orientation].variable || p[orientation].slot != slot ||
+                            !opposite.variable || opposite.slot == slot ||
+                            incidents[opposite.slot].size() != 1 ||
+                            domains.find(opposite.slot) != domains.end()) {
+                            eligible = false;
+                            break;
+                        }
+                        predicates[n++] = p[1].constant;
+                    }
+                }
+                if (eligible && n == remaining) {
+                    const auto end = predicates.begin() + n;
+                    std::sort(predicates.begin(), end);
+                    if (std::adjacent_find(predicates.begin(), end) == end) {
+                        probe_budget -= domain.size() * n;
+                        const auto required = std::span<const Id>(predicates.data(), n);
+                        std::erase_if(domain, [&](Id candidate) {
+                            check_cancelled(cancellation);
+                            return !storage.eager_predicate_cover(candidate, orientation == 2,
+                                                                   required, cancellation);
+                        });
+                        // No cursor opens/decoded-byte counters are charged:
+                        // these tests used exact posting bits, not SO/OS rows.
+                        break;
+                    }
+                }
+            }
+#endif
             if (domain.size() > probe_budget) break;
             probe_budget -= domain.size();
             const auto& adjacent = patterns[edge->pattern];
