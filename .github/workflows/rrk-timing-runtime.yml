@@ -1,0 +1,126 @@
+name: RRK guarded exact ABBA
+on:
+  push:
+    branches: [validation/rrk-timing-runtime-20261230]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-rrk-timing-runtime-20261230
+  cancel-in-progress: false
+jobs:
+  rrk-runtime:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rrk-timing-runtime-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact branch and reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=d71f82d705720eded58c236db26f8db6398c768f
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = df7494df3e7d6bc009803a255b5164da7d0b3a83
+          CODE=.github/benchmarks/rrk
+          printf '%s  %s\n' 00290c4989fc0217ca3e6389d2ec2d941e023070465d37707693b692ad5552b0 "$CODE/reviewed-files.sha256" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact compile-only benign and RRK artifacts and green original CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/rrk-provider"
+          BENCH="$RUNNER_TEMP/rrk-bounded"
+          ZIP="$RUNNER_TEMP/rrk-pair.zip"
+          BZIP="$RUNNER_TEMP/rrk-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP" && test ! -e "$BZIP"
+          mkdir -m 700 "$META" "$BENCH" "$META/benign" "$META/product"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/rrk
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize "$3" "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52665442608" "$META/benign/run.json" 1048576
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$META/benign/jobs.json" 1048576
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$META/benign/artifacts.json" 1048576
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$META/benign/commit.json" 1048576
+          fetch "$API/actions/artifacts/18205206873/zip" "$BZIP" 1048576
+          for key in ordinary dedicated full_on build; do
+            case "$key" in
+              ordinary) run=52672869779 ;;
+              dedicated) run=52672869900 ;;
+              full_on) run=52676089304 ;;
+              build) run=52674745309 ;;
+            esac
+            fetch "$API/actions/runs/$run" "$META/product/$key-run.json" 1048576
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/product/$key-jobs.json" 1048576
+          done
+          fetch "$API/actions/runs/52674745309/artifacts?per_page=100" "$META/product/build-artifacts.json" 1048576
+          fetch "$API/git/commits/d71f82d705720eded58c236db26f8db6398c768f" "$META/product/build-commit.json" 1048576
+          fetch "$API/git/commits/de36ea3952c2e198734668026806f48b78225c71" "$META/product/qualified-commit.json" 1048576
+          fetch "$API/git/commits/cc291f54aa4b4b557d48cd7fd53a7b5bb4a5d663" "$META/product/full-on-commit.json" 1048576
+          fetch "$API/actions/artifacts/18208879520/zip" "$ZIP" 33554432
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$META/benign" --zip "$BZIP" --workspace "$BENCH" > "$META/benign-verification.json"
+          python3 -B "$CODE/prepare_rrk_provider.py" --metadata "$META/product" --zip "$ZIP" --workspace "$BENCH" > "$META/rrk-verification.json"
+          cp "$META/rrk-verification.json" "$BENCH/rrk-provider-verified.json"
+          chmod 0400 "$BENCH/rrk-provider-verified.json"
+      - name: Prepare pinned isolated runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/rrk
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-rrk-runtime:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-rrk-runtime:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'RRK_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Record same runner host context outside timed workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          { uname -a; printf 'logical_cpu_count='; nproc; lscpu --json; df -h "$RUNNER_TEMP"; } > "$RUNNER_TEMP/rrk-provider/host-context.txt"
+          test "$(wc -c < "$RUNNER_TEMP/rrk-provider/host-context.txt")" -le 65536
+      - name: Same-job standalone harmless prework proof then four exact RRK arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/rrk,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/rrk-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$RRK_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve bounded proof and actual timings only including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rrk-abba-result-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/rrk-provider/host-context.txt
+            ${{ runner.temp }}/rrk-provider/benign-verification.json
+            ${{ runner.temp }}/rrk-provider/rrk-verification.json
+            ${{ runner.temp }}/rrk-bounded/prework-probe-proof/
+            ${{ runner.temp }}/rrk-bounded/prework-probe-run1/
+            ${{ runner.temp }}/rrk-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/rrk-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/rrk-bounded/rrk-proof/
+            ${{ runner.temp }}/rrk-bounded/rrk-result/
+            ${{ runner.temp }}/rrk-bounded/rrk-summary.json
+          if-no-files-found: warn
+          retention-days: 7

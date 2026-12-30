@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/rrk-timing-runtime-20261230]
   pull_request:
 
 jobs:

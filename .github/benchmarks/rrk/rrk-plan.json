@@ -1,0 +1,181 @@
+{
+  "allocator": "single-arena",
+  "artifact": {
+    "id": 18208879520,
+    "name": "rrk-compiler-only-pair-d71f82d705720eded58c236db26f8db6398c768f",
+    "sha256": "e5f8672f3cefc71a04cca7e40146ae5f887e17f4ca0fd8cc6bfbe31356369a63",
+    "size": 2299030
+  },
+  "build_job": 163014234225,
+  "build_run": 52674745309,
+  "code": {
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "observe_prework_probe.py": "d0040abe4e06141b9a42fb20889d8d596221673a920baef259a869df4938b775",
+    "prework_guard.py": "370d1110d80a265c4ecb9610b505de25050ebe0f9e60e8346c64a27af30bb2a9",
+    "prework_probe.py": "7d72ffac6dea52660a82e635a506becacde4f6a2a5462752c7d0b182260ad36d",
+    "receipt_oracle.py": "8f117db3aab23b619fc5024c1080e40789ebc4743fcc5a65726e0bc76df5aa6f",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "rrk_runtime.py": "c331d607f418569550151e8870861b9b271bfb56c07b5e03637e23432a5873b5"
+  },
+  "dedicated": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "de36ea3952c2e198734668026806f48b78225c71",
+    "jobs": {
+      "exact-correctness (release-off, OFF, Release, false)": {
+        "conclusion": "success",
+        "id": 163008095870
+      },
+      "exact-correctness (release-on, ON, Release, false)": {
+        "conclusion": "success",
+        "id": 163008096309
+      },
+      "exact-correctness (sanitizer-on, ON, Debug, true)": {
+        "conclusion": "success",
+        "id": 163008096346
+      }
+    },
+    "run_id": 52672869900
+  },
+  "explicit_root_review": true,
+  "files": {
+    "off/SHA256SUMS": {
+      "sha256": "8b1011ee4f16c71aff720ee9430a6918f7a6b9739186a04833301c923f7af15a",
+      "size": 184
+    },
+    "off/manifest.json": {
+      "sha256": "4c6aa395e40263f48d00eba523dc0fc69f9709928a3112215130c7bebbf7d66c",
+      "size": 10181
+    },
+    "off/triplebit_resident_restart_pair_bench": {
+      "sha256": "7ea01c0a473a24c2e56e45d8b47ac8bbf6076a0f05e773b91083e6be1b82b761",
+      "size": 2819744
+    },
+    "on/SHA256SUMS": {
+      "sha256": "3499e5f2a283413fc8d1b6e33bc3bb6679bcadb67c8b6026caad0b2a890595e4",
+      "size": 184
+    },
+    "on/manifest.json": {
+      "sha256": "baaf8ee60c9899a3fb1ffa9df5b836dc71b0cd8cc00acb3ff82f0ea566a43335",
+      "size": 10755
+    },
+    "on/triplebit_resident_restart_pair_bench": {
+      "sha256": "6c739950a48be7741edbc8b9d3cfd3a6476d7dd45eb0f288c4a5a281b7e57ea3",
+      "size": 2824056
+    },
+    "pair.json": {
+      "sha256": "aaac89bd5e6e6a171080f036e7a932bbb53bf9dfb0c5deb05fd5d2804cf9f29a",
+      "size": 1111
+    },
+    "receipt-oracle.json": {
+      "sha256": "78c37f49e2ca8cb99524f39207242c4f8c896047a1d02651667f5f145a976863",
+      "size": 2420
+    },
+    "state.txt": {
+      "sha256": "0333a00b2a683afcf45efb82ab6ffeec4f9704cec768746bbf5ac81df5e99488",
+      "size": 76
+    }
+  },
+  "full_on": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "cc291f54aa4b4b557d48cd7fd53a7b5bb4a5d663",
+    "jobs": {
+      "build (macos-latest)": {
+        "conclusion": "success",
+        "id": 163018618242
+      },
+      "build (ubuntu-latest)": {
+        "conclusion": "success",
+        "id": 163018618210
+      },
+      "container": {
+        "conclusion": "success",
+        "id": 163018618341
+      },
+      "sanitizer": {
+        "conclusion": "success",
+        "id": 163018617887
+      }
+    },
+    "run_id": 52676089304
+  },
+  "job": "rrk-runtime",
+  "kind": "rrk-runtime-reviewed-actual-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "ordinary": {
+    "attempt": 1,
+    "conclusion": "success",
+    "head": "de36ea3952c2e198734668026806f48b78225c71",
+    "jobs": {
+      "build (macos-latest)": {
+        "conclusion": "success",
+        "id": 163008095713
+      },
+      "build (ubuntu-latest)": {
+        "conclusion": "success",
+        "id": 163008095903
+      },
+      "container": {
+        "conclusion": "success",
+        "id": 163008095818
+      },
+      "publish-release": {
+        "conclusion": "skipped",
+        "id": 163028827610
+      },
+      "release-artifacts": {
+        "conclusion": "skipped",
+        "id": 163008097859
+      },
+      "sanitizer": {
+        "conclusion": "success",
+        "id": 163008095481
+      }
+    },
+    "run_id": 52672869779
+  },
+  "protocol": "b1-main-entry-grant-eof-v1",
+  "qualification": "standalone-benign-same-job-positive-required",
+  "qualified": "de36ea3952c2e198734668026806f48b78225c71",
+  "schedule": [
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "scope": "exact synthetic single-reader SO/OS resident restart key 65536 query ABBA arm, no writes / durable / HTTP",
+  "source": {
+    "head": "d71f82d705720eded58c236db26f8db6398c768f",
+    "parent": "de36ea3952c2e198734668026806f48b78225c71",
+    "tree": "df7494df3e7d6bc009803a255b5164da7d0b3a83"
+  },
+  "thresholds": {
+    "confirmation": "independent BAAB and integration review; no automatic merge",
+    "max_adverse_p95_regression_pct": 5,
+    "max_adverse_qps_loss_pct": 5,
+    "min_class_each_arm_ns": 100000000,
+    "raw_p99_regression_review_pct": 20,
+    "target_p95_reduction_pct": 10,
+    "target_qps_gain_pct": 10,
+    "targeted_classes": [
+      "OS_far_hit",
+      "OS_far_miss",
+      "SO_far_hit",
+      "SO_far_miss"
+    ]
+  }
+}
