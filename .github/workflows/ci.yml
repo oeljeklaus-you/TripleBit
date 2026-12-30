@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/aggregate-producer-v1c1-linux-first-20261230, validation/aggregate-producer-v1c1-full-nohook-linux-20261230]
+    branches-ignore: [validation/aggregate-producer-v1c1-linux-first-20261230, validation/aggregate-producer-v1c1-full-nohook-linux-20261230, validation/aggregate-producer-v1c1-stock-nohook-sanitizer-20261230]
   pull_request:
 
 jobs:
