@@ -1,0 +1,79 @@
+name: PLJF full feature-on and sanitizer qualification
+on:
+  push:
+    branches: [validation/pljf-linux-full-on-20261230]
+permissions:
+  contents: read
+jobs:
+  full-linux:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pljf-linux-full-on-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        endpoint: ['off', 'on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit identical PLJF product and workflow-only delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 78b3f50669c9b8575f5d94df7f55dbe39c4f2ff2
+          test "$(git rev-parse HEAD^^{tree})" = 0103577e7706879d1e84182af1865c037ba276b8
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = 6ed0a0d67df739ec9fc55cd6d829a4cca0110c34
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/ci.yml .github/workflows/pljf-full-feature.yml)"
+      - name: Full uninstrumented release build
+        shell: bash
+        env:
+          ENDPOINT: ${{ matrix.endpoint }}
+        run: |
+          set -euo pipefail
+          FLAGS='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_PLJF=1'
+          case "$ENDPOINT" in
+            off) ;;
+            on) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1" ;;
+            *) exit 1 ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=$FLAGS"
+          cmake --build build --parallel 2
+      - name: Complete uninstrumented CTest regression
+        run: ctest --test-dir build --output-on-failure
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/pljf-linux-full-on-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit identical PLJF product and workflow-only delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 78b3f50669c9b8575f5d94df7f55dbe39c4f2ff2
+          test "$(git rev-parse HEAD^^{tree})" = 0103577e7706879d1e84182af1865c037ba276b8
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = 6ed0a0d67df739ec9fc55cd6d829a4cca0110c34
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/ci.yml .github/workflows/pljf-full-feature.yml)"
+      - name: Full ordinary Make test with PLJF frozen and endpoint ON under ASan UBSan
+        run: >-
+          make test CXX=clang++
+          CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g
+          -fsanitize=address,undefined -fno-omit-frame-pointer
+          -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1
+          -DTRIPLEBIT_PRIVATE_MEMORY_PLJF=1
+          -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"
+      - name: Explicit PLJF and frozen correctness test under ASan UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_PLJF=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PLJF_WORK_COUNTERS=1'
+          cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_CXX_FLAGS=$FLAGS"
+          cmake --build build-san --parallel 2 --target triplebit_pljf_test triplebit_frozen_dictionary_test
+          ctest --test-dir build-san --output-on-failure -R '^(predicate_local_journal_fold|frozen_dictionary_generations)$'
