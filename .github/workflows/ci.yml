@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/physical-plan-v1a-v1b-v1c1-focused-20261230]
+    branches-ignore: [validation/physical-plan-v1a-v1b-v1c1-focused-20261230, validation/physical-combo-four-bundles-build-only-20261230]
   pull_request:
 
 jobs:

@@ -1,0 +1,33 @@
+name: Physical triple combination exact four matched build-only bundles
+on:
+  push:
+    branches: [validation/physical-combo-four-bundles-build-only-20261230]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-combo-four-bundles-build-only-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify fixed source-only helper, independent receipts and build exact old OFF ON pair (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 1e14549a5a042428cf6f74eaf246597acbfc1b1744ca9b9ec4ec5a1024fc64bc tests/physical_combo_build.py | sha256sum -c -
+          printf '%s  %s\n' 75875ffd32932adc92cffbf2556a61bbb933e61eea106bc9957b5f0f5e1e2162 tests/physical_combo_receipts.py | sha256sum -c -
+          printf '%s  %s\n' 137a583e8a4e7aac9e9e581c08bd2e6738c783231919f64bcbd4b6daf312b009 tests/physical_combo_timing.cpp | sha256sum -c -
+          python3 -B tests/physical_combo_receipts.py
+          python3 -B tests/physical_combo_build.py
+          (cd "$RUNNER_TEMP/physical-combo-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-combo-four-matched-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/physical-combo-build-only/
+          retention-days: 1
+          if-no-files-found: error
