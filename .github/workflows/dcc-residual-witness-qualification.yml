@@ -1,0 +1,141 @@
+name: DCC residual witness exact untimed qualification
+on:
+  push:
+    branches: [validation/dcc-residual-witness-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-residual-witness-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {residual: 'off', chunk: 'on', sanitizer: 'off'}
+          - {residual: 'on', chunk: 'on', sanitizer: 'off'}
+          - {residual: 'on', chunk: 'on', sanitizer: 'on'}
+          - {residual: 'on', chunk: 'off', sanitizer: 'off'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact held DCC source and residual witness diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA b1c21814df7dab46d2af89d500a443af103105c1"
+          test "$(git rev-parse HEAD^^{tree})" = c371306faa143e1dcc27943a094f7004adb3a9cc
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/dcc-residual-witness-qualification.yml src/storage/domain_chunk_test.hpp src/storage/scan.cpp tests/domain_chunk.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/storage/domain_chunk_test.hpp)" = 58878d60abb5d6516a0726a16148f28ac42510d0
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = de159f1371ea213ee689efb41e6eedb267a4c473
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = ffc752b67c499c37697d31b974d63b89bf092aa3
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 83b0de938e4079e6db76f74b28ffd8a11b8e84a2
+          test "$(git rev-parse HEAD:src/storage/snapshot.cpp)" = fc8329302a1c93db32e651ebcd4153dcadd6b75b
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/residual-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/residual-proof/source-tree.txt"
+      - name: Compile exact uniform DCC residual diagnostics
+        shell: bash
+        env:
+          RESIDUAL: ${{ matrix.residual }}
+          CHUNK: ${{ matrix.chunk }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS=1"
+          compiler=c++
+          build_type=Release
+          if [[ "$RESIDUAL" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS=1"; fi
+          if [[ "$CHUNK" == off ]]; then flags+=" -DTRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK=1"; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$RESIDUAL" = on && test "$CHUNK" = on
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/residual-build"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1])); assert rows
+          seen=set()
+          root=os.path.realpath(os.getcwd())+'/'
+          wanted={
+              'TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS':True,
+              'TRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS':os.environ['RESIDUAL']=='on',
+              'TRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK':os.environ['CHUNK']=='off',
+              'TRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64':False,
+              'TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS':False,
+              'TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY':False,
+              'TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA':False,
+              'TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION':False,
+              'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE':False,
+          }
+          for row in rows:
+              p=os.path.realpath(row['file']); assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=row.get('arguments') or shlex.split(row['command'])
+              for name,on in wanted.items():
+                  hits=[x for x in argv if x in ('-D'+name,'-U'+name) or x.startswith('-D'+name+'=') or x.startswith('-U'+name+'=')]
+                  assert hits==(['-D'+name+'=1'] if on else []),(p,name,hits)
+              enabled=os.environ['SANITIZER']=='on'
+              assert ('-fsanitize=address,undefined' in argv)==enabled,p
+          assert {'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','tests/domain_chunk.cpp'}<=seen
+          print('Exact uniform compile flags across',len(rows),'translation units')
+          PY
+          cmake --build "$b" --target triplebit_domain_chunk_test --parallel 2
+      - name: Exact untimed residual witness and bag correctness
+        shell: bash
+        env:
+          RESIDUAL: ${{ matrix.residual }}
+          CHUNK: ${{ matrix.chunk }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/residual-build"
+          ctest --test-dir "$b" --no-tests=error -R '^domain_chunk_exact$' -V | tee "$RUNNER_TEMP/residual-proof/ctest.txt"
+          grep -F 'domain-chunk exact qualification passed (no latency assertion)' "$RUNNER_TEMP/residual-proof/ctest.txt"
+          python3 - "$RUNNER_TEMP/residual-proof/ctest.txt" <<'PY'
+          import os,sys,re,json
+          active=os.environ['RESIDUAL']=='on' and os.environ['CHUNK']=='on'
+          rows={};missing={};split={}
+          for line in open(sys.argv[1]):
+              m=re.search(r'\bshape ([0-3]) orientation ([01]) rows ([0-9]+) points ([0-9]+).* residual_keys ([0-9]+) residual_range ([0-9]+) residual_reuse ([0-9]+) residual_anchor ([0-9]+) residual_decode ([0-9]+) residual_witness ([0-9]+) reduction_bytes ([0-9]+)$',line.rstrip())
+              if m:
+                  s,o,rc,points,k,r,u,a,d,w,rb=map(int,m.groups()); key=(s,o)
+                  assert key not in rows,key
+                  rows[key]=(rc,points,k,r,u,a,d,w,rb)
+              for label,dst in [('missing',missing),('split_absent',split)]:
+                  n=re.search(r'\b'+label+r' orientation ([01]) rows ([0-9]+) residual_keys ([0-9]+) residual_witness ([0-9]+) points ([0-9]+)$',line.rstrip())
+                  if n:
+                      o,rc,k,w,pts=map(int,n.groups());assert o not in dst;dst[o]=(rc,k,w,pts)
+          assert set(rows)=={(s,o) for s in range(4) for o in (0,1)} and set(missing)==set(split)=={0,1}
+          for (s,o),(rc,pts,k,r,u,a,d,w,rb) in rows.items():
+              assert rc==(1024,64,32,33)[s] and rb>0
+              if not active or s==0:assert (k,r,u,a,d,w)==(0,0,0,0,0,0)
+              elif s==1:assert (pts,k,r,u,a,d,w)==(8,64,8,56,448,320,64)
+              elif s==2:assert (pts,k,r,u,a,d,w)==(8,64,4,60,448,384,64)
+              else:assert (pts,k,r,u)==(8,1,1,0) and 1024<w<=1502 and d>=w
+          for o in (0,1):
+              assert missing[o]==((56,64,56,8) if active else (56,0,0,72))
+              if active:assert split[o]==(32,1,1501,8)
+              else:assert split[o][:3]==(32,0,0) and split[o][3]>=9
+          print(json.dumps({'exact_work_receipts':len(rows)+len(missing)+len(split),'residual_active':active,'native_latency_claim':False},sort_keys=True))
+          PY
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dcc-residual-${{ matrix.residual }}-chunk-${{ matrix.chunk }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/residual-proof/
+          if-no-files-found: error
+          retention-days: 7

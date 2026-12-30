@@ -433,6 +433,69 @@ bool Graph::coalesce_domain_clusters(Id predicate, bool incoming,
         admitted = true;
         first = finish;
     }
+#if defined(TRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS)
+    // The original cluster pass leaves sparse, broad and split keys
+    // unresolved. They need only an opposite-domain existence witness,
+    // not a generic Cursor's complete lower/upper row interval.
+    auto cached = direction.blocks.size();
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (decisions[i] != D::Unresolved) continue;
+        check();
+        observe_domain_chunk(DomainChunkStage::ResidualCandidates, 1);
+        const auto key = keys[i];
+        if (stats) ++stats->opens;
+        std::size_t lo, hi;
+        if (cached < direction.blocks.size() &&
+            direction.blocks[cached].min_key < key &&
+            key < direction.blocks[cached].max_key) {
+            // Strict interior excludes boundary continuations into
+            // neighboring blocks; equality always uses exact overlap.
+            lo = cached; hi = cached + 1;
+            observe_domain_chunk(DomainChunkStage::ResidualBlockReuse, 1);
+        } else {
+            observe_domain_chunk(DomainChunkStage::ResidualChunkLookup, 1);
+            const auto range = direction.chunk_range(key);
+            lo = range.first; hi = range.second;
+            cached = lo < hi && hi - lo == 1 ? lo : direction.blocks.size();
+        }
+        bool witness = false;
+        for (auto bi = lo; bi < hi && !witness; ++bi) {
+            check();
+            const auto& block = direction.blocks[bi];
+            if (stats) ++stats->chunks;
+            constexpr auto interval = Block::restart_interval;
+            std::size_t row = 0, anchor_decodes = 0;
+            if (block.min_key < key) {
+                const auto anchor = partition_point(std::size_t{0},
+                        (block.size + interval - 1) / interval, [&](std::size_t a) {
+                    check(); ++anchor_decodes;
+                    return block.at(a * interval, stats).first < key;
+                });
+                // The first equal-or-greater anchor may be preceded by
+                // the earliest equal row. Start one restart earlier.
+                row = anchor == 0 ? 0 : (anchor - 1) * interval;
+            }
+            observe_domain_chunk(DomainChunkStage::ResidualAnchorDecode, anchor_decodes);
+            const auto start = block.restarts[row / interval];
+            auto offset = static_cast<std::size_t>(start);
+            std::size_t decoded = 0, compared = 0;
+            for (; row < block.size; ++row) {
+                check();
+                const auto pair = block.decode(offset); ++decoded;
+                if (pair.first < key) continue;
+                if (pair.first > key) break;
+                if (stats) ++stats->rows;
+                ++compared;
+                if (opposite.contains(pair.second)) { witness = true; break; }
+            }
+            if (stats) stats->decoded_bytes += offset - start;
+            observe_domain_chunk(DomainChunkStage::ResidualSequentialDecode, decoded);
+            observe_domain_chunk(DomainChunkStage::ResidualWitnessChecks, compared);
+        }
+        decisions[i] = witness ? D::Witness : D::Absent;
+        admitted = true; // exact resolved decision, including absence
+    }
+#endif
     return admitted;
 }
 #endif
