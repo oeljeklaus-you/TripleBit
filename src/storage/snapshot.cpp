@@ -1712,6 +1712,9 @@ Graph Snapshot::verified(const std::filesystem::path& path, bool standalone) {
 }
 
 void Snapshot::verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (graph.frozen_endpoints_) throw std::logic_error("snapshot verification requires recovered inline postings");
+#endif
     check_read_stop(stop);
     const auto check_batch = [&](std::uint64_t index) {
         if (index % 256 == 0 && stop.stop_possible()) {
@@ -8471,6 +8474,41 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
+    // The original parser and apply_updates still own all write semantics.
+    Id swap_predicate = 0, swap_removed = 0, swap_inserted = 0;
+    if (base.frozen_endpoints_ && base.canonical_terms_ && base.buckets_.size() == 1 &&
+        operations.size() == 2 && !operations[0].silent && !operations[1].silent) {
+        const auto& first = operations[0].writes.begin()->second;
+        const auto& second = operations[1].writes.begin()->second;
+        const auto exact_iri = [&](const Query::Term& term) -> Id {
+            if (term.variable || term.text.size() < 3 || term.text.size() > 256 ||
+                term.text.front() != '<' || term.text.back() != '>' ||
+                !std::all_of(term.text.begin() + 1, term.text.end() - 1, [](unsigned char c) {
+                    return c > 32 && c < 127 && c != '<' && c != '>' && c != '\\';
+                })) return 0;
+            const auto id = base.lookup(term.text);
+            return id && base.term(id) == term.text ? id : 0;
+        };
+        if (first.remove.size() == 1 && first.insert.empty() &&
+            second.insert.size() == 1 && second.remove.empty()) {
+            const auto& before = first.remove.front();
+            const auto& after = second.insert.front();
+            const auto subject = exact_iri(before.subject);
+            const auto predicate = exact_iri(before.predicate);
+            const auto removed = exact_iri(before.object);
+            const auto inserted = exact_iri(after.object);
+            if (subject && subject == exact_iri(after.subject) && predicate &&
+                predicate == exact_iri(after.predicate) && predicate == base.buckets_.begin()->first &&
+                removed && inserted && removed != inserted) {
+                swap_predicate = predicate;
+                swap_removed = removed;
+                swap_inserted = inserted;
+            }
+        }
+    }
+#endif
     auto next = std::make_shared<detail::Graph>();
     next->visible_blanks_ = base.visible_blanks_;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
@@ -8512,9 +8550,22 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         scratch.max_load_factor(previous.max_load_factor());
         if (previous.bucket_count() > 1) scratch.rehash(previous.bucket_count());
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (swap_predicate && result.inserted == 1 && result.deleted == 1 &&
+        next->stage_endpoint_swap(base, swap_predicate, swap_removed, swap_inserted)) {
+        // Same subject and predicate, with a different object: outgoing
+        // degrees are unchanged; only the two incoming endpoints differ.
+    } else {
+        prepare(next->outgoing_, base.frozen_endpoints_ ? base.frozen_endpoints_->outgoing : base.outgoing_);
+        prepare(next->incoming_, base.frozen_endpoints_ ? base.frozen_endpoints_->incoming : base.incoming_);
+        next->rebuild_postings();
+        next->freeze_inline_endpoints();
+    }
+#else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
     next->rebuild_postings();
+#endif
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
     // Experimental fixed threshold (includes reserved ID 0), not an

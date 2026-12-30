@@ -174,16 +174,61 @@ void wal(const std::filesystem::path& p) {
     require(all(pinned)==swapped_rows(),"old disk pin after checkpoint");
 }
 
+std::set<std::string> endpoint_rows(const Store& s,std::string pattern){
+    std::istringstream query("SELECT ?x WHERE { "+std::move(pattern)+" }");
+    std::set<std::string> found;std::size_t n=0;
+    s.select(triplebit::parse_query(query),[&](const Store::Row& r){
+        require(r.size()==1,"endpoint row width");found.emplace(r[0]);++n;
+    });
+    require(n==found.size(),"exact endpoint bag");return found;
+}
+void endpoint_delta(){
+    // 8192 distinct endpoint pairs exercise the eligible single-predicate
+    // graph. A changed stage seeds the optional immutable endpoint owner.
+    constexpr std::size_t n=8192;
+    auto before=expected_seed(n);
+    auto initial=stage(seed(n),add(edge(0,obj(1))));receipt(initial,0,1);
+    before.insert(edge(0,obj(1)));
+    const auto old=initial.store;auto current=old;auto wanted=before;
+    auto swap=[&](std::size_t subject,std::size_t from,std::size_t to){
+        const auto removed=edge(subject,obj(from)),inserted=edge(subject,obj(to));
+        auto result=stage(current,del(removed)+"; "+add(inserted));receipt(result,1,1);
+        require(wanted.erase(removed)==1&&wanted.insert(inserted).second,"oracle change");
+        current=std::move(result.store);
+    };
+    auto incoming=[&](const Store& s,std::size_t object){
+        return endpoint_rows(s,"?x "+predicate+" "+obj(object));
+    };
+    auto outgoing=[&](const Store& s,std::size_t subject){
+        return endpoint_rows(s,subj(subject)+" "+predicate+" ?x");
+    };
+    swap(1,1,4097);
+    require(incoming(old,1)==std::set<std::string>{subj(0),subj(1)}&&
+            incoming(current,1)==std::set<std::string>{subj(0)}&&
+            incoming(current,4097)==std::set<std::string>{subj(1),subj(4097)}&&
+            outgoing(old,1)==std::set<std::string>{obj(1)}&&
+            outgoing(current,1)==std::set<std::string>{obj(4097)},"old/new bound endpoints");
+    swap(1,4097,1);
+    require(all(current)==before,"restore shared root posting");
+    swap(2,2,4098);
+    require(incoming(current,2).empty()&&incoming(old,2)==std::set<std::string>{subj(2)},"zero-degree endpoint");
+    auto novel=stage(current,add(edge(2,novel1)));receipt(novel,0,1);
+    auto expected=wanted;expected.insert(edge(2,novel1));
+    require(all(novel.store)==expected&&all(current)==wanted&&all(old)==before,"fallback and retained exact RDF");
+    Temp temp;const auto path=temp.path/"endpoint.tb";
+    current.save(path);verify_saved(path,wanted);
+}
+
 }
 int main(){
     try{
         Temp temp;const auto snapshot=temp.path/"graph.tb";
         auto s=boundary_and_mixed();s.save(snapshot);verify_saved(snapshot,swapped_rows());
-        wal(snapshot);blanks();
+        wal(snapshot);blanks();endpoint_delta();
 #if defined(__linux__)
         active_reader_pin();
 #endif
-        std::cout<<"PASS frozen dictionary threshold, exact retained generations, novel fallback, blank and durable roundtrip\n";
+        std::cout<<"PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta and durable roundtrip\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

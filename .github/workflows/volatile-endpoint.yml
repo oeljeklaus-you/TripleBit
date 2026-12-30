@@ -1,0 +1,55 @@
+name: Volatile endpoint combination
+on:
+  push:
+    branches:
+      - main
+      - validation/p1-combo-20261230
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'CMakeLists.txt'
+      - 'Makefile'
+      - '.github/workflows/volatile-endpoint.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'CMakeLists.txt'
+      - 'Makefile'
+      - '.github/workflows/volatile-endpoint.yml'
+permissions:
+  contents: read
+jobs:
+  combo-on:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build uniform optional feature combination
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS=-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1'
+          cmake --build build --parallel 2
+      - name: Full regression with both optional features ON
+        run: ctest --test-dir build --output-on-failure
+  combo-sanitizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sanitize both optional features ON with ordinary make test
+        run: >-
+          make test CXX=clang++
+          CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g
+          -fsanitize=address,undefined -fno-omit-frame-pointer
+          -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1
+          -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"

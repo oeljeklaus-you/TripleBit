@@ -223,6 +223,17 @@ private:
 #endif
     Buckets buckets_;
     Postings outgoing_, incoming_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    // Only published standalone volatile generations may own frozen
+    // postings. The root never changes, even when uniquely referenced.
+    struct FrozenEndpoints { Postings outgoing, incoming; };
+    using IncomingOverride = std::pair<Id, std::shared_ptr<const Posting>>;
+    static constexpr std::size_t endpoint_override_cap = 1024;
+    std::shared_ptr<const FrozenEndpoints> frozen_endpoints_;
+    std::vector<IncomingOverride> incoming_overrides_;
+    void freeze_inline_endpoints();
+    bool stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id inserted);
+#endif
     std::uint64_t triple_count_ = 0;
     bool canonical_terms_ = true;
     std::shared_ptr<const Disk> disk_;

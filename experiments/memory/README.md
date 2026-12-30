@@ -179,3 +179,28 @@ uniform build with compiler option
 `-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1` throughout.
 Compiler flags must be consistent across every library and test translation
 unit; do not mix object files from different settings.
+
+### Immutable endpoint postings for eligible volatile DATA swaps
+
+An additional source-only experiment shares immutable endpoint postings and
+applies a bounded incoming-posting overlay to a narrow existing-term DATA
+swap: one DELETE DATA followed by one INSERT DATA, both with the same subject
+and predicate and different known IRI objects in an eligible canonical
+single-predicate volatile graph. Other edits rebuild the authoritative
+postings. The overlay is bounded; old reader generations retain their own
+postings. No change is made to durable WAL, snapshot format, writer admission,
+or runtime memory limits.
+
+Disabled in normal builds. For experimental evaluation of the tested
+combination, use a fresh uniform build with both compiler definitions:
+
+~~~sh
+cmake -S . -B build-endpoint -DCMAKE_BUILD_TYPE=Release \
+  '-DCMAKE_CXX_FLAGS=-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1'
+cmake --build build-endpoint --parallel
+ctest --test-dir build-endpoint --output-on-failure
+~~~
+
+Do not mix objects built with different settings. This is not evidence of
+general graph query speed, same-graph multiwriter throughput, durability, or
+performance on novel terms, arbitrary graph shapes, and arbitrary updates.

@@ -269,6 +269,9 @@ void Graph::translate_blanks(const BlankEncoder& encode) {
 
 void Graph::normalize_terms() {
     if (canonical_terms_) return;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot remap frozen endpoint IDs");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
     materialize_inline_dictionary();
 #endif
@@ -403,6 +406,9 @@ void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postin
 }
 
 void Graph::add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
     if (index) index_direction(predicate, pairs, outgoing_);
     auto bucket = make_bucket(pairs, std::move(primary));
     if (index) index_direction(predicate, pairs, incoming_);
@@ -417,6 +423,9 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
 }
 
 std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
     const auto groups = read_triples(triples, edit, encode);
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
@@ -471,6 +480,10 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
 }
 
 void Graph::rebuild_postings() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    frozen_endpoints_.reset();
+    incoming_overrides_.clear();
+#endif
     outgoing_.clear();
     incoming_.clear();
     for (const auto& [predicate, bucket] : buckets_) {
@@ -495,6 +508,9 @@ void Graph::rebuild_postings() {
 }
 
 void Graph::register_bucket(Id predicate, Bucket bucket) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
     if (bucket.size > std::numeric_limits<std::uint64_t>::max() - triple_count_) {
         throw std::length_error("triple count overflow");
     }
@@ -502,7 +518,102 @@ void Graph::register_bucket(Id predicate, Bucket bucket) {
     buckets_.emplace(predicate, std::move(bucket));
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+void Graph::freeze_inline_endpoints() {
+    if (frozen_endpoints_ || !canonical_terms_ || on_disk() || has_dataset_blanks() ||
+        buckets_.size() != 1 || triple_count_ < 4096 || triple_count_ > 65536 ||
+        outgoing_.size() + incoming_.size() < 4096) return;
+    auto owner = std::make_shared<FrozenEndpoints>();
+    owner->outgoing.swap(outgoing_);
+    owner->incoming.swap(incoming_);
+    frozen_endpoints_ = std::move(owner);
+}
+
+bool Graph::stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id inserted) {
+    // Called only after the unchanged DATA parser and original private
+    // bucket mutations have reported an exact one-delete/one-insert receipt.
+    // No publication or queries against this private Graph have occurred.
+    if (!base.frozen_endpoints_ || !canonical_terms_ || on_disk() || has_dataset_blanks() ||
+        buckets_.size() != 1 || buckets_.begin()->first != predicate ||
+        triple_count_ != base.triple_count_ || removed == inserted) return false;
+    if (frozen_endpoints_ || !outgoing_.empty() || !incoming_.empty() ||
+        !incoming_overrides_.empty() || base.incoming_overrides_.size() > endpoint_override_cap)
+        throw std::logic_error("invalid endpoint staging state");
+    const auto degree = [&](const Posting* posting) -> std::uint64_t {
+        if (!posting) return 0;
+        if (!posting->bits.empty() || posting->entries.size() != 1 ||
+            posting->entries.front().first != predicate ||
+            posting->entries.front().second != posting->total ||
+            posting->total == 0 || posting->total > triple_count_)
+            throw std::logic_error("invalid single-predicate endpoint posting");
+        return posting->total;
+    };
+    const auto& root = base.frozen_endpoints_->incoming;
+    const auto root_degree = [&](Id id) {
+        const auto it = root.find(id);
+        return degree(it == root.end() ? nullptr : &it->second);
+    };
+    const auto lower = [](auto& records, Id id) {
+        return std::lower_bound(records.begin(), records.end(), id,
+            [](const IncomingOverride& record, Id key) { return record.first < key; });
+    };
+    const auto old_count = degree(base.posting(base.incoming_, removed));
+    const auto new_count = degree(base.posting(base.incoming_, inserted));
+    if (!old_count || new_count >= triple_count_)
+        throw std::logic_error("invalid endpoint replacement degrees");
+    const std::array<Id, 2> keys{removed, inserted};
+    const std::array<std::uint64_t, 2> counts{old_count - 1, new_count + 1};
+    std::array<bool, 2> needed{};
+    std::array<bool, 2> existing{};
+    auto projected = base.incoming_overrides_.size();
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        needed[i] = counts[i] != root_degree(keys[i]);
+        const auto it = lower(base.incoming_overrides_, keys[i]);
+        existing[i] = it != base.incoming_overrides_.end() && it->first == keys[i];
+        if (existing[i] && !needed[i]) --projected;
+        if (!existing[i] && needed[i]) ++projected;
+    }
+    if (projected > endpoint_override_cap) return false;
+    auto overrides = base.incoming_overrides_;
+    // Erase inverse changes first so the private vector never temporarily
+    // exceeds the configured entry cap, even for a full overlay.
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        if (existing[i] && !needed[i]) overrides.erase(lower(overrides, keys[i]));
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (!needed[i]) continue;
+        std::shared_ptr<const Posting> value;
+        if (counts[i]) {
+            auto entry = std::make_shared<Posting>();
+            entry->total = counts[i];
+            entry->entries.emplace_back(predicate, static_cast<Id>(counts[i]));
+            value = std::move(entry);
+        }
+        const auto it = lower(overrides, keys[i]);
+        if (it != overrides.end() && it->first == keys[i]) it->second = std::move(value);
+        else overrides.insert(it, IncomingOverride{keys[i], std::move(value)});
+    }
+    if (overrides.size() != projected) throw std::logic_error("endpoint override cardinality mismatch");
+    frozen_endpoints_ = base.frozen_endpoints_;
+    incoming_overrides_ = std::move(overrides);
+    return true;
+}
+
+#endif
 const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) {
+        if (&postings == &outgoing_) {
+            const auto entry = frozen_endpoints_->outgoing.find(key);
+            return entry == frozen_endpoints_->outgoing.end() ? nullptr : &entry->second;
+        }
+        if (&postings != &incoming_) throw std::logic_error("unknown frozen posting direction");
+        const auto found = std::lower_bound(incoming_overrides_.begin(), incoming_overrides_.end(), key,
+            [](const IncomingOverride& record, Id id) { return record.first < id; });
+        if (found != incoming_overrides_.end() && found->first == key) return found->second.get();
+        const auto entry = frozen_endpoints_->incoming.find(key);
+        return entry == frozen_endpoints_->incoming.end() ? nullptr : &entry->second;
+    }
+#endif
     const auto entry = postings.find(key);
     return entry == postings.end() ? nullptr : &entry->second;
 }
@@ -614,6 +725,9 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
 }
 
 void Graph::seal_indexes() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
     for (auto* index : {&outgoing_, &incoming_}) {
         for (auto& [key, posting] : *index) posting.seal();
     }
