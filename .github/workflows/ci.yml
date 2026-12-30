@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/b1-combo-mac-missing-20261230
   pull_request:
 
 jobs:
