@@ -781,33 +781,46 @@ Id Graph::Posting::degree(Id predicate) const {
     return 0;
 }
 
+#ifdef TRIPLEBIT_TEST_POSTING_WORK_COUNTERS
+thread_local Graph::Posting::Iterator::IteratorWork Graph::Posting::Iterator::iterator_work;
+#define SPRC_ITERATOR_WORK(field) (++iterator_work.field)
+#else
+#define SPRC_ITERATOR_WORK(field) ((void)0)
+#endif
 Id Graph::Posting::Iterator::next(const Posting& posting) {
     if (posting.bits.empty()) {
-        return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
+        SPRC_ITERATOR_WORK(sparse_next);
+        if (entry == posting.entries.size()) { SPRC_ITERATOR_WORK(eof); return 0; }
+        SPRC_ITERATOR_WORK(emitted);
+        return posting.entries[entry++].first;
     }
 #ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
     if (byte == 0) {
         group = posting.first_group & ~posting_rank_tag;
-        stream_end = posting_stream_end(posting.bits, posting.first_group);
+        entry = posting_stream_end(posting.bits, posting.first_group);
+        SPRC_ITERATOR_WORK(compressed_start);
+        if (posting.first_group & posting_rank_tag) SPRC_ITERATOR_WORK(footer);
     }
 #else
-    if (byte == 0) group = posting.first_group;
+    if (byte == 0) { group = posting.first_group; SPRC_ITERATOR_WORK(compressed_start); }
 #endif
     for (;;) {
         if (literal != 0) {
             const auto bit = std::countr_zero(literal);
             literal &= literal - 1;
+            SPRC_ITERATOR_WORK(emitted);
             return static_cast<Id>((group - 1) * 7 + bit);
         }
         if (group < ones_end) {
             ++group;
             literal = 0x7fU;
 #ifdef TRIPLEBIT_EXPERIMENTAL_POSTING_RANK_CHECKPOINTS
-        } else if (byte < stream_end) {
+        } else if (byte < entry) {
 #else
         } else if (byte < posting.bits.size()) {
 #endif
             const auto code = posting.bits[byte++];
+            SPRC_ITERATOR_WORK(codes);
             if (code < 0x80U) {
                 literal = code;
                 ++group;
@@ -817,10 +830,12 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
                 group += code & 0x3fU;
             }
         } else {
+            SPRC_ITERATOR_WORK(eof);
             return 0;
         }
     }
 }
+#undef SPRC_ITERATOR_WORK
 
 void Graph::seal_indexes() {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA

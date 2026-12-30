@@ -158,6 +158,43 @@ struct PostingRankTestAccess {
 #else
         check(tagged==0 && sparse>0 && untagged>0,"default unchanged");
 #endif
+#ifdef TRIPLEBIT_TEST_POSTING_WORK_COUNTERS
+        {
+            struct BaselineLayout {std::size_t byte=0,entry=0;std::uint64_t group=0,ones_end=0;unsigned literal=0;};
+            static_assert(sizeof(Graph::Posting::Iterator)==sizeof(BaselineLayout));
+            static_assert(alignof(Graph::Posting::Iterator)==alignof(BaselineLayout));
+            using It=Graph::Posting::Iterator;
+            auto report=[](const char* label){
+                const auto w=It::iterator_work;
+                std::cout<<"SPRC_ITERATOR_WORK "<<label<<" sparse "<<w.sparse_next<<" start "<<w.compressed_start
+                         <<" footer "<<w.footer<<" codes "<<w.codes<<" emitted "<<w.emitted<<" eof "<<w.eof
+                         <<" iterator_bytes "<<sizeof(It)<<" cursor_bytes "<<sizeof(Graph::Cursor)<<"\n";
+                return w;
+            };
+            for(unsigned n:{16U,1024U}) {
+                Graph::Posting p;
+                for(unsigned i=0;i<n;++i) p.entries.emplace_back(7*i+1,i+1);
+                p.seal();check(!p.bits.empty(),"iterator control compressed");
+                It::iterator_work={};It it;
+                for(unsigned i=0;i<n;++i)check(it.next(p)==7*i+1,"iterator exact cached stream");
+                check(it.next(p)==0&&it.next(p)==0,"cached repeated EOF no trailer");
+                const auto w=report(n==16?"untagged":"tagged_eligible");
+                check(w.sparse_next==0&&w.compressed_start==1&&w.codes==n&&w.emitted==n&&w.eof==2&&w.footer==(enabled&&n>=256?1U:0U),"exact iterator work");
+                if(enabled)check(it.entry==n,"compressed entry stores exact stream end");
+                auto copy=p;It::iterator_work={};It fresh;
+                for(unsigned i=0;i<n;++i)check(fresh.next(copy)==7*i+1,"fresh copied iterator exact");
+                check(fresh.next(copy)==0,"fresh copy terminal");
+                const auto w2=report("fresh_copy");
+                check(w2.codes==n&&w2.emitted==n&&w2.eof==1,"fresh copied iterator work");
+            }
+            Graph::Posting sparse;
+            sparse.entries={{1,2},{99,3}};sparse.seal();
+            It::iterator_work={};It it;
+            check(it.next(sparse)==1&&it.next(sparse)==99&&it.next(sparse)==0&&it.next(sparse)==0,"sparse repeated EOF");
+            const auto w=report("sparse");
+            check(w.sparse_next==4&&w.compressed_start==0&&w.codes==0&&w.footer==0&&w.emitted==2&&w.eof==2,"sparse work");
+        }
+#endif
         // Exercise actual graph construction and both directions, not just
         // direct Posting internals. 2,048 predicates with unique interspersed
         // terms make a long realistic posting and exact variable-predicate scan.
