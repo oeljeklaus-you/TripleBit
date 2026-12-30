@@ -1,0 +1,29 @@
+name: RASP resident restart prediction focused Linux correctness
+on:
+  push:
+    branches: [validation/rasp-focused-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  focused-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rasp-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact OFF ON native correctness and separate anchor-only diagnostic
+        run: python3 -B tests/private_rasp/qualify.py --manifest-sha256 1f5044bc68494397f53b743d08f62b9ef0f3a7b833c28ae80b96008337b34290 --task focused-pair
+  sanitizer-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rasp-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact RASP ON native correctness with ASan UBSan LSan
+        run: python3 -B tests/private_rasp/qualify.py --manifest-sha256 1f5044bc68494397f53b743d08f62b9ef0f3a7b833c28ae80b96008337b34290 --task sanitizer-on
