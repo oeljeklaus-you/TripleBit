@@ -1,0 +1,32 @@
+name: HPRF exact no-hook paired timing-build only
+on:
+  push:
+    branches: [validation/hprf-timing-oracle-build-20261230]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hprf-timing-oracle-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify fixed build-only script and exact no-hook pair (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' d5f7400442f44a9d557dd2d92385930922717e556f1a75b103f36310dabc3ad0 tests/hprf_timing_build.py | sha256sum -c -
+          printf '%s  %s\n' d9409b65445ca9386c9c3d767c5e024deb73c6b42c2309b3775e862fe46d35e3 tests/hprf_timing_receipts.py | sha256sum -c -
+          python3 -B tests/hprf_timing_receipts.py
+          python3 -B tests/hprf_timing_build.py
+          (cd "$RUNNER_TEMP/hprf-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hprf-exact-oracle-no-hook-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/hprf-build-only/
+          retention-days: 1
+          if-no-files-found: error
