@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/physical-plan-ordered-pair-v1a-20261230]
+    branches-ignore: [validation/physical-plan-ordered-pair-v1a-20261230, validation/physical-plan-ordered-pair-v1a-full-linux-20261230]
   pull_request:
 
 jobs:
