@@ -446,3 +446,13 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only, never built by default or run as a test.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(PHYS_BUNDLE RANGE 0 1)
+        add_executable(triplebit_physical_combo_${PHYS_BUNDLE} EXCLUDE_FROM_ALL tests/physical_combo_timing.cpp)
+        target_include_directories(triplebit_physical_combo_${PHYS_BUNDLE} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_compile_definitions(triplebit_physical_combo_${PHYS_BUNDLE} PRIVATE PHYS_ARCH_BUNDLE=${PHYS_BUNDLE})
+        target_link_libraries(triplebit_physical_combo_${PHYS_BUNDLE} PRIVATE triplebit_core OpenSSL::Crypto)
+    endforeach()
+endif()
