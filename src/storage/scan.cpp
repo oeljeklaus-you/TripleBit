@@ -204,6 +204,68 @@ bool Graph::Cursor::next(Triple& triple) {
     }
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+bool Graph::Cursor::skip_merge_before(Id target, std::stop_token cancellation) {
+    // next() has returned the ordered head. row is the next unread row;
+    // block_index - 1 is the loaded block, block_index the next unopened
+    // block. Only this fixed single eager direction has monotone keys.
+    if (!graph_ || graph_->disk_ || !target || filter[0] || !filter[1] || filter[2] ||
+        predicate != filter[1] || key_filter || value_filter || subjects || objects ||
+        candidates || other || !direction || bucket != bucket_end ||
+        !block_index || block_index > block_end || block_end != direction->blocks.size() ||
+        reversed != object_order) return false;
+    const auto& block = direction->blocks[block_index - 1];
+    if (!row || row > end || end != block.size || block.object_first != reversed) return false;
+    const auto check = [&] {
+        if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    if (block.max_key < target) {
+        // Every unread row of this block is strictly less than target.
+        // Exact header bounds, not the learned prediction; equality must
+        // never be skipped, including a duplicate group spanning blocks.
+        auto lo = block_index;
+        auto hi = block_end;
+        while (lo < hi) {
+            check();
+            const auto middle = lo + (hi - lo) / 2;
+            if (direction->blocks[middle].max_key < target) lo = middle + 1;
+            else hi = middle;
+        }
+        if (row == end && lo == block_index) return false;
+        // next() sees row == end and opens the first surviving block
+        // normally. No old block/offset is dereferenced after this jump.
+        row = end;
+        block_index = lo;
+        return true;
+    }
+
+    // A strict restart witness at least 32 rows ahead proves a useful
+    // skip before further binary searching restart anchors. A failed
+    // speculative witness leaves every cursor position unchanged.
+    constexpr auto interval = Block::restart_interval;
+    constexpr std::size_t min_skip = 32;
+    if (end - row <= min_skip) return false;
+    const auto witness = ((row + min_skip + interval - 1) / interval) * interval;
+    if (witness >= end) return false;
+    check();
+    if (block.at(witness, stats_).first >= target) return false;
+    auto lo = witness / interval + 1;
+    auto hi = (end + interval - 1) / interval;
+    while (lo < hi) {
+        check();
+        const auto middle = lo + (hi - lo) / 2;
+        if (block.at(middle * interval, stats_).first < target) lo = middle + 1;
+        else hi = middle;
+    }
+    // Resume at the final proven strictly-smaller restart itself. next()
+    // decodes it again and preserves its ordinary byte/row accounting.
+    row = (lo - 1) * interval;
+    offset = block.restarts[row / interval];
+    return true;
+}
+#endif
+
 bool Graph::Cursor::next_batch(Batch& batch, std::size_t limit) {
     batch.size = 0;
     Triple triple;

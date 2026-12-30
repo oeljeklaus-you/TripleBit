@@ -281,6 +281,13 @@ public:
     };
     bool next_batch(Batch& batch, std::size_t limit);
     bool next(Triple& triple);
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+    // Resident full fixed-predicate merge only. The current head was
+    // already emitted; advance next() immediately after a skip attempt.
+    // Return true only if at least one unread row strictly below target
+    // was skipped. Never change a bound filter or seek to an equal key.
+    bool skip_merge_before(Id target, std::stop_token cancellation);
+#endif
     // Ordered exact-key probes for one fixed predicate in an immutable
     // disk base. Caller resets with both endpoints unbound and selects the
     // desired S/O order. Each subsequent key must be strictly increasing;

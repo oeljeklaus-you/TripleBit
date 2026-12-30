@@ -1,0 +1,69 @@
+name: Monotone merge skip full no-hook qualification
+on:
+  push:
+    branches: [validation/mjs-nohook-full-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/mjs-nohook-full-20261230' && github.run_attempt == 1
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        feature: ['off','on']
+        stack: [default,max]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prove source and build exact no-hook full policy
+        shell: bash
+        env:
+          FEATURE: ${{ matrix.feature }}
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/mjs_nohook_validation.py "$FEATURE" "$STACK" release
+      - name: Full CTest and exact no-hook MJS resident disk WAL regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml"
+          python3 -B tests/mjs_nohook_validation.py verify release
+
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/mjs-nohook-full-20261230' && github.run_attempt == 1
+    timeout-minutes: 65
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: ['off','on']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Maximum optional stack no-hook ASan UBSan
+        shell: bash
+        env:
+          FEATURE: ${{ matrix.feature }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/mjs_nohook_validation.py "$FEATURE" max sanitizer
+      - name: Exact scoped sanitizer CTest (known compatible subset)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" -R '^(frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|checked_cursor_interior|exact_pair_replay|eager_factorized_star|engine|merge_skip_exact)$'
+          python3 -B tests/mjs_nohook_validation.py verify sanitizer
+
