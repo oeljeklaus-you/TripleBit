@@ -8509,6 +8509,150 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         }
     }
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+#error "B1 block pair fusion requires the frozen dictionary control"
+#endif
+    // B1 only: a local plan for a same-cardinality existing-ID DATA swap.
+    // All preflight reads are against the immutable base. In particular,
+    // no delete is deferred unless BOTH compressed directions are admissible.
+    struct BlockReplacement {
+        std::size_t index;
+        std::vector<Pair> rows;
+    };
+    struct BlockFusion {
+        detail::Triple removed, inserted;
+        BlockReplacement so, os;
+    };
+    const auto fusion = [&]() -> std::optional<BlockFusion> {
+        if (!base.canonical_terms_ || !base.frozen_dictionary_ || operations.size() != 2)
+            return std::nullopt;
+        const auto& a = operations[0];
+        const auto& b = operations[1];
+        if (a.silent || b.silent || a.scope != detail::UpdateOperation::Scope::Graph ||
+            b.scope != detail::UpdateOperation::Scope::Graph) return std::nullopt;
+        const auto& x = a.writes.begin()->second;
+        const auto& y = b.writes.begin()->second;
+        if (x.remove.size() != 1 || !x.insert.empty() || !y.remove.empty() || y.insert.size() != 1)
+            return std::nullopt;
+        const auto ids = [&](const Query::Pattern& pattern) -> std::optional<detail::Triple> {
+            const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
+            detail::Triple result{};
+            for (std::size_t i = 0; i < terms.size(); ++i) {
+                const auto& t = *terms[i];
+                const std::string_view s = t.text;
+                if (t.variable || s.size() < 3 || s.size() > 256 || s.front() != '<' || s.back() != '>')
+                    return std::nullopt;
+                const auto body = s.substr(1, s.size() - 2);
+                if (std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                    return ch <= 32 || ch >= 127 ||
+                        std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch)) != std::string_view::npos;
+                }) || detail::rdf_value(s).kind != detail::RdfKind::Iri) return std::nullopt;
+                const auto id = base.lookup(s);
+                if (!id || base.term(id) != s) return std::nullopt;
+                result[i] = id;
+            }
+            return result;
+        };
+        const auto removed = ids(x.remove.front());
+        const auto inserted = ids(y.insert.front());
+        if (!removed || !inserted || (*removed)[1] != (*inserted)[1] || *removed == *inserted)
+            return std::nullopt;
+        const auto it = base.buckets_.find((*removed)[1]);
+        if (it == base.buckets_.end() || it->second.size < 4096 || it->second.size > 65536)
+            return std::nullopt;
+        const auto& bucket = it->second;
+        const auto count = static_cast<std::size_t>(bucket.size);
+        constexpr auto block_rows = detail::Graph::block_rows;
+        // All blocks have the original fixed partition. Check touched and
+        // adjacent headers/restarts before at() or decode(). Do not reinterpret
+        // invalid metadata or modify it to make fusion succeed.
+        const auto direction_plan = [&](const detail::Graph::Direction& direction, Pair old_pair,
+                                        Pair new_pair, bool object_first) -> std::optional<BlockReplacement> {
+            check();
+            const auto& blocks = direction.blocks;
+            if (blocks.size() != (count + block_rows - 1) / block_rows)
+                throw std::logic_error("B1 block partition invariant");
+            const auto metadata = [&](std::size_t i) -> const detail::Graph::Block& {
+                const auto& block = blocks.at(i);
+                const auto expected = std::min(block_rows, count - i * block_rows);
+                constexpr auto interval = detail::Graph::Block::restart_interval;
+                if (!expected || block.size != expected || block.object_first != object_first ||
+                    !block.min_key || block.min_key > block.max_key || block.bytes.empty() ||
+                    block.restarts.size() != (expected + interval - 1) / interval ||
+                    block.restarts.empty() || block.restarts.front() != 0 ||
+                    block.restarts.back() >= block.bytes.size() ||
+                    std::adjacent_find(block.restarts.begin(), block.restarts.end(),
+                                       std::greater_equal<>{}) != block.restarts.end())
+                    throw std::logic_error("B1 block metadata invariant");
+                return block;
+            };
+            const auto range = direction.chunk_range(old_pair.first);
+            const auto candidate = direction.chunk_range(new_pair.first);
+            if (range.first > range.second || range.second > blocks.size() ||
+                candidate.first > candidate.second || candidate.second > blocks.size())
+                throw std::logic_error("B1 block range invariant");
+            // Strict conservative admission: a key spanning multiple block
+            // headers is not admitted. A gap in the new key range is allowed
+            // only after exact full-pair adjacent rank proof below.
+            if (range.second - range.first != 1 || candidate.second - candidate.first > 1)
+                return std::nullopt;
+            const auto index = range.first;
+            const auto& block = metadata(index);
+            std::vector<Pair> rows;
+            rows.reserve(block.size);
+            std::size_t offset = 0;
+            constexpr auto interval = detail::Graph::Block::restart_interval;
+            for (std::size_t row = 0; row < block.size; ++row) {
+                if (row % interval == 0 && block.restarts[row / interval] != offset)
+                    throw std::logic_error("B1 block restart invariant");
+                rows.push_back(block.decode(offset));
+            }
+            if (offset != block.bytes.size() || rows.front().first != block.min_key ||
+                rows.back().first != block.max_key ||
+                std::adjacent_find(rows.begin(), rows.end(), std::greater_equal<>{}) != rows.end())
+                throw std::logic_error("B1 block ordering invariant");
+            const auto old_at = std::lower_bound(rows.begin(), rows.end(), old_pair);
+            const auto new_at = std::lower_bound(rows.begin(), rows.end(), new_pair);
+            if (old_at == rows.end() || *old_at != old_pair ||
+                (new_at != rows.end() && *new_at == new_pair)) return std::nullopt;
+            std::optional<Pair> before, after;
+            if (index != 0) {
+                const auto& neighbor = metadata(index - 1);
+                before = neighbor.at(neighbor.size - 1);
+                if (before->first != neighbor.max_key || !(*before < rows.front()))
+                    throw std::logic_error("B1 preceding full-pair invariant");
+            }
+            if (index + 1 != blocks.size()) {
+                const auto& neighbor = metadata(index + 1);
+                after = neighbor.at(0);
+                if (after->first != neighbor.min_key || !(rows.back() < *after))
+                    throw std::logic_error("B1 following full-pair invariant");
+            }
+            rows.erase(old_at);
+            rows.insert(std::lower_bound(rows.begin(), rows.end(), new_pair), new_pair);
+            // These checks use the complete (key,value) pair, not just key
+            // bounds. The other blocks are unchanged and strictly ordered.
+            // They prove the new pair absent globally and in the same rank
+            // partition as the old pair (including a partial final block).
+            if (rows.size() != block.size ||
+                std::adjacent_find(rows.begin(), rows.end(), std::greater_equal<>{}) != rows.end() ||
+                (before && !(*before < rows.front())) || (after && !(rows.back() < *after)))
+                return std::nullopt;
+            check();
+            return BlockReplacement{index, std::move(rows)};
+        };
+        auto so = direction_plan(bucket.so, {(*removed)[0], (*removed)[2]},
+                                 {(*inserted)[0], (*inserted)[2]}, false);
+        if (!so) return std::nullopt;
+        auto os = direction_plan(bucket.os, {(*removed)[2], (*removed)[0]},
+                                 {(*inserted)[2], (*inserted)[0]}, true);
+        if (!os) return std::nullopt;
+        check();
+        return BlockFusion{*removed, *inserted, std::move(*so), std::move(*os)};
+    }();
+    unsigned fusion_calls = 0;
+#endif
     auto next = std::make_shared<detail::Graph>();
     next->visible_blanks_ = base.visible_blanks_;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
@@ -8537,11 +8681,82 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");
         },
-        [&](const std::string&, std::istream& triples, Store::Edit action) {
+        [&](const std::string&
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
+            graph_name
+#endif
+            , std::istream& triples, Store::Edit action) {
             check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
+            if (fusion) {
+                const auto removing = fusion_calls == 0;
+                if (!graph_name.empty() || fusion_calls > 1 ||
+                    action != (removing ? Store::Edit::Delete : Store::Edit::Insert))
+                    throw std::logic_error("B1 staged callback invariant");
+                const auto& expected = removing ? fusion->removed : fusion->inserted;
+                const auto groups = next->read_triples(triples, action);
+                const Pair pair{expected[0], expected[2]};
+                if (groups.size() != 1 || groups.begin()->first != expected[1] ||
+                    groups.begin()->second.size() != 1 || groups.begin()->second.front() != pair ||
+                    next->frozen_dictionary_ != base.frozen_dictionary_ ||
+                    !next->dictionary_.empty() || !next->ids_.empty())
+                    throw std::logic_error("B1 staged triple/dictionary invariant");
+                ++fusion_calls;
+                // No query or visible change occurs between these two DATA
+                // callbacks. Deletion's exact count is local to staging.
+                if (removing) return std::uint64_t{1};
+                check();
+                const auto pos = next->buckets_.find(expected[1]);
+                const auto original = base.buckets_.find(expected[1]);
+                if (pos == next->buckets_.end() || original == base.buckets_.end() ||
+                    pos->second.size != original->second.size || next->triple_count_ != base.triple_count_)
+                    throw std::logic_error("B1 private bucket invariant");
+                auto& bucket = pos->second;
+                // Encode both locally before either private block is changed.
+                // Existing Graph::encode is the sole format implementation.
+                const auto encode = [&](const BlockReplacement& plan, const detail::Graph::Direction& dir,
+                                        const detail::Graph::Direction& prev, bool object_first) {
+                    if (dir.blocks.size() != prev.blocks.size() || plan.index >= dir.blocks.size() ||
+                        dir.blocks[plan.index].size != plan.rows.size() ||
+                        dir.blocks[plan.index].object_first != object_first)
+                        throw std::logic_error("B1 replacement partition invariant");
+                    auto result = detail::Graph::encode(plan.rows, object_first);
+                    if (result.blocks.size() != 1 || !result.index.empty() ||
+                        result.blocks.front().size != plan.rows.size() ||
+                        result.blocks.front().object_first != object_first ||
+                        result.blocks.front().min_key != plan.rows.front().first ||
+                        result.blocks.front().max_key != plan.rows.back().first)
+                        throw std::logic_error("B1 local encoding invariant");
+                    return std::move(result.blocks.front());
+                };
+                auto so = encode(fusion->so, bucket.so, original->second.so, false);
+                check();
+                auto os = encode(fusion->os, bucket.os, original->second.os, true);
+                check();
+                const auto install = [](detail::Graph::Direction& direction, std::size_t index,
+                                        detail::Graph::Block block) {
+                    auto& prior = direction.blocks[index];
+                    const bool header_changed = prior.min_key != block.min_key || prior.max_key != block.max_key;
+                    prior = std::move(block);
+                    if (header_changed) direction.build_index();
+                };
+                // Both encodings are validated. Even a later allocation or
+                // cancellation discards this whole private stage, not a
+                // partially updated generation or silently retried delete.
+                install(bucket.so, fusion->so.index, std::move(so));
+                install(bucket.os, fusion->os.index, std::move(os));
+                check();
+                return std::uint64_t{1};
+            }
+#endif
             return next->apply_changes(triples, action);
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
+    if (fusion && (fusion_calls != 2 || result.deleted != 1 || result.inserted != 1 ||
+                   next->triple_count_ != base.triple_count_))
+        throw std::logic_error("B1 exact receipt invariant");
+#endif
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
     // Keep the existing hash capacity hint without copying posting nodes or
