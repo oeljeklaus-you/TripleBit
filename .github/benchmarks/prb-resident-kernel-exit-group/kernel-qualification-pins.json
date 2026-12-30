@@ -1,0 +1,60 @@
+{
+  "artifact": 18210983345,
+  "compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "head_sha": "5d3d3e7f4203b77970ab885345fab9d8764ec265",
+  "job": 163036180438,
+  "kernel_exit_stop_observed": true,
+  "kind": "independent-kernel-exit-benign-qualification-v1",
+  "members": {
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "sha256": "b7f3572763079cd8213ab5fe401c116dbed6b85fa8094c76cb09a89cb4c62f2c",
+      "size": 1534
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "sha256": "b7f3572763079cd8213ab5fe401c116dbed6b85fa8094c76cb09a89cb4c62f2c",
+      "size": 1534
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "sha256": "07662924106e5c579d875881164fd5bdbde9146b7ad751a0e3fff94c6af87f33",
+      "size": 1891
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "sha256": "6086746649e602e8eafe8136f51f71517d0f7454dbaa8fff88522a724eb60307",
+      "size": 302
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "sha256": "fd43a5ca6649b0663aff549e494b8e9efb20917e6da1e00433a6441118f5f2ba",
+      "size": 158
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "sha256": "9b0d7877e4e3540737e451a12056eb60c02f06d1d5664a6919ec81d85110e0b9",
+      "size": 47
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "sha256": "c210d4929450c9f3851db159962c7079138b11050a518b0b163652cfc45e451c",
+      "size": 1335
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "sha256": "bc2c3672769edc46ef4bf09adfc5f9fa650d4390eb1e9748f51d0a95ca559b66",
+      "size": 10569
+    },
+    "prework-benign-provider/verification.json": {
+      "sha256": "9aa6d75b945f8bad40c9e4f1c79f211540a4ae437d4fb66592acfa2a95ff5624",
+      "size": 640
+    }
+  },
+  "parent": "0e58d233a9469933db5e0aff179f9ef7f19d9efb",
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "run": 52681428756,
+  "tree": "b7cbb21775b383e33b8b669407f86ec1c389033d",
+  "zip_sha256": "772e0b2a19cf29ab38bb6107f3bc0a38a70d3f49f08601b1829014a1852a014a",
+  "zip_size": 9483
+}

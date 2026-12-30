@@ -1,0 +1,147 @@
+name: PRB distinct resident bounded kernel-exit groups
+on:
+  push:
+    branches: [validation/prb-resident-kernel-exit-group-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-prb-resident-kernel-exit-group-20261231
+  cancel-in-progress: false
+jobs:
+  prb-resident-kernel-exit-group:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/prb-resident-kernel-exit-group-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default, max]
+        group: [ordinary, prepared, one-shot, setup]
+    env:
+      PRB_STACK: ${{ matrix.stack }}
+      PRB_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=f82a93a47b861f06d55cb9a9612948bd4b0b6079
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 26f1cf3a885216161d765ae5db18b647e5c997a2
+          CODE=.github/benchmarks/prb-resident-kernel-exit-group
+          printf '%s  %s\n' 2dede50f85ee2b734636f565eb95bd3f95127b0dd187ecee662ef6a8b675b12b "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 72743b953bffaa1e2db0612a0e9a94032bbb25f1c33eb4df8bc260ba0cdc1720 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual resident correctness, compiler pair, old HOLD and prior benign proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$PRB_STACK" =~ ^(default|max)$ ]]
+          [[ "$PRB_GROUP" =~ ^(ordinary|prepared|one-shot|setup)$ ]]
+          META="$RUNNER_TEMP/prb-provider"
+          BENIGN_META="$RUNNER_TEMP/prb-benign-provider"
+          BENCH="$RUNNER_TEMP/prb-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/prb-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/prb-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/prb-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/prb-resident-kernel-exit-group
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52840061184" "$META/correct-run.json"
+          fetch "$API/actions/runs/52840061184/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52841932277" "$META/build-run.json"
+          fetch "$API/actions/runs/52841932277/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/ef88df8ab9876fd7d8aac3244ac80b8e6a149f17" "$META/source-commit.json"
+          fetch "$API/git/commits/f82a93a47b861f06d55cb9a9612948bd4b0b6079" "$META/build-commit.json"
+          fetch "$API/actions/runs/52841932277/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52821393967" "$META/failed-original.json"
+          case "$PRB_STACK" in
+            default) pair_id=18278872304 ;;
+            max) pair_id=18277354502 ;;
+            *) exit 1 ;;
+          esac
+          fetch "$API/actions/artifacts/$pair_id/zip" "$ZIP_PAIR"
+          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          unset GH_TOKEN
+          (set -C; python3 -B "$CODE/prb_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$PRB_STACK" --group "$PRB_GROUP" > "$BENCH/prb-provider-sha.txt")
+          chmod 0400 "$BENCH/prb-provider-sha.txt" "$BENCH/prb-provider.json" "$BENCH/prb-group.json"
+          (set -C; python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json")
+          chmod 0400 "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-prb-resident-kernel-exit-group:local --file .github/benchmarks/prb-resident-kernel-exit-group/Dockerfile .github/benchmarks/prb-resident-kernel-exit-group
+          IMAGE_ID="$(docker image inspect triplebit-prb-resident-kernel-exit-group:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PRB_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework gate then bounded selected PRB group
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/prb-resident-kernel-exit-group/live_expiry.py --stage batch > "$RUNNER_TEMP/prb-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/prb-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/prb-resident-kernel-exit-group,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/prb-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PRB_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact PRB group receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: prb-resident-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/prb-benign-provider/verification.json
+            ${{ runner.temp }}/prb-bounded/expiry-*.json
+            ${{ runner.temp }}/prb-bounded/prb-provider-sha.txt
+            ${{ runner.temp }}/prb-bounded/prb-provider.json
+            ${{ runner.temp }}/prb-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/prb-bounded/prb-group.json
+            ${{ runner.temp }}/prb-bounded/prework-probe-proof/
+            ${{ runner.temp }}/prb-bounded/prework-probe-run1/
+            ${{ runner.temp }}/prb-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/prb-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/prb-bounded/prb-batch-proof/
+            ${{ runner.temp }}/prb-bounded/prb-batch-return.json
+            ${{ runner.temp }}/prb-bounded/prb-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

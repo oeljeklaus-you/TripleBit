@@ -1,0 +1,249 @@
+{
+  "actual_proof_sha256": "0874552436098c757a589f45862468bfcbf8aef99bbea3bbecea6d4a6ef25006",
+  "actual_run": 52841932277,
+  "head": "f82a93a47b861f06d55cb9a9612948bd4b0b6079",
+  "kind": "prb-resident-actual-static-pair-pins-v1",
+  "original_disk_and_40_performance_hold": true,
+  "plan_sha256": "fb93f32537cbc5fa51fa4213d4a6e0088b591058b2711748b2f96f58d7706531",
+  "prior_correctness_proof_sha256": "a89aab52cccf11b83fcc021509aa869eb8b67bd3ba8793071c52b7014d291189",
+  "prior_correctness_run": 52840061184,
+  "prior_old_native_resource_hold": true,
+  "prior_scene_digest": "521dfee753eab7359f34d6e46703af7597ec97e0cccd433772fd8a60bceab410",
+  "stacks": {
+    "default": {
+      "binaries": {
+        "off": {
+          "sha256": "5ed4dc69da29009fd72fd4131457835da392029408e61b2c184aee196fd6a2e1",
+          "size": 2865288
+        },
+        "on": {
+          "sha256": "1c53853c546644d8b255e574cebac590d5938288be29b7f32962a7f1cf36320a",
+          "size": 2876784
+        }
+      },
+      "changed_core_objects": [
+        "src/query/execution.cpp"
+      ],
+      "created_utc": "2026-12-30T21:20:34Z",
+      "digest": "sha256:b60591c9f4e1528800ee0439605422a7478fa547076a6adcadff36e6d417d018",
+      "expires_utc": "2027-01-06T21:20:33Z",
+      "id": 18278872304,
+      "job": 163577509267,
+      "members": {
+        "off-build-pipe-status.txt": {
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "off/SHA256SUMS": {
+          "sha256": "1c0f3868fd26c945b638ff332f199a470559e946aaac866bb6834d255e692a3a",
+          "size": 662
+        },
+        "off/build.txt": {
+          "sha256": "d615345c83ae7917ba80f965d57d9adca63bbe427e06394f079703f964c9936e",
+          "size": 19106
+        },
+        "off/compile_commands.json": {
+          "sha256": "47b73ee0a61b870b1d7c04af6970fd99fb511ec04b4f398ae64a2947f40426d4",
+          "size": 34189
+        },
+        "off/core-link.txt": {
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "size": 1311
+        },
+        "off/helper-link.txt": {
+          "sha256": "5a92ae601cc5d25dbb37607a2c46706bab42e79dcb60d1c895a4bc10e7322f52",
+          "size": 326
+        },
+        "off/helper.o": {
+          "sha256": "319efde8a11b916dd63adf80a6f8d41f16cc87e3066a36ef38d24324cde813b0",
+          "size": 188696
+        },
+        "off/libtriplebit_core.a": {
+          "sha256": "7b66fd88730afb3e604fded043e88321e06c7017f66edff3f3db050e971971a3",
+          "size": 5400984
+        },
+        "off/manifest.json": {
+          "sha256": "4c1e8d060f4a9ba3271a957d44476579bcc5e53f98889fa154b90607b909daa9",
+          "size": 26343
+        },
+        "off/triplebit_prb_resident_bench": {
+          "sha256": "5ed4dc69da29009fd72fd4131457835da392029408e61b2c184aee196fd6a2e1",
+          "size": 2865288
+        },
+        "on-build-pipe-status.txt": {
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "on/SHA256SUMS": {
+          "sha256": "14c40942d6084b86c4df23df8f49f3efe41659719b801e642033972ce546d2a8",
+          "size": 662
+        },
+        "on/build.txt": {
+          "sha256": "a13173663d55f7ae9635d5d47e4bf920bbfd481223401cbf52351b7814eb3137",
+          "size": 20209
+        },
+        "on/compile_commands.json": {
+          "sha256": "1bea9138841ca45fa3e3397aeb8b7a850d561fee3ce9f0cddc65ab734af25f05",
+          "size": 37276
+        },
+        "on/core-link.txt": {
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "size": 1311
+        },
+        "on/helper-link.txt": {
+          "sha256": "bb39c89d52602883dcd2fd8c68958fa662c4163d442ae2dedee6ce5eeab1203d",
+          "size": 376
+        },
+        "on/helper.o": {
+          "sha256": "a211a2b761744dcf5fd73e4aff930a9e4597af877dbf534a8f7e13c87ecca957",
+          "size": 198768
+        },
+        "on/libtriplebit_core.a": {
+          "sha256": "6829564bcee1b935998ea739f74fa80c636f96d99cd44d749c4d797f0790eb47",
+          "size": 5425930
+        },
+        "on/manifest.json": {
+          "sha256": "d146411c951950e186afdff9f33856d9e665244d428cab54ccca141b21088bf6",
+          "size": 26342
+        },
+        "on/triplebit_prb_resident_bench": {
+          "sha256": "1c53853c546644d8b255e574cebac590d5938288be29b7f32962a7f1cf36320a",
+          "size": 2876784
+        },
+        "pair.json": {
+          "sha256": "bc71cb8fa55a61dc4206fa3f26501d924316eda3c626996e9ed53f3ccb913487",
+          "size": 2102
+        },
+        "plan.json": {
+          "sha256": "fb93f32537cbc5fa51fa4213d4a6e0088b591058b2711748b2f96f58d7706531",
+          "size": 26544
+        },
+        "state.txt": {
+          "sha256": "2da4e1713f1171643be9fef2e16061dcd49819f16cbab44579a00bda6578f367",
+          "size": 114
+        }
+      },
+      "pair_manifest_sha256": "bc71cb8fa55a61dc4206fa3f26501d924316eda3c626996e9ed53f3ccb913487",
+      "size": 5661649,
+      "total": 17153331
+    },
+    "max": {
+      "binaries": {
+        "off": {
+          "sha256": "b7fe2c68fe70027748b19781906ec6f71eaffdc08dfab6b0fc309250cc8d0b0f",
+          "size": 2900704
+        },
+        "on": {
+          "sha256": "a1851c5efdc30b51019d88220beb4423e9ddf8200b430a048b6a9abbb84cd17e",
+          "size": 2916288
+        }
+      },
+      "changed_core_objects": [
+        "src/query/execution.cpp"
+      ],
+      "created_utc": "2026-12-30T21:20:17Z",
+      "digest": "sha256:ad23c2740dbbd1c9476a4b9d29fe48ab2e232b723c073ab97721493c611106aa",
+      "expires_utc": "2027-01-06T21:20:14Z",
+      "id": 18277354502,
+      "job": 163577508727,
+      "members": {
+        "off-build-pipe-status.txt": {
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "off/SHA256SUMS": {
+          "sha256": "6b180166abece18baed6502a4ac07f7a2e23dbe447ff4fefd7889e99ee9af102",
+          "size": 662
+        },
+        "off/build.txt": {
+          "sha256": "56a4709f895182d620ef79a1faa6c34c2298e10722db2135810fe2ac745f5a36",
+          "size": 22249
+        },
+        "off/compile_commands.json": {
+          "sha256": "11b45ce79f2620a48d45387d161f4e1ba4552420862d3aeb200b4fec712e5ff6",
+          "size": 42820
+        },
+        "off/core-link.txt": {
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "size": 1311
+        },
+        "off/helper-link.txt": {
+          "sha256": "f7de80c050880e685273bdeb9d8e32ed04500f5555629557df27f14f4d045470",
+          "size": 467
+        },
+        "off/helper.o": {
+          "sha256": "319efde8a11b916dd63adf80a6f8d41f16cc87e3066a36ef38d24324cde813b0",
+          "size": 188696
+        },
+        "off/libtriplebit_core.a": {
+          "sha256": "4aed94fd0a39b2356b42601fd5007f6e0e0b6a9938f05009b569e154478dc487",
+          "size": 5473146
+        },
+        "off/manifest.json": {
+          "sha256": "e901c3bd6191f3bfe9c886bcb20b0beb073e373480b6657c03d07fe48ef3b4f2",
+          "size": 35747
+        },
+        "off/triplebit_prb_resident_bench": {
+          "sha256": "b7fe2c68fe70027748b19781906ec6f71eaffdc08dfab6b0fc309250cc8d0b0f",
+          "size": 2900704
+        },
+        "on-build-pipe-status.txt": {
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "on/SHA256SUMS": {
+          "sha256": "4684a5ffb653b2ee29ee7b33b84aa714d1e23778b68cb370931b90756495dcad",
+          "size": 662
+        },
+        "on/build.txt": {
+          "sha256": "8c0459fd128b681fd5162f56d9c706450714f78ca35233f98f7dfc9f526f4e43",
+          "size": 23351
+        },
+        "on/compile_commands.json": {
+          "sha256": "c5a40f4ab1c616e7d0eb793ca0bdadebee96cdc3d046a9dfa607977408cf64b1",
+          "size": 45844
+        },
+        "on/core-link.txt": {
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "size": 1311
+        },
+        "on/helper-link.txt": {
+          "sha256": "efa82c7b3d78be451d8547a9a32032581f4ad243959e00cc8cbecafd391e2f3e",
+          "size": 516
+        },
+        "on/helper.o": {
+          "sha256": "a211a2b761744dcf5fd73e4aff930a9e4597af877dbf534a8f7e13c87ecca957",
+          "size": 198768
+        },
+        "on/libtriplebit_core.a": {
+          "sha256": "d71588871b876b10c2f199bbbea3fcdd56d0128e57297e8f4e1b48e0340dcd89",
+          "size": 5498092
+        },
+        "on/manifest.json": {
+          "sha256": "523363b882e129611ee683c8aeed83912e5b03fb453a13b4169835d34f2fe482",
+          "size": 35746
+        },
+        "on/triplebit_prb_resident_bench": {
+          "sha256": "a1851c5efdc30b51019d88220beb4423e9ddf8200b430a048b6a9abbb84cd17e",
+          "size": 2916288
+        },
+        "pair.json": {
+          "sha256": "e853c4d87ab3de8357f1927ea32130e222cbb8b055a8bb227ed296b48be42ea0",
+          "size": 2098
+        },
+        "plan.json": {
+          "sha256": "fb93f32537cbc5fa51fa4213d4a6e0088b591058b2711748b2f96f58d7706531",
+          "size": 26544
+        },
+        "state.txt": {
+          "sha256": "2da4e1713f1171643be9fef2e16061dcd49819f16cbab44579a00bda6578f367",
+          "size": 114
+        }
+      },
+      "pair_manifest_sha256": "e853c4d87ab3de8357f1927ea32130e222cbb8b055a8bb227ed296b48be42ea0",
+      "size": 5742084,
+      "total": 17415144
+    }
+  },
+  "tree": "26f1cf3a885216161d765ae5db18b647e5c997a2"
+}
