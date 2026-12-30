@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+#include "dpc_test.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8668,7 +8671,31 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
     }
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+    const bool defer_bucket_copy = [&] {
+        if (!base.canonical_terms_ || base.triple_count_ < 4096 || operations.size() != 1)
+            return false;
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        // apply_updates instantiates one fixed default graph, then calls
+        // at most one nonempty StagedTriples::apply for this DATA edit.
+        // A two-operation B1/endpoint swap must retain its original route.
+        return !op.silent && op.scope == detail::UpdateOperation::Scope::Graph &&
+               (block.remove.empty() != block.insert.empty());
+    }();
+    unsigned deferred_callbacks = 0;
+    if (!defer_bucket_copy) next->buckets_ = base.buckets_;
+#else
     next->buckets_ = base.buckets_;
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+    if (defer_bucket_copy) ++experimental::dpc_test::work.deferred;
+    else
+#endif
+    for (const auto& [predicate,bucket]:base.buckets_)
+        experimental::dpc_test::copied(bucket,false);
+#endif
     next->triple_count_ = base.triple_count_;
     next->canonical_terms_ = base.canonical_terms_;
     next->disk_ = base.disk_;
@@ -8687,6 +8714,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
 #endif
             , std::istream& triples, Store::Edit action) {
             check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+            ++experimental::dpc_test::work.callbacks;
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
             if (fusion) {
                 const auto removing = fusion_calls == 0;
@@ -8749,6 +8779,16 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 return std::uint64_t{1};
             }
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+            if (defer_bucket_copy) {
+                if (++deferred_callbacks != 1)
+                    throw std::logic_error("invalid deferred DATA callback count");
+                const auto& block = operations.front().writes.begin()->second;
+                if (action != (block.remove.empty() ? Store::Edit::Insert : Store::Edit::Delete))
+                    throw std::logic_error("invalid deferred DATA callback action");
+                return next->apply_changes(triples, action, nullptr, {}, &base, &stop);
+            }
+#endif
             return next->apply_changes(triples, action);
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
@@ -8758,6 +8798,10 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         throw std::logic_error("B1 exact receipt invariant");
 #endif
     if (!result.inserted && !result.deleted) return {current, result};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+    if (defer_bucket_copy && deferred_callbacks != 1)
+        throw std::logic_error("invalid deferred DATA result");
+#endif
     next->statistics_.clear();
     // Keep the existing hash capacity hint without copying posting nodes or
     // their encoded payload. The full rebuild below remains authoritative.
@@ -8773,12 +8817,22 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     } else {
         prepare(next->outgoing_, base.frozen_endpoints_ ? base.frozen_endpoints_->outgoing : base.outgoing_);
         prepare(next->incoming_, base.frozen_endpoints_ ? base.frozen_endpoints_->incoming : base.incoming_);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+        experimental::dpc_test::point(experimental::dpc_test::Point::BeforePosting);
+        check();
+        ++experimental::dpc_test::work.posting_rebuilds;
+#endif
         next->rebuild_postings();
         next->freeze_inline_endpoints();
     }
 #else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+    experimental::dpc_test::point(experimental::dpc_test::Point::BeforePosting);
+    check();
+    ++experimental::dpc_test::work.posting_rebuilds;
+#endif
     next->rebuild_postings();
 #endif
     check();

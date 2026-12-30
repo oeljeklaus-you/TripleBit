@@ -182,7 +182,14 @@ private:
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
-                                const BlankEncoder& encode = {});
+                                const BlankEncoder& encode = {}
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS) || defined(TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS) || defined(TRIPLEBIT_PRIVATE_MEMORY_PLJF)
+#error "Deferred predicate clone has not been qualified with other private bucket/journal representations"
+#endif
+                                , const Graph* deferred_base = nullptr, const std::stop_token* deferred_stop = nullptr
+#endif
+                                );
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);

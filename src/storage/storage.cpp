@@ -1,4 +1,7 @@
 #include "disk.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+#include "dpc_test.hpp"
+#endif
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
@@ -422,17 +425,89 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
-std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+                                  , const Graph* deferred_base, const std::stop_token* deferred_stop
+#endif
+                                  ) {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
     const auto groups = read_triples(triples, edit, encode);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+    // One DATA callback may omit the clone of an old bucket which the
+    // ordinary merge replaces. No borrowed pointer is stored in a Graph.
+    const Bucket* borrowed = nullptr;
+    Id borrowed_predicate = 0;
+    const auto check_deferred = [&] {
+        if (deferred_stop && deferred_stop->stop_requested())
+            throw std::runtime_error("query cancelled");
+    };
+    if (deferred_base) {
+        if (journal || encode || !deferred_stop || !buckets_.empty() ||
+            !canonical_terms_ || !deferred_base->canonical_terms_ || on_disk() ||
+            has_dataset_blanks() || deferred_base->on_disk() ||
+            deferred_base->has_dataset_blanks() || triple_count_ != deferred_base->triple_count_)
+            throw std::logic_error("invalid deferred predicate clone state");
+        check_deferred();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+        if (groups.empty()) ++experimental::dpc_test::work.empty;
+#endif
+        if (groups.empty()) return 0; // No change; caller returns old Store.
+        if (groups.size() == 1) {
+            const auto pos = deferred_base->buckets_.find(groups.begin()->first);
+            if (pos != deferred_base->buckets_.end()) {
+                const auto rows = pos->second.size;
+                if (rows > triple_count_) throw std::logic_error("invalid deferred bucket cardinality");
+                // Fixed conservative hypothesis; exact encoded-byte savings
+                // must be measured independently, not inferred from row share.
+                if (rows >= 4096 && rows >= triple_count_ - rows) {
+                    borrowed = &pos->second;
+                    borrowed_predicate = pos->first;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+                    ++experimental::dpc_test::work.borrowed;
+                    experimental::dpc_test::work.borrow_rows=rows;
+#endif
+                }
+            }
+        }
+        if (!borrowed) buckets_ = deferred_base->buckets_; // Original fallback.
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+        if (!borrowed) {
+            ++experimental::dpc_test::work.fallback;
+            for (const auto& [predicate,bucket]:deferred_base->buckets_)
+                experimental::dpc_test::copied(bucket,false);
+        }
+#endif
+    }
+#endif
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
         const auto current = buckets_.find(predicate);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+        if (borrowed && (predicate != borrowed_predicate || current != buckets_.end()))
+            throw std::logic_error("invalid deferred predicate scope");
+        if (edit == Store::Edit::Delete && current == buckets_.end() && !borrowed) continue;
+#else
         if (edit == Store::Edit::Delete && current == buckets_.end()) continue;
+#endif
 
         std::vector<Pair> existing;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+        if (borrowed) {
+            existing.reserve(static_cast<std::size_t>(borrowed->size));
+            for (const auto& block : borrowed->so.blocks) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+                experimental::dpc_test::point(experimental::dpc_test::Point::BorrowDecode);
+#endif
+                check_deferred();
+                std::size_t offset = 0;
+                for (std::size_t row = 0; row < block.size; ++row) {
+                    existing.push_back(block.decode(offset));
+                }
+            }
+        } else
+#endif
         if (current != buckets_.end()) {
             existing.reserve(static_cast<std::size_t>(current->second.size));
             for (const auto& block : current->second.so.blocks) {
@@ -463,8 +538,14 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
                 }
             }
         }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+        if (merged.empty()) {
+            if (current != buckets_.end()) buckets_.erase(current);
+        } else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+#else
         if (merged.empty()) buckets_.erase(current);
         else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+#endif
     }
     if (changed == 0) return 0;
     if (edit == Store::Edit::Insert) {
@@ -476,6 +557,39 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
         triple_count_ -= changed;
     }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE
+    if (borrowed) {
+        // The original merge's existing/merged temporaries are gone. Copy
+        // unchanged buckets in order, not the superseded target's SO/OS.
+        // No extra directory, persistent sharing, posting rebuild or read
+        // path dispatch; failures discard the unpublished private stage.
+        const auto target_present = !buckets_.empty();
+        if (buckets_.size() > 1 || (target_present && buckets_.begin()->first != borrowed_predicate))
+            throw std::logic_error("invalid deferred replacement directory");
+        auto hint = buckets_.begin();
+        for (const auto& [predicate, bucket] : deferred_base->buckets_) {
+            check_deferred();
+            if (predicate == borrowed_predicate) {
+                if (target_present) {
+                    if (hint == buckets_.end() || hint->first != predicate)
+                        throw std::logic_error("invalid deferred target position");
+                    ++hint;
+                }
+                continue;
+            }
+            const auto inserted = buckets_.emplace_hint(hint, predicate, bucket);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST
+            experimental::dpc_test::copied(bucket,true);
+            experimental::dpc_test::point(experimental::dpc_test::Point::ColdCopy);
+#endif
+            if (inserted->first != predicate) throw std::logic_error("invalid deferred cold bucket");
+            hint = std::next(inserted);
+        }
+        if (buckets_.size() != deferred_base->buckets_.size() - (target_present ? 0 : 1))
+            throw std::logic_error("invalid deferred final directory");
+        check_deferred();
+    }
+#endif
     return changed;
 }
 
