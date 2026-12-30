@@ -1,0 +1,29 @@
+name: BRA focused exact Linux correctness
+on:
+  push:
+    branches: [validation/bra-focused-linux-20261230]
+permissions:
+  contents: read
+jobs:
+  focused-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact native OFF ON BRA lexical correctness, no timing
+        run: python3 -B tests/private_bra/qualify.py --manifest-sha256 27f6e26aa17aafe5a6b5ccd3c8fa0bb3a7eb182d4e39c3136851568b7e804169 --task focused-pair
+  sanitizer-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bra-focused-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact BRA ON ASan UBSan LSan correctness, no timing
+        run: python3 -B tests/private_bra/qualify.py --manifest-sha256 27f6e26aa17aafe5a6b5ccd3c8fa0bb3a7eb182d4e39c3136851568b7e804169 --task sanitizer-on
