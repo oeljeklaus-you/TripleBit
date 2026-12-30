@@ -1,0 +1,176 @@
+name: WEN resident matched compile-only pairs
+on:
+  push:
+    branches: [validation/bgp-envelope-noop-witness-timing-build-20261231]
+permissions:
+  contents: read
+jobs:
+  matched-compile:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bgp-envelope-noop-witness-timing-build-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default, max]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Exact qualified source and compile-only change scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA a7d8faea1a6b0c88116356b75adf4b994edf188d"
+          test "$(git rev-parse HEAD^^{tree})" = c1f9ee8c5931a3a93fc140256e0ec99740c6d3cb
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/bgp-envelope-noop-witness-timing-build.yml .github/workflows/ci.yml tests/wen_resident_compile_verify.py tests/wen_resident_receipts.py tests/wen_resident_timing.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD:src/query/chunk_envelope_test.hpp)" = 994606ff6a2eeeee375a34989c8011eb5ad4b172
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 6f3c171fdf8dd43934e6b82d8416e3ff73ad1057
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 5217e2b0c7f71ba0ce758dfd48c7ff2005cae2d9
+          test "$(git rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 66b0b418d49cd1e9b2abfd978689f276e1b9e0a5
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:tests/wen_resident_compile_verify.py)" = 7f416308df1ad352b6f9e0087a5bea3fa69a374f
+          test "$(git rev-parse HEAD:tests/wen_resident_receipts.py)" = 2ed5b6c0d2aaa8727e4f977d8ff9c23d64b47662
+          test "$(git rev-parse HEAD:tests/wen_resident_timing.cpp)" = 02de39eb3f1d8d0c0c8c7a65a533939806676668
+          test "$(git rev-parse HEAD:tests/chunk_envelope.cpp)" = fc855024cc10d1f67e62e2f8c4294cf661d55948
+          test "$(git rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:tests/bgp_envelope_noop_verify.py)" = 32b2a1082cb593c5ff19f1649363689da7306fba
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Same-host same-path clean old OFF ON compile, static proof only
+        shell: bash
+        env:
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$STACK" = default || test "$STACK" = max
+          test "$(git rev-parse HEAD^^)" = 28d44e0e09e5238be24b7d15028dd2464df0d0bf
+          test "$(git rev-parse HEAD^^^)" = 6a994b143cfe6d3ba4202a80f26aed5c783f16ab
+          test "$(git rev-parse HEAD^^^^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          scratch="$(mktemp -d "$RUNNER_TEMP/wen-timing-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(command -v c++)"
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          test -x "$nm"
+          test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          printf '%s\n' "$compiler" > evidence/compiler.driver.txt
+          printf '%s\n' "$STACK" > evidence/stack.txt
+          flags="-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1 -DTRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE=1"
+          if [[ "$STACK" == max ]]; then flags+=" -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"; fi
+          for mode in old off on; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            export GIT_INDEX_FILE="$scratch/index-$mode"
+            repo="$PWD"
+            git -C "$repo" read-tree c488ccf8c06819e51d739878225f368909c0ad56
+            if [[ "$mode" == old ]]; then
+              expected=095faf8e7ab5db285acb62e8b82b4480e1757ad5
+              git -C "$repo" update-index --add --cacheinfo 100644,8c977f1bc2a50f4ecef771a355510cce37e79601,CMakeLists.txt
+              git -C "$repo" update-index --add --cacheinfo 100644,c30acf33d95eaaf2ae54719081b4b8aeb1046c92,src/query/aggregate_producer_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,ff211b2f0a289254dc98c41dee3e9cae16811607,src/query/algebra.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,e00a6feacf80ed23b3528b4e7068875f607cdd01,src/query/basic_root_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,f5dc04e713f1be91276f57884215f72a831a1a52,src/query/chunk_envelope_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,9fffcaf5b01b00c951e5158c3f963e6497638ac0,src/query/execution.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,d7e9109675be1a4d60ff0bbf843de251cef30cbf,src/storage/graph.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,78b0c38cf7880285c7399dedd9b90d36165b81de,src/storage/ordered_probe_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,446e5826d9971111fa1e3416b374dc6cc9910628,src/storage/scan.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,f25bc08934772c092a45e71c36ecdc3e6e9be5b1,tests/aggregate_producer.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4,tests/chunk_envelope.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,05f3275d8c5cede74c948507c263c93908d701c0,tests/physical_basic_root.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,c69f6a2b5153e4612001d8d956d002c43a39390f,tests/physical_ordered_pair.cpp
+            else
+              expected=fb85ba0ef67969d7c39462390d2b1dd2492188e0
+              git -C "$repo" update-index --add --cacheinfo 100644,8c977f1bc2a50f4ecef771a355510cce37e79601,CMakeLists.txt
+              git -C "$repo" update-index --add --cacheinfo 100644,c30acf33d95eaaf2ae54719081b4b8aeb1046c92,src/query/aggregate_producer_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,ff211b2f0a289254dc98c41dee3e9cae16811607,src/query/algebra.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,e00a6feacf80ed23b3528b4e7068875f607cdd01,src/query/basic_root_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,994606ff6a2eeeee375a34989c8011eb5ad4b172,src/query/chunk_envelope_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,6f3c171fdf8dd43934e6b82d8416e3ff73ad1057,src/query/execution.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,5217e2b0c7f71ba0ce758dfd48c7ff2005cae2d9,src/storage/graph.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,78b0c38cf7880285c7399dedd9b90d36165b81de,src/storage/ordered_probe_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,66b0b418d49cd1e9b2abfd978689f276e1b9e0a5,src/storage/scan.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,f25bc08934772c092a45e71c36ecdc3e6e9be5b1,tests/aggregate_producer.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,fc855024cc10d1f67e62e2f8c4294cf661d55948,tests/chunk_envelope.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,05f3275d8c5cede74c948507c263c93908d701c0,tests/physical_basic_root.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,c69f6a2b5153e4612001d8d956d002c43a39390f,tests/physical_ordered_pair.cpp
+            fi
+            tree="$(git -C "$repo" write-tree)"
+            test "$tree" = "$expected"
+            printf '%s\n' "$tree" > "$out/clean-tree.txt"
+            git -C "$repo" archive "$tree" | tar -xf - -C "$src"
+            unset GIT_INDEX_FILE
+            cp tests/wen_resident_timing.cpp "$src/tests/wen_resident_timing.cpp"
+            test "$(sha256sum "$src/tests/wen_resident_timing.cpp" | cut -d' ' -f1)" = 93107f89f8af4b825b90ec875d09124815b107a5b3d43883bf11b38b2bcc0de2
+            test "$(git hash-object "$src/include/triplebit.hpp")" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+            modeflags="$flags"
+            if [[ "$mode" == on ]]; then modeflags+=" -DTRIPLEBIT_EXPERIMENTAL_BGP_ENVELOPE_NOOP_BYPASS=1"; fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=ON "-DCMAKE_CXX_FLAGS=$modeflags"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 - "$src" "$build" "$out" "$compiler" <<'PY_HELPER'
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler=sys.argv[1:];src,build,out=map(Path,(src,build,out))
+          obj=build/'wen_helper.o';binary=build/'wen_timing'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-MMD','-MP','-MF',str(build/'wen_helper.d'),'-c',str(src/'tests/wen_resident_timing.cpp'),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compile and link only. Never invoke the resulting executable.
+          PY_HELPER
+            cp "$build/wen_helper.d" "$out/"
+            python3 -B tests/wen_resident_compile_verify.py mode --stack "$STACK" --mode "$mode" --src "$src" --build "$build" --out "$out" --compiler "$compiler" --ar "$ar" --ranlib "$ranlib" --nm "$nm" --readelf "$readelf"
+            if [[ "$mode" != old ]]; then cp "$build/wen_timing" "$out/wen_timing"; fi
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B tests/wen_resident_compile_verify.py compare --out "$PWD/evidence"
+          cmp "$scratch/build-old/libtriplebit_core.a" "$scratch/build-off/libtriplebit_core.a"
+          cmp "$scratch/build-old/wen_timing" "$scratch/build-off/wen_timing"
+          cmp "$scratch/build-old/wen_helper.o" "$scratch/build-off/wen_helper.o"
+          cmp "$scratch/build-off/wen_helper.o" "$scratch/build-on/wen_helper.o"
+          sha256sum -c evidence/tools.sha256
+          cp tests/wen_resident_receipts.py evidence/
+          cp tests/wen_resident_timing.cpp evidence/
+          # No product helper, executable, probe, or benchmark is executed.
+          printf '%s\n' "WEN_MATCHED_BUILD_ONLY_STATIC_PASS $STACK" | tee evidence/exact.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wen-resident-matched-build-${{ matrix.stack }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
