@@ -1,0 +1,73 @@
+{
+  "allocator": "single-arena",
+  "anchor_sha256": "3ef1e46e4a237c61f0bc0e06fd6fda8e8ab13b110d7084cd05a3af8c236c62c5",
+  "authorization_ref": "independent-linux-ci-samegraph-prework-matched128-abba-v1",
+  "benign_build_artifact_id": 18205038239,
+  "first_attempt_only": true,
+  "historical_timing_reuse": false,
+  "kind": "samegraph-prework-fixed-equal-work-reviewed-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "manifest_sha256": "c78aeff8fba730c78fa52ba21ecf486365019890e9812947cc20f12687d2eb50",
+  "matched_128_script_only": true,
+  "matched_comparator_only": true,
+  "native_authorized": true,
+  "no_main_release": true,
+  "ordinary_sha256": "fd474419817e5b416ed8c2fc7f389bdbd61d9513d244f8f629309975d7298173",
+  "prior_harmless_gate_run_id": 52668475350,
+  "prior_verified_native_artifact_id": 18209200229,
+  "prior_verified_native_run_id": 52672619387,
+  "prior_verified_native_zip_sha256": "a806af364d8f3daa82be6b8edd90aab688d943a72b6ba7ba781779b528ae43c2",
+  "product_artifact_id": 18205748548,
+  "product_zip_sha256": "eb97b232cc795a0bda91fbe62466cc8a6520e9636939a99611a413d170266753",
+  "protocol": "samegraph-main-entry-grant-eof-v1",
+  "same_job_sg_standalone_required": true,
+  "scope": "samegraph above fixed 128 accepted-ID serial equal-work comparator; OFF ON ON OFF, no historical timing or multiwriter claim",
+  "sequence": [
+    [
+      "frozen-off",
+      "controls",
+      1
+    ],
+    [
+      "frozen-on",
+      "controls",
+      1
+    ],
+    [
+      "frozen-off",
+      "equal-work",
+      1
+    ],
+    [
+      "frozen-on",
+      "equal-work",
+      1
+    ],
+    [
+      "frozen-on",
+      "equal-work",
+      2
+    ],
+    [
+      "frozen-off",
+      "equal-work",
+      2
+    ]
+  ],
+  "source": "56d857a00d673b7aa3d4e8cd7f0aaa4a89d561fb",
+  "synthetic_only": true,
+  "tree": "3a80f96e1a6064f2f223bc318471ef66af1eab33",
+  "true_same_graph_parallel_commit_claim": false
+}
