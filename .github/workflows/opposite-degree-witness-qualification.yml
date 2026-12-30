@@ -1,0 +1,131 @@
+name: Opposite-degree witness exact untimed Linux qualification
+on:
+  push:
+    branches: [validation/opposite-degree-witness-linux-first-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/opposite-degree-witness-linux-first-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {ods: 'off', sanitizer: 'off'}
+          - {ods: 'on', sanitizer: 'off'}
+          - {ods: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact current source and opposite-degree witness diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/opposite-degree-witness-qualification.yml CMakeLists.txt src/query/execution.cpp src/query/opposite_witness_test.hpp src/storage/graph.hpp src/storage/storage.cpp tests/opposite_witness.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = fab73d9112557dc85717533497fb87fbcdd72d1d
+          test "$(git rev-parse HEAD:src/query/opposite_witness_test.hpp)" = c482b22ba22b8918ec84bfb24dbcd9bb376cff04
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 167b9953cab027f153c5545b92d4f7018f22d647
+          test "$(git rev-parse HEAD:tests/opposite_witness.cpp)" = fb583421027d4b7945de6c452d33e63d9d4114df
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = c529a3b2bac58a312dcaaa78260b8659c533c1ca
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 21651932ff5dd31029b3cbbac4e410ff863e091e
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$RUNNER_TEMP/ods-proof"
+          git rev-parse HEAD HEAD^ HEAD^{tree} > "$RUNNER_TEMP/ods-proof/source-tree.txt"
+      - name: Compile uniform original and opposite-degree witness diagnostics
+        shell: bash
+        env:
+          ODS: ${{ matrix.ods }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_OPPOSITE_WITNESS_WORK_COUNTERS=1"
+          compiler=c++
+          build_type=Release
+          if [[ "$ODS" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_OPPOSITE_DEGREE_WITNESS=1"; fi
+          if [[ "$SANITIZER" == on ]]; then
+            test "$ODS" = on
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          b="$RUNNER_TEMP/ods-build"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - "$b/compile_commands.json" <<'PY'
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]));assert rows
+          seen=set();root=os.path.realpath(os.getcwd())+'/'
+          wanted={'TRIPLEBIT_OPPOSITE_WITNESS_WORK_COUNTERS':True,
+                  'TRIPLEBIT_EXPERIMENTAL_OPPOSITE_DEGREE_WITNESS':os.environ['ODS']=='on'}
+          for row in rows:
+              p=os.path.realpath(row['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=row.get('arguments') or shlex.split(row['command'])
+              for name,on in wanted.items():
+                  hits=[x for x in argv if x in ('-D'+name,'-U'+name) or x.startswith('-D'+name+'=') or x.startswith('-U'+name+'=')]
+                  assert hits==(['-D'+name+'=1'] if on else []),(p,name,hits)
+              assert not any('TRIPLEBIT_EXPERIMENTAL_DCC' in x or 'TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN' in x or 'TRIPLEBIT_DISABLE_MEMORY_DOMAIN' in x or 'TRIPLEBIT_PRIVATE_MEMORY_' in x or ('WORK_COUNTERS' in x and 'OPPOSITE_WITNESS_WORK_COUNTERS' not in x) for x in argv),p
+              assert ('-fsanitize=address,undefined' in argv)==(os.environ['SANITIZER']=='on'),p
+          assert {'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','tests/opposite_witness.cpp'}<=seen
+          print('Exact uniform compile flags across',len(rows),'translation units')
+          PY
+          cmake --build "$b" --target triplebit_opposite_witness_test --parallel 2
+      - name: Exact untimed opposite witness work and bag correctness
+        shell: bash
+        env:
+          ODS: ${{ matrix.ods }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/ods-build"
+          ctest --test-dir "$b" --no-tests=error -R '^opposite_witness_exact$' -V | tee "$RUNNER_TEMP/ods-proof/ctest.txt"
+          grep -F 'opposite degree witness exact qualification passed (no latency assertion)' "$RUNNER_TEMP/ods-proof/ctest.txt"
+          python3 - "$RUNNER_TEMP/ods-proof/ctest.txt" <<'PY'
+          import sys,os,re,json
+          active=os.environ['ODS']=='on'
+          rows={}
+          for line in open(sys.argv[1]):
+              m=re.search(r'\b(old|new) (\d+) orientation ([01]) rows (\d+) point (\d+) posting (\d+) degree (\d+) decline (\d+) admitted (\d+) reverse_open (\d+) reverse_rows (\d+) membership (\d+) unique (\d+) erase (\d+)$',line.rstrip())
+              if m:
+                  kind,i,o,*v=m.groups(); key=(kind,int(i),int(o));assert key not in rows
+                  rows[key]=list(map(int,v))
+          expected={('old',i,o) for i in range(6) for o in (0,1)}|{('new',i,o) for i in range(11) for o in (0,1)}
+          assert set(rows)==expected,(expected-set(rows),set(rows)-expected)
+          specs=[(64,8,8,8,8,1,0),(64,8,8,0,0,1,0),(128,8,16,2,16,1,0),
+                 (64,1,30,30,30,1,0),(64,1,31,31,31,0,0),(128,8,48,48,48,1,0),
+                 (128,8,49,49,49,0,0),(2048,8,64,64,64,1,0),(2048,8,65,65,65,0,0),
+                 (64,8,8,8,8,0,1),(63,8,8,8,8,0,0)]
+          for (kind,i,o),v in rows.items():
+              if kind=='old':
+                  nr=(1024,64,32,33,56,32)[i];points=8+(2048 if i==0 else 64)
+                  ref=[nr,points,1,1,1,0,0,0,0,0,0] if active else [nr,points,0,0,0,0,0,0,0,0,0]
+              else:
+                  c,p,d,u,nr,admit,compressed=specs[i]
+                  checks=0 if c<64 else 1 if compressed else p
+                  degrees=0 if c<64 or compressed else p
+                  if not active:ref=[nr,c+p,0,0,0,0,0,0,0,0,0]
+                  elif admit:ref=[nr,p,checks,degrees,0,1,p,d,d,u,c]
+                  else:ref=[nr,c+p,checks,degrees,0 if c<64 else 1,0,0,0,0,0,0]
+              assert v==ref,((kind,i,o),v,ref)
+          print(json.dumps({'exact_work_receipts':len(rows),'ods_active':active,'native_latency_claim':False},sort_keys=True))
+          PY
+      - name: Preserve exact untimed receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ods-${{ matrix.ods }}-sanitizer-${{ matrix.sanitizer }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ods-proof/
+          if-no-files-found: error
+          retention-days: 7

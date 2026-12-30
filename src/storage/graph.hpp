@@ -77,6 +77,10 @@ public:
     // Exact only for immutable eager graphs and at most one fixed endpoint.
     // This is never an approximate disk/WAL planner estimate.
     std::uint64_t eager_count(Id subject, Id predicate, Id object) const;
+#ifdef TRIPLEBIT_EXPERIMENTAL_OPPOSITE_DEGREE_WITNESS
+    // Exact resident one-endpoint degree only if its posting is cheap to read.
+    std::optional<std::uint64_t> eager_small_posting_degree(Id endpoint, Id predicate, bool incoming) const;
+#endif
     std::size_t eager_predicate_count_bound(Id subject, Id object) const;
     std::vector<std::pair<Id, std::uint64_t>> eager_predicate_counts(
         Id subject, Id object, std::size_t max_groups, std::stop_token stop) const;

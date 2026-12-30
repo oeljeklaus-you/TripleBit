@@ -813,6 +813,17 @@ std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
     return entry == buckets_.end() ? 0 : entry->second.size;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_OPPOSITE_DEGREE_WITNESS
+std::optional<std::uint64_t> Graph::eager_small_posting_degree(Id endpoint, Id predicate, bool incoming) const {
+    if (disk_ || !endpoint || !predicate) return std::nullopt;
+    const auto* entry = posting(incoming ? incoming_ : outgoing_, endpoint);
+    if (!entry) return std::uint64_t{0};
+    // Never scan compressed WAH codes, or even a long plain posting.
+    if (!entry->bits.empty() || entry->entries.size() >= 8) return std::nullopt;
+    return entry->degree(predicate);
+}
+#endif
+
 std::size_t Graph::eager_predicate_count_bound(Id subject, Id object) const {
     if (disk_ || (subject && object)) throw std::logic_error("invalid eager metadata group scope");
     if (!subject && !object) return buckets_.size();

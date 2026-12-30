@@ -5,6 +5,7 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#include "query/opposite_witness_test.hpp"
 
 #include <algorithm>
 #include <array>
@@ -319,7 +320,101 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
             if (domain.size() > probe_budget) break;
             probe_budget -= domain.size();
             const auto& adjacent = patterns[edge->pattern];
+#ifdef TRIPLEBIT_EXPERIMENTAL_OPPOSITE_DEGREE_WITNESS
+            // Per-incident physical route, selected only after both exact
+            // domains exist. The original probe budget is already charged.
+            // No domain mutation until every bounded reverse witness is
+            // checked against the pinned resident graph.
+            const auto try_opposite_witness = [&]() {
+                using S = detail::OppositeWitnessStage;
+                const auto count = domain.size();
+                if (storage.on_disk() || adjacent[1].variable || !adjacent[1].constant ||
+                    count < 64 || count > 4096) return false;
+                const std::size_t key = adjacent[2].variable && adjacent[2].slot == slot ? 2 : 0;
+                const std::size_t other = 2 - key;
+                if (!adjacent[key].variable || adjacent[key].slot != slot ||
+                    !adjacent[other].variable || adjacent[other].slot == slot) return false;
+                const auto opposite = domains.find(adjacent[other].slot);
+                if (opposite == domains.end() || opposite->second.empty() ||
+                    opposite->second.size() > 8 || opposite->second.size() * 8 > count) return false;
+                const auto cap = std::min<std::size_t>(64, count / 2 - 2 * opposite->second.size());
+                std::array<std::pair<Id, std::uint64_t>, 8> prepared{};
+                std::size_t prepared_count = 0;
+                std::uint64_t total = 0;
+                for (const auto endpoint : opposite->second) {
+                    check_cancelled(cancellation);
+                    detail::observe_opposite_witness(S::PostingCheck, 1);
+                    check_cancelled(cancellation);
+                    const auto degree = storage.eager_small_posting_degree(endpoint, adjacent[1].constant, other == 2);
+                    if (!degree) {
+                        detail::observe_opposite_witness(S::Decline, 1);
+                        return false;
+                    }
+                    detail::observe_opposite_witness(S::DegreeRead, 1);
+                    check_cancelled(cancellation);
+                    if (*degree > cap - total) {
+                        detail::observe_opposite_witness(S::Decline, 1);
+                        return false;
+                    }
+                    total += *degree;
+                    prepared[prepared_count++] = {endpoint, *degree};
+                }
+                detail::observe_opposite_witness(S::Admitted, 1);
+                check_cancelled(cancellation);
+                std::array<Id, 64> witnesses{};
+                std::size_t witness_count = 0;
+                std::uint64_t seen = 0;
+                for (std::size_t i = 0; i < prepared_count; ++i) {
+                    check_cancelled(cancellation);
+                    const auto [endpoint, degree] = prepared[i];
+                    if (degree == 0) continue;
+                    detail::observe_opposite_witness(S::ReverseOpen, 1);
+                    check_cancelled(cancellation);
+                    cursor.reset(storage, scan_values(adjacent, adjacent[other].slot, endpoint), false,
+                                 profile ? &profile->patterns[edge->pattern].reduction : nullptr);
+                    std::uint64_t endpoint_rows = 0;
+                    while (cursor.next(triple)) {
+                        check_cancelled(cancellation);
+                        detail::observe_opposite_witness(S::ReverseRow, 1);
+                        check_cancelled(cancellation);
+                        if (triple[1] != adjacent[1].constant || triple[other] != endpoint || !triple[key] ||
+                            endpoint_rows >= degree || seen >= total)
+                            throw std::logic_error("opposite degree witness count mismatch");
+                        ++endpoint_rows;
+                        ++seen;
+                        detail::observe_opposite_witness(S::CurrentMembership, 1);
+                        check_cancelled(cancellation);
+                        if (domain.contains(triple[key])) {
+                            if (witness_count == witnesses.size())
+                                throw std::logic_error("opposite degree witness capacity mismatch");
+                            witnesses[witness_count++] = triple[key];
+                        }
+                    }
+                    if (endpoint_rows != degree)
+                        throw std::logic_error("opposite degree witness count mismatch");
+                }
+                if (seen != total) throw std::logic_error("opposite degree witness total mismatch");
+                check_cancelled(cancellation);
+                std::sort(witnesses.begin(), witnesses.begin() + witness_count);
+                const auto last = std::unique(witnesses.begin(), witnesses.begin() + witness_count);
+                detail::observe_opposite_witness(S::WitnessUnique,
+                    static_cast<std::size_t>(last - witnesses.begin()));
+                check_cancelled(cancellation);
+                // From here the selected route is committed; never fall back
+                // after changing this domain. Query cancellation emits no rows.
+                std::erase_if(domain, [&](Id candidate) {
+                    check_cancelled(cancellation);
+                    detail::observe_opposite_witness(S::EraseCheck, 1);
+                    check_cancelled(cancellation);
+                    return !std::binary_search(witnesses.begin(), last, candidate);
+                });
+                check_cancelled(cancellation);
+                return true;
+            };
+            if (try_opposite_witness()) continue;
+#endif
             std::erase_if(domain, [&](Id candidate) {
+                detail::observe_opposite_witness(detail::OppositeWitnessStage::PointProbe, 1);
                 cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
                              profile ? &profile->patterns[edge->pattern].reduction : nullptr);
                 while (cursor.next(triple)) {
