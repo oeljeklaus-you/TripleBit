@@ -1,0 +1,93 @@
+name: WAS exact ordinary sanitizer two-mode compensation
+on:
+  push:
+    branches: [validation/was-ordinary-san-compensation-20261230]
+permissions:
+  contents: read
+jobs:
+  san-off:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-ordinary-san-compensation-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b65535b5cce85176deedc81c36477f99bb6ed1d0
+          fetch-depth: 2
+      - name: Verify original exact failed WAS off ordinary source and correct only validator name shadow
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b65535b5cce85176deedc81c36477f99bb6ed1d0"
+          test "$(git rev-parse HEAD^{tree})" = "a6347593b717803bf5bbe702f06bea14317da5f9"
+          test "$(git rev-parse HEAD^)" = "c488ccf8c06819e51d739878225f368909c0ad56"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object .github/workflows/ci.yml)" = "4b0fcdff8902adc52630a28bb0ed84ababb152e4"
+          test "$(git hash-object CMakeLists.txt)" = "677510046d4d2cb9c9c4d60ebc95f467422fd326"
+          test "$(git hash-object Makefile)" = "93700c8a0920a6ddde6996848739952ade7a5409"
+          test "$(git hash-object src/storage/graph.hpp)" = "7236c29becfe43c6b5fc9b4bf57994e05ac51728"
+          test "$(git hash-object src/storage/scan.cpp)" = "024d023dad259846a424045f2771984139ffa0d6"
+          test "$(git hash-object tests/private_was/oracle.cpp)" = "574e07ff74fc93c88fe7aeeea0d76121b143157f"
+          test "$(git hash-object tests/private_was/ordinary_check.py)" = "58151c51134a63ee630008f50a1c2ca2d08c04ab"
+          python3 -B - <<'PYFIX'
+          import hashlib
+          from pathlib import Path
+          p=Path("tests/private_was/ordinary_check.py")
+          b=p.read_bytes()
+          assert hashlib.sha256(b).hexdigest()=="74bb430fb58d84a4c6dd5849386c08767c8757049cfa98ad062bbe649d692ec1"
+          assert b.count(b"def source():")==1 and b.count(b"    source()\n")==2
+          b=b.replace(b"def source():",b"def verify_source():").replace(b"    source()\n",b"    verify_source()\n")
+          assert hashlib.sha256(b).hexdigest()=="e8e2223aa58f42a605fa45b3e1d67020cd1130fcccf19967aaa898da1849ee5b"
+          p.write_bytes(b)
+          PYFIX
+          test "$(git diff --name-only)" = "tests/private_was/ordinary_check.py"
+          echo "WAS_SAN_COMPENSATION off original_run=52721369950 original_job=163167740216 exact checker rename only"
+      - name: Verify exact uniform Make sanitizer plan and run the full stock sanitizer plus WAS oracle
+        run: |
+          set -euo pipefail
+          flags="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make -Bn test CXX=clang++ CXXFLAGS="$flags" > "$RUNNER_TEMP/was-make-plan"
+          python3 -B tests/private_was/ordinary_check.py off make-plan "$RUNNER_TEMP/was-make-plan"
+          make test CXX=clang++ CXXFLAGS="$flags" 2>&1 | tee "$RUNNER_TEMP/was-sanitizer.log"
+          python3 -B tests/private_was/ordinary_check.py off make-oracle "$RUNNER_TEMP/was-sanitizer.log"
+  san-on:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/was-ordinary-san-compensation-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 1bdd50257e4159baccd71c967355591f6fbfa3f9
+          fetch-depth: 2
+      - name: Verify original exact failed WAS on ordinary source and correct only validator name shadow
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "1bdd50257e4159baccd71c967355591f6fbfa3f9"
+          test "$(git rev-parse HEAD^{tree})" = "741011f67f5adda7a399fe8b011dabcacefd090f"
+          test "$(git rev-parse HEAD^)" = "c488ccf8c06819e51d739878225f368909c0ad56"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object .github/workflows/ci.yml)" = "6aeceb5843f92bd3278a29bc0c5699bbcb8a1687"
+          test "$(git hash-object CMakeLists.txt)" = "249ef5f934c3ddf440d3dbe6480ce7d4853e2349"
+          test "$(git hash-object Makefile)" = "808c6085ced93273bf33e6c36345c5391951d1dd"
+          test "$(git hash-object src/storage/graph.hpp)" = "7236c29becfe43c6b5fc9b4bf57994e05ac51728"
+          test "$(git hash-object src/storage/scan.cpp)" = "024d023dad259846a424045f2771984139ffa0d6"
+          test "$(git hash-object tests/private_was/oracle.cpp)" = "574e07ff74fc93c88fe7aeeea0d76121b143157f"
+          test "$(git hash-object tests/private_was/ordinary_check.py)" = "58151c51134a63ee630008f50a1c2ca2d08c04ab"
+          python3 -B - <<'PYFIX'
+          import hashlib
+          from pathlib import Path
+          p=Path("tests/private_was/ordinary_check.py")
+          b=p.read_bytes()
+          assert hashlib.sha256(b).hexdigest()=="74bb430fb58d84a4c6dd5849386c08767c8757049cfa98ad062bbe649d692ec1"
+          assert b.count(b"def source():")==1 and b.count(b"    source()\n")==2
+          b=b.replace(b"def source():",b"def verify_source():").replace(b"    source()\n",b"    verify_source()\n")
+          assert hashlib.sha256(b).hexdigest()=="e8e2223aa58f42a605fa45b3e1d67020cd1130fcccf19967aaa898da1849ee5b"
+          p.write_bytes(b)
+          PYFIX
+          test "$(git diff --name-only)" = "tests/private_was/ordinary_check.py"
+          echo "WAS_SAN_COMPENSATION on original_run=52721399522 original_job=163167847125 exact checker rename only"
+      - name: Verify exact uniform Make sanitizer plan and run the full stock sanitizer plus WAS oracle
+        run: |
+          set -euo pipefail
+          flags="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make -Bn test CXX=clang++ CXXFLAGS="$flags" > "$RUNNER_TEMP/was-make-plan"
+          python3 -B tests/private_was/ordinary_check.py on make-plan "$RUNNER_TEMP/was-make-plan"
+          make test CXX=clang++ CXXFLAGS="$flags" 2>&1 | tee "$RUNNER_TEMP/was-sanitizer.log"
+          python3 -B tests/private_was/ordinary_check.py on make-oracle "$RUNNER_TEMP/was-sanitizer.log"
