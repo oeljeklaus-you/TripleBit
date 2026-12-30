@@ -1,0 +1,65 @@
+name: PRB prebuilt fixture artifact correctness only
+on:
+  push:
+    branches: [validation/prb-fixture-artifact-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: prb-fixture-artifact-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fixture-artifact:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/prb-fixture-artifact-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default, max]
+    env:
+      STACK: ${{ matrix.stack }}
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, compile two correctness helpers only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C
+          [[ "$STACK" =~ ^(default|max)$ ]]
+          out="$RUNNER_TEMP/prb-fixture-artifact-$STACK"
+          python3 -B tests/prb_fixture_artifact.py source "$out"
+          driver="$(readlink -f /usr/bin/c++)"
+          "$driver" --version > "$out/compiler.version"
+          sha256sum "$driver" > "$out/compiler.sha256"
+          for mode in off on; do
+            build="$RUNNER_TEMP/prb-fixture-build-$STACK-$mode"
+            test ! -e "$build"
+            flags=
+            if [[ "$STACK" == max ]]; then flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1'; fi
+            if [[ "$mode" == on ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PREPARED_RESIDENT_BGP=1"; fi
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_PRB_TESTS=OFF -DTRIPLEBIT_BUILD_PRB_MATCHED_TESTS=OFF -DTRIPLEBIT_BUILD_PRB_BENCH=OFF -DTRIPLEBIT_BUILD_PRB_FIXTURE_ARTIFACT=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER=$driver" "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+            cmake --build "$build" --parallel 2 --verbose --target triplebit_prb_fixture_artifact
+            cp "$build/compile_commands.json" "$out/$mode-compile_commands.json"
+            python3 -B tests/prb_fixture_artifact.py abi "$STACK" "$mode" "$build" "$out"
+          done
+      - name: Generate once, verify same exact bytes with OFF and ON, no benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/prb-fixture-artifact-$STACK"
+          python3 -B tests/prb_fixture_artifact.py run "$STACK" "$RUNNER_TEMP/prb-fixture-build-$STACK-off/triplebit_prb_fixture_artifact" "$RUNNER_TEMP/prb-fixture-build-$STACK-on/triplebit_prb_fixture_artifact" "$out"
+          sha256sum -c "$out/compiler.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: prb-fixture-artifact-${{ matrix.stack }}-${{ github.sha }}
+          path: ${{ runner.temp }}/prb-fixture-artifact-${{ matrix.stack }}/
+          if-no-files-found: warn
+          retention-days: 7

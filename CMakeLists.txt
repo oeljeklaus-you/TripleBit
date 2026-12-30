@@ -190,6 +190,12 @@ if(BUILD_TESTING)
         add_test(NAME prb_matched_correctness COMMAND triplebit_prb_matched_test)
         set_tests_properties(prb_matched_correctness PROPERTIES TIMEOUT 120)
     endif()
+    # Validation-only prebuilt fixture creation and exact reopened correctness.
+    option(TRIPLEBIT_BUILD_PRB_FIXTURE_ARTIFACT "Build PRB fixture artifact correctness helper" OFF)
+    if(TRIPLEBIT_BUILD_PRB_FIXTURE_ARTIFACT)
+        add_executable(triplebit_prb_fixture_artifact tests/prb_fixture_artifact.cpp)
+        target_link_libraries(triplebit_prb_fixture_artifact PRIVATE triplebit_core)
+    endif()
     # Validation-only timing helper; compiler-only workflow never executes it.
     option(TRIPLEBIT_BUILD_PRB_BENCH "Build PRB protected matched benchmark" OFF)
     if(TRIPLEBIT_BUILD_PRB_BENCH)

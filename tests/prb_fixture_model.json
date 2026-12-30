@@ -1,0 +1,2423 @@
+{
+  "all_files_cap_bytes": 4915200,
+  "file_count": 30,
+  "fixture_count": 15,
+  "fixtures": {
+    "balanced": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 2,
+            "peak": 2
+          },
+          "rows": 3,
+          "subjects": {
+            "distinct": 2,
+            "peak": 2
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 2,
+            "peak": 1
+          },
+          "rows": 2,
+          "subjects": {
+            "distinct": 2,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 140,
+      "input_sha256": "924c30334937ca7a82e11f5a1d51fdef9874e9e33f11a8f814b0ca21d5de95da",
+      "predicate_count": 2,
+      "snapshot": "balanced.tb",
+      "statistics": "balanced.tb.stats",
+      "triples": 5
+    },
+    "chain16": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p10>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p11>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p12>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p13>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p14>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p15>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p8>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p9>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 579,
+      "input_sha256": "7013d512256dae0ab67286faa6606edd3c8be3dd9ac0f0c284f79fe2c04c96b0",
+      "predicate_count": 16,
+      "snapshot": "chain16.tb",
+      "statistics": "chain16.tb.stats",
+      "triples": 16
+    },
+    "chain2": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 70,
+      "input_sha256": "5df3628b8a18fb8e32614f7458c927f98497eec8ef08f58f8ba0149b54dea21d",
+      "predicate_count": 2,
+      "snapshot": "chain2.tb",
+      "statistics": "chain2.tb.stats",
+      "triples": 2
+    },
+    "chain8": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 280,
+      "input_sha256": "15d2296fc37efef7d44d229916d0b258b307a5847e02159d23f0183f45ebb519",
+      "predicate_count": 8,
+      "snapshot": "chain8.tb",
+      "statistics": "chain8.tb.stats",
+      "triples": 8
+    },
+    "disjoint16": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p10>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p11>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p12>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p13>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p14>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p15>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p8>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p9>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 464,
+      "input_sha256": "d2cd0922f68ec81d753bf3141c15f3d240344ae5836e71c968e6f57742558503",
+      "predicate_count": 16,
+      "snapshot": "disjoint16.tb",
+      "statistics": "disjoint16.tb.stats",
+      "triples": 16
+    },
+    "disjoint2": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 60,
+      "input_sha256": "346e5374808b75591e7150f1c97519c95e90eb6a43c929522626f89e7d6d08bb",
+      "predicate_count": 2,
+      "snapshot": "disjoint2.tb",
+      "statistics": "disjoint2.tb.stats",
+      "triples": 2
+    },
+    "disjoint32": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p10>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p11>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p12>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p13>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p14>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p15>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p16>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p17>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p18>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p19>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p20>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p21>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p22>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p23>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p24>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p25>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p26>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p27>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p28>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p29>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p30>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p31>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p8>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p9>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 944,
+      "input_sha256": "8ff3fbee3a7f444f0ad1c83f06778c16ea95239b5f5e637f6e26211f5f0c573c",
+      "predicate_count": 32,
+      "snapshot": "disjoint32.tb",
+      "statistics": "disjoint32.tb.stats",
+      "triples": 32
+    },
+    "disjoint4": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 116,
+      "input_sha256": "8e8781b2d6583af331a71122d729b13904392cbc7a7c5af34233c77d25838620",
+      "predicate_count": 4,
+      "snapshot": "disjoint4.tb",
+      "statistics": "disjoint4.tb.stats",
+      "triples": 4
+    },
+    "disjoint8": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 228,
+      "input_sha256": "5dc18a22b5aca556126d138497f3f31f83791b67457c60bd6e3733b9e81f7913",
+      "predicate_count": 8,
+      "snapshot": "disjoint8.tb",
+      "statistics": "disjoint8.tb.stats",
+      "triples": 8
+    },
+    "skew": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 32,
+            "peak": 1
+          },
+          "rows": 32,
+          "subjects": {
+            "distinct": 1,
+            "peak": 32
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 948,
+      "input_sha256": "15f2c17065b2f5fc215a81f17fc3c88880485fe9776963a1a3f9a1b675023612",
+      "predicate_count": 2,
+      "snapshot": "skew.tb",
+      "statistics": "skew.tb.stats",
+      "triples": 33
+    },
+    "star16": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p10>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p11>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p12>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p13>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p14>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p15>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p8>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p9>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 460,
+      "input_sha256": "70e56d0982555014252252554bcbd9d589b363fd9e512a5f101da27680fc537b",
+      "predicate_count": 16,
+      "snapshot": "star16.tb",
+      "statistics": "star16.tb.stats",
+      "triples": 16
+    },
+    "star2": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 56,
+      "input_sha256": "e68c3025adc7a24bd669f938ab5c01d3e654a938491cbc6f23fbd1d3cea99193",
+      "predicate_count": 2,
+      "snapshot": "star2.tb",
+      "statistics": "star2.tb.stats",
+      "triples": 2
+    },
+    "star32": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p10>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p11>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p12>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p13>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p14>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p15>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p16>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p17>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p18>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p19>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p20>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p21>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p22>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p23>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p24>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p25>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p26>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p27>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p28>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p29>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p30>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p31>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p8>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p9>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 940,
+      "input_sha256": "65c8051ced4fe3e68d7127884c0a31eaeac3ad4dc9419a150712ac87b7a8c258",
+      "predicate_count": 32,
+      "snapshot": "star32.tb",
+      "statistics": "star32.tb.stats",
+      "triples": 32
+    },
+    "star4": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 112,
+      "input_sha256": "4d6b5320db639287af07f13d90823cccee47dc18dc0bb8afbb280fa76ef05cfc",
+      "predicate_count": 4,
+      "snapshot": "star4.tb",
+      "statistics": "star4.tb.stats",
+      "triples": 4
+    },
+    "star8": {
+      "expected_endpoint_statistics": {
+        "<urn:p0>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p1>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p2>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p3>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p4>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p5>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p6>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        },
+        "<urn:p7>": {
+          "objects": {
+            "distinct": 1,
+            "peak": 1
+          },
+          "rows": 1,
+          "subjects": {
+            "distinct": 1,
+            "peak": 1
+          }
+        }
+      },
+      "input_bytes": 224,
+      "input_sha256": "62983841e93314fa633cfa7527ec638daaf0c7e406ca698671cd6243f3f3dd0a",
+      "predicate_count": 8,
+      "snapshot": "star8.tb",
+      "statistics": "star8.tb.stats",
+      "triples": 8
+    }
+  },
+  "lexical_triples_total": 188,
+  "no_actual_snapshot_hashes": true,
+  "no_native_execution": true,
+  "old_plan_overall_hold_preserved": true,
+  "old_plan_sha256": "758350c3e06bd7c551e3b9a954d87e40ace7e8c85bdb7b7db17c84448e53cd8a",
+  "prior_old_full_hold_preserved": true,
+  "scenes": [
+    {
+      "bag_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star2",
+      "lifecycle": "resident",
+      "name": "star2",
+      "ordered_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1206cc39b40e22359b547932a0b72c6d0d8289789cf47e4d78b01961958785a2",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star2",
+      "lifecycle": "resident",
+      "name": "projection2",
+      "ordered_sha256": "1206cc39b40e22359b547932a0b72c6d0d8289789cf47e4d78b01961958785a2",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1b8f4b5d520be6e128d18cabf305c38fb02c86932ebaca134db4994639a0dbe6",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star2",
+      "lifecycle": "resident",
+      "name": "star_select_all",
+      "ordered_sha256": "1b8f4b5d520be6e128d18cabf305c38fb02c86932ebaca134db4994639a0dbe6",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star2",
+      "lifecycle": "resident",
+      "name": "missing2",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 0,
+      "rows": 0,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 65536,
+      "control": false,
+      "fixture": "disjoint2",
+      "lifecycle": "resident",
+      "name": "disjoint2",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 6,
+      "rows": 0,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star4",
+      "lifecycle": "resident",
+      "name": "star4",
+      "ordered_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "12f6100c2361d7e875df804d027fe68c0b9770460f56847bf848bd0dbd479160",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star4",
+      "lifecycle": "resident",
+      "name": "projection4",
+      "ordered_sha256": "12f6100c2361d7e875df804d027fe68c0b9770460f56847bf848bd0dbd479160",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 65536,
+      "control": false,
+      "fixture": "star4",
+      "lifecycle": "resident",
+      "name": "missing4",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 0,
+      "rows": 0,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 65536,
+      "control": false,
+      "fixture": "disjoint4",
+      "lifecycle": "resident",
+      "name": "disjoint4",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 6,
+      "rows": 0,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "calls": 32768,
+      "control": false,
+      "fixture": "star8",
+      "lifecycle": "resident",
+      "name": "star8",
+      "ordered_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 8,
+      "sample_stride": 16,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "e637bce68e61e4d64a1da9e435ab6cae19882d7dda581fca07840f308c71a072",
+      "calls": 32768,
+      "control": false,
+      "fixture": "star8",
+      "lifecycle": "resident",
+      "name": "projection8",
+      "ordered_sha256": "e637bce68e61e4d64a1da9e435ab6cae19882d7dda581fca07840f308c71a072",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 8,
+      "sample_stride": 16,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 32768,
+      "control": false,
+      "fixture": "star8",
+      "lifecycle": "resident",
+      "name": "missing8",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 0,
+      "rows": 0,
+      "sample_offset": 8,
+      "sample_stride": 16,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 32768,
+      "control": false,
+      "fixture": "disjoint8",
+      "lifecycle": "resident",
+      "name": "disjoint8",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 6,
+      "rows": 0,
+      "sample_offset": 8,
+      "sample_stride": 16,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "calls": 16384,
+      "control": false,
+      "fixture": "star16",
+      "lifecycle": "resident",
+      "name": "star16",
+      "ordered_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 4,
+      "sample_stride": 8,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "2a7576ba1badd2793698a68fa9f4e0a75fde5c8fac159dbb8371908e5bbd729d",
+      "calls": 16384,
+      "control": false,
+      "fixture": "star16",
+      "lifecycle": "resident",
+      "name": "projection16",
+      "ordered_sha256": "2a7576ba1badd2793698a68fa9f4e0a75fde5c8fac159dbb8371908e5bbd729d",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 4,
+      "sample_stride": 8,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 16384,
+      "control": false,
+      "fixture": "star16",
+      "lifecycle": "resident",
+      "name": "missing16",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 0,
+      "rows": 0,
+      "sample_offset": 4,
+      "sample_stride": 8,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 16384,
+      "control": false,
+      "fixture": "disjoint16",
+      "lifecycle": "resident",
+      "name": "disjoint16",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 6,
+      "rows": 0,
+      "sample_offset": 4,
+      "sample_stride": 8,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "calls": 8192,
+      "control": false,
+      "fixture": "star32",
+      "lifecycle": "resident",
+      "name": "star32",
+      "ordered_sha256": "1b1607d16734c76cba587f1ccf80751a6e218a6a922646d3ad01e24b16cf78ff",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1cdfb200e15f12d591dc5299235bfeffc225377b6c3838edfd82feb6ff0bc4ff",
+      "calls": 8192,
+      "control": false,
+      "fixture": "star32",
+      "lifecycle": "resident",
+      "name": "projection32",
+      "ordered_sha256": "1cdfb200e15f12d591dc5299235bfeffc225377b6c3838edfd82feb6ff0bc4ff",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 8192,
+      "control": false,
+      "fixture": "star32",
+      "lifecycle": "resident",
+      "name": "missing32",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 0,
+      "rows": 0,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 8192,
+      "control": false,
+      "fixture": "disjoint32",
+      "lifecycle": "resident",
+      "name": "disjoint32",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": 6,
+      "rows": 0,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "c87e56b87acdf5fcd588504a714431d26b6325d38e88e34249d6e1f77f2d8f5b",
+      "calls": 65536,
+      "control": false,
+      "fixture": "chain2",
+      "lifecycle": "resident",
+      "name": "chain2",
+      "ordered_sha256": "c87e56b87acdf5fcd588504a714431d26b6325d38e88e34249d6e1f77f2d8f5b",
+      "route": 6,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "230213dcc90e1ae80c23cb89803f7d089fda8306721fc11991f85efa84e74519",
+      "calls": 32768,
+      "control": false,
+      "fixture": "chain8",
+      "lifecycle": "resident",
+      "name": "chain8",
+      "ordered_sha256": "230213dcc90e1ae80c23cb89803f7d089fda8306721fc11991f85efa84e74519",
+      "route": 5,
+      "rows": 1,
+      "sample_offset": 8,
+      "sample_stride": 16,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "a0ad0aa1d40c2f5e1af43d5ac301eddd41eff6d3d3465b9e73eed84896701a10",
+      "calls": 16384,
+      "control": false,
+      "fixture": "chain16",
+      "lifecycle": "resident",
+      "name": "chain16",
+      "ordered_sha256": "a0ad0aa1d40c2f5e1af43d5ac301eddd41eff6d3d3465b9e73eed84896701a10",
+      "route": 5,
+      "rows": 1,
+      "sample_offset": 4,
+      "sample_stride": 8,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "calls": 65536,
+      "control": false,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "balanced_duplicate",
+      "ordered_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "route": 6,
+      "rows": 3,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "279fe563ca8083cd9f74a0d0ab7c8e687ba562d4186ccbcade38feec4b852434",
+      "calls": 65536,
+      "control": false,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "balanced_terms",
+      "ordered_sha256": "279fe563ca8083cd9f74a0d0ab7c8e687ba562d4186ccbcade38feec4b852434",
+      "route": 6,
+      "rows": 3,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "019d4c9ae16507010b6894b63f385505f9842377faaaf4ef389973d83e095cbd",
+      "calls": 8192,
+      "control": false,
+      "fixture": "skew",
+      "lifecycle": "resident",
+      "name": "skew_duplicate",
+      "ordered_sha256": "019d4c9ae16507010b6894b63f385505f9842377faaaf4ef389973d83e095cbd",
+      "route": 4,
+      "rows": 32,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "ec6937e7e5b84244006685fbd7aeb1d8c09ade3ae0a9a099e540fa98ed64a27b",
+      "calls": 8192,
+      "control": false,
+      "fixture": "skew",
+      "lifecycle": "resident",
+      "name": "skew_terms",
+      "ordered_sha256": "a588ece798e1dec34773359abbc6309c1bd802e00397e2dfa8faa4b4e41616ae",
+      "route": 4,
+      "rows": 32,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "single",
+      "ordered_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "route": -1,
+      "rows": 3,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "577ad988ea0082b54bfb3496c2f9368d07558303de575c6672d54aa9f4cbd90d",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "distinct",
+      "ordered_sha256": "577ad988ea0082b54bfb3496c2f9368d07558303de575c6672d54aa9f4cbd90d",
+      "route": -1,
+      "rows": 2,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "ordered",
+      "ordered_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "route": -1,
+      "rows": 3,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "97c09df4da69aa9d759937b267a3a402cf5eacd072299c4a6d7f1b7bfbe15c11",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "window",
+      "ordered_sha256": "97c09df4da69aa9d759937b267a3a402cf5eacd072299c4a6d7f1b7bfbe15c11",
+      "route": -1,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "optional",
+      "ordered_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "route": -1,
+      "rows": 3,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "43acc9b2706ff008b5a0297fea3622c68fb20151a146719951dbc6cfce4d265f",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "variable_predicate",
+      "ordered_sha256": "43acc9b2706ff008b5a0297fea3622c68fb20151a146719951dbc6cfce4d265f",
+      "route": -1,
+      "rows": 5,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "24e51731aad0554edf9239a5fb30406706469cb22964b739874ba5424862fb7b",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "repeated_predicate",
+      "ordered_sha256": "24e51731aad0554edf9239a5fb30406706469cb22964b739874ba5424862fb7b",
+      "route": -1,
+      "rows": 5,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "80d9f58530f8da7b7844344379c16c289e74497803940042b853cec1ca952e78",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "constant_endpoint",
+      "ordered_sha256": "80d9f58530f8da7b7844344379c16c289e74497803940042b853cec1ca952e78",
+      "route": -1,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "same_endpoint",
+      "ordered_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "route": -1,
+      "rows": 0,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "1ccd637d0967fc411adae9836c55aa51303e62c1c19306e4330ab013d21e5ebb",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "resident",
+      "name": "ask",
+      "ordered_sha256": "1ccd637d0967fc411adae9836c55aa51303e62c1c19306e4330ab013d21e5ebb",
+      "route": -1,
+      "rows": 1,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "calls": 65536,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "fresh lexical Store::build without sidecar",
+      "name": "unanalyzed",
+      "ordered_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "route": -1,
+      "rows": 3,
+      "sample_offset": 16,
+      "sample_stride": 32,
+      "samples": 2048
+    },
+    {
+      "bag_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "calls": 8192,
+      "control": true,
+      "fixture": "balanced",
+      "lifecycle": "actual Store::open_disk 1MiB",
+      "name": "disk",
+      "ordered_sha256": "8400e796c79f640492496dcd7ab8b7a49452605b8f3caf3eb0e668c716272243",
+      "route": -1,
+      "rows": 3,
+      "sample_offset": 2,
+      "sample_stride": 4,
+      "samples": 2048
+    }
+  ],
+  "scope": "source-derived fresh prebuilt readonly fixture capability proposal; no actual fixture files or performance results",
+  "snapshot_file_limit_bytes": 262144,
+  "stage_a_proof_sha256": "5ffac0bbf55e7e45ea0af3102e171e0bb7a12fff7e29611f3d65d2736ca8f641",
+  "stats_file_limit_bytes": 65536
+}
