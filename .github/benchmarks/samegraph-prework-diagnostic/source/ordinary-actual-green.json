@@ -1,0 +1,51 @@
+{
+  "kind": "samegraph-actual-ordinary-ci-green-v1",
+  "run_id": 52668169312,
+  "attempt": 1,
+  "head": "56d857a00d673b7aa3d4e8cd7f0aaa4a89d561fb",
+  "tree": "3a80f96e1a6064f2f223bc318471ef66af1eab33",
+  "branch": "validation/same-graph-prework-corefix-20261230",
+  "event": "push",
+  "conclusion": "success",
+  "dedicated_run_id": 52668169318,
+  "dedicated_jobs": {
+    "build-only": {
+      "id": 162992653416,
+      "conclusion": "success"
+    }
+  },
+  "artifact": {
+    "id": 18205748548,
+    "name": "same-graph-one-owner-prework-corefix-build-56d857a00d673b7aa3d4e8cd7f0aaa4a89d561fb",
+    "zip_size": 3782259,
+    "zip_sha256": "eb97b232cc795a0bda91fbe62466cc8a6520e9636939a99611a413d170266753",
+    "manifest_sha256": "c78aeff8fba730c78fa52ba21ecf486365019890e9812947cc20f12687d2eb50",
+    "checksums_sha256": "fec492bf89115bda5d39cc57015817d3c606f41bffff61062a135aa649b38ad8"
+  },
+  "jobs": {
+    "sanitizer": {
+      "id": 162992653500,
+      "conclusion": "success"
+    },
+    "build (macos-latest)": {
+      "id": 162992653761,
+      "conclusion": "success"
+    },
+    "build (ubuntu-latest)": {
+      "id": 162992653858,
+      "conclusion": "success"
+    },
+    "container": {
+      "id": 162992654061,
+      "conclusion": "success"
+    },
+    "release-artifacts": {
+      "id": 162992656385,
+      "conclusion": "skipped"
+    },
+    "publish-release": {
+      "id": 163003470586,
+      "conclusion": "skipped"
+    }
+  }
+}
