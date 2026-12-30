@@ -1,0 +1,262 @@
+name: HPRF WAH cardinality-proven full uninstrumented and sanitizer qualification
+on:
+  push:
+    branches: [validation/hprf-wah-bucket-proof-full-20261230]
+permissions:
+  contents: read
+jobs:
+  full:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hprf-wah-bucket-proof-full-20261230' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, mode: "on"}
+          - {os: ubuntu-24.04, mode: frozen}
+          - {os: ubuntu-24.04, mode: endpoint}
+          - {os: ubuntu-24.04, mode: block-pair}
+          - {os: ubuntu-24.04, mode: combo}
+          - {os: macos-latest, mode: "on"}
+          - {os: macos-latest, mode: combo}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact unchanged HPRF product and workflow-only qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=5cdf4df15ce37d8a284210c97b060453160489ef
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = fa66162dafab3cb39f440d7243ba573408745247
+          CHECK_DIR="$(mktemp -d "$RUNNER_TEMP/hprf-source.XXXXXX")"
+          trap 'rm -rf "$CHECK_DIR"' EXIT
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort > "$CHECK_DIR/actual.txt"
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/hprf-full.yml | LC_ALL=C sort > "$CHECK_DIR/expected.txt"
+          cmp "$CHECK_DIR/expected.txt" "$CHECK_DIR/actual.txt"
+          python3 -B - <<'PYTHON'
+          import hashlib,pathlib
+          pins={
+              ".github/workflows/ci.yml":"8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4",
+              "CMakeLists.txt":"57e94969923cc72bf07cf6eaa35dbf4fce666f8130180979093b15d1ddfcecb9",
+              "src/storage/graph.hpp":"3fd3b939ad72383d2016502a14d63a0b478be7581dc30be3969a8c6d271f80af",
+              "src/storage/hprf_test.hpp":"ab0b6154b05ddaab58eb860707150e86a95bbdb2f3f3010b3d88a97346846dc0",
+              "src/storage/snapshot.cpp":"72a1414bf85be29bcac5c06f6ec3d1f7f1a916ba52ee1c245341fc064b7ec764",
+              "src/storage/storage.cpp":"e5ffd4c699fce97b1b6301898ada34fede1f2b2cd176f48ed876d2ed6de85617",
+              "tests/hprf.cpp":"48b17510ddf5c793e723ec1eab21e12f2ac889e5e7b570e8bbba73fdad43278d",
+          }
+          for path,wanted in pins.items():
+              assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==wanted,path
+          print("Exact source hashes verified")
+          PYTHON
+      - name: Build full uninstrumented exact combination
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          FLAGS=-DTRIPLEBIT_PRIVATE_MEMORY_HPRF
+          case "$MODE" in
+            on) ;;
+            frozen) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY" ;;
+            endpoint) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA" ;;
+            block-pair) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION" ;;
+            combo) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION" ;;
+            *) exit 1 ;;
+          esac
+          # Match the successful stock macos-latest arm64 compiler selection:
+          # no CC/CXX or explicit compiler override in this release build.
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$FLAGS"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            test "$(uname -m)" = arm64
+            python3 -B - <<'PYTHON'
+          import pathlib,re
+          files=list(pathlib.Path("build/CMakeFiles").glob("*/CMakeCXXCompiler.cmake"))
+          assert len(files)==1,files
+          text=files[0].read_text()
+          def get(name):
+              m=re.findall(r'^set\('+re.escape(name)+r' "([^"]+)"\)$',text,re.M)
+              assert len(m)==1,(name,m)
+              return m[0]
+          identity=get("CMAKE_CXX_COMPILER_ID")
+          version=get("CMAKE_CXX_COMPILER_VERSION")
+          print("Selected stock macos-latest default compiler:",identity,version)
+          assert (identity,version)==("AppleClang","21.0.0.21000101"),(identity,version)
+          PYTHON
+          fi
+          python3 -B - "$MODE" <<'PYTHON'
+          import json,pathlib,shlex,sys
+          root=pathlib.Path.cwd().resolve()
+          h="TRIPLEBIT_PRIVATE_MEMORY_HPRF";f="TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY"
+          e="TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA";b="TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION"
+          forbidden="TRIPLEBIT_HPRF_WORK_COUNTERS"
+          expected={"on":{h},"frozen":{h,f},"endpoint":{h,f,e},"block-pair":{h,f,b},"combo":{h,f,e,b}}[sys.argv[1]]
+          defs={h,f,e,b,forbidden}
+          core=set("""src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp
+            src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp
+            src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp
+            src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp
+            src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp
+            src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp
+            src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp""".split())
+          targets={"triplebit_core":core,"triplebit_hprf_test":{"tests/hprf.cpp"},
+                   "triplebit_frozen_dictionary_test":{"tests/frozen_dictionary.cpp"}}
+          actual={name:[] for name in targets}
+          commands=json.loads((root/"build/compile_commands.json").read_text())
+          assert commands
+          for row in commands:
+              args=row.get("arguments") or shlex.split(row["command"])
+              present=[]
+              for arg in args:
+                  if arg.startswith("-U") and arg[2:].split("=",1)[0] in defs:
+                      raise AssertionError("controlled undefine")
+                  if arg.startswith("-D") and arg[2:].split("=",1)[0] in defs:
+                      name,sep,value=arg[2:].partition("=")
+                      assert not sep or value=="1"
+                      present.append(name)
+              assert len(present)==len(set(present)) and set(present)==expected,(row["file"],present,expected)
+              matches=[name for name in targets if any(f"CMakeFiles/{name}.dir/" in arg for arg in args)]
+              if not matches:continue
+              assert len(matches)==1
+              source=pathlib.Path(row["file"])
+              if not source.is_absolute():source=pathlib.Path(row["directory"])/source
+              actual[matches[0]].append(source.resolve().relative_to(root).as_posix())
+          for target,files in targets.items():
+              assert len(actual[target])==len(files) and set(actual[target])==files,(target,actual[target])
+          print("Exact no-hook flags in",len(commands),"configured TUs; exact core and two test targets",sorted(expected))
+          PYTHON
+          cmake --build build --parallel 2
+      - name: Full no-hook ordinary CTest (no benchmark timing helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILTER='^(hprf_posting_fold|frozen_dictionary_generations)$'
+          ctest --test-dir build --show-only=json-v1 -R "$FILTER" > build/hprf-test-inventory.json
+          python3 -B - <<'PYTHON'
+          import json,pathlib
+          tests=json.loads(pathlib.Path("build/hprf-test-inventory.json").read_text())["tests"]
+          assert len(tests)==2 and {t["name"] for t in tests}=={"hprf_posting_fold","frozen_dictionary_generations"}
+          assert all(t.get("command") for t in tests)
+          print("Exact HPRF and frozen test inventory")
+          PYTHON
+          ctest --test-dir build --no-tests=error --output-on-failure
+  sanitizer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/hprf-wah-bucket-proof-full-20261230' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ["on", combo]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact unchanged HPRF product and workflow-only qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=5cdf4df15ce37d8a284210c97b060453160489ef
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = fa66162dafab3cb39f440d7243ba573408745247
+          CHECK_DIR="$(mktemp -d "$RUNNER_TEMP/hprf-source.XXXXXX")"
+          trap 'rm -rf "$CHECK_DIR"' EXIT
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort > "$CHECK_DIR/actual.txt"
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/hprf-full.yml | LC_ALL=C sort > "$CHECK_DIR/expected.txt"
+          cmp "$CHECK_DIR/expected.txt" "$CHECK_DIR/actual.txt"
+          python3 -B - <<'PYTHON'
+          import hashlib,pathlib
+          pins={
+              ".github/workflows/ci.yml":"8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4",
+              "CMakeLists.txt":"57e94969923cc72bf07cf6eaa35dbf4fce666f8130180979093b15d1ddfcecb9",
+              "src/storage/graph.hpp":"3fd3b939ad72383d2016502a14d63a0b478be7581dc30be3969a8c6d271f80af",
+              "src/storage/hprf_test.hpp":"ab0b6154b05ddaab58eb860707150e86a95bbdb2f3f3010b3d88a97346846dc0",
+              "src/storage/snapshot.cpp":"72a1414bf85be29bcac5c06f6ec3d1f7f1a916ba52ee1c245341fc064b7ec764",
+              "src/storage/storage.cpp":"e5ffd4c699fce97b1b6301898ada34fede1f2b2cd176f48ed876d2ed6de85617",
+              "tests/hprf.cpp":"48b17510ddf5c793e723ec1eab21e12f2ac889e5e7b570e8bbba73fdad43278d",
+          }
+          for path,wanted in pins.items():
+              assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==wanted,path
+          print("Exact source hashes verified")
+          PYTHON
+      - name: Separate no-hook full ordinary ASan/UBSan and exact HPRF tests
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          FLAGS=-DTRIPLEBIT_PRIVATE_MEMORY_HPRF
+          case "$MODE" in
+            on) ;;
+            frozen) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY" ;;
+            endpoint) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA" ;;
+            block-pair) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION" ;;
+            combo) FLAGS="$FLAGS -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION" ;;
+            *) exit 1 ;;
+          esac
+          SAN="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make test BUILD=build-make CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic $SAN $FLAGS"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$SAN $FLAGS"
+          python3 -B - "$MODE" <<'PYTHON'
+          import json,pathlib,shlex,sys
+          root=pathlib.Path.cwd().resolve()
+          h="TRIPLEBIT_PRIVATE_MEMORY_HPRF";f="TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY"
+          e="TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA";b="TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION"
+          forbidden="TRIPLEBIT_HPRF_WORK_COUNTERS"
+          expected={"on":{h},"frozen":{h,f},"endpoint":{h,f,e},"block-pair":{h,f,b},"combo":{h,f,e,b}}[sys.argv[1]]
+          defs={h,f,e,b,forbidden}
+          core=set("""src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp
+            src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp
+            src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp
+            src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp
+            src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp
+            src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp
+            src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp""".split())
+          targets={"triplebit_core":core,"triplebit_hprf_test":{"tests/hprf.cpp"},
+                   "triplebit_frozen_dictionary_test":{"tests/frozen_dictionary.cpp"}}
+          actual={name:[] for name in targets}
+          commands=json.loads((root/"build/compile_commands.json").read_text())
+          assert commands
+          for row in commands:
+              args=row.get("arguments") or shlex.split(row["command"])
+              present=[]
+              for arg in args:
+                  if arg.startswith("-U") and arg[2:].split("=",1)[0] in defs:
+                      raise AssertionError("controlled undefine")
+                  if arg.startswith("-D") and arg[2:].split("=",1)[0] in defs:
+                      name,sep,value=arg[2:].partition("=")
+                      assert not sep or value=="1"
+                      present.append(name)
+              assert len(present)==len(set(present)) and set(present)==expected,(row["file"],present,expected)
+              matches=[name for name in targets if any(f"CMakeFiles/{name}.dir/" in arg for arg in args)]
+              if not matches:continue
+              assert len(matches)==1
+              source=pathlib.Path(row["file"])
+              if not source.is_absolute():source=pathlib.Path(row["directory"])/source
+              actual[matches[0]].append(source.resolve().relative_to(root).as_posix())
+          for target,files in targets.items():
+              assert len(actual[target])==len(files) and set(actual[target])==files,(target,actual[target])
+          print("Exact no-hook flags in",len(commands),"configured TUs; exact core and two test targets",sorted(expected))
+          PYTHON
+          cmake --build build --target triplebit_hprf_test triplebit_frozen_dictionary_test --parallel 2
+          FILTER='^(hprf_posting_fold|frozen_dictionary_generations)$'
+          ctest --test-dir build --show-only=json-v1 -R "$FILTER" > build/hprf-test-inventory.json
+          python3 -B - <<'PYTHON'
+          import json,pathlib
+          tests=json.loads(pathlib.Path("build/hprf-test-inventory.json").read_text())["tests"]
+          assert len(tests)==2 and {t["name"] for t in tests}=={"hprf_posting_fold","frozen_dictionary_generations"}
+          assert all(t.get("command") for t in tests)
+          print("Exact HPRF and frozen test inventory")
+          PYTHON
+          ctest --test-dir build --no-tests=error --output-on-failure --verbose -R "$FILTER"

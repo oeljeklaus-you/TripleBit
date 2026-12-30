@@ -2,11 +2,6 @@ name: CI
 
 on:
   push:
-    branches-ignore:
-      - validation/hprf-linux-first-20261230
-      - validation/hprf-small-bucket-first-20261230
-      - validation/hprf-wah-bound-first-20261230
-      - validation/hprf-wah-bucket-proof-first-20261230
   pull_request:
 
 jobs:
