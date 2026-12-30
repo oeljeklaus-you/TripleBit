@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <new>
 #include <optional>
 #include <random>
 #include <set>
@@ -260,7 +261,57 @@ void block_pair_delta(){
     // Neighboring fixed-rank pairs and inverse changes exercise both
     // compressed directions. The subject-changing case cannot use P1's
     // same-subject endpoint overlay and must rebuild authoritative postings.
-    swap(pair(4,4),pair(4,5));swap(pair(4,5),pair(4,4));
+    const auto initial_payloads = MemorySession::inspect_block_sharing(pinned,pinned);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_BLOCK_PAYLOADS
+    constexpr bool c1=true;
+#else
+    constexpr bool c1=false;
+#endif
+    require(initial_payloads.before_blocks==16&&initial_payloads.after_blocks==16&&
+            initial_payloads.before_sealed==(c1?16:0)&&initial_payloads.before_stream>0&&
+            initial_payloads.before_restarts==16*256,"C1 warmed exact payload shape");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_C1_TEST_FAULTS
+    // Both injected faults occur after exactly one new immutable owner has
+    // actually been constructed, before allocation of the second changed
+    // block. Fault is at allocation boundary, not an OS-level OOM assertion.
+    for (auto kind : {MemorySession::C1Fault::Cancel, MemorySession::C1Fault::Allocation}) {
+        std::istringstream request(del(pair(4,4))+"; "+add(pair(4,5)));
+        std::size_t completed=0;bool stopped=false;
+        try{(void)MemorySession::stage_c1_fault(current,request,kind,1,completed);}
+        catch(const std::bad_alloc&){stopped=kind==MemorySession::C1Fault::Allocation;}
+        catch(const std::runtime_error& e){
+            stopped=kind==MemorySession::C1Fault::Cancel&&std::string_view(e.what())=="query cancelled";
+        }
+        const auto unchanged=MemorySession::inspect_block_sharing(pinned,current);
+        require(stopped&&completed==1&&all(current)==wanted&&all(pinned)==pinned_rows&&
+                unchanged.shared_blocks==16&&unchanged.shared_stream==initial_payloads.before_stream&&
+                unchanged.shared_restarts==initial_payloads.before_restarts,
+                "C1 deterministic mid-freeze fault leaves both live pins unchanged");
+        std::cout<<"c1_fault="<<(kind==MemorySession::C1Fault::Cancel?"cancel":"allocation")
+                 <<" c1_fault_sealed="<<completed<<" c1_live_unchanged="<<unchanged.shared_blocks<<'\n';
+    }
+#endif
+    swap(pair(4,4),pair(4,5));
+    const auto payloads=MemorySession::inspect_block_sharing(pinned,current);
+    require(payloads.before_blocks==16&&payloads.after_blocks==16&&
+            payloads.before_sealed==(c1?16:0)&&payloads.after_sealed==(c1?16:0)&&
+            payloads.shared_blocks==(c1?14:0)&&
+            payloads.shared_restarts==(c1?14*256:0)&&
+            payloads.before_stream==initial_payloads.before_stream&&
+            (c1?(payloads.shared_stream>0&&payloads.shared_stream<payloads.before_stream):payloads.shared_stream==0),
+            "C1 exact two changed-block payloads");
+    require(all(pinned)==pinned_rows,"C1 old pin remains exact");
+    std::cout<<"c1_shared="<<payloads.shared_blocks<<" c1_before_stream="<<payloads.before_stream
+             <<" c1_after_stream="<<payloads.after_stream<<" c1_shared_stream="<<payloads.shared_stream
+             <<" c1_before_restarts="<<payloads.before_restarts<<" c1_after_restarts="<<payloads.after_restarts
+             <<" c1_shared_restarts="<<payloads.shared_restarts<<'\n';
+    // The exact same snapshot serialization path must handle both owners.
+    Temp c1temp;const auto c1path=c1temp.path/"shared-payload.tb";
+    current.save(c1path);verify_saved(c1path,wanted);
+    const auto reopened=Store::open(c1path);
+    require(MemorySession::inspect_block_sharing(reopened,reopened).before_sealed==0,
+            "C1 ordinary reopen remains inline");
+    swap(pair(4,5),pair(4,4));
     swap(pair(6,6),pair(6,7));swap(pair(6,7),pair(7,6));
     swap(pair(7,6),pair(6,6));
     // Crossing far-apart ordered blocks must preserve the fallback result.
@@ -268,6 +319,11 @@ void block_pair_delta(){
     const auto before_noop=current;
     auto noop=stage(current,del(pair(8,9))+"; "+add(pair(9,9)));receipt(noop,0,0);
     require(all(noop.store)==wanted&&all(before_noop)==wanted,"block-pair missing and duplicate fallback");
+    const auto noop_identity=MemorySession::inspect_block_sharing(before_noop,noop.store);
+    require(noop_identity.shared_blocks==noop_identity.before_sealed &&
+            noop_identity.before_stream==noop_identity.after_stream &&
+            noop_identity.before_restarts==noop_identity.after_restarts,
+            "C1 exact no-op retains all immutable owners");
     auto net=stage(current,del(pair(8,8))+"; "+add(pair(8,8)));receipt(net,1,1);
     require(all(net.store)==wanted,"block-pair identical pair fallback");
     current=std::move(net.store);
@@ -281,6 +337,11 @@ void block_pair_delta(){
     try{(void)stage(current,del(pair(14,14))+"; "+add(pair(14,15)),stop.get_token());}
     catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
     require(cancelled&&all(current)==wanted,"block-pair cancellation unchanged");
+    bool invalid=false;
+    try{(void)stage(current,del(pair(14,14))+"; DELETE WHERE { ?s ?p ?o }");}
+    catch(const std::exception&){invalid=true;}
+    require(invalid&&all(current)==wanted&&all(pinned)==pinned_rows,
+            "C1 invalid private update does not alter live pins");
     Temp temp;const auto path=temp.path/"block-pair.tb";
     current.save(path);verify_saved(path,wanted);
 }

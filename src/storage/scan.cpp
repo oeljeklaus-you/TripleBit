@@ -191,7 +191,7 @@ bool Graph::Cursor::next(Triple& triple) {
             // The exact both-bound range has already verified its only row;
             // every other range still needs its original sequential offset.
             if (row < end && (key_filter == 0 || value_filter == 0)) {
-                const auto start = block.restarts[row / Block::restart_interval];
+                const auto start = block.restarts_view()[row / Block::restart_interval];
                 offset = start;
                 for (std::size_t i = 0; i < row % Block::restart_interval; ++i) {
                     block.decode(offset);
@@ -294,7 +294,7 @@ void Graph::Cursor::range(const Block& block) {
         const auto finish = std::min(last, anchor * interval);
         auto i = anchor == 0 ? first : std::max(first, (anchor - 1) * interval);
         if (i == finish) return finish;
-        const auto start = block.restarts[i / interval];
+        const auto start = block.restarts_view()[i / interval];
         std::size_t position = start;
         for (std::size_t skip = 0; skip < i % interval; ++skip) block.decode(position);
         for (; i < finish; ++i) if (!before(block.decode(position))) break;
