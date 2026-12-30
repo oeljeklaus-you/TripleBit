@@ -1,0 +1,145 @@
+{
+  "kind": "wric-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-wric-resident-kernel-exit-group-v1",
+  "scope": "Distinct compact WRI cursor state: Original WRI ON vs compact WRI ON, fixed resident public SELECT, original WRI performance HOLD; no disk/HTTP/durable or merge claim",
+  "source": "f49c0503637888e7c2f88f7efdfe0798fa30873c",
+  "source_tree": "c82f11a3112a77dafc546fcf4dd7ac24e5315565",
+  "pair_commit": "94c207fe6461d121a20d0b70aa2aabb7c5bba2f3",
+  "pair_tree": "bae33e0c960921f5098fc4824ab28d5f534c95af",
+  "pair_pins_sha256": "d89d67de5e13a4f6450879c3cbc7af7a2dd77381cc99c5db14d2f35000b58e49",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ],
+    "1": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ],
+    "2": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ],
+    "3": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ],
+    "4": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ],
+    "5": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ],
+    "6": [
+      "ORIGINAL",
+      "COMPACT",
+      "COMPACT",
+      "ORIGINAL"
+    ]
+  },
+  "stacks": [
+    "default",
+    "max"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 5,
+    "sampled_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "all_four_class_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "four_new_onebound_targets": true,
+    "primary_metrics": "API QPS >=1.05 and API P95 <=0.95 in both pairs",
+    "all_classes_max_regression": "API QPS and direct-class QPS >=0.95; API and call-wall P50/P95/P99 <=1.05",
+    "peak_aggregate_rss_max_ratio": 1.05,
+    "no_automatic_merge": true,
+    "old_original_wri_performance_hold": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "resident_workload_receipt_blob": "e6e97c867a1f565db77f2a3906afcf7a60351add",
+  "prior_full_correctness_run": 52843406071,
+  "prior_old_off_run": 52843406078,
+  "prior_static_pair_build_run": 52847563157,
+  "old_original_wri_performance_hold": true,
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "c2daac7b6e2ae02efb12117fa8aec15cc825e51f66a3191b4ac5d39a05a4a526",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "5fa37da6c86683df674202e83e12c599f649c88c357b68f23e846584b5d71173",
+    "prepare_approval.py": "26da854d250fc3fbbd4bd411c22f6be6f11fce60336ef2400d279599d53b187e",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "wri_compact_resident_receipts.py": "5a9a90bed11ca6284c5442aeb5415ae878bd84869d3a7131972458f3b43ba4c2",
+    "wric-build-pins.json": "d89d67de5e13a4f6450879c3cbc7af7a2dd77381cc99c5db14d2f35000b58e49",
+    "wric_adapter.py": "bf17fee583e2ddb91d410fa118c8729e2d8b0506f3fa7b154985ea9217badc04",
+    "wric_admission.py": "035a500de8e785f0f82c7afc61003110458789a11498f49988937a3af1be922b",
+    "wric_kernel_exit_observer.py": "c42676b5ae0af9d6d79b4417f7b6d438de4811174b21f1f94831b5b9a9ac6480",
+    "wric_observe.py": "21d3a87addef7411c54295b1594427d037cccf83ad4de90a76d8cee6abc4aea4",
+    "wric_provider.py": "5870cff78a9de082101b94992e088ca102dbc0856ef5fe6d367b5fc60afe0b6b",
+    "wric_scope.py": "2e8560b4d81ce8501073b209f5911c6fced6bd39a56b78a015d149fba2358170",
+    "wric_trace_prework_guard.py": "d6a09752f43b51a6e0bc76cc14262350b3994c6523bfa7765e6ddbf034cd1a05"
+  }
+}
