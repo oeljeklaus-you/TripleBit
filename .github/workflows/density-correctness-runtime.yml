@@ -1,0 +1,130 @@
+name: Exact sparse dense and balanced eight one-graph protected correctness
+on:
+  push:
+    branches: [validation/density-correctness-kernel-runtime-host-fix-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-density-correctness-kernel-runtime-host-fix-20261231
+  cancel-in-progress: false
+jobs:
+  density:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/density-correctness-kernel-runtime-host-fix-20261231' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        cls: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      DENSITY_CLASS: ${{ matrix.cls }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independent compile-only parent and density scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=1dfbe38138f57048a71b82499a21a41f2d9564bf
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = e61581d2b697f6a8b3473bbb7047bd569e5157f3
+          [[ "$DENSITY_CLASS" =~ ^[0-7]$ ]]
+          CODE=.github/benchmarks/density
+          printf '%s  %s\n' d3bb0b9b0afaa390cbae7a9a75ade0757e19602227462398290edf7e2c553bee "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 96711c570663ea7614b895796755a44f7aea9dfaed2896409e84631882bd5809 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual c488 ordinary and compile-only sources and real prior harmless kernel proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/density-provider"
+          BMETA="$RUNNER_TEMP/density-benign-provider"
+          BENCH="$RUNNER_TEMP/density-bounded"
+          ZIP="$RUNNER_TEMP/density-build.zip"
+          BZIP="$RUNNER_TEMP/density-benign.zip"
+          KZIP="$RUNNER_TEMP/density-kernel.zip"
+          test ! -e "$META" && test ! -e "$BMETA" && test ! -e "$BENCH" && test ! -e "$ZIP" && test ! -e "$BZIP" && test ! -e "$KZIP"
+          mkdir -m 700 "$META" "$BMETA" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/density
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          for ID in 52688103636 52688103675 52688103733 52800314195 52681428756; do
+            fetch "$API/actions/runs/$ID" "$META/$ID-run.json"
+            fetch "$API/actions/runs/$ID/jobs?per_page=100" "$META/$ID-jobs.json"
+          done
+          fetch "$API/git/commits/c488ccf8c06819e51d739878225f368909c0ad56" "$META/base-commit.json"
+          fetch "$API/git/commits/1dfbe38138f57048a71b82499a21a41f2d9564bf" "$META/build-commit.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52800314195/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/artifacts/18261297551/zip" "$ZIP"
+          fetch "$API/actions/artifacts/18210983345/zip" "$KZIP"
+          fetch "$API/actions/runs/52665442608" "$BMETA/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BMETA/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BMETA/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BMETA/commit.json"
+          test "$(date -u +%s)" -lt "$(date -u -d '2026-12-31T02:46:10Z' +%s)"
+          python3 -B -c 'import json,sys; a=json.load(open(sys.argv[1]))["artifacts"]; sys.exit(0 if len(a)==1 and a[0]["id"]==18205206873 and a[0]["expires_at"]=="2026-12-31T02:46:10Z" and a[0]["expired"] is False else 2)' "$BMETA/artifacts.json"
+          fetch "$API/actions/artifacts/18205206873/zip" "$BZIP"
+          unset GH_TOKEN
+          python3 -B "$CODE/density_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP" --kernel-zip "$KZIP" > "$BENCH/density-provider-sha.txt"
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$BMETA" --zip "$BZIP" --workspace "$BENCH" > "$BMETA/verification.json"
+      - name: Prepare exact previously qualified nonprivileged Debian image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-density-correctness:local --file .github/benchmarks/density/Dockerfile .github/benchmarks/density
+          IMAGE_ID="$(docker image inspect triplebit-density-correctness:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'DENSITY_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job harmless prework then one bounded graph correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          test "$(date -u +%s)" -lt "$(date -u -d '2026-12-31T02:46:10Z' +%s)"
+          [[ "$DENSITY_CLASS" =~ ^[0-7]$ ]]
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/density,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/density-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB -e DENSITY_CLASS \
+            "$DENSITY_IMAGE_ID" /bin/bash /bench-code/run_density.sh
+      - name: Preserve exact one-graph raw correctness or HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: density-correctness-${{ matrix.cls }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/density-benign-provider/verification.json
+            ${{ runner.temp }}/density-bounded/density-provider-sha.txt
+            ${{ runner.temp }}/density-bounded/density-provider/provider.json
+            ${{ runner.temp }}/density-bounded/density-provider/kernel-qualification.zip
+            ${{ runner.temp }}/density-bounded/prework-probe-proof/
+            ${{ runner.temp }}/density-bounded/prework-probe-run1/
+            ${{ runner.temp }}/density-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/density-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/density-bounded/density-arm-proof/
+            ${{ runner.temp }}/density-bounded/density-arm/
+            ${{ runner.temp }}/density-bounded/density-normal-return.json
+          if-no-files-found: warn
+          retention-days: 7

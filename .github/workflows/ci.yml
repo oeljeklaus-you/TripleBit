@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/density-correctness-build-only-20261231]
+    branches-ignore: [validation/density-correctness-build-only-20261231, validation/density-correctness-kernel-runtime-host-fix-20261231]
   pull_request:
 
 jobs:

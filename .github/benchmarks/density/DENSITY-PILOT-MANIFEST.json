@@ -1,0 +1,663 @@
+{
+  "datasets": [
+    {
+      "data_bytes": 278528,
+      "data_sha256": "0ce716a997d7dee95436b13805d047eaec31a31e9cfc090f7f26f36c236650d2",
+      "directed_pair_density": 0.0002442002442002442,
+      "distinct_objects": 4096,
+      "distinct_predicates": 1,
+      "distinct_resources": 4096,
+      "distinct_subjects": 4096,
+      "id": "eqE4096-ring4096",
+      "in_degree_all_vertices": {
+        "active": 4096,
+        "max": 1,
+        "mean": 1.0,
+        "p50": 1,
+        "p95": 1,
+        "p99": 1,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 4096,
+        "max": 1,
+        "mean": 1.0,
+        "p50": 1,
+        "p95": 1,
+        "p99": 1,
+        "zero": 0
+      },
+      "predicate_endpoint_matrix_fill": 0.000244140625,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "e6db101a2ac49ecf5ff12a5b99243b2145f97093265e5d5c405eeadb913310d3",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 188416,
+          "rows": 4096,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "791c8a214ec5222f9384d06a7ad41dda3c7d8892561828ed92b239b1f4454592",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 23,
+          "rows": 1,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "791c8a214ec5222f9384d06a7ad41dda3c7d8892561828ed92b239b1f4454592",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 23,
+          "rows": 1,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "0edafbe3743a18288dee307227e7dc22bf1632b36bd645eb54436296d1f5f008",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 23,
+          "rows": 1,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "3400c9b8a71e1677d92c6eab58ed3820c740e0b18830b6030c37f8289c318471",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 23,
+          "rows": 1,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 4096,
+      "triples": 4096
+    },
+    {
+      "data_bytes": 278528,
+      "data_sha256": "d887ac887ee38ee578665cf8213f7e3ea25b2d599b399e62c6ac3b8751700f20",
+      "directed_pair_density": 0.06274509803921569,
+      "distinct_objects": 256,
+      "distinct_predicates": 1,
+      "distinct_resources": 256,
+      "distinct_subjects": 256,
+      "id": "eqE4096-regular256d16",
+      "in_degree_all_vertices": {
+        "active": 256,
+        "max": 16,
+        "mean": 16.0,
+        "p50": 16,
+        "p95": 16,
+        "p99": 16,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 256,
+        "max": 16,
+        "mean": 16.0,
+        "p50": 16,
+        "p95": 16,
+        "p99": 16,
+        "zero": 0
+      },
+      "predicate_endpoint_matrix_fill": 0.0625,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "9a0651d78665ce90660f5bc14949e017148392e457801b885873c8aa7341486b",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 188416,
+          "rows": 4096,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "247cfe4cd8a23b563e68345055c3940dc4eb7c592ab959c9ff29e71880f75556",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 5888,
+          "rows": 256,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "8302e43015e36d4682d534a8c3630764b1ee6d1dac71f390303861332b2c9846",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 713,
+          "rows": 31,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "4163ba05b70e22a303ed778b7d27df1c6e872af6870c709432d89414099e1c0d",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 368,
+          "rows": 16,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "2f0f83325096b5d6e9a55fda3b92c70551381fa7cd7c8ace57743a2dafa8fe5f",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 368,
+          "rows": 16,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 256,
+      "triples": 4096
+    },
+    {
+      "data_bytes": 278528,
+      "data_sha256": "ca6578d50c8efd1bb2df9b39b2acfec8e8d5254d4f2c22476fd032a69c9b73fd",
+      "directed_pair_density": 0.25196850393700787,
+      "distinct_objects": 64,
+      "distinct_predicates": 1,
+      "distinct_resources": 128,
+      "distinct_subjects": 64,
+      "id": "eqE4096-complete-bipartite64x64",
+      "in_degree_all_vertices": {
+        "active": 64,
+        "max": 64,
+        "mean": 32.0,
+        "p50": 0,
+        "p95": 64,
+        "p99": 64,
+        "zero": 64
+      },
+      "out_degree_all_vertices": {
+        "active": 64,
+        "max": 64,
+        "mean": 32.0,
+        "p50": 0,
+        "p95": 64,
+        "p99": 64,
+        "zero": 64
+      },
+      "predicate_endpoint_matrix_fill": 1.0,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "ae1014b648edd65750a6c94f4852493a6c51f7ed4483c1125d3b64066248b3d9",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 188416,
+          "rows": 4096,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "686753e7e13888e123815f054fd1cfd730a1a50135fdaacfbd209c8a9defbc4f",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0064> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "03fcc6e751e2a65640c45d471dc6f2c8caa067f84082a3915355f0c9ed200863",
+          "query_sha256": "8bf4a5519b6129874cd9f4b6d99d6aeb089cf511aff2ecdda25f2a6947295665",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0064> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "932cb736abd9be450283e5bf0710e01c88aeb0049e179ee1691cc5c696c9464d",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 0,
+      "triples": 4096
+    },
+    {
+      "data_bytes": 278528,
+      "data_sha256": "ff77c3815fb29a31ee5dd5205fea892f235cabda6c6c02bafb572cc73e768481",
+      "directed_pair_density": 0.06274509803921569,
+      "distinct_objects": 256,
+      "distinct_predicates": 1,
+      "distinct_resources": 256,
+      "distinct_subjects": 64,
+      "id": "eqE4096-hot64x64-on256",
+      "in_degree_all_vertices": {
+        "active": 256,
+        "max": 16,
+        "mean": 16.0,
+        "p50": 16,
+        "p95": 16,
+        "p99": 16,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 64,
+        "max": 64,
+        "mean": 16.0,
+        "p50": 0,
+        "p95": 64,
+        "p99": 64,
+        "zero": 192
+      },
+      "predicate_endpoint_matrix_fill": 0.25,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "20a2797e6cae7cd58ffb1cab083f58878abfa8c14bca6c64d5c88a2b4b504121",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 188416,
+          "rows": 4096,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "d44bcf654a61920ee7f5de69c88c044a3d599582b28a972cab23206b998f5a19",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 23552,
+          "rows": 1024,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "779a218df16afe5638972cca9ca99c182bbcc991f66667ce6f13beb3ab6272d8",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "abdca0acd97592d82af514cf228d7c7af44dce4678114fad5a4f67566d1b30ad",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 368,
+          "rows": 16,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "79332c0190e97266bbe845c5fa07bd7b333ad6211180d45fb0632ff8bd7d5cba",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 64,
+      "triples": 4096
+    },
+    {
+      "data_bytes": 17408,
+      "data_sha256": "7c5526a2438fa40663753f049a385ab6dbbeed3a682964699a1ef2c516ed5bbe",
+      "directed_pair_density": 0.015748031496062992,
+      "distinct_objects": 128,
+      "distinct_predicates": 1,
+      "distinct_resources": 128,
+      "distinct_subjects": 128,
+      "id": "fixedV128-regular-degree2",
+      "in_degree_all_vertices": {
+        "active": 128,
+        "max": 2,
+        "mean": 2.0,
+        "p50": 2,
+        "p95": 2,
+        "p99": 2,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 128,
+        "max": 2,
+        "mean": 2.0,
+        "p50": 2,
+        "p95": 2,
+        "p99": 2,
+        "zero": 0
+      },
+      "predicate_endpoint_matrix_fill": 0.015625,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "f2d21f93d4714f2fd200f37ce7bb9ee1978687a1e3da52085918f9c63b1432a5",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 11776,
+          "rows": 256,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "4614c7b6ad5a4a39e346953f267a38b7cdd872eab4d3547013658f8605a9a4db",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 92,
+          "rows": 4,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "b5a131e6017bbe2a2ee27e1db60c4be02ee5e6839695b14c3a864e7557cdb7ea",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 69,
+          "rows": 3,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "dd7b44f2584809fb06de77aed6eee0d1e400aaae73742a3e22ff9eaf4266b622",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 46,
+          "rows": 2,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "dd409448ef190d960082c024613897cb8f97069af22b4a78673ad38cd2ea6198",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 46,
+          "rows": 2,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 128,
+      "triples": 256
+    },
+    {
+      "data_bytes": 69632,
+      "data_sha256": "1771f73b04abd9712b1aa0d540563244ee8a3448918759a1a4bd464d1d1b1815",
+      "directed_pair_density": 0.06299212598425197,
+      "distinct_objects": 128,
+      "distinct_predicates": 1,
+      "distinct_resources": 128,
+      "distinct_subjects": 128,
+      "id": "fixedV128-regular-degree8",
+      "in_degree_all_vertices": {
+        "active": 128,
+        "max": 8,
+        "mean": 8.0,
+        "p50": 8,
+        "p95": 8,
+        "p99": 8,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 128,
+        "max": 8,
+        "mean": 8.0,
+        "p50": 8,
+        "p95": 8,
+        "p99": 8,
+        "zero": 0
+      },
+      "predicate_endpoint_matrix_fill": 0.0625,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "9c90044478787fd9018b78349c7d4887c060d9f5dc800fb6a6e5fd9e368157ec",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 47104,
+          "rows": 1024,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "ecf99a719d457c9bb3947f8de50eef4fdf984bbb27dd76ff85d8438057991ece",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "45ec3af014e0d64e20ae4ecfedbcdb184d454b741f5cd4b96cdbeb02b84b044f",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 345,
+          "rows": 15,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "a361208a485d20cc7317df4f3c6544ff8bf0b166b45a4d419c010b6a72d89757",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 184,
+          "rows": 8,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "c663c6160b4d3d539228f869ea3d1d5a5b3f1c301e96a00cc4fbc481d329ef48",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 184,
+          "rows": 8,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 128,
+      "triples": 1024
+    },
+    {
+      "data_bytes": 278528,
+      "data_sha256": "dbd8fdc31056bafdaad5c14f91a6d1ae12e7998de2787ce01faeeb7951a71f20",
+      "directed_pair_density": 0.25196850393700787,
+      "distinct_objects": 128,
+      "distinct_predicates": 1,
+      "distinct_resources": 128,
+      "distinct_subjects": 128,
+      "id": "fixedV128-regular-degree32",
+      "in_degree_all_vertices": {
+        "active": 128,
+        "max": 32,
+        "mean": 32.0,
+        "p50": 32,
+        "p95": 32,
+        "p99": 32,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 128,
+        "max": 32,
+        "mean": 32.0,
+        "p50": 32,
+        "p95": 32,
+        "p99": 32,
+        "zero": 0
+      },
+      "predicate_endpoint_matrix_fill": 0.25,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "0a2724df8557fa2ba13362e2cdab9371362a119278d968d3b88f0d0012a6a50a",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 188416,
+          "rows": 4096,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "c242044e9932d2039c838df3ef2ad54320c89e0893e6e440181af2574e8239a5",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 23552,
+          "rows": 1024,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "2b11ce5e5ca1fd9193cfa7697820fdaa7fd6a404f4c10b0b76713cc60a735d69",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 1449,
+          "rows": 63,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "3f0d4bf74b3a23ada5ffe197b7cd696264a3292f8eeaef00575e1b030da06fcd",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 736,
+          "rows": 32,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "b55de4b41663cbc6e7857239464e2157eaf4135cdc74444f63fa9366037a8da3",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 736,
+          "rows": 32,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 128,
+      "triples": 4096
+    },
+    {
+      "data_bytes": 557056,
+      "data_sha256": "09a8588b1e25e1a37ab4058d015787684f39325d1ead7dc9f4e5a18a42bac7b3",
+      "directed_pair_density": 0.5039370078740157,
+      "distinct_objects": 128,
+      "distinct_predicates": 1,
+      "distinct_resources": 128,
+      "distinct_subjects": 128,
+      "id": "fixedV128-regular-degree64",
+      "in_degree_all_vertices": {
+        "active": 128,
+        "max": 64,
+        "mean": 64.0,
+        "p50": 64,
+        "p95": 64,
+        "p99": 64,
+        "zero": 0
+      },
+      "out_degree_all_vertices": {
+        "active": 128,
+        "max": 64,
+        "mean": 64.0,
+        "p50": 64,
+        "p95": 64,
+        "p99": 64,
+        "zero": 0
+      },
+      "predicate_endpoint_matrix_fill": 0.5,
+      "queries": {
+        "broad": {
+          "lexical_bag_sha256": "f2e782241149526f640f7a5732482a2e916e4b75333251b52420f80ace986830",
+          "query_sha256": "9571e4467ecec9f8faf42c7666456770d452151b3dc6019bdff2d1a494a083f2",
+          "result_bytes": 376832,
+          "rows": 8192,
+          "sparql": "SELECT ?s ?o WHERE { ?s <urn:tb-density:p0> ?o }"
+        },
+        "chain2_bag": {
+          "lexical_bag_sha256": "d1fc2c2f93386b38cf5d2ed349209629789112b09f8d16d4434ec199f8a3d943",
+          "query_sha256": "c0d0a1c1993623b1b573f19a099a33cbc56e1d52079ac67dbeb28a9d3d4a85c9",
+          "result_bytes": 94208,
+          "rows": 4096,
+          "sparql": "SELECT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "chain2_distinct": {
+          "lexical_bag_sha256": "3fa55637e1607524b644bae71852107f8d442a0d60029170d321a9d09c7754e2",
+          "query_sha256": "ec6fb5ac2c9f21fd844a4f936964fa5f6945cb2a0863f4d59be2c85f2fa42830",
+          "result_bytes": 2921,
+          "rows": 127,
+          "sparql": "SELECT DISTINCT ?y WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?x . ?x <urn:tb-density:p0> ?y }"
+        },
+        "hit": {
+          "lexical_bag_sha256": "d744c04ffaf01a2326f3173f9082cdbc7859d1aeffa56badaecda3c3731c3113",
+          "query_sha256": "04125c53f64458edad3efec3b3b0c8f54f00d5498f2b71370f0da6b66ec9b8c7",
+          "result_bytes": 20,
+          "rows": 1,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0001> }"
+        },
+        "in": {
+          "lexical_bag_sha256": "ae198e2339c02a3daedf3e81017760589eb566e8c209bcf24f96a166d1023f30",
+          "query_sha256": "664e5d21b2c16035c2b359b60cfd7a3bef05410dfb7bd081346cadb72ab35c34",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT ?s WHERE { ?s <urn:tb-density:p0> <urn:tb-density:v0001> }"
+        },
+        "miss_known": {
+          "lexical_bag_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "query_sha256": "55b7afa818d9b42511fb0939137f41ddf39a41d52b960511687d291c95d7d8b6",
+          "result_bytes": 0,
+          "rows": 0,
+          "sparql": "SELECT ?p WHERE { <urn:tb-density:v0000> ?p <urn:tb-density:v0000> }"
+        },
+        "out": {
+          "lexical_bag_sha256": "558bfa6b65601d20862c6f4c385a53991f654e2553fde16257d31cb4fe769112",
+          "query_sha256": "45fd1dc60b773406b8057537d36e3ba1927f6594ff9a1decb4de72c1d9538a0c",
+          "result_bytes": 1472,
+          "rows": 64,
+          "sparql": "SELECT ?o WHERE { <urn:tb-density:v0000> <urn:tb-density:p0> ?o }"
+        }
+      },
+      "s_o_intersection": 128,
+      "triples": 8192
+    }
+  ],
+  "generator": "sorted numeric pairs, fixed width decimal URN, UTF8 LF; no pseudorandom seed",
+  "schema_version": 1,
+  "scope": "Pure deterministic synthetic graph and lexical bag oracle; no native build, CI or timing; not original paper data"
+}

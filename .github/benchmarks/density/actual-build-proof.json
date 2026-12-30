@@ -1,0 +1,32 @@
+{
+  "artifact_id": 18261297551,
+  "artifact_manifest_sha256": "07d7b55990170065b0f02d83c671fceee641a4421fb19a0658e73e774d8a65a6",
+  "configured_tus": [
+    27,
+    28
+  ],
+  "core_archive_sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde",
+  "core_objects": 21,
+  "direct_helper_symbol_count": 63,
+  "forbidden_direct_symbols": [],
+  "helper_bytes": 2823056,
+  "helper_object_sha256": "01baf7101225af125b59c03429a3099467aceff05decdcd31340bf0711a6a597",
+  "helper_sha256": "fcf51573637dc20d00635d226b1094153c5b4f036ed8411cd22985357f49adf7",
+  "job": 163435816324,
+  "native_helper_executed": false,
+  "parser_proof_sha256": "69e2c18f2fdab98c9dd25156e1e6068314130630b5222740af09820417f90961",
+  "performance_measured": false,
+  "resource_measured": false,
+  "run": 52800314195,
+  "selected_static_routines": [
+    "_ZN12_GLOBAL__N_13hwmEv",
+    "_ZN12_GLOBAL__N_13hwmEv.cold",
+    "_ZN12_GLOBAL__N_13runEj",
+    "_ZN12_GLOBAL__N_13runEj.cold",
+    "main"
+  ],
+  "source": "1dfbe38138f57048a71b82499a21a41f2d9564bf",
+  "tree": "e61581d2b697f6a8b3473bbb7047bd569e5157f3",
+  "zip_bytes": 1151780,
+  "zip_sha256": "5aa115f4288adfc168579628602b5533e2c6808d01662c57c080be954ecf832c"
+}
