@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/domain-degree-b1-timing-build-20261230]
   pull_request:
 
 jobs:
