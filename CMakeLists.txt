@@ -439,3 +439,17 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only helpers, never installed or executed by the build workflow.
+option(TRIPLEBIT_BUILD_COMBINED_DOMAIN_TIMING "Build synthetic domain timing helpers" OFF)
+option(TRIPLEBIT_COMBINED_DOMAIN_TIMING_OFF "Label the paired both-disabled helper" OFF)
+if(TRIPLEBIT_BUILD_COMBINED_DOMAIN_TIMING)
+    add_executable(triplebit_domain_degree_timing tests/domain_degree_timing.cpp)
+    target_link_libraries(triplebit_domain_degree_timing PRIVATE triplebit_core)
+    add_executable(triplebit_domain_chunk_timing tests/domain_chunk_timing.cpp)
+    target_link_libraries(triplebit_domain_chunk_timing PRIVATE triplebit_core)
+    if(NOT TRIPLEBIT_COMBINED_DOMAIN_TIMING_OFF)
+        # Historical DCC helper macro labels its prework-after-grant receipt only.
+        target_compile_definitions(triplebit_domain_chunk_timing PRIVATE TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK=1)
+    endif()
+endif()

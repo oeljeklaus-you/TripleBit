@@ -1,0 +1,30 @@
+name: Combined domain reductions exact build-only pair
+on:
+  push:
+    branches: [validation/domain-degree-chunk-combined-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/domain-degree-chunk-combined-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prove exact pair and compile both helpers without executing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          python3 -B tests/domain_combined_timing_build.py
+      - name: Upload exact paired executables and build proof
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: domain-combined-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/domain-combined-pair/
+          retention-days: 1
+          if-no-files-found: error
