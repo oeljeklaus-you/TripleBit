@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" TRIPLEBIT_VERSION LIMIT_COUNT 1)
 project(TripleBit VERSION "${TRIPLEBIT_VERSION}" LANGUAGES CXX)
 
+include(cmake/VolatileFeaturePolicy.cmake)
+
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
 add_library(triplebit_core

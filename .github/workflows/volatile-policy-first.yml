@@ -1,0 +1,60 @@
+name: Volatile build policy exact configuration qualification
+on:
+  push:
+    branches: [validation/volatile-policy-first-20261230]
+permissions:
+  contents: read
+jobs:
+  policy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/volatile-policy-first-20261230' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact build-policy-only revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          META="$(mktemp -d "$RUNNER_TEMP/volatile-policy-meta.XXXXXX")"
+          trap 'rm -rf "$META"' EXIT
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort > "$META/actual.txt"
+          printf '%s\n' '.github/workflows/ci.yml' '.github/workflows/volatile-policy-first.yml' 'CMakeLists.txt' 'Makefile' 'cmake/VolatileFeaturePolicy.cmake' 'experiments/memory/README.md' 'make/volatile-feature-policy.mk' 'tests/volatile_feature_policy.py' | LC_ALL=C sort > "$META/expected.txt"
+          cmp "$META/actual.txt" "$META/expected.txt"
+          python3 -B - <<'PYTHON'
+          import hashlib,pathlib
+          pins={
+              ".github/workflows/ci.yml":"66954b41c7a5f558915ac171c627ca2f3f26f5e39b19a58b7221e9a0f96c2caf",
+              "CMakeLists.txt":"6bc13e38670626ecb22562bc0e936290e027b8046c03bac3c04f19a8ebeb6c06",
+              "Makefile":"51befaa02a04c3baa0214c58a31b415276868eb4a58002b3597a929a4e1c101a",
+              "cmake/VolatileFeaturePolicy.cmake":"1800cc216fe29249a8c3a0ec5696514dc66531e21a04ef9b3f8d2a6cf4785d5a",
+              "make/volatile-feature-policy.mk":"a2d0423b606e0dac466c9bf27998d886ec86cfbc3908a1288124c601ef7898a3",
+              "experiments/memory/README.md":"bcb6af6900e98fb9af12124c7f82f11931985edda5dc6b686239ad42c4650705",
+              "tests/volatile_feature_policy.py":"a9790552d050ee78da4d3be9e3667055f98e38833b79ae01a50dddc28d2ad07a",
+          }
+          for path,wanted in pins.items():
+              assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==wanted,path
+          PYTHON
+      - name: Compare exact original default compiler commands and validate tri-state policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          ORIGINAL="$(mktemp -d "$RUNNER_TEMP/volatile-policy-baseline.XXXXXX")"
+          trap 'rm -rf "$ORIGINAL"' EXIT
+          git archive "$BASE" | tar -xf - -C "$ORIGINAL"
+          python3 -B tests/volatile_feature_policy.py --source "$GITHUB_WORKSPACE" --baseline "$ORIGINAL"
+          # CMake configure compiler sanity checks only; no product binary
+          # built or run, no timing, no default change in this qualification.

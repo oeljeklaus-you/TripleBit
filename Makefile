@@ -34,6 +34,8 @@ SCALAR_STORAGE = $(BUILD)/src/storage/storage_scalar.o
 .PHONY: all test clean
 all: $(BUILD)/triplebit
 
+include make/volatile-feature-policy.mk
+
 $(OBJECTS) $(TESTS) $(RECOVERY_TEST) $(CONTENTION_TEST) $(RECEIPT_PAGE_TEST) $(BUILD)/tests/personalized_rank.o: CPPFLAGS += -Isrc
 
 $(BUILD)/triplebit: $(OBJECTS) $(CLI)
@@ -63,13 +65,13 @@ $(BUILD)/triplebit_exact_pair_replay_test: $(OBJECTS) $(BUILD)/tests/exact_pair_
 $(SWAR_TEST) $(SCALAR_SWAR_TEST) $(SCALAR_STORAGE): CPPFLAGS += -Isrc
 $(SCALAR_SWAR_TEST) $(SCALAR_STORAGE): CPPFLAGS += -DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1
 
-$(SCALAR_SWAR_TEST): tests/swar_decode.cpp
+$(SCALAR_SWAR_TEST): tests/swar_decode.cpp | $(_tb_vf_stamp)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(_tb_vf_definitions) -MMD -MP -c $< -o $@
 
-$(SCALAR_STORAGE): src/storage/storage.cpp
+$(SCALAR_STORAGE): src/storage/storage.cpp | $(_tb_vf_stamp)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(_tb_vf_definitions) -MMD -MP -c $< -o $@
 
 $(BUILD)/triplebit_swar_decode_test: $(OBJECTS) $(SWAR_TEST)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
@@ -87,9 +89,9 @@ $(BUILD)/triplebit_vacuum_prepare: $(OBJECTS) $(VACUUM_TEST)
 $(BUILD)/triplebit_receipt_page_test: $(BUILD)/src/rdf/digest.o $(RECEIPT_PAGE_TEST)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(BUILD)/%.o: %.cpp
+$(BUILD)/%.o: %.cpp | $(_tb_vf_stamp)
 	mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(_tb_vf_definitions) -MMD -MP -c $< -o $@
 
 FROZEN_DICTIONARY_TEST = $(BUILD)/tests/frozen_dictionary.o
 FROZEN_DICTIONARY_TARGET = $(BUILD)/triplebit_frozen_dictionary_test

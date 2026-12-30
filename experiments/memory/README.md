@@ -239,3 +239,31 @@ and 16.67%, and aggregate process RSS was effectively unchanged. CI
 This narrow synthetic write result is not a measurement of endpoint+B1
 combined speed, general query throughput, same-graph multiple writers,
 durability, or arbitrary update shapes.
+
+### Explicit uniform volatile build availability
+
+The three experimental paths remain **disabled by default**. Configure
+TRIPLEBIT_VOLATILE_S2, TRIPLEBIT_VOLATILE_P1, and TRIPLEBIT_VOLATILE_B1
+as AUTO, ON, or OFF; AUTO currently resolves to OFF. B1=ON requires
+effective S2=ON. These options control compilation only: existing
+per-stage runtime eligibility and ordinary fallback remain authoritative.
+
+For a clean S2+P1 experimental build with B1 explicitly off:
+
+~~~sh
+cmake -S . -B build-volatile -DCMAKE_BUILD_TYPE=Release \
+  -DTRIPLEBIT_VOLATILE_S2=ON -DTRIPLEBIT_VOLATILE_P1=ON -DTRIPLEBIT_VOLATILE_B1=OFF
+cmake --build build-volatile --parallel
+make BUILD=build-volatile-make TRIPLEBIT_VOLATILE_S2=ON TRIPLEBIT_VOLATILE_P1=ON TRIPLEBIT_VOLATILE_B1=OFF
+~~~
+
+The older global private compiler definitions above still select a complete
+explicit legacy stack when all three public options are AUTO. Omitted
+legacy definitions mean off. Do not mix explicit public options with raw
+private definitions, use =0, or set feature macros per configuration.
+CMake reports the effective policy in triplebit-volatile-policy.txt.
+Make records it in its build directory and refuses to reuse unmarked objects
+or a different feature layout: use a new BUILD directory or explicitly
+clean the old one. Do not combine objects from different policies. These
+build options do not change production defaults, persistence semantics,
+or establish any new measured throughput improvement.
