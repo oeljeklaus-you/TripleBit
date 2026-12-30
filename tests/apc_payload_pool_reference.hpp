@@ -1,4 +1,9 @@
 #pragma once
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE
+#error prior private block codec required
+#endif
+#endif
 // Private Linux test-only bounded slab primitive. No Graph, codec or Owner API.
 // All allocated payload access is fixed raw bytes; other metadata is external.
 #ifndef TRIPLEBIT_PRIVATE_MEMORY_APC_PAYLOAD_POOL_REFERENCE
@@ -148,6 +153,45 @@ public:
         }
 #endif
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
+    class BoundBlock {
+        friend class Pool;
+        const std::shared_ptr<const Lease> lease_;
+        const triplebit::detail::apc_block_codec::Payload* const payload_;
+        BoundBlock(std::shared_ptr<const Lease> lease,const triplebit::detail::apc_block_codec::Payload& payload)
+            :lease_(std::move(lease)),payload_(&payload){}
+    public:
+        BoundBlock(const BoundBlock&)=delete;
+        BoundBlock& operator=(const BoundBlock&)=delete;
+        BoundBlock(BoundBlock&&)=delete;
+        BoundBlock& operator=(BoundBlock&&)=delete;
+        std::size_t size()const noexcept{return payload_->rows;}
+        Id min_key()const noexcept{return payload_->min_key;}
+        Id max_key()const noexcept{return payload_->max_key;}
+        bool object_first()const noexcept{return payload_->object_first;}
+        std::size_t byte_size()const noexcept{return payload_->bytes.used;}
+        std::size_t restart(std::size_t i)const{
+            if(i>=payload_->restarts.used)throw Invalid("PBP bound block restart");
+            return payload_->restarts.data[i];
+        }
+        Pair decode(std::size_t& offset)const{
+            return triplebit::detail::apc_block_codec::decode(payload_->bytes.view(),offset,payload_->object_first);
+        }
+        Pair at(std::size_t row,QueryProfile::Scan* stats=nullptr)const{
+            if(row>=size())throw Invalid("PBP bound block row");
+            const auto start=restart(row/8);std::size_t offset=start;
+            for(std::size_t i=0;i<row%8;++i)(void)decode(offset);
+            const auto result=decode(offset);
+            if(stats)stats->decoded_bytes+=offset-start;
+            return result;
+        }
+        // No data pointer, span, mutable payload, or detached iterator escapes.
+    };
+    static std::unique_ptr<const BoundBlock> bind_codec(std::shared_ptr<const Lease> lease,const CodecSlice& slice){
+        if(!lease)throw Invalid("PBP null codec lease");
+        return lease->pool_->bind_codec_impl(lease,slice);
+    }
+#endif
     static std::shared_ptr<Pool> create(const std::shared_ptr<Outcome>& out,bool exhaust_first_epoch=false){
         need(bool(out),"PBP outcome");
         return std::shared_ptr<Pool>(new Pool(out,exhaust_first_epoch));
@@ -323,6 +367,33 @@ private:
                  "APC exact sequential and restart decode");
         }
         need(offset==b.bytes.used,"APC exact byte consumption");
+    }
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
+    std::unique_ptr<const BoundBlock> bind_codec_impl(const std::shared_ptr<const Lease>& lease,const CodecSlice& c){
+        namespace codec=triplebit::detail::apc_block_codec;
+        const auto& r=c.slice_;
+        {std::lock_guard lock(mu_);const auto& s=slots_.at(lease->token_.slot_);
+         if(lease->pool_.get()!=this||!lease->active_||s.epoch!=lease->token_.epoch_||s.phase!=Phase::Published||
+            !slice_matches(r,lease->token_,s)||r.bytes_!=sizeof(codec::Payload))
+            throw Invalid("PBP typed block retained identity/bound");}
+        const auto address=slab_address(lease->token_.slot_)+r.offset_;
+        if(address%alignof(codec::Payload))throw Invalid("PBP typed block alignment");
+        const auto& b=*std::launder(reinterpret_cast<const codec::Payload*>(address));
+        need(b.rows&&b.rows<=codec::max_rows&&b.bytes.used&&b.bytes.used<=codec::max_bytes&&
+             b.restarts.used==(b.rows+7)/8&&b.restarts.used<=codec::max_restarts&&b.min_key&&b.max_key>=b.min_key,
+             "APC typed block exact metadata bounds");
+        // One complete read-only validation before publishing this descriptor,
+        // strong lease custody covers all offsets. No later mutable access.
+        std::size_t offset=0;Pair previous{};
+        for(std::size_t i=0;i<b.rows;++i){
+            if(i%8==0)need(b.restarts.data[i/8]==offset,"APC typed block exact restart");
+            const auto pair=codec::decode(b.bytes.view(),offset,b.object_first);
+            need((i==0?pair.first==b.min_key:previous<pair),"APC typed block exact sorted rows");
+            previous=pair;
+        }
+        need(offset==b.bytes.used&&previous.first==b.max_key,"APC typed block exact final metadata");
+        return std::unique_ptr<const BoundBlock>(new BoundBlock(lease,b));
     }
 #endif
     void seal(Ticket& t){

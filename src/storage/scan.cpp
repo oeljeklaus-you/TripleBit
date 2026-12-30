@@ -1,6 +1,9 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
+#include "apc_block_view_range.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -308,6 +311,11 @@ QueryPlan::PatternPlan Graph::Cursor::describe() && {
 }
 
 void Graph::Cursor::range(const Block& block) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
+    static_assert(Block::restart_interval==8);
+    apc_block_view::range(block,key_filter,value_filter,row,end,stats_,
+                          [&](std::size_t i){return block.restarts[i];});
+#else
     row = 0;
     end = block.size;
     if (key_filter == 0) return;
@@ -348,6 +356,7 @@ void Graph::Cursor::range(const Block& block) {
     if (block.max_key > key_filter) {
         end = seek(row, end, [&](Pair pair) { return pair.first <= key_filter; });
     }
+#endif
 }
 
 bool Graph::Cursor::next_bucket() {
