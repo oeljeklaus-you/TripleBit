@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/tipf-reference-focused-20261231]
   pull_request:
 
 jobs:

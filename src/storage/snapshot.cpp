@@ -8451,8 +8451,23 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+#error "TIPF reference requires frozen dictionary"
+#endif
 experimental::MemorySession::Staged experimental::MemorySession::stage(
         const Store& current, std::istream& request, std::stop_token stop) {
+    auto draft = stage_draft(current, request, stop, false, nullptr);
+    if (!draft.graph) return {current, draft.changes};
+    return {Store(std::move(draft.graph)), draft.changes};
+}
+experimental::MemorySession::Draft experimental::MemorySession::stage_draft(
+        const Store& current, std::istream& request, std::stop_token stop,
+        bool pair, const Scope* peer) {
+#else
+experimental::MemorySession::Staged experimental::MemorySession::stage(
+        const Store& current, std::istream& request, std::stop_token stop) {
+#endif
     const auto check = [&] {
         if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     };
@@ -8474,6 +8489,71 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
+    std::optional<Scope> pair_scope;
+    if (pair) {
+        // Narrow immutable eager state. No hidden disk/blank/override/frozen
+        // posting path, no dictionary mutation and no graph-size expansion.
+        if (!base.canonical_terms_ || !base.frozen_dictionary_ ||
+            !base.dictionary_.empty() || !base.ids_.empty() ||
+            base.dictionary_view().size() > 65536 ||
+            std::any_of(base.dictionary_view().begin(), base.dictionary_view().end(),
+                        [](const std::string& term) { return term.starts_with("_:"); }) ||
+            base.triple_count_ < 8192 || base.triple_count_ > 16384 ||
+            base.buckets_.size() < 2 || base.buckets_.size() > 64 ||
+            base.disk_ || base.wal_terms_.size() || base.disk_changes_.size() ||
+            base.disk_insertions_ || base.overlay_estimates_ ||
+            operations.size() != 2)
+            throw std::invalid_argument("TIPF reference unsupported base");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+        if (base.frozen_endpoints_ || !base.incoming_overrides_.empty())
+            throw std::invalid_argument("TIPF reference frozen endpoints");
+#endif
+        const auto& a = operations[0]; const auto& b = operations[1];
+        if (a.silent || b.silent || a.scope != detail::UpdateOperation::Scope::Graph ||
+            b.scope != detail::UpdateOperation::Scope::Graph)
+            throw std::invalid_argument("TIPF reference unsupported operations");
+        const auto& x = a.writes.begin()->second; const auto& y = b.writes.begin()->second;
+        if (x.remove.size() != 1 || !x.insert.empty() || !y.remove.empty() || y.insert.size() != 1)
+            throw std::invalid_argument("TIPF reference requires exact swap");
+        const auto exact_iri = [&](const Query::Term& t) -> Id {
+            const std::string_view s = t.text;
+            if (t.variable || s.size() < 3 || s.size() > 256 || s.front() != '<' || s.back() != '>')
+                return 0;
+            const auto body = s.substr(1, s.size() - 2);
+            if (std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                    return ch <= 32 || ch >= 127 ||
+                        std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch)) != std::string_view::npos;
+                }) || detail::rdf_value(s).kind != detail::RdfKind::Iri) return 0;
+            const auto id = base.lookup(s);
+            return id && base.term(id) == s ? id : 0;
+        };
+        const auto& old = x.remove.front(); const auto& next = y.insert.front();
+        Scope scope{exact_iri(old.subject), exact_iri(old.predicate),
+                    exact_iri(old.object), exact_iri(next.object)};
+        if (!scope.subject || !scope.predicate || !scope.removed || !scope.inserted ||
+            scope.subject != exact_iri(next.subject) || scope.predicate != exact_iri(next.predicate) ||
+            scope.removed == scope.inserted)
+            throw std::invalid_argument("TIPF reference existing same-subject swap required");
+        const auto bucket = base.buckets_.find(scope.predicate);
+        if (bucket == base.buckets_.end() || !bucket->second.size || bucket->second.size > 4096)
+            throw std::invalid_argument("TIPF reference bucket bound");
+        if (peer && (peer->predicate == scope.predicate || peer->removed == scope.removed ||
+                     peer->removed == scope.inserted || peer->inserted == scope.removed ||
+                     peer->inserted == scope.inserted))
+            throw std::invalid_argument("TIPF reference overlapping writes");
+        const auto contains = [&](Id object) {
+            detail::Graph::Cursor cursor;
+            cursor.reset(base, detail::Triple{scope.subject, scope.predicate, object});
+            detail::Triple row{};
+            return cursor.next(row);
+        };
+        check();
+        if (!contains(scope.removed) || contains(scope.inserted))
+            throw std::invalid_argument("TIPF reference exact membership required");
+        pair_scope = scope;
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
@@ -8757,7 +8837,14 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                    next->triple_count_ != base.triple_count_))
         throw std::logic_error("B1 exact receipt invariant");
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
+    if (!result.inserted && !result.deleted) {
+        if (pair_scope) throw std::logic_error("TIPF reference zero receipt");
+        return {nullptr, result, {}};
+    }
+#else
     if (!result.inserted && !result.deleted) return {current, result};
+#endif
     next->statistics_.clear();
     // Keep the existing hash capacity hint without copying posting nodes or
     // their encoded payload. The full rebuild below remains authoritative.
@@ -8791,8 +8878,155 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         next->freeze_inline_dictionary();
     check();
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
+    if (pair_scope && (result.deleted != 1 || result.inserted != 1 ||
+        next->triple_count_ != base.triple_count_ || next->buckets_.size() != base.buckets_.size() ||
+        next->frozen_dictionary_ != base.frozen_dictionary_ || !next->dictionary_.empty() ||
+        !next->ids_.empty() || !next->statistics_.empty()))
+        throw std::logic_error("TIPF reference staged invariant");
+    return {std::move(next), result, pair_scope};
+#else
     return {Store(std::move(next)), result};
+#endif
 }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_TIPF_REFERENCE
+experimental::MemorySession::PairStages experimental::MemorySession::pair_reference(
+        const Store& current, std::string_view first, std::string_view second,
+        std::stop_token stop, PairFault fault) {
+    const auto check = [&] { if (stop.stop_requested()) throw std::runtime_error("query cancelled"); };
+    check();
+    constexpr std::size_t request_cap = 16 * 1024;
+    if (first.empty() || second.empty() || first.size() > request_cap || second.size() > request_cap)
+        throw std::length_error("TIPF reference request bound");
+    std::istringstream a{std::string(first)};
+    auto peer = stage_draft(current, a, stop, true, nullptr);
+    if (!peer.graph || !peer.scope) throw std::logic_error("TIPF reference first draft");
+    if (fault == PairFault::AfterFirst) throw std::bad_alloc();
+    check();
+    std::istringstream b{std::string(second)};
+    auto draft = stage_draft(current, b, stop, true, &*peer.scope);
+    if (!draft.graph || !draft.scope) throw std::logic_error("TIPF reference second draft");
+    if (fault == PairFault::BeforePatch) throw std::bad_alloc();
+    check();
+    auto& latest = *peer.graph;
+    auto& next = *draft.graph;
+    const auto& base = *current.graph_;
+    const auto& scope = *peer.scope;
+    if (peer.graph.use_count() != 1 || draft.graph.use_count() != 1 ||
+        latest.frozen_dictionary_ != base.frozen_dictionary_ || next.frozen_dictionary_ != base.frozen_dictionary_ ||
+        latest.triple_count_ != base.triple_count_ || next.triple_count_ != base.triple_count_ ||
+        latest.buckets_.size() != base.buckets_.size() || next.buckets_.size() != base.buckets_.size() ||
+        latest.memory_budget_ != base.memory_budget_ || next.memory_budget_ != base.memory_budget_)
+        throw std::logic_error("TIPF reference mutable draft invariant");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (latest.frozen_endpoints_ || next.frozen_endpoints_ ||
+        !latest.incoming_overrides_.empty() || !next.incoming_overrides_.empty())
+        throw std::logic_error("TIPF reference endpoint root invariant");
+#endif
+    const auto old = base.buckets_.find(scope.predicate);
+    const auto src = latest.buckets_.find(scope.predicate);
+    const auto dst = next.buckets_.find(scope.predicate);
+    if (old == base.buckets_.end() || src == latest.buckets_.end() || dst == next.buckets_.end() ||
+        old->second.size != src->second.size || old->second.size != dst->second.size)
+        throw std::logic_error("TIPF reference bucket invariant");
+    detail::Graph::Bucket replacement = src->second; // complete SO+OS, no shared mutable value
+    check();
+    dst->second = std::move(replacement);
+    if (fault == PairFault::AfterBucket) throw std::bad_alloc();
+    for (Id id : {scope.removed, scope.inserted}) {
+        check();
+        const auto found = latest.incoming_.find(id);
+        if (found == latest.incoming_.end()) next.incoming_.erase(id);
+        else {
+            detail::Graph::Posting value = found->second;
+            next.incoming_.insert_or_assign(id, std::move(value));
+        }
+    }
+    check();
+    // No Store handle escaped before the complete patch. Both results are
+    // immutable, and this reference performs no Owner publication or ACK.
+    return {{Store(std::move(peer.graph)), peer.changes},
+            {Store(std::move(draft.graph)), draft.changes}};
+}
+
+bool experimental::MemorySession::reference_incoming_compressed(
+        const Store& current, std::string_view term) {
+    const auto& graph = *current.graph_;
+    if (graph.on_disk() || graph.has_dataset_blanks() || !graph.frozen_dictionary_ ||
+        graph.buckets_.size() < 2 || graph.buckets_.size() > 64 || graph.triple_count_ > 16384)
+        throw std::invalid_argument("TIPF reference posting scope");
+    const auto id = graph.lookup(term);
+    const auto* found = id ? graph.posting(graph.incoming_, id) : nullptr;
+    return found && !found->bits.empty() && found->counts.size() >= 8;
+}
+
+std::string experimental::MemorySession::reference_payload(const Store& current) {
+    // Exact bounded test witness, not a persisted format or public fingerprint.
+    const auto& graph = *current.graph_;
+    if (graph.on_disk() || graph.has_dataset_blanks() || !graph.frozen_dictionary_ ||
+        graph.triple_count_ > 16384 || graph.buckets_.size() > 64 ||
+        !graph.dictionary_.empty() || !graph.ids_.empty() || !graph.statistics_.empty() ||
+        graph.wal_terms_.size() || graph.disk_changes_.size() || graph.disk_insertions_ || graph.overlay_estimates_)
+        throw std::invalid_argument("TIPF reference payload scope");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (graph.frozen_endpoints_ || !graph.incoming_overrides_.empty())
+        throw std::invalid_argument("TIPF reference payload endpoint scope");
+#endif
+    std::string bytes;
+    constexpr std::size_t cap = 8 * 1024 * 1024;
+    const auto append = [&](const char* p, std::size_t n) {
+        if (n > cap - bytes.size()) throw std::length_error("TIPF reference payload cap");
+        if (n) bytes.append(p, n);
+    };
+    const auto scalar = [&](auto value) { append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+    scalar(graph.triple_count_); scalar(graph.canonical_terms_); scalar(graph.memory_budget_);
+    scalar(graph.dictionary_view().size());
+    for (std::size_t i = 0; i < graph.dictionary_view().size(); ++i) {
+        const auto& term = graph.dictionary_view()[i];
+        if ((i == 0 && !term.empty()) || (i && graph.lookup(term) != i))
+            throw std::logic_error("TIPF reference dictionary invariant");
+        scalar(term.size()); append(term.data(), term.size());
+    }
+    const auto direction = [&](const detail::Graph::Direction& d) {
+        scalar(d.blocks.size());
+        for (const auto& b : d.blocks) {
+            scalar(b.min_key); scalar(b.max_key); scalar(b.size); scalar(b.object_first);
+            static_assert(sizeof(b.bytes.front()) == 1);
+            scalar(b.bytes.size()); append(reinterpret_cast<const char*>(b.bytes.data()), b.bytes.size());
+            scalar(b.restarts.size()); for (auto v : b.restarts) scalar(v);
+        }
+        scalar(d.index.size());
+        for (const auto& index : d.index) {
+            scalar(index.count);
+            if (index.count > index.segments.size()) throw std::logic_error("TIPF reference chunk index");
+            for (std::size_t i = 0; i < index.count; ++i) {
+                const auto& s = index.segments[i];
+                scalar(s.last_key); scalar(s.first); scalar(s.end); scalar(s.origin); scalar(s.slope);
+                scalar(s.intercept); scalar(s.min_error); scalar(s.max_error);
+            }
+        }
+    };
+    scalar(graph.buckets_.size());
+    for (const auto& [id, bucket] : graph.buckets_) {
+        scalar(id); scalar(bucket.size); direction(bucket.so); direction(bucket.os);
+    }
+    const auto postings = [&](const detail::Graph::Postings& map) {
+        if (map.size() > graph.triple_count_) throw std::logic_error("TIPF reference posting bound");
+        std::vector<Id> keys; keys.reserve(map.size());
+        for (const auto& [key, ignored] : map) { (void)ignored; keys.push_back(key); }
+        std::sort(keys.begin(), keys.end()); scalar(keys.size());
+        for (Id key : keys) {
+            const auto& p = map.at(key); scalar(key); scalar(p.total); scalar(p.first_group);
+            scalar(p.entries.size()); for (const auto& [id, count] : p.entries) { scalar(id); scalar(count); }
+            static_assert(sizeof(p.bits.front()) == 1);
+            scalar(p.bits.size()); append(reinterpret_cast<const char*>(p.bits.data()), p.bits.size());
+            scalar(p.counts.size()); for (auto count : p.counts) scalar(count);
+        }
+    };
+    postings(graph.outgoing_); postings(graph.incoming_);
+    return bytes;
+}
+#endif
 
 struct Store::Transaction::State {
     std::filesystem::path target;
