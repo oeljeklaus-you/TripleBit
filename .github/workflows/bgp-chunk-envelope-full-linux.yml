@@ -1,0 +1,240 @@
+name: BCE full Linux nohook correctness
+on:
+  push:
+    branches: [validation/bgp-chunk-envelope-full-linux-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: bce-full-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full-correctness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bgp-chunk-envelope-full-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        schedule: [default-pair, max-pair, sanitizer]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact qualified BCE source and validation-only child
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 6a994b143cfe6d3ba4202a80f26aed5c783f16ab"
+          test "$(git rev-parse HEAD^^{tree})" = c2ec4d865b4b326593d09c3e038d2324cef65ca2
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/bgp-chunk-envelope-full-linux.yml .github/workflows/bgp-chunk-envelope-old-off-linux.yml .github/workflows/ci.yml tests/bgp_chunk_envelope_full_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD^:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD^:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD^:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD:src/query/chunk_envelope_test.hpp)" = f5dc04e713f1be91276f57884215f72a831a1a52
+          test "$(git rev-parse HEAD^:src/query/chunk_envelope_test.hpp)" = f5dc04e713f1be91276f57884215f72a831a1a52
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 9fffcaf5b01b00c951e5158c3f963e6497638ac0
+          test "$(git rev-parse HEAD^:src/query/execution.cpp)" = 9fffcaf5b01b00c951e5158c3f963e6497638ac0
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = d7e9109675be1a4d60ff0bbf843de251cef30cbf
+          test "$(git rev-parse HEAD^:src/storage/graph.hpp)" = d7e9109675be1a4d60ff0bbf843de251cef30cbf
+          test "$(git rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD^:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 446e5826d9971111fa1e3416b374dc6cc9910628
+          test "$(git rev-parse HEAD^:src/storage/scan.cpp)" = 446e5826d9971111fa1e3416b374dc6cc9910628
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD^:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_expected.json)" = cf3796bbe1e35ef1a2e6c63525df5df4e436a683
+          test "$(git rev-parse HEAD^:tests/bgp_chunk_envelope_expected.json)" = cf3796bbe1e35ef1a2e6c63525df5df4e436a683
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_verify.py)" = 6bfb7e349ca8e6e5f39ea97c19c64db551ae4764
+          test "$(git rev-parse HEAD^:tests/bgp_chunk_envelope_verify.py)" = 6bfb7e349ca8e6e5f39ea97c19c64db551ae4764
+          test "$(git rev-parse HEAD:tests/chunk_envelope.cpp)" = 26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4
+          test "$(git rev-parse HEAD^:tests/chunk_envelope.cpp)" = 26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4
+          test "$(git rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD^:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD^:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_full_verify.py)" = e58f8da9433be36b2edf15a6df4d495113561bf5
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:Makefile)" = 9cb93b692eba07601417ad96d8c69cdb70fa46ba
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Full exact nohook Linux or scoped max sanitizer correctness
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          case "$SCHEDULE" in
+            default-pair) modes=(off on) ;;
+            max-pair) modes=(max-off max-on) ;;
+            sanitizer) modes=(sanitize) ;;
+            *) exit 1 ;;
+          esac
+          abc="-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"
+          maxflags="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+          sanregex='^(bgp_chunk_envelope_exact|physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="$PWD/evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags="$abc"; linker=; typ=Release; bce=0; max=0; san=0
+            options=(--parallel 1)
+            compiler="$(command -v c++)"
+            case "$mode" in
+              off) ;;
+              on) bce=1 ;;
+              max-off) max=1 ;;
+              max-on) bce=1; max=1 ;;
+              sanitize)
+                bce=1; max=1; san=1
+                compiler="$(command -v clang++)"
+                test "$(basename "$compiler")" = clang++
+                typ=Debug
+                flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+                linker="-fsanitize=address,undefined"
+                options+=(-R "$sanregex")
+                ;;
+              *) exit 1 ;;
+            esac
+            if [[ "$bce" == 1 ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE=1"; fi
+            if [[ "$max" == 1 ]]; then flags+=" $maxflags"; fi
+            test -x "$compiler"
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n' "$compiler" > "$out/compiler.driver.txt"
+            printf '%s\n' "$resolved" > "$out/compiler.resolved.txt"
+            sha256sum "$resolved" > "$out/compiler.sha256"
+            "$compiler" --version > "$out/compiler.version"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=ON
+            cp "$build/compile_commands.json" "$out/"
+            args=(--bce "$bce" --max-stack "$max" --san "$san" --compiler "$compiler" --out "$out")
+            python3 -B tests/bgp_chunk_envelope_full_verify.py abi "${args[@]}"
+            if [[ "$san" == 1 ]]; then
+              cmake --build "$build" --parallel 2 --verbose --target triplebit_chunk_envelope_test triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test 2>&1 | tee "$out/build.log"
+            else
+              cmake --build "$build" --parallel 2 --verbose 2>&1 | tee "$out/build.log"
+            fi
+            targets=(triplebit_chunk_envelope_test triplebit_physical_ordered_pair_test triplebit_physical_basic_root_test triplebit_aggregate_producer_test)
+            if [[ "$san" == 1 ]]; then
+              targets+=(triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+            fi
+            for target in "${targets[@]}"; do
+              cp "$build/CMakeFiles/$target.dir/link.txt" "$out/link-$target.txt"
+            done
+            python3 -B tests/bgp_chunk_envelope_full_verify.py links "${args[@]}"
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/ctest-inventory.json"
+            set +e
+            ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" "${options[@]}" | tee "$out/ctest.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            if [[ -f "$build/Testing/Temporary/LastTest.log" ]]; then cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 -B tests/bgp_chunk_envelope_full_verify.py receipt "${args[@]}"
+            sha256sum -c "$out/compiler.sha256"
+            if [[ "$san" != 1 ]]; then
+              (
+                set -x
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-bce-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-bce-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-bce-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-bce-$mode/bin/triplebit"
+                printf '%s\n' "BCE_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "BCE_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Opposite build legacy checkpoint correctness cross 877
+        if: matrix.schedule != 'sanitizer'
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          case "$SCHEDULE" in
+            default-pair) before=off; after=on ;;
+            max-pair) before=max-off; after=max-on ;;
+            *) exit 1 ;;
+          esac
+          mkdir cross
+          python3 - "$before" "$after" <<'PY_CROSS' | tee evidence/cross.txt
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          before,after=sys.argv[1:]
+          old=json.loads((Path('evidence')/before/'result.json').read_text())
+          new=json.loads((Path('evidence')/after/'result.json').read_text())
+          assert all(old[k]==new[k] for k in ('a','b','c','cap','registry','names','no_timing','max_stack','san'))
+          assert not old['bce_enabled'] and new['bce_enabled']
+          assert set(old['bce'])==set(new['bce'])
+          for name,v in old['bce'].items():
+              assert v['result']==new['bce'][name]['result'] and v['old']==new['bce'][name]['old']
+          seed=1024;target=4096
+          data=(''.join(f'<urn:k:{i}> <urn:target> <urn:v:{i}> .\n' for i in range(target) if i%7)
+                +''.join(f'<urn:k:{i}> <urn:seed> <urn:hub> .\n' for i in range(seed))).encode()
+          expected=sorted(f'<urn:k:{i}>\t<urn:v:{i}>'.encode() for i in range(seed) if i%7)
+          assert len(expected)==877
+          query=b'SELECT ?k ?v { ?k <urn:seed> <urn:hub> . ?k <urn:target> ?v }'
+          def invoke(mode,*args,data):
+              p=subprocess.run([f'build-{mode}/triplebit',*args],input=data,capture_output=True,check=True,timeout=120)
+              return p.stdout
+          records={}
+          for mode in (before,after):
+              path=Path('cross')/(mode+'.tb')
+              invoke(mode,'build','-',str(path),data=data)
+              assert path.is_file() and not path.is_symlink()
+              records[mode]=hashlib.sha256(path.read_bytes()).hexdigest()
+          for writer,reader in ((before,after),(after,before)):
+              path=Path('cross')/(writer+'.tb')
+              actual=invoke(reader,'query',str(path),'-','--memory-mib','1',data=query)
+              assert sorted(actual.splitlines())==expected
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==records[writer]
+          digest=hashlib.sha256(b'\n'.join(expected)+b'\n').hexdigest()
+          assert digest=='d3e16f637928e1f3266daba18f997ad828f3ca23495bafe6e7336b3be7f925ee'
+          print('BCE_CROSS_EXACT',before+'->'+after,after+'->'+before,len(expected),digest,records)
+          PY_CROSS
+      - name: Exact stock Makefile native sanitizer max nohooks
+        if: matrix.schedule == 'sanitizer'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(command -v clang++)"
+          test "$(basename "$compiler")" = clang++
+          out="$PWD/evidence/sanitize"
+          test "$compiler" = "$(cat "$out/compiler.driver.txt")"
+          sha256sum -c "$out/compiler.sha256"
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=1 -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1 -DTRIPLEBIT_EXPERIMENTAL_BGP_CHUNK_ENVELOPE=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          make -j2 test BUILD=build-stock-sanitize CXX="$compiler" "CXXFLAGS=$flags" 2>&1 | tee "$out/stock-sanitizer.log"
+          python3 -B tests/bgp_chunk_envelope_full_verify.py stock --bce 1 --max-stack 1 --san 1 --compiler "$compiler" --out "$out"
+          sha256sum -c "$out/compiler.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: bce-full-linux-${{ matrix.schedule }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14

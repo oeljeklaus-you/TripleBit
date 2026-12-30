@@ -1,0 +1,200 @@
+name: BCE Linux clean-union versus candidate OFF compiler identity
+on:
+  push:
+    branches: [validation/bgp-chunk-envelope-full-linux-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: bce-old-off-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  old-off-objects:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bgp-chunk-envelope-full-linux-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact qualified BCE source and validation-only child
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 6a994b143cfe6d3ba4202a80f26aed5c783f16ab"
+          test "$(git rev-parse HEAD^^{tree})" = c2ec4d865b4b326593d09c3e038d2324cef65ca2
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/bgp-chunk-envelope-full-linux.yml .github/workflows/bgp-chunk-envelope-old-off-linux.yml .github/workflows/ci.yml tests/bgp_chunk_envelope_full_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 8c977f1bc2a50f4ecef771a355510cce37e79601
+          test "$(git rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD^:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD^:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD^:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git rev-parse HEAD:src/query/chunk_envelope_test.hpp)" = f5dc04e713f1be91276f57884215f72a831a1a52
+          test "$(git rev-parse HEAD^:src/query/chunk_envelope_test.hpp)" = f5dc04e713f1be91276f57884215f72a831a1a52
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 9fffcaf5b01b00c951e5158c3f963e6497638ac0
+          test "$(git rev-parse HEAD^:src/query/execution.cpp)" = 9fffcaf5b01b00c951e5158c3f963e6497638ac0
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = d7e9109675be1a4d60ff0bbf843de251cef30cbf
+          test "$(git rev-parse HEAD^:src/storage/graph.hpp)" = d7e9109675be1a4d60ff0bbf843de251cef30cbf
+          test "$(git rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD^:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 446e5826d9971111fa1e3416b374dc6cc9910628
+          test "$(git rev-parse HEAD^:src/storage/scan.cpp)" = 446e5826d9971111fa1e3416b374dc6cc9910628
+          test "$(git rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD^:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_expected.json)" = cf3796bbe1e35ef1a2e6c63525df5df4e436a683
+          test "$(git rev-parse HEAD^:tests/bgp_chunk_envelope_expected.json)" = cf3796bbe1e35ef1a2e6c63525df5df4e436a683
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_verify.py)" = 6bfb7e349ca8e6e5f39ea97c19c64db551ae4764
+          test "$(git rev-parse HEAD^:tests/bgp_chunk_envelope_verify.py)" = 6bfb7e349ca8e6e5f39ea97c19c64db551ae4764
+          test "$(git rev-parse HEAD:tests/chunk_envelope.cpp)" = 26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4
+          test "$(git rev-parse HEAD^:tests/chunk_envelope.cpp)" = 26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4
+          test "$(git rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD^:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD^:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD:tests/bgp_chunk_envelope_full_verify.py)" = e58f8da9433be36b2edf15a6df4d495113561bf5
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/query/parallel/parallel_scan.cpp)" = 760a6070300fecbb898dbed52646c3cd70d29987
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:Makefile)" = 9cb93b692eba07601417ad96d8c69cdb70fa46ba
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a
+          path: prior-union
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Reconstruct exact clean trees and compile only same-path BCE OFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$(git -C prior-union rev-parse HEAD)" = 6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a
+          test "$(git -C prior-union rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test -z "$(git -C prior-union status --porcelain)"
+          test "$(git -C prior-union rev-parse HEAD:CMakeLists.txt)" = 4ed103327a8d58b4f8acdda5a210b4a36ca25925
+          test "$(git -C prior-union rev-parse HEAD:src/query/aggregate_producer_test.hpp)" = c30acf33d95eaaf2ae54719081b4b8aeb1046c92
+          test "$(git -C prior-union rev-parse HEAD:src/query/algebra.cpp)" = ff211b2f0a289254dc98c41dee3e9cae16811607
+          test "$(git -C prior-union rev-parse HEAD:src/query/basic_root_test.hpp)" = e00a6feacf80ed23b3528b4e7068875f607cdd01
+          test "$(git -C prior-union rev-parse HEAD:src/query/execution.cpp)" = 2e2961bc2cfc3ab51eebf3bec8c707eafbc2a6da
+          test "$(git -C prior-union rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git -C prior-union rev-parse HEAD:tests/aggregate_producer.cpp)" = f25bc08934772c092a45e71c36ecdc3e6e9be5b1
+          test "$(git -C prior-union rev-parse HEAD:tests/physical_basic_root.cpp)" = 05f3275d8c5cede74c948507c263c93908d701c0
+          test "$(git -C prior-union rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          scratch="$(mktemp -d "$RUNNER_TEMP/bce-off.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(command -v c++)"
+          archiver="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          test -x "$compiler"
+          test -x "$archiver"
+          test -x "$ranlib"
+          sha256sum "$(readlink -f "$compiler")" "$archiver" "$ranlib" | tee evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          "$archiver" --version | tee evidence/archiver.version
+          flags="-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"
+          for mode in old candidate-off; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            export GIT_INDEX_FILE="$scratch/index-$mode"
+            if [[ "$mode" == old ]]; then
+              repo="$PWD/prior-union"
+              expected=a76ed3f521b5c36262203ecd7f3835346944fec9
+              git -C "$repo" read-tree c488ccf8c06819e51d739878225f368909c0ad56
+              git -C "$repo" update-index --add --cacheinfo 100644,4ed103327a8d58b4f8acdda5a210b4a36ca25925,CMakeLists.txt
+              git -C "$repo" update-index --add --cacheinfo 100644,c30acf33d95eaaf2ae54719081b4b8aeb1046c92,src/query/aggregate_producer_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,ff211b2f0a289254dc98c41dee3e9cae16811607,src/query/algebra.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,e00a6feacf80ed23b3528b4e7068875f607cdd01,src/query/basic_root_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,2e2961bc2cfc3ab51eebf3bec8c707eafbc2a6da,src/query/execution.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,78b0c38cf7880285c7399dedd9b90d36165b81de,src/storage/ordered_probe_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,f25bc08934772c092a45e71c36ecdc3e6e9be5b1,tests/aggregate_producer.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,05f3275d8c5cede74c948507c263c93908d701c0,tests/physical_basic_root.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,c69f6a2b5153e4612001d8d956d002c43a39390f,tests/physical_ordered_pair.cpp
+            else
+              repo="$PWD"
+              expected=095faf8e7ab5db285acb62e8b82b4480e1757ad5
+              git -C "$repo" read-tree c488ccf8c06819e51d739878225f368909c0ad56
+              git -C "$repo" update-index --add --cacheinfo 100644,8c977f1bc2a50f4ecef771a355510cce37e79601,CMakeLists.txt
+              git -C "$repo" update-index --add --cacheinfo 100644,c30acf33d95eaaf2ae54719081b4b8aeb1046c92,src/query/aggregate_producer_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,ff211b2f0a289254dc98c41dee3e9cae16811607,src/query/algebra.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,e00a6feacf80ed23b3528b4e7068875f607cdd01,src/query/basic_root_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,f5dc04e713f1be91276f57884215f72a831a1a52,src/query/chunk_envelope_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,9fffcaf5b01b00c951e5158c3f963e6497638ac0,src/query/execution.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,d7e9109675be1a4d60ff0bbf843de251cef30cbf,src/storage/graph.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,78b0c38cf7880285c7399dedd9b90d36165b81de,src/storage/ordered_probe_test.hpp
+              git -C "$repo" update-index --add --cacheinfo 100644,446e5826d9971111fa1e3416b374dc6cc9910628,src/storage/scan.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,f25bc08934772c092a45e71c36ecdc3e6e9be5b1,tests/aggregate_producer.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,26c34f9d8a4c02c83f1a74ab6abc8ad83a037cc4,tests/chunk_envelope.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,05f3275d8c5cede74c948507c263c93908d701c0,tests/physical_basic_root.cpp
+              git -C "$repo" update-index --add --cacheinfo 100644,c69f6a2b5153e4612001d8d956d002c43a39390f,tests/physical_ordered_pair.cpp
+            fi
+            tree="$(git -C "$repo" write-tree)"
+            test "$tree" = "$expected"
+            printf '%s\n' "$tree" > "$out/clean-tree.txt"
+            git -C "$repo" archive "$tree" | tar -xf - -C "$src"
+            unset GIT_INDEX_FILE
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$archiver" -DCMAKE_RANLIB="$ranlib" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=ON "-DCMAKE_CXX_FLAGS=$flags"
+            cmake --build "$build" --parallel 2 --target triplebit_core
+            cp "$build/compile_commands.json" "$out/"
+            cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"
+            python3 - "$src" "$build" "$out" "$compiler" "$archiver" "$ranlib" <<'PY_CORE'
+          from pathlib import Path
+          import hashlib,json,shlex,subprocess,sys
+          src,build,out,compiler,ar,ranlib=sys.argv[1:]
+          src,build,out=map(Path,(src,build,out))
+          expected='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
+          assert len(expected)==len(set(expected))==21
+          rows=json.loads((out/'compile_commands.json').read_text())
+          actual={}
+          flags={'-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=1','-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1','-DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1'}
+          for row in rows:
+              args=row.get('arguments') or shlex.split(row['command'])
+              if 'CMakeFiles/triplebit_core.dir/' not in row['command']:continue
+              file=str(Path(row['file']).relative_to(src))
+              assert file in expected and file not in actual and args[0]==compiler
+              defs=[a for a in args if a.startswith(('-DTRIPLEBIT_','-UTRIPLEBIT_'))]
+              assert len(defs)==len(flags) and set(defs)==flags and not any(a.startswith('-fsanitize=') for a in args)
+              assert '-O3' in args and '-DNDEBUG' in args
+              actual[file]=args
+          assert set(actual)==set(expected)
+          core=build/'CMakeFiles/triplebit_core.dir';archive=build/'libtriplebit_core.a'
+          members=subprocess.check_output([ar,'t',str(archive)]).decode().splitlines()
+          expected_members=[Path(f).name+'.o' for f in expected]
+          assert members==expected_members and len(set(members))==21
+          objects={}
+          for f,member in zip(expected,expected_members):
+              b=(core/(f+'.o')).read_bytes();archived=subprocess.check_output([ar,'p',str(archive),member])
+              assert b==archived
+              objects[f]={'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b),'member':member}
+          links=[shlex.split(x) for x in (out/'link.txt').read_text().splitlines()]
+          assert len(links)==2 and Path(links[0][0]).resolve()==Path(ar) and Path(links[1][0]).resolve()==Path(ranlib)
+          assert links[0][2]=='libtriplebit_core.a' and links[0][3:]==['CMakeFiles/triplebit_core.dir/'+f+'.o' for f in expected]
+          assert links[1][1:]==['libtriplebit_core.a']
+          record=dict(objects=objects,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),core_invocations=actual,archive_members=members,actual_archive_links=links)
+          (out/'core-proof.json').write_text(json.dumps(record,sort_keys=True)+'\n')
+          print('BCE_COMPILE_ONLY_OBJECTS_EXACT',len(objects),record['archive_sha256'])
+          PY_CORE
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          cmp evidence/old/core-proof.json evidence/candidate-off/core-proof.json
+          cmp "$scratch/build-old/libtriplebit_core.a" "$scratch/build-candidate-off/libtriplebit_core.a"
+          sha256sum -c evidence/tools.sha256
+          printf '%s\n' 'CLEAN_ABC111_VS_BCE_OFF_ALL_21_CORE_OBJECTS_AND_ARCHIVE_BYTE_IDENTICAL' | tee evidence/exact.txt
+          # No product executable or benchmark built or run in this job.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: bce-old-off-objects-linux-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
