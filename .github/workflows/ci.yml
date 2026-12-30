@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore:
       - validation/corpus-input-benign-build-only-20261231
+      - validation/corpus-input-benign-qualify-20261231
   pull_request:
 
 jobs:

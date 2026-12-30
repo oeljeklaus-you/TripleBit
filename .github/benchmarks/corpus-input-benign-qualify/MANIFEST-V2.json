@@ -1,0 +1,50 @@
+{
+  "actual_prior_raw_artifact_sha256": "772e0b2a19cf29ab38bb6107f3bc0a38a70d3f49f08601b1829014a1852a014a",
+  "charge": "max(actual sysconf page-rounded bytes, sealed st_blocks*512), both RSS and scratch, before creation page-rounded; metadata not separately measured",
+  "compiler_run": false,
+  "files": {
+    "benign_input.cpp": {
+      "bytes": 2797,
+      "sha256": "d088dbb28ce54b24e1bb10e8601939356002275c816d3061ecfa1cbfac51160d"
+    },
+    "corpus_guard.py": {
+      "bytes": 36307,
+      "sha256": "573bc2a2c1b077dad2bcf94e07e2144ca8063643aa990f4c51cface862912798"
+    },
+    "corpus_observer.py": {
+      "bytes": 24215,
+      "sha256": "2c424a43a0d87dc09c466209c976a263f87ec2b381e130d9d8f15ec87bcc370e"
+    },
+    "model.py": {
+      "bytes": 4326,
+      "sha256": "69146e91bd2d171c84764a7a56380b768a911b452929ed7975f86567c9417fec"
+    },
+    "test_integrated_terminal.py": {
+      "bytes": 9674,
+      "sha256": "d12081c60efb358f30fe970e3cc7693dc6e539ad2cde7aa065f81868c1f2d957"
+    },
+    "test_pure_observer.py": {
+      "bytes": 2015,
+      "sha256": "247425bdfa609bdf4df466859036659af143a006e78013a740221258ea897dcd"
+    }
+  },
+  "kind": "source-only-synthetic-corpus-qualification-v2",
+  "new_live_proof": false,
+  "new_native_executed": false,
+  "pure_tests": {
+    "integrated_simulated_rejections": 44,
+    "integrated_simulated_success": 4,
+    "observer_leaf_rejections": 27,
+    "old_actual_raw_verified_by_old_validators": true,
+    "state_model_rejections": 29
+  },
+  "real_corpus_access": false,
+  "remote_writes": false,
+  "status": "source-only REVIEW HOLD",
+  "unchanged_prior_pins": {
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  }
+}

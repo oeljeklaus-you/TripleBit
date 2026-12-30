@@ -1,0 +1,140 @@
+name: Standalone fixed synthetic sealed corpus capability qualification
+on:
+  push:
+    branches: [validation/corpus-input-benign-qualify-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-corpus-input-benign-qualify-20261231
+  cancel-in-progress: false
+jobs:
+  corpus-input-benign-qualify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-input-benign-qualify-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed standalone source scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=b6bde4b93a44e63a6d73fbebb42442b18043d72c
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = b894aeaa0ffca3172bfc31914300b3ca4249eb4b
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          printf '%s  %s\n' e895be00862420cd20cb9596d93315334fe6412d36c1733e395f4cb138073f5c "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' ead873f2b97555da2f45f222eb885e99f8aa0787750829ffc93efb2a2e417e4d "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort > "$RUNNER_TEMP/corpus-actual-paths.txt"
+          cmp "$RUNNER_TEMP/corpus-actual-paths.txt" "$CODE/reviewed-paths.txt"
+          git diff --check "$BASE" "$GITHUB_SHA"
+      - name: Authenticate exactly three live harmless provider artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/corpus-meta"
+          OLD="$RUNNER_TEMP/corpus-original-meta"
+          BENCH="$RUNNER_TEMP/corpus-bounded"
+          ZIP_BUILD="$RUNNER_TEMP/corpus-build.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/corpus-original.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/corpus-kernel.zip"
+          for x in "$META" "$OLD" "$BENCH" "$ZIP_BUILD" "$ZIP_BENIGN" "$ZIP_KERNEL"; do test ! -e "$x" && test ! -L "$x"; done
+          mkdir -m 700 "$META" "$OLD" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          python3 -B "$CODE/expiry_chain.py" --workspace "$BENCH" --name expiry-host-before-fetch.json
+          fetch "$API/actions/runs/52833910953" "$META/build-run.json"
+          fetch "$API/actions/runs/52833910953/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/actions/runs/52833910953/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/git/commits/b6bde4b93a44e63a6d73fbebb42442b18043d72c" "$META/build-commit.json"
+          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
+          fetch "$API/actions/runs/52665442608" "$OLD/run.json"
+          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$OLD/jobs.json"
+          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$OLD/artifacts.json"
+          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$OLD/commit.json"
+          # Exact artifact live metadata before any ZIP fetch (not just expired=false).
+          PYTHONPATH="$CODE" python3 -B - "$META" "$OLD" <<'PY'
+          import sys,json,pathlib,corpus_provider as p,prepare_benign_input as b,live_expiry as l
+          m,o=map(pathlib.Path,sys.argv[1:])
+          for k in ('build','kernel'):p.verify_meta({n:json.loads((m/f'{k}-{n}.json').read_bytes()) for n in ('run','jobs','artifacts','commit')},k)
+          a=json.loads((o/'artifacts.json').read_bytes());x=a['artifacts'][0]
+          if not (a['total_count']==len(a['artifacts'])==1 and x['id']==b.ARTIFACT and x['digest']=='sha256:'+b.ZIP_SHA and x['size_in_bytes']==3872 and x['expired'] is False and x['created_at']==l.CREATED_UTC and x['expires_at']==l.EXPIRES_UTC):raise ValueError('exact original live build artifact required')
+          p.all_live('batch')
+          PY
+          python3 -B "$CODE/expiry_chain.py" --workspace "$BENCH" --name expiry-host-before-zips.json
+          python3 -B "$CODE/expiry_chain.py" --workspace "$BENCH" --name expiry-host-before-original-zip.json
+          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
+          python3 -B "$CODE/expiry_chain.py" --workspace "$BENCH" --name expiry-host-before-kernel-zip.json
+          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          python3 -B "$CODE/expiry_chain.py" --workspace "$BENCH" --name expiry-host-before-build-zip.json
+          fetch "$API/actions/artifacts/18276130269/zip" "$ZIP_BUILD"
+          unset GH_TOKEN
+          python3 -B "$CODE/prepare_benign_input.py" --metadata "$OLD" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$OLD/verification.json"
+          (set -C; python3 -B "$CODE/corpus_provider.py" --workspace "$BENCH" --metadata "$META" --build-zip "$ZIP_BUILD" --kernel-zip "$ZIP_KERNEL" > "$BENCH/corpus-provider-sha.txt")
+          chmod 0400 "$BENCH/corpus-provider-sha.txt"
+          python3 -B "$CODE/expiry_chain.py" --workspace "$BENCH" --name expiry-host-after-provider.json
+      - name: Prepare exact existing isolated Linux image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-corpus-input-benign-qualify:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-corpus-input-benign-qualify:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'CORPUS_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Original harmless gate then fixed synthetic pre-fork refusals and positive capability
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          CODE=.github/benchmarks/corpus-input-benign-qualify
+          python3 -B "$CODE/expiry_chain.py" --workspace "$RUNNER_TEMP/corpus-bounded" --name expiry-host-before-container.json
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/$CODE,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/corpus-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB -e GITHUB_REF \
+            "$CORPUS_IMAGE_ID" /bin/bash /bench-code/run_qualification.sh
+      - name: Preserve independent harmless corpus evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fixed-synthetic-corpus-qualification-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/corpus-original-meta/verification.json
+            ${{ runner.temp }}/corpus-bounded/expiry-*.json
+            ${{ runner.temp }}/corpus-bounded/corpus-provider-sha.txt
+            ${{ runner.temp }}/corpus-bounded/corpus-provider.json
+            ${{ runner.temp }}/corpus-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/corpus-bounded/prework-probe-proof/
+            ${{ runner.temp }}/corpus-bounded/prework-probe-run1/
+            ${{ runner.temp }}/corpus-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/corpus-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/corpus-bounded/corpus-admission/
+            ${{ runner.temp }}/corpus-bounded/corpus-probe-proof/
+            ${{ runner.temp }}/corpus-bounded/corpus-probe-run1/
+            ${{ runner.temp }}/corpus-bounded/corpus-controller-normal-return.json
+            ${{ runner.temp }}/corpus-bounded/corpus-final-binding-sha.txt
+          if-no-files-found: warn
+          retention-days: 7

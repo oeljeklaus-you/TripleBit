@@ -1,0 +1,96 @@
+{
+  "actual_raw_static_audit": true,
+  "artifact": 18276130269,
+  "binary": {
+    "sha256": "1b6f389b16b64b4487a7a566ac5a4ac9442ae7b2b0e12d2dcb9e3eec9eb497f3",
+    "size": 16616
+  },
+  "binary_undefined": [
+    "_ITM_deregisterTMCloneTable",
+    "_ITM_registerTMCloneTable",
+    "__cxa_finalize",
+    "__errno_location",
+    "__gmon_start__",
+    "__libc_start_main",
+    "__stack_chk_fail",
+    "close",
+    "fcntl",
+    "fstat",
+    "lseek",
+    "memcmp",
+    "nanosleep",
+    "read",
+    "write"
+  ],
+  "build_proof_sha256": "300c0d0cf56d7f78629b35f55a5aa2ae1c40ccb7c30f69073da837bacaae8ce9",
+  "capability_qualified": false,
+  "compiled_provider_success": true,
+  "compiler": "x86_64-linux-gnu-g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "glibc_versions": [
+    "GLIBC_2.2.5",
+    "GLIBC_2.33",
+    "GLIBC_2.34",
+    "GLIBC_2.4"
+  ],
+  "integration_v2_sha256": "7f3f64ee37a5d8876f29de3f10393a243d34e49e33f9d4d5f9ce748a2e4b9a1a",
+  "interp": "/lib64/ld-linux-x86-64.so.2",
+  "job": 163550337940,
+  "kind": "independent-actual-synthetic-corpus-compile-only-proof-v1",
+  "native_helper_executed": false,
+  "needed": [
+    "libc.so.6"
+  ],
+  "object": {
+    "sha256": "e89341977be0c935844f8cc638e7586a9d74d58bec7a36ad2ae943f2dc3989b3",
+    "size": 4024
+  },
+  "object_undefined": [
+    "__errno_location",
+    "__stack_chk_fail",
+    "close",
+    "fcntl",
+    "fstat",
+    "lseek",
+    "memcmp",
+    "nanosleep",
+    "read",
+    "write"
+  ],
+  "product_native_executed": false,
+  "real_corpus_access": false,
+  "run": 52833910953,
+  "source_sha256": "d088dbb28ce54b24e1bb10e8601939356002275c816d3061ecfa1cbfac51160d",
+  "stack_nonexec": true,
+  "toolchain": {
+    "as": {
+      "sha256": "47d12c68eeb3eaec0d3f64a1621ac78aac45cca34fe25acf05687535111277e3",
+      "size": 826608
+    },
+    "cc1plus": {
+      "sha256": "bbc9134550f57727ce9751e2629844f4ec532d10ec6ac9973124e24a9e16d388",
+      "size": 39974016
+    },
+    "collect2": {
+      "sha256": "587940f4c645c0db8228c235a6121f1605d55ab6dfe3b016cc309a1b182b56a0",
+      "size": 475008
+    },
+    "compiler": {
+      "sha256": "fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b",
+      "size": 1309400
+    },
+    "ld": {
+      "sha256": "a3c0f23d411b268e79022a1601a070a9e4734f51f9fdc87e481d767705faff37",
+      "size": 1894568
+    },
+    "nm": {
+      "sha256": "dcff0833163565369df70c02d2c6f90f16795da819c5b50783c2982b3873c644",
+      "size": 48712
+    },
+    "readelf": {
+      "sha256": "e8d39917de83c420a1ae34bd61dcbcc57249cb006b1151ea907387e4124a372c",
+      "size": 822408
+    }
+  },
+  "zip_bytes": 11841,
+  "zip_sha256": "3ab7b04e3c12c09f0778a002920397abf5321a3eb9bf5a0cac9dfc526fca89dc"
+}
