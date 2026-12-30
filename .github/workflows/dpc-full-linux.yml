@@ -1,0 +1,197 @@
+name: DPC full Linux nohook qualification
+on:
+  push:
+    branches: ['validation/dpc-deferred-predicate-clone-full-linux-20261231']
+permissions:
+  contents: read
+concurrency:
+  group: dpc-full-linux-20261231
+  cancel-in-progress: false
+jobs:
+  correctness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-full-linux-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: default-nohook
+            max: 0
+            diagnostic: 0
+            sanitizer: 0
+          - lane: max-nohook
+            max: 1
+            diagnostic: 0
+            sanitizer: 0
+          - lane: max-sanitizer
+            max: 1
+            diagnostic: 0
+            sanitizer: 1
+    env:
+      MAX: ${{ matrix.max }}
+      DIAG: ${{ matrix.diagnostic }}
+      SAN: ${{ matrix.sanitizer }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Verify exact source and isolated first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B .github/benchmarks/dpc-full/source.py
+      - name: Compile uniform exact modes and execute named correctness only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          modes='off on'
+          typ=Release
+          compiler="$(readlink -f "$(command -v c++)")"
+          flags='-std=c++20 -Wall -Wextra -Wpedantic'
+          link=''
+          if [[ "$MAX" == 1 ]]; then flags+=' -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'; fi
+          if [[ "$DIAG" == 1 ]]; then flags+=' -DTRIPLEBIT_PRIVATE_MEMORY_DPC_TEST=1'; fi
+          if [[ "$SAN" == 1 ]]; then
+            modes=on
+            typ=Debug
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            flags+=' -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+            link='-fsanitize=address,undefined'
+          fi
+          names='^(dpc_geometry|dpc_semantics|dpc_rollback|dpc_checkpoint|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|memory_session_protocol|swar_decode_default|swar_decode_scalar|engine|exact_pair_replay|checked_cursor_interior)$'
+          if [[ "$SAN" == 1 ]]; then
+            names='^(dpc_geometry|dpc_semantics|dpc_rollback|dpc_checkpoint|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar|engine|exact_pair_replay|checked_cursor_interior)$'
+          fi
+          for mode in $modes; do
+            out="evidence/$mode"
+            mkdir -p "$out"
+            if [[ "$SAN" == 1 ]]; then
+              printf '%s\n' 'memory_session_protocol NOT_RUN_ASAN_VIRTUAL_ADDRESS_LIMIT; original 52802895019 unexpected EOF; 64-bit ASan maps 16+ TB, unchanged 256MiB CLI RLIMIT_AS; stock Release all modes required; exact original stderr unavailable.' | tee "$out/san-protocol.NOT-RUN"
+            fi
+            opt=OFF
+            if [[ "$mode" == on ]]; then opt=ON; fi
+            build="build-$mode"
+            test ! -e "$build"
+            test -x "$compiler"
+            resolved="$(readlink -f "$compiler")"
+            test -x "$resolved"
+            printf '%s\n' "$compiler" "$resolved" > "$out/compiler.driver"
+            "$compiler" --version > "$out/compiler.txt"
+            sha256sum "$compiler" > "$out/compiler.sha256"
+            sha256sum "$resolved" > "$out/compiler.resolved.sha256"
+            test "$(cut -d' ' -f1 "$out/compiler.sha256")" = "$(cut -d' ' -f1 "$out/compiler.resolved.sha256")"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DTRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE=$opt" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link" "-DCMAKE_CXX_COMPILER=$compiler"
+            cp "$build/compile_commands.json" "$out/compile_commands.json"
+            targets=(triplebit_dpc_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_frozen_dictionary_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_tests triplebit_exact_pair_replay_test triplebit_checked_cursor_interior_test triplebit)
+            if [[ "$SAN" == 0 ]]; then targets=(lubm_scale memory_probe memory_worker triplebit triplebit_checked_cursor_interior_test triplebit_contention triplebit_dataset_create_atomic_test triplebit_dpc_test triplebit_eager_factorized_star_test triplebit_embedded_admission triplebit_exact_pair_replay_test triplebit_frozen_dictionary_test triplebit_late_enospc triplebit_memory_generation_test triplebit_memory_session_test triplebit_overlay_estimates_test triplebit_personalized_rank_test triplebit_post_publish_fsync_fault triplebit_receipt_archive_test triplebit_receipt_cold_vacuum_test triplebit_receipt_page_test triplebit_receipt_policy_test triplebit_receipt_rotation_test triplebit_recorded_write_phases triplebit_recovery_rounds triplebit_swar_decode_scalar_test triplebit_swar_decode_test triplebit_tests triplebit_vacuum_prepare triplebit_worker_deadline_test); fi
+            mkdir "$out/links"
+            for target in "${targets[@]}"; do
+              cp "$build/CMakeFiles/$target.dir/link.txt" "$out/links/$target.txt"
+            done
+            python3 -B .github/benchmarks/dpc-full/verify.py "$out" "$mode" "$DIAG" "$MAX" "$SAN" prebuild
+            set +e
+            cmake --build "$build" --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s %s\n' "${statuses[0]}" "${statuses[1]}" > "$out/build.status"
+            [[ "${statuses[0]}" == 0 && "${statuses[1]}" == 0 ]]
+            python3 -B .github/benchmarks/dpc-full/verify.py "$out" "$mode" "$DIAG" "$MAX" "$SAN" build
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/inventory.json"
+            args=()
+            if [[ "$SAN" == 1 ]]; then args=(-R "$names"); fi
+            set +e
+            ctest --test-dir "$build" --parallel 1 --no-tests=error --output-on-failure --output-junit "$PWD/$out/junit.xml" "${args[@]}" 2>&1 | tee "$out/ctest.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s %s\n' "${statuses[0]}" "${statuses[1]}" > "$out/ctest.status"
+            if [[ -f "$build/Testing/Temporary/LastTest.log" ]]; then cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"; fi
+            [[ "${statuses[0]}" == 0 && "${statuses[1]}" == 0 ]]
+            test -f "$out/last-test.log"
+            python3 -B .github/benchmarks/dpc-full/verify.py "$out" "$mode" "$DIAG" "$MAX" "$SAN"
+            sha256sum -c "$out/compiler.sha256"
+            sha256sum -c "$out/compiler.resolved.sha256"
+            if [[ "$SAN" == 0 ]]; then
+              (
+                set -ex
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-dpc-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-dpc-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-dpc-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-dpc-$mode/bin/triplebit"
+                printf '%s\n' "DPC_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "DPC_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Exact legacy checkpoint both directions on paired nohook modes
+        if: matrix.sanitizer == 0 && matrix.diagnostic == 0
+        shell: bash
+        run: |
+          set -euo pipefail
+          build-off/triplebit_dpc_test cross-write evidence/cross-off.tb | tee evidence/cross-off-write.txt
+          build-on/triplebit_dpc_test cross-verify evidence/cross-off.tb | tee evidence/cross-off-on.txt
+          build-on/triplebit_dpc_test cross-write evidence/cross-on.tb | tee evidence/cross-on-write.txt
+          build-off/triplebit_dpc_test cross-verify evidence/cross-on.tb | tee evidence/cross-on-off.txt
+          for name in cross-off-write cross-on-write; do
+            printf 'DPC CROSS cross-write 8319 PASS\n' | cmp - "evidence/$name.txt"
+          done
+          for name in cross-off-on cross-on-off; do
+            printf 'DPC CROSS cross-verify 8319 PASS\n' | cmp - "evidence/$name.txt"
+          done
+          sha256sum evidence/cross-off.tb evidence/cross-on.tb > evidence/cross.sha256
+      - name: Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)
+        if: ${{ matrix.sanitizer == 1 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          compiler="$(command -v clang++)"
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          test "$(basename "$compiler")" = clang++
+          sha256sum "$compiler" | tee evidence/stock-compiler.sha256
+          "$compiler" --version | tee evidence/stock-compiler.version
+          make -j2 test BUILD=build-stock-sanitize CXX="$compiler" "CXXFLAGS=$flags" 2>&1 | tee evidence/stock-sanitizer.log
+          sha256sum -c evidence/stock-compiler.sha256
+          python3 - <<'PY_STOCK'
+          import collections,re,shlex
+          from pathlib import Path
+          s=Path('evidence/stock-sanitizer.log').read_text()
+          expected=collections.Counter('triplebit_frozen_dictionary_test triplebit_receipt_page_test triplebit_vacuum_prepare triplebit_tests triplebit_recovery_rounds triplebit_contention triplebit_contention triplebit_embedded_admission triplebit_personalized_rank_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test triplebit_memory_generation_test'.split())
+          actual=collections.Counter()
+          for line in s.splitlines():
+              m=re.fullmatch(r'(?:ASAN_OPTIONS=\S+ UBSAN_OPTIONS=\S+ )?build-stock-sanitize/(triplebit_\w+)(?: --smoke --(?:phases|admission))?',line)
+              if m:actual[m.group(1)]+=1
+          assert actual==expected,(actual,expected)
+          flags=['TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE','TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY','TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA','TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION']
+          commands=[]
+          for line in s.splitlines():
+              if ' -MMD -MP -c ' not in line:continue
+              a=shlex.split(line);commands.append(a)
+              assert all(a.count('-D'+k+'=1')==1 for k in flags),line
+              assert '-fsanitize=address,undefined' in a
+              assert not any(any(f in x for f in ('MEMORY_DPC_TEST','EXPERIMENTAL_RSBV','POSTING_RANK_CHECKPOINTS','DENSE_PREDICATE_RANK','WORK_COUNTERS','ADAPTIVE_DIRECTORY_FAULT','ADAPTIVE_POSTING_DIRECTORY','SHARED_BUCKETS','C1_BLOCK_PAYLOADS','BKR_KEY_REBASE')) for x in a)
+          assert commands
+          print('DPC_STOCK_SANITIZER_EXACT',sum(actual.values()),'compile_commands',len(commands))
+          PY_STOCK
+      - name: Preserve exact correctness evidence and failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dpc-full-linux-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

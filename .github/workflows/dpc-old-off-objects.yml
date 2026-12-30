@@ -1,0 +1,107 @@
+name: DPC Linux old versus candidate OFF compiler identity
+on:
+  push:
+    branches: [validation/dpc-deferred-predicate-clone-full-linux-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: dpc-old-off-objects-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  old-off-objects:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-full-linux-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact original and qualified candidate provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B .github/benchmarks/dpc-full/source.py
+      - name: Compile only old and candidate OFF at identical absolute paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          scratch="$(mktemp -d "$RUNNER_TEMP/dpc-off.XXXXXX")"
+          src="$scratch/source"
+          build="$scratch/build"
+          compiler="$(readlink -f /usr/bin/c++)"
+          archiver="$(readlink -f /usr/bin/ar)"
+          ranlib="$(readlink -f /usr/bin/ranlib)"
+          test -x "$compiler" && test -x "$archiver" && test -x "$ranlib"
+          sha256sum "$compiler" "$archiver" "$ranlib" | tee evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          "$archiver" --version | tee evidence/archiver.version
+          for mode in old candidate-off; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            if [[ "$mode" == old ]]; then
+              git archive c488ccf8c06819e51d739878225f368909c0ad56 | tar -xf - -C "$src"
+              opts=()
+            else
+              git archive "$GITHUB_SHA" | tar -xf - -C "$src"
+              opts=(-DTRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE=OFF)
+            fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$archiver" -DCMAKE_RANLIB="$ranlib" "${opts[@]}"
+            cmake --build "$build" --parallel 2 --target triplebit_core
+            cp "$build/compile_commands.json" "$out/"
+            cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"
+            python3 - "$src" "$build" "$out" "$compiler" "$archiver" "$ranlib" <<'PY_CORE'
+          from pathlib import Path
+          import hashlib,json,shlex,subprocess,sys
+          src,build,out,compiler,ar,ranlib=sys.argv[1:]
+          src,build,out=map(Path,(src,build,out))
+          expected='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
+          assert len(expected)==len(set(expected))==21
+          rows=json.loads((out/'compile_commands.json').read_text())
+          actual={}
+          for row in rows:
+              args=row.get('arguments') or shlex.split(row['command'])
+              if 'CMakeFiles/triplebit_core.dir/' not in row['command']:continue
+              file=str(Path(row['file']).relative_to(src))
+              assert file in expected and file not in actual
+              assert Path(args[0]).resolve()==Path(compiler)
+              assert not any('TRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE' in a or 'TRIPLEBIT_PRIVATE_MEMORY_DPC_TEST' in a or a.startswith('-DTRIPLEBIT_PRIVATE_MEMORY_') for a in args)
+              assert not any(a.startswith('-fsanitize=') for a in args)
+              assert '-O3' in args and '-DNDEBUG' in args
+              actual[file]=args
+          assert set(actual)==set(expected)
+          core=build/'CMakeFiles/triplebit_core.dir'
+          archive=build/'libtriplebit_core.a'
+          members=subprocess.check_output([ar,'t',str(archive)]).decode().splitlines()
+          expected_members=[Path(f).name+'.o' for f in expected]
+          assert members==expected_members and len(set(members))==21
+          objects={}
+          for f,member in zip(expected,expected_members):
+              b=(core/(f+'.o')).read_bytes()
+              archived=subprocess.check_output([ar,'p',str(archive),member])
+              assert b==archived
+              objects[f]={'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b),'member':member}
+          links=[shlex.split(x) for x in (out/'link.txt').read_text().splitlines()]
+          assert len(links)==2 and Path(links[0][0]).resolve()==Path(ar) and Path(links[1][0]).resolve()==Path(ranlib)
+          assert links[0][2]=='libtriplebit_core.a' and links[0][3:]==['CMakeFiles/triplebit_core.dir/'+f+'.o' for f in expected]
+          assert links[1][1:]==['libtriplebit_core.a']
+          record=dict(objects=objects,archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),core_invocations=actual,archive_members=members,actual_archive_links=links)
+          (out/'core-proof.json').write_text(json.dumps(record,sort_keys=True)+'\n')
+          print('COMPILE_ONLY_OBJECTS_EXACT',len(objects),record['archive_sha256'])
+          PY_CORE
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          cmp evidence/old/core-proof.json evidence/candidate-off/core-proof.json
+          sha256sum -c evidence/tools.sha256
+          printf '%s\n' 'OLD_VS_OFF_ALL_21_CORE_OBJECTS_AND_ARCHIVE_BYTE_IDENTICAL' | tee evidence/exact.txt
+          # Never build or execute a TripleBit helper or CLI in this job.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-v1a-old-off-objects-linux
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
