@@ -1,0 +1,32 @@
+name: SPIP singleton-inline exact no-hook paired timing-build only
+on:
+  push:
+    branches: [validation/spip-singleton-timing-build-20261230]
+permissions:
+  contents: read
+jobs:
+  build-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/spip-singleton-timing-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify fixed build-only script and exact no-hook pair (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 45bc44a7daa0f08f2f4698e4f62c67fef01995120ff50a4c004cd2856d46e6c2 tests/spip_timing_build.py | sha256sum -c -
+          printf '%s  %s\n' 5d9deb9cf86cd8058f60332646df0d4fa76d191de429fd86b3dc8e581661d9cd tests/spip_timing_receipts.py | sha256sum -c -
+          python3 -B tests/spip_timing_receipts.py
+          python3 -B tests/spip_timing_build.py
+          (cd "$RUNNER_TEMP/spip-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spip-exact-oracle-no-hook-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/spip-build-only/
+          retention-days: 1
+          if-no-files-found: error
