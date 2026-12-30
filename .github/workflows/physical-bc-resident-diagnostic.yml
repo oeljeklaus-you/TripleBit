@@ -1,0 +1,89 @@
+name: Physical resident BC exact nested observer correctness only
+on:
+  push:
+    branches: [validation/physical-bc-resident-diagnostic-20261230]
+permissions:
+  contents: read
+jobs:
+  bc-diagnostic:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-bc-resident-diagnostic-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        bc: ['00','01','10','11']
+    env:
+      BC: ${{ matrix.bc }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact resident-only source and independent oracle before compiling
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/physical-bc-build"; evidence="$RUNNER_TEMP/physical-bc-evidence"
+          mkdir "$evidence"
+          phase=source
+          finish() {
+            rc=$?
+            trap - EXIT
+            set +e
+            evidence_rc=0
+            if [[ -f "$build/compile_commands.json" && ! -f "$evidence/compile_commands.json" ]]; then cp "$build/compile_commands.json" "$evidence/" || evidence_rc=1; fi
+            printf '{"phase":"%s","shell_exit":%s,"bc":"%s","scope":"diagnostic correctness only, no performance timing"}\n' "$phase" "$rc" "$BC" > "$evidence/workflow-phase.json" || evidence_rc=1
+            (
+              cd "$evidence" || exit 1
+              files=()
+              for f in abi.json compile_commands.json source.txt compiler.txt compiler.sha256 helper-undefined-symbols.txt helper-nm.stderr raw.txt raw.stderr receiver.json canonical.json workflow-phase.json; do
+                if [[ -f "$f" ]]; then files+=("$f"); fi
+              done
+              if [[ "$rc" == 0 ]]; then
+                [[ "$phase" == complete && "${#files[@]}" == 12 ]] || exit 1
+              fi
+              sha256sum "${files[@]}" > SHA256SUMS || exit 1
+              sha256sum -c SHA256SUMS >/dev/null
+            )
+            hash_rc=$?
+            if [[ "$rc" != 0 ]]; then exit "$rc"; fi
+            if [[ "$evidence_rc" != 0 ]]; then exit "$evidence_rc"; fi
+            exit "$hash_rc"
+          }
+          trap finish EXIT
+          git rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^{tree} > "$evidence/source.txt"
+          compiler=/usr/bin/x86_64-linux-gnu-g++-13
+          "$compiler" --version > "$evidence/compiler.txt"
+          sha256sum "$compiler" > "$evidence/compiler.sha256"
+          printf '%s  %s\n' 1cb55d30f6080f0f8acf937de072c9bf4d6d0735293cc8f7bd98d30c95a6310e tests/physical_bc_resident.cpp | sha256sum -c -
+          printf '%s  %s\n' 6054d921090671483dc748cc51400b2197609d496109b07ec90d04c8fd9ea6e2 tests/physical_bc_resident_verify.py | sha256sum -c -
+          phase=oracle-model
+          python3 -B tests/physical_bc_resident_verify.py model
+          test "$BC" = 00 || test "$BC" = 01 || test "$BC" = 10 || test "$BC" = 11
+          test "$(git rev-parse HEAD^)" = 6fc5b69ce6390855fbf33a1c2956b88a14fb9f4a
+          test "$(git rev-parse HEAD^^{tree})" = 7f08e2bdca5cbf8e42587b7511fe4bfdda0de209
+          git diff --check HEAD^ HEAD
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_AGGREGATE_PRODUCER_WORK_COUNTERS=1"
+          if [[ "$BC" == 10 || "$BC" == 11 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1"; fi
+          if [[ "$BC" == 01 || "$BC" == 11 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1"; fi
+          phase=configure
+          printf '%s  %s\n' 1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769 "$compiler" | sha256sum -c -
+          cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Release -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=OFF -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+          cp "$build/compile_commands.json" "$evidence/"
+          phase=abi
+          python3 -B tests/physical_bc_resident_verify.py abi --bits "$BC" --build "$build" --out "$evidence"
+          phase=compile
+          cmake --build "$build" --parallel 2 --target triplebit_physical_bc_resident
+          phase=native-receiver
+          python3 -B tests/physical_bc_resident_verify.py run --bits "$BC" --build "$build" --out "$evidence"
+          phase=complete
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-bc-resident-diagnostic-${{ matrix.bc }}-${{ github.sha }}
+          path: ${{ runner.temp }}/physical-bc-evidence/
+          if-no-files-found: error
+          retention-days: 1
