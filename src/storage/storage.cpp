@@ -531,32 +531,34 @@ void Graph::rebuild_postings_trusted_volatile() {
     Postings reference_outgoing, reference_incoming;
 #endif
     for (const auto& [predicate, bucket] : buckets_) {
-        const auto build = [&](const Direction& direction, Postings& postings) {
+        const auto build = [&]<bool Fold>(const Direction& direction, Postings& postings) {
             Id previous = 0;
             for (const auto& block : direction.blocks) {
+                if constexpr (Fold) {
 #ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
-                ++work.header_checks;
+                    ++work.header_checks;
 #endif
-                // The full block is from sorted unique eager pairs. Its
-                // first/last primary key prove every key is identical.
-                // No inference from a disk descriptor or partial block.
-                if (block.size == block_rows && block.min_key &&
-                    block.min_key == block.max_key) {
-                    const auto id = block.min_key;
-                    auto& posting = postings[id];
-                    if (id != previous) posting.entries.emplace_back(predicate, 0);
-                    if (block.size > std::numeric_limits<std::uint64_t>::max() - posting.total ||
-                        block.size > std::numeric_limits<Id>::max() - posting.entries.back().second)
-                        throw std::length_error("endpoint posting count overflow");
-                    posting.total += block.size;
-                    posting.entries.back().second += static_cast<Id>(block.size);
-                    previous = id;
+                    // The full block is from sorted unique eager pairs. Its
+                    // first/last primary key prove every key is identical.
+                    // No inference from a disk descriptor or partial block.
+                    if (block.size == block_rows && block.min_key &&
+                        block.min_key == block.max_key) {
+                        const auto id = block.min_key;
+                        auto& posting = postings[id];
+                        if (id != previous) posting.entries.emplace_back(predicate, 0);
+                        if (block.size > std::numeric_limits<std::uint64_t>::max() - posting.total ||
+                            block.size > std::numeric_limits<Id>::max() - posting.entries.back().second)
+                            throw std::length_error("endpoint posting count overflow");
+                        posting.total += block.size;
+                        posting.entries.back().second += static_cast<Id>(block.size);
+                        previous = id;
 #ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
-                    ++work.folded_blocks;
-                    work.skipped_rows += block.size;
-                    ++work.hash_updates;
+                        ++work.folded_blocks;
+                        work.skipped_rows += block.size;
+                        ++work.hash_updates;
 #endif
-                    continue;
+                        continue;
+                    }
                 }
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
@@ -573,8 +575,23 @@ void Graph::rebuild_postings_trusted_volatile() {
                 }
             }
         };
-        build(bucket.so, outgoing_);
-        build(bucket.os, incoming_);
+        // The exact predicate cardinality already belongs to this private
+        // bucket. No full 1024-row block can exist in either SO/OS direction
+        // if it contains fewer rows. Specialize the unchanged scalar loop:
+        // no block-header branch in a small bucket, no second bucket scan.
+        if (bucket.size < block_rows) {
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+            ++work.small_buckets_bypassed;
+#endif
+            build.template operator()<false>(bucket.so, outgoing_);
+            build.template operator()<false>(bucket.os, incoming_);
+        } else {
+#ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
+            ++work.large_buckets_checked;
+#endif
+            build.template operator()<true>(bucket.so, outgoing_);
+            build.template operator()<true>(bucket.os, incoming_);
+        }
 #ifdef TRIPLEBIT_HPRF_WORK_COUNTERS
         // Diagnostic-only independent full row path. Validate source bounds,
         // strict row ordering and byte consumption as well as resulting maps.

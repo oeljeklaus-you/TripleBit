@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -50,43 +51,58 @@ void exact(const Store&s,const Rows& rows,const Triple& key){
 }
 void quiet(){
     const auto w=diag::read();require(w.rebuilds==0&&w.header_checks==0&&w.folded_blocks==0&&
+        w.small_buckets_bypassed==0&&w.large_buckets_checked==0&&
         w.skipped_rows==0&&w.decoded_rows==0&&w.reference_rows==0&&w.hash_updates==0&&
         w.preseal_verified==0&&w.sealed_verified==0&&w.wah_postings==0,"no trusted volatile rebuild");
 }
-void work(const char* name,std::size_t rows,std::uint64_t folds,bool wah=false){
+void work(const char* name,const Rows& expected,std::uint64_t folds,bool wah=false){
 #if defined(TRIPLEBIT_PRIVATE_MEMORY_HPRF) && defined(TRIPLEBIT_HPRF_WORK_COUNTERS)
-    const auto w=diag::read();require(w.rebuilds==1&&w.folded_blocks==folds&&w.skipped_rows==folds*1024&&
+    const auto rows=expected.size();
+    std::map<std::string,std::uint64_t> cardinalities;
+    for(const auto& t:expected)++cardinalities[t[1]];
+    std::uint64_t small=0,large=0,checked=0;
+    for(const auto& [predicate,n]:cardinalities){
+        (void)predicate;
+        if(n<1024)++small;else{++large;checked+=2*((n+1023)/1024);}
+    }
+    const auto w=diag::read();require(w.small_buckets_bypassed==small&&w.large_buckets_checked==large&&w.header_checks==checked,
+        "exact independent small-bucket bypass and large-bucket block admission");
+    require(w.rebuilds==1&&w.folded_blocks==folds&&w.skipped_rows==folds*1024&&
         w.decoded_rows+w.skipped_rows==2*rows&&w.reference_rows==2*rows&&
         w.hash_updates==w.decoded_rows+w.folded_blocks&&w.preseal_verified==1&&w.sealed_verified==1,
         "exact independent preseal/sealed posting and header work");
     require(!wah||w.wah_postings>0,"actual sealed WAH posting exercised");
     std::cout<<"HPRF case="<<name<<" rows="<<rows<<" folds="<<w.folded_blocks
         <<" skipped="<<w.skipped_rows<<" decoded="<<w.decoded_rows<<" hash="<<w.hash_updates
-        <<" reference="<<w.reference_rows<<" headers="<<w.header_checks<<" wah="<<w.wah_postings<<"\n";
+        <<" reference="<<w.reference_rows<<" headers="<<w.header_checks<<" small="<<w.small_buckets_bypassed<<" large="<<w.large_buckets_checked<<" wah="<<w.wah_postings<<"\n";
 #else
-    (void)rows;(void)folds;(void)wah;quiet();std::cout<<"HPRF case="<<name<<" ordinary exact bag\n";
+    (void)expected;(void)folds;(void)wah;quiet();std::cout<<"HPRF case="<<name<<" ordinary exact bag\n";
 #endif
 }
 const Triple marker{id('m',0),id('q',0),id('m',1)};
 void fixture(const char* name,Rows rows,const Triple& key,std::uint64_t folds,bool wah=false){
     const auto old=build(rows);const auto pinned=rows;
     diag::reset();auto changed=stage(old,edit(marker,true));require(changed.changes.inserted==1&&changed.changes.deleted==0,"exact changed receipt");
-    rows.insert(marker);work(name,rows.size(),folds,wah);exact(changed.store,rows,key);exact(old,pinned,key);
+    rows.insert(marker);work(name,rows,folds,wah);exact(changed.store,rows,key);exact(old,pinned,key);
     diag::reset();const auto noop=stage(changed.store,edit(marker,true));
     require(noop.changes.inserted==0&&noop.changes.deleted==0,"exact noop receipt");quiet();exact(noop.store,rows,key);
     diag::reset();std::stop_source stop;stop.request_stop();bool cancelled=false;
     try{(void)stage(changed.store,edit(marker,false),stop.get_token());}catch(const std::runtime_error&e){cancelled=std::string(e.what())=="query cancelled";}
     require(cancelled,"exact cancellation");quiet();exact(changed.store,rows,key);
     diag::reset();auto removed=stage(changed.store,edit(marker,false));require(removed.changes.deleted==1&&removed.changes.inserted==0,"exact empty bucket removal");
-    work("remove-marker-bucket",pinned.size(),folds,wah);exact(removed.store,pinned,key);exact(changed.store,rows,key);
+    work("remove-marker-bucket",pinned,folds,wah);exact(removed.store,pinned,key);exact(changed.store,rows,key);
 }
 void directional(){
-    Rows out,in,one,short_rows,misaligned,cross,multi;
+    Rows out,in,one,short_rows,exact_block,one_plus,full_mixed,mixed_small_wah,misaligned,cross,multi;
     const auto p=id('p',0),hub=id('h',0);
     for(unsigned i=0;i<8192;++i){
         out.insert({hub,p,id('o',i)});in.insert({id('s',i),p,hub});one.insert({id('s',i),p,id('o',i)});
     }
     for(unsigned i=0;i<1023;++i)short_rows.insert({hub,p,id('o',i)});
+    for(unsigned i=0;i<1024;++i){exact_block.insert({hub,p,id('o',i)});full_mixed.insert({id('s',i),p,id('o',i)});}
+    one_plus=exact_block;one_plus.insert({hub,p,id('o',1024)});
+    for(unsigned pred=0;pred<12;++pred)for(unsigned i=0;i<128;++i)
+        mixed_small_wah.insert({hub,id('p',pred),id('o',i)});
     misaligned.insert({id('a',0),p,id('o',6000)});
     for(unsigned i=0;i<1024;++i)misaligned.insert({hub,p,id('o',i)});
     for(unsigned i=0;i<1023;++i)misaligned.insert({id('z',0),p,id('o',3000+i)});
@@ -97,9 +113,26 @@ void directional(){
     fixture("out-hub",out,{hub,p,id('o',0)},8);fixture("in-hub",in,{id('s',0),p,hub},8);
     fixture("one-to-one",one,{id('s',0),p,id('o',0)},0);
     fixture("under-block",short_rows,{hub,p,id('o',0)},0);
+    fixture("exact-full-uniform",exact_block,{hub,p,id('o',0)},1);
+    fixture("full-plus-partial",one_plus,{hub,p,id('o',0)},1);
+    fixture("exact-full-mixed",full_mixed,{id('s',0),p,id('o',0)},0);
+    fixture("many-small-predicate-wah",mixed_small_wah,{hub,p,id('o',0)},0,true);
     fixture("misaligned-hot",misaligned,{hub,p,id('o',0)},0);
     fixture("mixed-boundary",cross,{hub,p,id('o',0)},1);
     fixture("multi-predicate-wah",multi,{hub,p,id('o',0)},24,true);
+}
+void threshold_transition(){
+    const auto p=id('p',0),hub=id('h',0);Rows small;
+    for(unsigned i=0;i<1023;++i)small.insert({hub,p,id('o',i)});
+    const Triple edge{hub,p,id('o',1023)};
+    auto before=build(small);
+    diag::reset();auto full=stage(before,edit(edge,true));
+    require(full.changes.inserted==1&&!full.changes.deleted,"boundary 1023 to 1024 receipt");
+    auto enlarged=small;enlarged.insert(edge);
+    work("boundary-grow-full",enlarged,1);exact(full.store,enlarged,edge);exact(before,small,edge);
+    diag::reset();auto again=stage(full.store,edit(edge,false));
+    require(again.changes.deleted==1&&!again.changes.inserted,"boundary 1024 to 1023 receipt");
+    work("boundary-shrink-small",small,0);exact(again.store,small,edge);exact(full.store,enlarged,edge);exact(before,small,edge);
 }
 void coexist(){
     Rows rows;const auto p=id('p',0);for(unsigned i=0;i<8192;++i)rows.insert({id('s',i),p,id('o',i)});
@@ -112,15 +145,15 @@ void coexist(){
 #if defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA)
     quiet(); // Existing P1 exact swap path; HPRF must not run.
 #else
-    work("same-subject-fallback",rows.size(),0);
+    work("same-subject-fallback",rows,0);
 #endif
     rows.erase(before);rows.insert(after);exact(swapped.store,rows,after);exact(old,pinned,before);
     diag::reset();auto multi=stage(swapped.store,edit(marker,true));rows.insert(marker);
-    require(multi.changes.inserted==1,"exact second predicate");work("multi-fallback",rows.size(),0);
+    require(multi.changes.inserted==1,"exact second predicate");work("multi-fallback",rows,0);
     const Triple b{id('s',12),p,id('o',12)},a{id('s',12),p,id('o',13)};
     diag::reset();auto pair=stage(multi.store,edit(b,false)+"; "+edit(a,true));
     require(pair.changes.deleted==1&&pair.changes.inserted==1,"exact B1-compatible multi-predicate receipt");
-    work("multi-predicate-pair-fallback",rows.size(),0);rows.erase(b);rows.insert(a);exact(pair.store,rows,a);exact(old,pinned,before);
+    work("multi-predicate-pair-fallback",rows,0);rows.erase(b);rows.insert(a);exact(pair.store,rows,a);exact(old,pinned,before);
 }
 struct Temp{
     std::filesystem::path path;
@@ -142,4 +175,4 @@ void disk_and_loader(){
     require(rejected,"raw malformed snapshot still rejected");quiet();exact(seed,rows,{hub,p,id('o',0)});
 }
 }
-int main(){try{directional();coexist();disk_and_loader();std::cout<<"PASS HPRF exact postings, RDF bags, old generation, fallback and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{directional();threshold_transition();coexist();disk_and_loader();std::cout<<"PASS HPRF exact postings, RDF bags, old generation, fallback and cancellation\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}}
