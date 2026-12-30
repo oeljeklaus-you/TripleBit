@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/rrk-long-pair-compile-20261230]
+    branches-ignore: [validation/rrk-long-pair-compile-20261230, validation/rrk-long-timing-baab-20261230]
   pull_request:
 
 jobs:
