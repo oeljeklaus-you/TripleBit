@@ -1,3 +1,6 @@
+#ifdef TRIPLEBIT_MERGE_SKIP_WORK_COUNTERS
+#include "storage/merge_skip_test.hpp"
+#endif
 #include "algebra.hpp"
 #include "dataset_merge.hpp"
 #include "profile_clock.hpp"
@@ -998,10 +1001,22 @@ void execute_query(const Graph& storage, const Query& query,
         Graph::Cursor cursor;
         std::size_t endpoint;
         Triple triple{};
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+        bool mjs_eligible = false;
+        std::size_t mjs_cooldown = 0;
+#endif
 
         Id key() const { return triple[endpoint]; }
         void advance() {
             if (!cursor.next(triple)) triple[endpoint] = 0;
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+            else {
+                if (mjs_cooldown) --mjs_cooldown;
+#ifdef TRIPLEBIT_MERGE_SKIP_WORK_COUNTERS
+                if (mjs_eligible) detail::observe_merge_skip(&cursor, detail::MergeSkipStage::Advance);
+#endif
+            }
+#endif
         }
     };
     if (runtime_strategy != Strategy::MergeJoin) {
@@ -1022,6 +1037,11 @@ void execute_query(const Graph& storage, const Query& query,
         auto& scan = scans.emplace_back(MergeInput{Graph::Cursor{}, reverse ? 2U : 0U});
         scan.cursor.reset(storage, constants(patterns[i]), reverse,
                           profile ? &profile->patterns[i].merge : nullptr);
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+        const auto& [subject, predicate, object] = patterns[i];
+        scan.mjs_eligible = !storage.on_disk() && !predicate.variable && predicate.constant &&
+            subject.variable && object.variable && subject.slot != object.slot;
+#endif
     }
 
     // Merge on hub ID. Preserve matching groups for the final join, with a
@@ -1034,9 +1054,26 @@ void execute_query(const Graph& storage, const Query& query,
         check_cancelled(cancellation);
         bool converged = true;
         for (auto& scan : scans) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+            std::size_t mjs_linear = 0;
+#endif
             while (scan.key() != 0 && scan.key() < target) {
                 check_cancelled(cancellation);
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+                if (scan.mjs_eligible && mjs_linear >= 32 && !scan.mjs_cooldown) {
+                    if (scan.cursor.skip_merge_before(target, cancellation)) mjs_linear = 0;
+                    else {
+                        scan.mjs_cooldown = 4096;
+#ifdef TRIPLEBIT_MERGE_SKIP_WORK_COUNTERS
+                        detail::observe_merge_skip(&scan.cursor, detail::MergeSkipStage::Cooldown, scan.mjs_cooldown);
+#endif
+                    }
+                }
+#endif
                 scan.advance();
+#ifdef TRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP
+                ++mjs_linear;
+#endif
             }
             if (scan.key() == 0) return;
             if (scan.key() > target) {

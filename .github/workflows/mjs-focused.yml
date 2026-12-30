@@ -1,0 +1,81 @@
+name: Monotone join skip exact focused correctness
+on:
+  push:
+    branches: [validation/mjs-focused-20261230]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/mjs-focused-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {feature: 'off', sanitizer: 'off'}
+          - {feature: 'on', sanitizer: 'off'}
+          - {feature: 'on', sanitizer: 'on'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source lineage and diagnostic compile policy
+        shell: bash
+        env:
+          FEATURE: ${{ matrix.feature }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/mjs-focused.yml CMakeLists.txt src/query/execution.cpp src/storage/graph.hpp src/storage/merge_skip_test.hpp src/storage/scan.cpp tests/merge_skip.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain)"
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          flags="-DTRIPLEBIT_MERGE_SKIP_WORK_COUNTERS=1"
+          if [[ "$FEATURE" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP=1"; fi
+          compiler=/usr/bin/c++
+          build_type=Release
+          if [[ "$SANITIZER" == on ]]; then
+            compiler=clang++
+            build_type=Debug
+            flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_COMPILER="$compiler" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 - build/compile_commands.json <<'PY'
+          import json,os,shlex,sys
+          rows=json.load(open(sys.argv[1]))
+          expected={
+              'src/query/execution.cpp': {'triplebit_core'},
+              'src/storage/scan.cpp': {'triplebit_core'},
+              'src/storage/storage.cpp': {'triplebit_core','triplebit_swar_decode_scalar_test'},
+              'tests/merge_skip.cpp': {'triplebit_merge_skip_test'},
+          }
+          for suffix,targets in expected.items():
+              hits=[x for x in rows if x['file'].endswith('/'+suffix)]
+              assert len(hits)==len(targets),suffix
+              seen=set()
+              for hit in hits:
+                  argv=hit.get('arguments') or shlex.split(hit['command'])
+                  assert argv.count('-o')==1
+                  output=argv[argv.index('-o')+1]
+                  matches=[t for t in targets if output=='CMakeFiles/'+t+'.dir/'+suffix+'.o']
+                  assert len(matches)==1 and matches[0] not in seen
+                  target=matches[0];seen.add(target)
+                  assert ('-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1' in argv)==(target=='triplebit_swar_decode_scalar_test')
+                  assert argv.count('-DTRIPLEBIT_MERGE_SKIP_WORK_COUNTERS=1')==1
+                  assert argv.count('-DTRIPLEBIT_EXPERIMENTAL_MEMORY_MERGE_SKIP=1')==int(os.environ['FEATURE']=='on')
+                  assert argv.count('-fsanitize=address,undefined')==int(os.environ['SANITIZER']=='on')
+              assert seen==targets
+          PY
+          cmake --build build --target triplebit_merge_skip_test --parallel 2
+      - name: Exact MJS correctness and profile counters
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build --no-tests=error -R '^merge_skip_exact$' -V
