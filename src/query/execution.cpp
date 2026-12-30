@@ -62,7 +62,11 @@ struct CostedPair {
 // Exact opposite-side degrees are available in memory and on checkpointed disk
 // graphs. WAL-backed disk estimates use the analyzed residual mean instead.
 long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, bool left_object,
-                        const Graph::PredicateStats& right, bool right_object) {
+                        const Graph::PredicateStats& right, bool right_object
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+                        , bool* matched_peak_safe
+#endif
+                        ) {
     const auto& a = left_object ? left.objects : left.subjects;
     const auto& b = right_object ? right.objects : right.subjects;
     const auto opposite = [&](Id key, const Graph::PredicateStats& stats, bool object) -> long double {
@@ -78,6 +82,19 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     } else {
         const auto at_b = std::min(l, opposite(b.mode, left, left_object));
         const auto at_a = std::min(r, opposite(a.mode, right, right_object));
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+        // A global oversized key is irrelevant if absent on the other endpoint,
+        // and all remaining rows of its side fit a merge group. Existing exact
+        // eager opposite degrees are reused; no additional posting lookup.
+        if (matched_peak_safe && !graph.on_disk() && graph.has_exact_degrees() &&
+            a.mode && b.mode && a.peak && b.peak && a.distinct && b.distinct &&
+            left.rows >= a.peak && right.rows >= b.peak) {
+            constexpr auto cap = merge_buffer_rows / 2;
+            *matched_peak_safe =
+                (a.peak <= cap || (at_a == 0 && left.rows - a.peak <= cap)) &&
+                (b.peak <= cap || (at_b == 0 && right.rows - b.peak <= cap));
+        }
+#endif
         rows = at_a * a.peak + at_b * b.peak;
         l -= at_b;
         r -= at_a;
@@ -88,7 +105,11 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     return rows;
 }
 
-std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
+std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+                                     , bool certify_unmatched_peak = false
+#endif
+                                     ) {
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
     if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
@@ -108,9 +129,18 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const bool bo = b[2].slot == slot;
             const auto& left = *graph.statistics(a[1].constant);
             const auto& right = *graph.statistics(b[1].constant);
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+            const auto& le = ao ? left.objects : left.subjects;
+            const auto& re = bo ? right.objects : right.subjects;
+            bool safe = false;
+            const auto rows = joined_rows(graph, left, ao, right, bo,
+                certify_unmatched_peak && patterns.size() == 2 &&
+                std::max(le.peak, re.peak) > merge_buffer_rows / 2 ? &safe : nullptr);
+#else
             const auto rows = joined_rows(graph, left, ao, right, bo);
             const auto& le = ao ? left.objects : left.subjects;
             const auto& re = bo ? right.objects : right.subjects;
+#endif
             const bool reverse = right.rows < left.rows;
             const long double seed = std::min(left.rows, right.rows);
             const auto target_keys = reverse ? le.distinct : re.distinct;
@@ -119,7 +149,13 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
             const auto cost = seed + rows;
             if (!best || cost < best->cost)
-                best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+                best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost,
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+                    (oversized && !safe) || probes < merge
+#else
+                    oversized || probes < merge
+#endif
+                };
         }
     }
     return best;
@@ -783,7 +819,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
-                   bool operator_details = false) {
+                   bool operator_details = false
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+                   , bool top_level_store = false
+#endif
+                   ) {
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -841,7 +881,15 @@ void execute_query(const Graph& storage, const Query& query,
 #endif
     const bool skipped = missing_constant || query.limit == 0;
     const auto window = detail::row_window(query);
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+    const bool certify_unmatched_peak = top_level_store && !storage.on_disk() &&
+        workers == 1 && !algorithm && query.form == Query::Form::Select &&
+        !query.distinct && !query.limit && !query.offset && patterns.size() == 2;
+    const auto pair = skipped ? std::nullopt : (TB_BASIC_ROOT_EVENT(detail::BasicRootStage::CostedPair),
+        costed_pair(storage, patterns, certify_unmatched_peak));
+#else
     const auto pair = skipped ? std::nullopt : (TB_BASIC_ROOT_EVENT(detail::BasicRootStage::CostedPair), costed_pair(storage, patterns));
+#endif
     const auto hub = skipped || storage.on_disk() ? std::nullopt : (TB_BASIC_ROOT_EVENT(detail::BasicRootStage::MergeKey), merge_key(patterns));
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
@@ -1279,7 +1327,11 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
-                  workers, nullptr, nullptr, cancellation);
+                  workers, nullptr, nullptr, cancellation
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+                  , {}, false, true
+#endif
+                  );
     check_cancelled(cancellation);
 }
 
@@ -1301,7 +1353,11 @@ bool Store::ask_parallel(const Query& query, std::size_t workers, std::stop_toke
 QueryPlan Store::explain(const Query& query, std::size_t workers) const {
     check_workers(workers);
     QueryPlan plan;
-    execute_query(*graph_, query, {}, workers, &plan);
+    execute_query(*graph_, query, {}, workers, &plan
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+                  , nullptr, {}, {}, false, true
+#endif
+                  );
     return plan;
 }
 
@@ -1327,7 +1383,11 @@ QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& quer
     execute_query(*graph, query, [&](const Store::Row& row) {
         if (!ask) emit(row);
         return ask;
-    }, workers, omit_plan ? nullptr : &result.plan, &result, cancellation, algorithm, operator_details);
+    }, workers, omit_plan ? nullptr : &result.plan, &result, cancellation, algorithm, operator_details
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK
+       , true
+#endif
+    );
     check_cancelled(cancellation);
     return result;
 }
