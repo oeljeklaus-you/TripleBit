@@ -1629,14 +1629,14 @@ Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, Pinne
             check_read_stop(stop);
             const auto current = graph.buckets_.find(predicate);
             std::vector<Pair> merged;
-            const auto original_size = current == graph.buckets_.end() ? 0 : current->second.size;
+            const auto original_size = current == graph.buckets_.end() ? 0 : Graph::bucket_view(current->second).size;
             if (original_size > merged.max_size() - tags.size()) throw std::length_error("WAL bucket too large");
             merged.reserve(static_cast<std::size_t>(original_size) + tags.size());
             auto patch = tags.begin();
             bool changed = false;
             if (current != graph.buckets_.end()) {
                 std::size_t checked = 0;
-                for (const auto& block : current->second.so.blocks) {
+                for (const auto& block : Graph::bucket_view(current->second).so.blocks) {
                     std::size_t offset = 0;
                     for (std::size_t row = 0; row < block.size; ++row) {
                         if ((checked++ & 4095u) == 0) check_read_stop(stop);
@@ -1775,7 +1775,8 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     }
     std::uint64_t bucket_index = 0, chunk_index = 0;
     Graph::Block actual;
-    for (const auto& [predicate, bucket] : graph.buckets_) {
+    for (const auto& [predicate, entry_slot] : graph.buckets_) {
+        const auto& bucket = Graph::bucket_view(entry_slot);
         check_batch(bucket_index);
         const auto entry = scan_record(Disk::Buckets, bucket_index++);
         if (entry[0] != predicate || entry[1] != bucket.size || entry[2] != chunk_index ||
@@ -2385,7 +2386,8 @@ void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
         out.bytes(suffix.data(), suffix.size());
     }
     std::vector<Record> buckets, chunks, outgoing, incoming;
-    for (const auto& [predicate, bucket] : graph.buckets_) {
+    for (const auto& [predicate, entry_slot] : graph.buckets_) {
+        const auto& bucket = Graph::bucket_view(entry_slot);
         out.number(predicate);
         out.number(bucket.size);
         buckets.push_back({predicate, bucket.size, chunks.size(), chunks.size() + bucket.so.blocks.size()});
@@ -8451,6 +8453,51 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
+experimental::MemorySession::BucketSharing experimental::MemorySession::inspect_bucket_sharing(
+        const Store& previous, const Store& current) {
+    const auto& base = *previous.graph_;
+    const auto& next = *current.graph_;
+    if (base.on_disk() || next.on_disk())
+        throw std::invalid_argument("bucket sharing diagnostics require eager graphs");
+    BucketSharing result;
+    result.previous_buckets = base.buckets_.size();
+    result.current_buckets = next.buckets_.size();
+    const auto add = [](std::uint64_t& total, std::uint64_t n) {
+        if (n > std::numeric_limits<std::uint64_t>::max() - total)
+            throw std::length_error("bucket diagnostic byte count overflow");
+        total += n;
+    };
+    for (const auto& [predicate, entry] : base.buckets_) {
+        const auto& bucket = detail::Graph::bucket_view(entry);
+        add(result.previous_rows, bucket.size);
+        std::uint64_t bytes = 0;
+        for (const auto* direction : {&bucket.so, &bucket.os}) {
+            for (const auto& block : direction->blocks) {
+                add(bytes, block.bytes.size());
+                // restart arrays and index metadata are deliberately excluded;
+                // this reports logical compressed stream bytes only.
+            }
+        }
+        add(result.previous_encoded_bytes, bytes);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+        if (entry.shared()) ++result.previous_sealed;
+#endif
+        const auto found = next.buckets_.find(predicate);
+        // Exact live object identity; both Graph pins are held throughout.
+        if (found != next.buckets_.end() &&
+            &bucket == &detail::Graph::bucket_view(found->second)) {
+            ++result.shared_payloads;
+            add(result.shared_rows, bucket.size);
+            add(result.shared_encoded_bytes, bytes);
+        }
+    }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+    for (const auto& [predicate, entry] : next.buckets_)
+        if (entry.shared()) ++result.current_sealed;
+#endif
+    return result;
+}
+
 experimental::MemorySession::Staged experimental::MemorySession::stage(
         const Store& current, std::istream& request, std::stop_token stop) {
     const auto check = [&] {
@@ -8574,6 +8621,13 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     constexpr std::size_t frozen_minimum_slots = 16384;
     if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
         next->freeze_inline_dictionary();
+    check();
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+    // Seal only this changed, unpublished volatile stage after all edits
+    // and posting/statistics work. Later stages copy immutable handles,
+    // replacing their changed slots with new inline payloads.
+    next->freeze_inline_buckets(stop);
     check();
 #endif
     return {Store(std::move(next)), result};
