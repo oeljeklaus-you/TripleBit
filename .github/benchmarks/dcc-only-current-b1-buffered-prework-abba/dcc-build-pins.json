@@ -1,0 +1,52 @@
+{
+  "artifact": 18215701411,
+  "run": 52689878529,
+  "job": 163063843417,
+  "zip_sha256": "bcfbcf445bc4a6b0192115b317f3e52da5065efe4be46f1e19ff843a4636ed6c",
+  "zip_size": 2480396,
+  "manifest_sha256": "fe071592d494c43c09e36c2ccb9e28624d834312b9f07293d1b61b4e5a067882",
+  "members": {
+    "SHA256SUMS": {
+      "size": 227,
+      "sha256": "052f899a1c57a62228fbcd264b3d83b187fbc0d040b388d0c51145d531dcbef9"
+    },
+    "dcc-on": {
+      "size": 3027040,
+      "sha256": "2a3d78e68ffeb8f004fccbf3190717d2b8451e8b0b4508ac66fde0358fd6ddb3"
+    },
+    "dcc-off": {
+      "size": 3017184,
+      "sha256": "96473802773fd44540229ce5ddaf899dcbb34a859751f7b03df7fdfc2035d171"
+    },
+    "manifest.json": {
+      "size": 20017,
+      "sha256": "fe071592d494c43c09e36c2ccb9e28624d834312b9f07293d1b61b4e5a067882"
+    }
+  },
+  "modes": {
+    "OFF": {
+      "size": 3017184,
+      "sha256": "96473802773fd44540229ce5ddaf899dcbb34a859751f7b03df7fdfc2035d171",
+      "helper_object": "9a55e703a665faa1df453d499e14715feecca2ec1fb74a649b78b5666437db32",
+      "core": "10669afd8bb8245b8a4b9ea2d5e5a6cc0a791eeec64d6e393737abdd91601e5d"
+    },
+    "ON": {
+      "size": 3027040,
+      "sha256": "2a3d78e68ffeb8f004fccbf3190717d2b8451e8b0b4508ac66fde0358fd6ddb3",
+      "helper_object": "11edfe7aefc8509f955142f5b73d9279984354f577e2a049176ca4f09d94bda4",
+      "core": "65365094a327d27e28f71409cb6f255ee853569aa0614d198a40851a88cbc2dc"
+    }
+  },
+  "core_object_delta": [
+    "src/query/execution.cpp",
+    "src/storage/scan.cpp"
+  ],
+  "source": "5f4a6e1cde1542ebd6537d70296a81121792325f",
+  "tree": "5b3df9a516c37f64eefdc3c430ce89e73ccab918",
+  "qualified_source": "b1c21814df7dab46d2af89d500a443af103105c1",
+  "qualified_tree": "c371306faa143e1dcc27943a094f7004adb3a9cc",
+  "native_executed": false,
+  "prior_standalone_all_42_core_objects_exact": true,
+  "prior_standalone_both_core_archives_exact": true,
+  "configured_tus": 28
+}
