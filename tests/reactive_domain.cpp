@@ -171,7 +171,7 @@ int main(){
         const auto prior=build(large);
         const Triple extra{"<urn:x0>","<urn:other>","<urn:y0>"};
         std::istringstream update("INSERT DATA { "+extra[0]+" "+extra[1]+" "+extra[2]+" . }");
-        auto stage=triplebit::experimental::MemorySession::stage(prior,update);
+        auto stage=triplebit::experimental::MemorySession::stage(prior,update,{});
         require(stage.changes.inserted==1&&stage.changes.deleted==0,"volatile frozen stage receipt");large.insert(extra);
         check("frozen-volatile",stage.store,large,chain,Admit::Reactive);
         large.erase(extra);check("old-pinned-generation",prior,large,chain,Admit::Reactive);
