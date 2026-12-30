@@ -1,0 +1,258 @@
+name: WRI full Linux nohook correctness
+on:
+  push:
+    branches: [validation/wah-run-intersection-full-linux-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: wri-full-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full-correctness:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wah-run-intersection-full-linux-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        schedule: [default-pair, max-pair, sanitizer]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact qualified WRI source and validation-only child
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 43dc76a39e76bfdbe719c328535b1e6a421638a8"
+          test "$(git rev-parse HEAD^^{tree})" = 5cae7d971cfac1e7d5e3d33b24e2354ff7662255
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/wri-full-linux.yml .github/workflows/wri-old-off-linux.yml tests/wah_run_intersection_full_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
+          test "$(git rev-parse HEAD^:CMakeLists.txt)" = 750a062ff931ae59056d19e9c89221cf0ca77c80
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 098ab7407f3462372dc16c0a263ed28318f68ce6
+          test "$(git rev-parse HEAD^:src/storage/graph.hpp)" = 098ab7407f3462372dc16c0a263ed28318f68ce6
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 3d4361063ae7c3c4451d5cbd615680fc3c645c76
+          test "$(git rev-parse HEAD^:src/storage/scan.cpp)" = 3d4361063ae7c3c4451d5cbd615680fc3c645c76
+          test "$(git rev-parse HEAD:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
+          test "$(git rev-parse HEAD^:src/storage/wah_run_intersection_test.hpp)" = ae7a2c2c39f1ba967c6bda75420723532bc45a0b
+          test "$(git rev-parse HEAD:tests/wah_run_intersection.cpp)" = b74d5d148691d7af405b4d6ae3651ad37f0e4a35
+          test "$(git rev-parse HEAD^:tests/wah_run_intersection.cpp)" = b74d5d148691d7af405b4d6ae3651ad37f0e4a35
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 3308b3dce7a25eec1b6c4e1361a8757ed22194b9
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_full_verify.py)" = f44a24d0ff9e8c3e37f19d1f138a088b4cc25748
+          test "$(git rev-parse HEAD:tests/wah_run_intersection_expected.json)" = 7ea7fdb10a41816d5e1331d4f6612eef3a23e102
+          test "$(git rev-parse HEAD^:tests/wah_run_intersection_expected.json)" = 7ea7fdb10a41816d5e1331d4f6612eef3a23e102
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:Makefile)" = 9cb93b692eba07601417ad96d8c69cdb70fa46ba
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Full exact nohook Linux or scoped max sanitizer correctness
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          case "$SCHEDULE" in
+            default-pair) modes=(off on) ;;
+            max-pair) modes=(max-off max-on) ;;
+            sanitizer) modes=(sanitize) ;;
+            *) exit 1 ;;
+          esac
+          maxflags="-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1"
+          sanregex='^(wah_run_intersection_exact|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="$PWD/evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags=""; linker=; typ=Release; feature=off; max=0; san=0
+            options=(--parallel 1)
+            compiler="$(command -v c++)"
+            case "$mode" in
+              off) ;;
+              on) feature=on ;;
+              max-off) max=1 ;;
+              max-on) feature=on; max=1 ;;
+              sanitize)
+                feature=on; max=1; san=1
+                compiler="$(command -v clang++)"
+                test "$(basename "$compiler")" = clang++
+                typ=Debug
+                flags+=" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+                linker="-fsanitize=address,undefined"
+                options+=(-R "$sanregex")
+                ;;
+              *) exit 1 ;;
+            esac
+            if [[ "$feature" == on ]]; then flags+=" -DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION=1"; fi
+            if [[ "$max" == 1 ]]; then flags+=" $maxflags"; fi
+            test -x "$compiler"
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n' "$compiler" > "$out/compiler.driver.txt"
+            printf '%s\n' "$resolved" > "$out/compiler.resolved.txt"
+            sha256sum "$resolved" > "$out/compiler.sha256"
+            "$compiler" --version > "$out/compiler.version"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler"
+            cp "$build/compile_commands.json" "$out/"
+            args=(--mode "$feature" --max-stack "$max" --san "$san" --compiler "$compiler" --out "$out" --expected-sha256 003fec6e395dc3f093ef2e0c723aeac2b99459754c17aec1c168675f4e0307ec)
+            python3 -B tests/wah_run_intersection_full_verify.py abi "${args[@]}"
+            targets=(triplebit_wri_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_swar_decode_test)
+            if [[ "$san" == 1 ]]; then
+              targets+=(triplebit_tests triplebit_eager_factorized_star_test triplebit_frozen_dictionary_test triplebit_memory_session_test triplebit_memory_generation_test triplebit_swar_decode_scalar_test)
+            fi
+            set +e
+            if [[ "$san" == 1 ]]; then
+              cmake --build "$build" --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee "$out/build.log"
+              statuses=("${PIPESTATUS[@]}")
+            else
+              cmake --build "$build" --parallel 2 --verbose 2>&1 | tee "$out/build.log"
+              statuses=("${PIPESTATUS[@]}")
+            fi
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build-pipestatus.txt"
+            for target in "${targets[@]}"; do
+              if [[ -f "$build/CMakeFiles/$target.dir/link.txt" ]]; then cp "$build/CMakeFiles/$target.dir/link.txt" "$out/link-$target.txt"; fi
+            done
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 -B tests/wah_run_intersection_full_verify.py links "${args[@]}"
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/ctest-inventory.json"
+            set +e
+            ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$out/ctest.junit.xml" "${options[@]}" 2>&1 | tee "$out/ctest.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/ctest-pipestatus.txt"
+            if [[ -f "$build/Testing/Temporary/LastTest.log" ]]; then cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            python3 -B tests/wah_run_intersection_full_verify.py receipt "${args[@]}"
+            sha256sum -c "$out/compiler.sha256"
+            if [[ "$san" != 1 ]]; then
+              set +e
+              (
+                set -x
+                required() { "$@" || exit $?; }
+                required python3 -B tests/pilot_input_test.py
+                required python3 -B -O tests/pilot_input_test.py
+                required python3 -B tests/pilot_run_test.py
+                required python3 -B -O tests/pilot_run_test.py
+                required python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                required python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                required cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-wri-$mode"
+                required cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-wri-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                required python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-wri-$mode/bin/triplebit"
+                required python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-wri-$mode/bin/triplebit"
+                printf '%s\n' "WRI_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              statuses=("${PIPESTATUS[@]}")
+              set -e
+              printf '%s\n' "${statuses[@]}" > "$out/maintenance-pipestatus.txt"
+              test "${statuses[0]}" = 0
+              test "${statuses[1]}" = 0
+              grep -Fxq "WRI_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Opposite build exact legacy checkpoint compatibility
+        if: matrix.schedule != 'sanitizer'
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          case "$SCHEDULE" in
+            default-pair) before=off; after=on ;;
+            max-pair) before=max-off; after=max-on ;;
+            *) exit 1 ;;
+          esac
+          mkdir cross
+          set +e
+          python3 - "$before" "$after" <<'PY_CROSS' 2>&1 | tee evidence/cross.txt
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          before,after=sys.argv[1:]
+          old=json.loads((Path('evidence')/before/'result.json').read_text())
+          new=json.loads((Path('evidence')/after/'result.json').read_text())
+          for mode in (before,after):
+              out=Path('evidence')/mode
+              assert (out/'maintenance-pipestatus.txt').read_text()=='0\n0\n'
+              assert (out/'maintenance.txt').read_text().splitlines().count('WRI_STOCK_MAINTENANCE_PASS '+mode)==1
+          assert all(old[k]==new[k] for k in ('registry','names','nohook','max_stack','san'))
+          assert old['mode']=='off' and new['mode']=='on' and old['cursor_bytes']==440 and new['cursor_bytes']==504
+          seed=1024;target=4096
+          data=(''.join(f'<urn:k:{i}> <urn:target> <urn:v:{i}> .\n' for i in range(target) if i%7)
+                +''.join(f'<urn:k:{i}> <urn:seed> <urn:hub> .\n' for i in range(seed))
+                +''.join((f'<urn:ws> <urn:wp:{i}> <urn:wo> .\n' if i%11 else
+                         f'<urn:ws> <urn:wp:{i}> <urn:extra-o> .\n<urn:extra-s> <urn:wp:{i}> <urn:wo> .\n') for i in range(512))).encode()
+          expected=sorted(f'<urn:k:{i}>\t<urn:v:{i}>'.encode() for i in range(seed) if i%7)
+          p_expected=sorted(f'<urn:wp:{i}>'.encode() for i in range(512) if i%11)
+          assert len(expected)==877 and len(p_expected)==465
+          query=b'SELECT ?k ?v { ?k <urn:seed> <urn:hub> . ?k <urn:target> ?v }'
+          p_query=b'SELECT ?p { <urn:ws> ?p <urn:wo> . }'
+          def invoke(mode,*args,data):
+              p=subprocess.run([f'build-{mode}/triplebit',*args],input=data,capture_output=True,check=True,timeout=120)
+              return p.stdout
+          records={}
+          for mode in (before,after):
+              path=Path('cross')/(mode+'.tb')
+              invoke(mode,'build','-',str(path),data=data)
+              assert path.is_file() and not path.is_symlink()
+              records[mode]=hashlib.sha256(path.read_bytes()).hexdigest()
+          # Independently generated checkpoints need not share bytes; each reader must preserve its writer's bytes.
+          for writer,reader in ((before,after),(after,before)):
+              path=Path('cross')/(writer+'.tb')
+              for request,rows in ((query,expected),(p_query,p_expected)):
+                  actual=invoke(reader,'query',str(path),'-','--memory-mib','1',data=request)
+                  assert sorted(actual.splitlines())==rows
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==records[writer]
+          digest=hashlib.sha256(b'\n'.join(expected)+b'\n').hexdigest()
+          assert digest=='d3e16f637928e1f3266daba18f997ad828f3ca23495bafe6e7336b3be7f925ee'
+          p_digest=hashlib.sha256(b'\n'.join(p_expected)+b'\n').hexdigest()
+          assert p_digest=='d9d32c9d7b5010799a91a063e025af190b1826f2be2d5cd51f43cfdd22ffba5b'
+          print('WRI_CROSS_EXACT',before+'->'+after,after+'->'+before,len(expected),digest,len(p_expected),p_digest,records)
+          PY_CROSS
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/cross-pipestatus.txt
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+      - name: Exact stock Makefile native sanitizer max nohooks
+        if: matrix.schedule == 'sanitizer'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(command -v clang++)"
+          test "$(basename "$compiler")" = clang++
+          out="$PWD/evidence/sanitize"
+          test "$compiler" = "$(cat "$out/compiler.driver.txt")"
+          sha256sum -c "$out/compiler.sha256"
+          flags='-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DTRIPLEBIT_EXPERIMENTAL_WAH_RUN_INTERSECTION=1 -DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          set +e
+          make -j2 test BUILD=build-stock-sanitize CXX="$compiler" "CXXFLAGS=$flags" 2>&1 | tee "$out/stock-sanitizer.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$out/stock-pipestatus.txt"
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/wah_run_intersection_full_verify.py stock --mode on --max-stack 1 --san 1 --compiler "$compiler" --out "$out" --expected-sha256 003fec6e395dc3f093ef2e0c723aeac2b99459754c17aec1c168675f4e0307ec
+          sha256sum -c "$out/compiler.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wri-full-linux-${{ matrix.schedule }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
