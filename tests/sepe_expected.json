@@ -1,0 +1,43 @@
+{
+  "sepe_cases": {
+    "chain-15": "rows=1 actual=4 workers=1",
+    "chain-16": "rows=1 actual=4 workers=1",
+    "chain-17": "rows=1 actual=4 workers=1",
+    "chain-24": "rows=1 actual=4 workers=1",
+    "chain-31": "rows=1 actual=4 workers=1",
+    "chain-32": "rows=1 actual=4 workers=1",
+    "chain-33": "rows=1 actual=4 workers=1",
+    "dense-16": "rows=1 actual=4 workers=1",
+    "dense-32": "rows=1 actual=4 workers=1",
+    "disjoint-16": "rows=1 actual=4 workers=1",
+    "disjoint-32": "rows=1 actual=4 workers=1",
+    "mixed-degrees16": "rows=1 actual=4 workers=1",
+    "nested16": "rows=1 actual=8 workers=1",
+    "reversed-16": "rows=1 actual=4 workers=1",
+    "reversed-32": "rows=1 actual=4 workers=1",
+    "ring32": "rows=1 actual=4 workers=1"
+  },
+  "sepe_invalid": {
+    "invalid-0": "rows=1 actual=4",
+    "invalid-1": "rows=1 actual=4",
+    "invalid-2": "rows=1 actual=4",
+    "invalid-3": "rows=1 actual=4"
+  },
+  "sepe_plans": {
+    "chain-15": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "chain-16": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "chain-17": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "chain-24": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "chain-31": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "chain-32": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "chain-33": "strategy=4 workers=1 first=0 pair=-",
+    "dense-16": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "dense-32": "strategy=4 workers=1 first=0 pair=0,1,1",
+    "disjoint-16": "strategy=4 workers=1 first=0 pair=-",
+    "disjoint-32": "strategy=4 workers=1 first=0 pair=-",
+    "mixed-degrees16": "strategy=4 workers=1 first=2 pair=2,1,1",
+    "reversed-16": "strategy=4 workers=1 first=0 pair=-",
+    "reversed-32": "strategy=4 workers=1 first=0 pair=-",
+    "ring32": "strategy=4 workers=1 first=0 pair=0,1,1"
+  }
+}

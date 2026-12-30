@@ -5,6 +5,21 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#include "basic_root_test.hpp"
+#include "sepe_test.hpp"
+
+#ifdef TRIPLEBIT_TEST_SEPE
+#define TB_SEPE_EVENT(...) detail::observe_sepe({__VA_ARGS__})
+#else
+#define TB_SEPE_EVENT(...) (void)0
+#endif
+
+
+#ifdef TRIPLEBIT_TEST_PHYSICAL_BASIC_ROOT
+#define TB_BASIC_ROOT_EVENT(...) detail::observe_basic_root({__VA_ARGS__})
+#else
+#define TB_BASIC_ROOT_EVENT(...) (void)0
+#endif
 
 #include <algorithm>
 #include <array>
@@ -59,8 +74,10 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     const auto& a = left_object ? left.objects : left.subjects;
     const auto& b = right_object ? right.objects : right.subjects;
     const auto opposite = [&](Id key, const Graph::PredicateStats& stats, bool object) -> long double {
-        if (graph.has_exact_degrees())
+        if (graph.has_exact_degrees()) {
+            TB_SEPE_EVENT(detail::SepeStage::Degree, object, 0, 0, stats.predicate, key);
             return graph.estimate(object ? 0 : key, stats.predicate, object ? key : 0);
+        }
         const auto& end = object ? stats.objects : stats.subjects;
         return end.distinct > 1 ? static_cast<long double>(stats.rows - end.peak) / (end.distinct - 1) : 0;
     };
@@ -81,26 +98,82 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     return rows;
 }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_SEPE) || defined(TRIPLEBIT_TEST_SEPE)
+// Query-local topology only. This helper never evaluates graph statistics.
+bool sparse_pair_masks(const std::vector<Pattern>& patterns,
+                       std::array<std::uint32_t, 32>& masks) {
+    const auto n = patterns.size();
+    if (n < 16 || n > 32) {
+        TB_SEPE_EVENT(detail::SepeStage::Small, n);
+        return false;
+    }
+    for (const auto& p : patterns) {
+        if (p[0].slot >= 64 || p[2].slot >= 64) {
+            TB_SEPE_EVENT(detail::SepeStage::HighSlot, n);
+            return false;
+        }
+    }
+    std::array<std::uint32_t, 64> incidence{};
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto bit = std::uint32_t{1} << i;
+        incidence[patterns[i][0].slot] |= bit;
+        incidence[patterns[i][2].slot] |= bit;
+    }
+    const auto threshold = n * (n - 1) / 2 / 4;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        // i + 1 <= 31, including n == 32.
+        const auto higher = ~((std::uint32_t{1} << (i + 1)) - 1u);
+        masks[i] = (incidence[patterns[i][0].slot] ^ incidence[patterns[i][2].slot]) & higher;
+        count += std::popcount(masks[i]);
+        if (count > threshold) {
+            TB_SEPE_EVENT(detail::SepeStage::Dense, n, i + 1, threshold, count, 2 * n);
+            return false;
+        }
+    }
+    TB_SEPE_EVENT(detail::SepeStage::Admission, n, n - 1, threshold, count, 2 * n);
+    return true;
+}
+#endif
+
 std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
-    if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
+    TB_SEPE_EVENT(detail::SepeStage::Enter, patterns.size());
+    if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) {
+        TB_SEPE_EVENT(detail::SepeStage::Reject, patterns.size(), 0);
+        return {};
+    }
     for (const auto& p : patterns) {
         if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
-            !graph.statistics(p[1].constant)) return {};
+            !graph.statistics(p[1].constant)) {
+            TB_SEPE_EVENT(detail::SepeStage::Reject, patterns.size(), 1);
+            return {};
+        }
     }
     std::optional<CostedPair> best;
+#ifdef TRIPLEBIT_EXPERIMENTAL_SEPE
+    // Same arithmetic and accepted pair order, separate sparse and fallback loops.
+    const auto consider = [&](std::size_t i, std::size_t j) {
+#else
     for (std::size_t i = 0; i < patterns.size(); ++i) {
         for (std::size_t j = i + 1; j < patterns.size(); ++j) {
+#endif
+            TB_SEPE_EVENT(detail::SepeStage::Inspect, i, j);
             const auto& a = patterns[i];
             const auto& b = patterns[j];
             const auto common = [&](std::size_t end) { return a[end].slot == b[0].slot || a[end].slot == b[2].slot; };
+#ifdef TRIPLEBIT_EXPERIMENTAL_SEPE
+            if (common(0) == common(2)) return;   // Need exactly one equijoin key.
+#else
             if (common(0) == common(2)) continue;  // Need exactly one equijoin key.
+#endif
             const bool ao = common(2);
             const auto slot = a[ao ? 2 : 0].slot;
             const bool bo = b[2].slot == slot;
             const auto& left = *graph.statistics(a[1].constant);
             const auto& right = *graph.statistics(b[1].constant);
+            TB_SEPE_EVENT(detail::SepeStage::Accept, i, j, slot, ao, bo);
             const auto rows = joined_rows(graph, left, ao, right, bo);
             const auto& le = ao ? left.objects : left.subjects;
             const auto& re = bo ? right.objects : right.subjects;
@@ -113,8 +186,30 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const auto cost = seed + rows;
             if (!best || cost < best->cost)
                 best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+#ifdef TRIPLEBIT_EXPERIMENTAL_SEPE
+    };
+    // Every admitted mask actually read below was assigned by the helper.
+    std::array<std::uint32_t, 32> masks;
+    if (sparse_pair_masks(patterns, masks)) {
+        for (std::size_t i = 0; i + 1 < patterns.size(); ++i) {
+            auto candidates = masks[i];
+            while (candidates) {
+                const auto j = std::countr_zero(candidates);
+                consider(i, static_cast<std::size_t>(j));
+                candidates &= candidates - 1u;
+            }
+        }
+    } else {
+        for (std::size_t i = 0; i < patterns.size(); ++i)
+            for (std::size_t j = i + 1; j < patterns.size(); ++j)
+                consider(i, j);
+    }
+#else
         }
     }
+#endif
+    TB_SEPE_EVENT(detail::SepeStage::Done, bool(best), best ? best->first : 0,
+                  best ? best->second : 0, best ? best->slot : 0);
     return best;
 }
 
@@ -431,9 +526,22 @@ private:
     // opening a random point cursor for every seed. This is narrowly
     // eligible on immutable disk bases; WAL overlays retain the original
     // order and indexed join. Both existing frames are reused, not buffered.
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR
+    struct OrderedPairDecision {
+        std::size_t left, right, key_slot, right_key_pos;
+        Triple left_values;
+        Id target_predicate;
+    };
+
+    std::optional<OrderedPairDecision> plan_ordered_pair(std::optional<std::size_t> forced) {
+#else
     template<class Emit, class Guard>
     std::optional<bool> ordered_pair(Emit& emit, std::stop_token stop, std::size_t first,
                                     Guard& guard, std::optional<std::size_t> forced = {}) {
+#endif
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+        detail::observe_ordered_probe(detail::OrderedProbeStage::PlanAttempt);
+#endif
         if (base_predicate_rows_.empty() || !storage_.has_exact_degrees() || !domains_.empty())
             return {};
         std::array<std::size_t,2> remaining{};
@@ -468,6 +576,10 @@ private:
         };
         auto candidate = eligible(remaining[0], remaining[1]);
         if (!candidate) candidate = eligible(remaining[1], remaining[0]);
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+        if (candidate && forced && *forced != candidate->left)
+            detail::observe_ordered_probe(detail::OrderedProbeStage::PlanForcedRejected);
+#endif
         if (!candidate || (forced && *forced != candidate->left)) return {};
         const auto [a,b,key_slot,right_key_pos,left_values] = *candidate;
         const auto target_predicate = patterns_[b][1].constant;
@@ -475,6 +587,10 @@ private:
         // two patterns remain: the seed has two bound fields, target only
         // one. Avoid altering selective probes or choosing a new seed.
         const auto rows = [&](std::size_t i, Triple v) {
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+            detail::observe_ordered_probe(i == a ? detail::OrderedProbeStage::PlanSeedEstimate :
+                                                  detail::OrderedProbeStage::PlanTargetEstimate);
+#endif
             auto& base = base_predicate_rows_[i];
             if (!base) base = storage_.disk_base_predicate_rows(v[1]);
             return storage_.estimate(v[0], v[1], v[2], base, degrees_ ? &*degrees_ : nullptr);
@@ -483,6 +599,26 @@ private:
         // Keep the existing selective index path below one full chunk;
         // the measured reference candidate sets contain 1024–3472 keys.
         if (seed_rows < 1024 || seed_rows > rows(b,{0,target_predicate,0})) return {};
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+        detail::observe_ordered_probe(detail::OrderedProbeStage::PlanAccepted);
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR
+        return OrderedPairDecision{a,b,key_slot,right_key_pos,left_values,target_predicate};
+    }
+
+    template<class Emit, class Guard>
+    std::optional<bool> ordered_pair(Emit& emit, std::stop_token stop, std::size_t first,
+                                    Guard& guard, std::optional<std::size_t> forced = {}) {
+        const auto decision = plan_ordered_pair(forced);
+        if (!decision) return {};
+        return execute_ordered_pair(*decision, emit, stop, first, guard);
+    }
+
+    template<class Emit, class Guard>
+    bool execute_ordered_pair(const OrderedPairDecision& decision, Emit& emit,
+                              std::stop_token stop, std::size_t first, Guard& guard) {
+        const auto& [a,b,key_slot,right_key_pos,left_values,target_predicate] = decision;
+#endif
 
         detail::observe_ordered_probe(detail::OrderedProbeStage::Pair);
         auto& left = frames_[first];
@@ -703,6 +839,34 @@ void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, s
     }
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT
+// Static root choices and one-time resource binding are separate. No child
+// pattern order is frozen here: only the existing costed pair can force a
+// serial seed, while the explanatory seed also serves parallel execution.
+struct BasicPhysicalChoice {
+    QueryPlan::Strategy intended, serial_fallback;
+    std::size_t selected_workers;
+    std::optional<CostedPair> pair;
+    std::optional<std::size_t> hub;
+    Candidate seed;
+    std::size_t row_bytes;
+    std::optional<std::uint64_t> window;
+    bool explain_only;
+};
+
+struct BoundBasicRoot {
+    QueryPlan::Strategy strategy;
+    std::size_t workers;
+};
+
+BoundBasicRoot bind_basic_root(const BasicPhysicalChoice& choice, const detail::QueryWorkers& reservation) {
+    return {
+        choice.selected_workers > 1 && reservation.size() == 0 ? choice.serial_fallback : choice.intended,
+        choice.selected_workers > 1 ? std::max(std::size_t{1}, reservation.size()) : choice.selected_workers
+    };
+}
+
+#endif
 void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
@@ -717,6 +881,7 @@ void execute_query(const Graph& storage, const Query& query,
         !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
         (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
         if (algorithm) throw std::invalid_argument("join profiling requires a basic graph pattern");
+        TB_BASIC_ROOT_EVENT(detail::BasicRootStage::AlgebraBarrier);
         detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile,
                                 cancellation, {}, 0, workers, operator_details);
         return;
@@ -759,10 +924,13 @@ void execute_query(const Graph& storage, const Query& query,
     }
     using Strategy = QueryPlan::Strategy;
     const bool existence_only = query.form == Query::Form::Ask;
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT
+    const auto plan_basic_root = [&]() -> BasicPhysicalChoice {
+#endif
     const bool skipped = missing_constant || query.limit == 0;
     const auto window = detail::row_window(query);
-    const auto pair = skipped ? std::nullopt : costed_pair(storage, patterns);
-    const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
+    const auto pair = skipped ? std::nullopt : (TB_BASIC_ROOT_EVENT(detail::BasicRootStage::CostedPair), costed_pair(storage, patterns));
+    const auto hub = skipped || storage.on_disk() ? std::nullopt : (TB_BASIC_ROOT_EVENT(detail::BasicRootStage::MergeKey), merge_key(patterns));
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
     if (!skipped && patterns.empty()) {
@@ -774,6 +942,7 @@ void execute_query(const Graph& storage, const Query& query,
             (!predicate.variable || (predicate.slot != subject.slot && predicate.slot != object.slot));
         if (!storage.on_disk() && !existence_only && workers > 1 && independent &&
             (!window || *window >= 1024)) {
+            TB_BASIC_ROOT_EVENT(detail::BasicRootStage::ScanWorkerCount);
             selected_workers = detail::scan_worker_count(storage, predicate.constant, workers);
             if (selected_workers > 1) strategy = Strategy::ParallelScan;
         }
@@ -797,7 +966,7 @@ void execute_query(const Graph& storage, const Query& query,
     if (algorithm) {
         if (storage.on_disk() && *algorithm != Store::JoinAlgorithm::Indexed)
             throw std::invalid_argument("bounded readers support indexed join profiling");
-        if (*algorithm == Store::JoinAlgorithm::Merge && !merge_key(patterns))
+        if (*algorithm == Store::JoinAlgorithm::Merge && !(TB_BASIC_ROOT_EVENT(detail::BasicRootStage::MergeKey), merge_key(patterns)))
             throw std::invalid_argument("merge profiling requires an ordered endpoint shared by every pattern");
         if (strategy != Strategy::Empty) {
             switch (*algorithm) {
@@ -813,13 +982,14 @@ void execute_query(const Graph& storage, const Query& query,
             (!plan && (storage.on_disk() || workers < 2 || patterns.size() < 2))) {
             return Candidate{patterns.size()};
         }
+        TB_BASIC_ROOT_EVENT(detail::BasicRootStage::Seed);
         return choose_pattern(storage, patterns, std::vector<bool>(patterns.size()),
                               std::vector<Id>(slots.size()), nullptr);
     }();
     const auto serial_strategy = strategy == Strategy::ParallelScan ? Strategy::SerialScan : strategy;
     const auto row_bytes = std::max<std::size_t>(1, projection.size()) * sizeof(Id);
     if (!storage.on_disk() && workers > 1 && patterns.size() > 1 && seed.pattern != patterns.size() &&
-        estimate(storage, seed.values) >= 4096 && row_bytes <= join_buffer_bytes / 5) {
+        (TB_BASIC_ROOT_EVENT(detail::BasicRootStage::ParallelSeedEstimate), estimate(storage, seed.values)) >= 4096 && row_bytes <= join_buffer_bytes / 5) {
         const auto fit = (join_buffer_bytes / row_bytes - 1) / 2;
         selected_workers = std::min({workers, detail::query_worker_limit(), fit});
         if (selected_workers > 1) strategy = Strategy::ParallelJoin;
@@ -829,8 +999,35 @@ void execute_query(const Graph& storage, const Query& query,
         selected_workers = std::min(selected_workers, detail::query_worker_limit());
         if (selected_workers < 2) strategy = serial_strategy;
     }
+    TB_BASIC_ROOT_EVENT(detail::BasicRootStage::Planned, strategy, serial_strategy, Strategy::Empty,
+                        selected_workers, 0, seed.pattern, pair ? pair->first : patterns.size(), patterns.size());
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT
+        return {strategy, serial_strategy, selected_workers, pair, hub, seed, row_bytes, window, explain_only};
+    };
+    const auto choice = plan_basic_root();
+    // These are projections of the chosen descriptor, not re-planning.
+    const auto strategy = choice.intended;
+    [[maybe_unused]] const auto serial_strategy = choice.serial_fallback;
+    const auto selected_workers = choice.selected_workers;
+    const auto& pair = choice.pair;
+    const auto& hub = choice.hub;
+    const auto& seed = choice.seed;
+    const auto row_bytes = choice.row_bytes;
+    const auto& window = choice.window;
+    const auto explain_only = choice.explain_only;
+#endif
+    TB_BASIC_ROOT_EVENT(detail::BasicRootStage::ReserveRequest, strategy, serial_strategy, Strategy::Empty,
+                        explain_only ? 0 : selected_workers);
     detail::QueryWorkers reservation(explain_only ? 0 : selected_workers);
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT
+    const auto bound_root = bind_basic_root(choice, reservation);
+    const auto runtime_strategy = bound_root.strategy;
+#else
     const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;
+#endif
+    TB_BASIC_ROOT_EVENT(detail::BasicRootStage::Bound, strategy, serial_strategy, runtime_strategy, selected_workers,
+                        selected_workers > 1 ? std::max(std::size_t{1}, reservation.size()) : selected_workers,
+                        seed.pattern, pair ? pair->first : patterns.size(), patterns.size());
     const auto object_hub = [&](const Pattern& pattern) {
         return hub && (!pattern[0].variable || pattern[0].slot != *hub);
     };
@@ -854,7 +1051,9 @@ void execute_query(const Graph& storage, const Query& query,
                 const auto values = constants(pattern);
                 Graph::Cursor cursor;
                 cursor.reset(storage, values, strategy == Strategy::MergeJoin && object_hub(pattern));
+                TB_BASIC_ROOT_EVENT(detail::BasicRootStage::Describe);
                 scan = std::move(cursor).describe();
+                TB_BASIC_ROOT_EVENT(detail::BasicRootStage::ExplainEstimate);
                 scan.estimated_rows = estimate(storage, values);
             }
             if (const auto* stats = storage.statistics(pattern[1].constant)) {
@@ -869,9 +1068,16 @@ void execute_query(const Graph& storage, const Query& query,
     }
     if (profile) {
         profile->actual_strategy = runtime_strategy;
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT
+        profile->workers = bound_root.workers;
+#else
         profile->workers = selected_workers > 1 ? std::max(std::size_t{1}, reservation.size()) : selected_workers;
+#endif
         profile->patterns.resize(patterns.size());
     }
+    TB_BASIC_ROOT_EVENT(detail::BasicRootStage::Dispatch, strategy, serial_strategy, runtime_strategy, selected_workers,
+                        selected_workers > 1 ? std::max(std::size_t{1}, reservation.size()) : selected_workers,
+                        seed.pattern, pair ? pair->first : patterns.size(), patterns.size());
     planning.finish();
     if (strategy == Strategy::Empty) return;
 
@@ -1101,6 +1307,24 @@ void check_workers(std::size_t workers) {
 }
 
 }  // namespace
+
+#ifdef TRIPLEBIT_TEST_SEPE
+detail::SepeMaskProof detail::sepe_test_masks(
+    std::span<const std::pair<std::size_t, std::size_t>> slots) {
+    std::vector<Pattern> patterns;
+    patterns.reserve(slots.size());
+    for (const auto& [subject, object] : slots) {
+        if (subject == object) return {};
+        Pattern p{};
+        p[0] = {subject, 0, true};
+        p[2] = {object, 0, true};
+        patterns.push_back(p);
+    }
+    SepeMaskProof proof;
+    proof.admitted = sparse_pair_masks(patterns, proof.masks);
+    return proof;
+}
+#endif
 
 bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
                                 const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
