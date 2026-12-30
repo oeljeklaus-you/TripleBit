@@ -134,8 +134,13 @@ void prepared_probe(){
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false,
+               bool owner_mode=false,bool reverse_actor=false,bool q3_mode=false,bool bridge_mode=false){
+#else
 void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false,
                bool owner_mode=false,bool reverse_actor=false,bool q3_mode=false){
+#endif
 #else
 void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=false,
                bool owner_mode=false,bool reverse_actor=false){
@@ -167,8 +172,13 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
+        Session::ApcFault::None,owner_mode,reverse_actor,!owner_mode&&!bridge_mode,q3_mode,bridge_mode);
+#else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
         Session::ApcFault::None,owner_mode,reverse_actor,!owner_mode,q3_mode);
+#endif
 #else
     const auto ok=Session::apc_reference(base,first,second,serial_first.store,serial_final.store,{},
         Session::ApcFault::None,owner_mode,reverse_actor,!owner_mode);
@@ -189,7 +199,11 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
     prove_unchanged();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
     // Existing serial fixtures only; qualified owner cases remain unchanged.
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    if(!owner_mode&&!bridge_mode){
+#else
     if(!owner_mode){
+#endif
         require(ok.read_roots==5&&ok.read_masks==5*8*2*6&&ok.read_scalar_rows==ok.read_batch_rows&&
                 ok.read_batches>0&&ok.read_metadata==840&&ok.read_chunks==160&&ok.read_queries==60&&
                 ok.read_refusals==5*13&&ok.read_pins==5&&ok.read_row_limit_checks==1&&ok.read_accounting_checks==1,"APC exact serial read shell coverage");
@@ -237,6 +251,20 @@ void apc_trial(bool reverse,bool cross=false,bool absent_post=false,bool faults=
     }
     require(all(base)==expected&&all(serial_first.store)==first_rows&&all(serial_final.store)==final_rows,
             "APC independent lexical old/intermediate/final unchanged");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    if(bridge_mode){
+        require(ok.bv_overlap==1&&ok.bv_published==2&&ok.bv_stale==3&&ok.bv_delayed==3&&
+                ok.bv_routes==9&&ok.bv_caps==12&&ok.bv_conflicts==2&&ok.bv_cancel==3&&ok.bv_faults==1&&
+                ok.bv_old_rows==10009&&ok.bv_first_rows==10009&&ok.bv_final_rows==10009&&ok.bv_post_owner==3&&ok.bv_reclaimed==2&&ok.bv_generation_reclaimed==3&&ok.bv_changed_asks==24&&ok.bv_read_controls==3&&ok.bv_overflow==1&&ok.bv_cleanup==5&&ok.bv_success_cleanup==1&&ok.bv_credit_refused==1,
+                "APC strict actual owner bridge exact source receipt");
+        std::cout<<"APC_VERSION_BRIDGE_REFERENCE "<<reverse<<' '<<reverse_actor<<' '<<ok.bv_overlap<<' '
+            <<ok.bv_published<<' '<<ok.bv_stale<<' '<<ok.bv_delayed<<' '<<ok.bv_routes<<' '<<ok.bv_caps<<' '
+            <<ok.bv_conflicts<<' '<<ok.bv_cancel<<' '<<ok.bv_faults<<' '<<ok.bv_old_rows<<' '<<ok.bv_first_rows<<' '
+            <<ok.bv_final_rows<<' '<<ok.bv_post_owner<<' '<<ok.bv_reclaimed<<' '<<ok.bv_generation_reclaimed<<' '<<ok.bv_changed_asks<<' '<<ok.bv_read_controls<<' '<<ok.bv_overflow<<' '<<ok.bv_cleanup<<' '<<ok.bv_success_cleanup<<' '<<ok.bv_credit_refused
+            <<" private strict Version reference only; no production or timing\n";
+        return;
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
     if(owner_mode){
         require(!faults&&ok.owner_overlap==1&&ok.owner_publications==2&&ok.owner_first_actor==(reverse_actor?1u:0u)&&
@@ -379,6 +407,10 @@ int main(){try{trial(false);trial(true);trial(false,true);negative();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
     apc_trial(false,false,false,false,true,false,true);
     apc_trial(true,false,false,false,true,true,true);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    apc_trial(false,false,false,false,false,false,false,true);
+    apc_trial(true,false,false,false,false,true,false,true);
+#endif
 #endif
 #endif
 #endif

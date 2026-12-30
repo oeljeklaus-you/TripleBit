@@ -1,6 +1,11 @@
 #pragma once
 
 #include <triplebit.hpp>
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+#error "APC strict Version bridge requires qualified Q3 reader reference"
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
 #if !defined(TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE)
 #error "APC concurrent reader reference requires qualified serial reader"
@@ -66,6 +71,11 @@ public:
         std::size_t q3_reader_overlap{},q3_distinct_threads{},q3_first_capture{},q3_publications{},
                     q3_old_rows{},q3_first_rows{},q3_final_rows{},q3_post_owner_pins{},q3_post_owner_asks{},q3_weak_expiry{},
                     q3_cancel_controls{};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+        std::size_t bv_overlap{},bv_published{},bv_stale{},bv_delayed{},bv_routes{},bv_caps{},
+                    bv_conflicts{},bv_cancel{},bv_faults{},bv_old_rows{},bv_first_rows{},bv_final_rows{},
+                    bv_post_owner{},bv_reclaimed{},bv_generation_reclaimed{},bv_changed_asks{},bv_read_controls{},bv_overflow{},bv_cleanup{},bv_success_cleanup{},bv_credit_refused{};
+#endif
 #endif
 #endif
 #endif
@@ -78,7 +88,11 @@ public:
         std::stop_token stop, ApcFault fault = ApcFault::None,
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+        bool owner_mode = false, bool reverse_actor = false, bool read_mode = false, bool q3_mode = false, bool bridge_mode = false);
+#else
         bool owner_mode = false, bool reverse_actor = false, bool read_mode = false, bool q3_mode = false);
+#endif
 #else
         bool owner_mode = false, bool reverse_actor = false, bool read_mode = false);
 #endif

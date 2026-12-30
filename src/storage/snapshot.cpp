@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+#include "memory_generation.hpp"
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
 #include "apc_owner_reference.hpp"
 #endif
@@ -9055,7 +9058,11 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+        std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor, bool read_mode, bool q3_mode, bool bridge_mode) {
+#else
         std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor, bool read_mode, bool q3_mode) {
+#endif
 #else
         std::stop_token stop, ApcFault fault, bool owner_mode, bool reverse_actor, bool read_mode) {
 #endif
@@ -9097,7 +9104,11 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
 #endif
     if (!base.statistics_.empty()) throw std::invalid_argument("APC statistics root outside scope");
     std::optional<Prepared> pa,pb;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    if(!owner_mode&&!bridge_mode){
+#else
     if(!owner_mode){
+#endif
         std::istringstream a{std::string(first)}, b{std::string(second)};
         pa.emplace(prepare_ops(current,a,stop,true,nullptr));
         const auto scope_a=pa->scope();
@@ -9122,6 +9133,15 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         std::size_t retained_capacity{};
         std::size_t row_scratch_capacity{};
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    using BvOwner=experimental::MemoryGenerationOwner;
+    // Aliasing shared_ptr preserves exact prior Capsule sizeof/layout. Lease
+    // is declared first and destroyed last, after retained encoded payload.
+    struct ChargedCapsule {
+        std::shared_ptr<BvOwner::BridgeLease> lease;
+        Capsule value;
+    };
+#endif
     struct View {
         std::shared_ptr<const G> anchor;
         std::array<std::shared_ptr<const Capsule>, 2> patches{};
@@ -9163,8 +9183,14 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
         need(total == p->total && total <= base.triple_count_, "APC exact posting total");
         return rows;
     };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    const auto build = [&](const Store& exact_base, Prepared&& prepared, bool inject,
+                           std::size_t& callback_max, auto&& scratch_hook,
+                           std::shared_ptr<BvOwner::BridgeLease> charge={}) {
+#else
     const auto build = [&](const Store& exact_base, Prepared&& prepared, bool inject,
                            std::size_t& callback_max, auto&& scratch_hook) {
+#endif
         if (!prepared.base_ || prepared.base_ != exact_base.graph_ ||
             prepared.base_ != anchor || !prepared.scope_ || prepared.operations_.empty())
             throw std::invalid_argument("APC wrong immutable base or consumed Prepared");
@@ -9271,7 +9297,17 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
             if (inject && i == 0 && fault == ApcFault::AfterFirstPosting) throw std::bad_alloc();
         }
         check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+        if(charge){
+            auto owned=std::make_shared<const ChargedCapsule>(ChargedCapsule{
+                std::move(charge),Capsule{scope,std::move(bucket),std::move(incoming),retained,row_capacity}});
+            const auto* payload=&owned->value;
+            return std::shared_ptr<const Capsule>(std::move(owned),payload);
+        }
         return std::make_shared<const Capsule>(Capsule{scope,std::move(bucket),std::move(incoming),retained,row_capacity});
+#else
+        return std::make_shared<const Capsule>(Capsule{scope,std::move(bucket),std::move(incoming),retained,row_capacity});
+#endif
     };
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
         const auto read_shell=[&](const std::shared_ptr<const View>& root){
@@ -9336,12 +9372,429 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
     auto old_root=std::make_shared<const View>(View{anchor,{},0});
     std::shared_ptr<const View> first_root,final_root;
     std::shared_ptr<const Capsule> ca,cb;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    std::unique_ptr<BvOwner> bridge_owner;
+    std::shared_ptr<BvOwner::BridgeLedger> bridge_ledger;
+    std::optional<BvOwner::ReadPin> bv_old_pin,bv_first_pin,bv_final_pin;
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE
     need(!q3_mode||(owner_mode&&!read_mode&&fault==ApcFault::None),"APC concurrent reader exact mode");
 #endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE
     using Owner = experimental::apc_test::Owner<View,Capsule,Scope>;
     std::unique_ptr<Owner> owner_ref;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    if(bridge_mode){
+        need(!owner_mode&&!read_mode&&!q3_mode&&fault==ApcFault::None,"APC bridge distinct scope");
+        need(!base.apc_read_shell()&&!base.on_disk()&&!base.has_dataset_blanks()&&base.canonical_terms_&&
+             base.frozen_dictionary_&&base.dictionary_.empty()&&base.ids_.empty()&&base.dictionary_view().size()<=65536&&
+             base.triple_count_>=8192&&base.triple_count_<=16384&&base.buckets_.size()>=2&&base.buckets_.size()<=64&&
+             !base.wal_terms_.size()&&!base.disk_changes_.size()&&!base.disk_insertions_&&!base.overlay_estimates_&&
+             base.statistics_.empty()&&std::none_of(base.dictionary_view().begin(),base.dictionary_view().end(),
+                 [](const std::string& term){return term.starts_with("_:");}),
+             "APC bridge exact eligible concrete anchor before private owner construction");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+        need(!base.frozen_endpoints_&&base.incoming_overrides_.empty(),"APC bridge inline endpoints before construction");
+#endif
+        BvOwner::Limits limits;limits.readers=3;limits.generations=3;limits.graph_triples=16384;
+        bridge_owner=std::unique_ptr<BvOwner>(new BvOwner(limits,current)); // private construction, not retagging
+        auto& owner=*bridge_owner;bridge_ledger=owner.bridge_ledger_;
+        const auto initial=owner.version();
+        need(initial.revision==0,"APC bridge initial Version");
+        bv_old_pin.emplace(owner.pin());
+        const auto ordinary_refused=[&](BvOwner& o){
+            std::stop_source stopped;stopped.request_stop();bool rejected=false;
+            try{(void)o.update("not a parsed update",o.version(),stopped.get_token());}
+            catch(const std::invalid_argument& e){rejected=std::string_view(e.what())=="APC bridge owner forbids ordinary update";}
+            need(rejected,"APC bridge ordinary route before parse/stop");++evidence.bv_routes;
+        };
+        const auto busy=[&](BvOwner& o,BvOwner::Version expected){
+            bool rejected=false;
+            try{(void)o.bridge_reserve("capacity probe",expected,{});}catch(const BvOwner::Busy&){rejected=true;}
+            need(rejected,"APC bridge capacity probe preparse refusal");++evidence.bv_caps;
+        };
+        const auto ledger_is=[&](BvOwner& o,std::size_t pending,std::size_t committed,std::size_t reserved,std::size_t retained){
+            const auto l=o.bridge_snapshot();
+            need(l.pending==pending&&l.committed_input==committed&&l.reserved_input==reserved&&
+                 l.reserved_credit==pending*BvOwner::bridge_ticket_credit&&
+                 l.retained_credit==retained*BvOwner::bridge_ticket_credit,
+                 "APC bridge exact pending/input/credit accounting");
+        };
+        ordinary_refused(owner);
+        {
+            BvOwner normal(limits);bool rejected=false;
+            try{(void)normal.bridge_reserve("not a parsed update",normal.version(),{});}
+            catch(const std::invalid_argument& e){rejected=std::string_view(e.what())=="APC bridge requires private tagged owner";}
+            need(rejected,"APC bridge wrong normal owner preparse");++evidence.bv_routes;
+        }
+        {
+            auto foreign=initial;foreign.epoch[0]^=1;bool rejected=false;
+            try{(void)owner.bridge_reserve("not a parsed update",foreign,{});}catch(const BvOwner::Stale&){rejected=true;}
+            need(rejected,"APC bridge foreign epoch stale");++evidence.bv_stale;
+            std::stop_source stopped;stopped.request_stop();rejected=false;
+            try{(void)owner.bridge_reserve("not a parsed update",foreign,stopped.get_token());}
+            catch(const std::runtime_error& e){rejected=std::string_view(e.what())=="query cancelled";}
+            need(rejected,"APC bridge stop-first admission");++evidence.bv_cancel;
+        }
+        {
+            BvOwner overflow(limits,current);
+            auto v=overflow.version();v.revision=std::numeric_limits<std::uint64_t>::max();
+            overflow.current_.store(std::make_shared<const BvOwner::Generation>(BvOwner::Generation{current,v}));
+            bool rejected=false;
+            try{(void)overflow.bridge_reserve("never parsed",v,stop);}
+            catch(const std::length_error& e){rejected=std::string_view(e.what())=="memory generation version exhausted";}
+            need(rejected&&overflow.version()==v,"APC bridge unexposed revision exhaustion before parser");
+            ++evidence.bv_overflow;
+        }
+        using Ticket=BvOwner::BridgeTicket;
+        using Lease=BvOwner::BridgeLease;
+        using Generation=BvOwner::Generation;
+        const auto scoped=[](Scope s){return BvOwner::BridgeScope{s.predicate,s.removed,s.inserted};};
+        const auto current_dependency=[&](const Ticket& t,const std::shared_ptr<const View>& prev,const Scope& scope){
+            need(t.base&&prev&&prev->anchor==anchor&&prev->count==t.base->version.revision,
+                 "APC bridge exact admitted root Version");
+            const auto& g=*t.base->store.graph_;
+            if(prev->count){
+                need(g.apc_read_shell()&&g.apc_read_.root==prev&&g.resident_bucket(scope.predicate)==&base.buckets_.at(scope.predicate),
+                     "APC bridge unchanged local bucket dependency");
+                for(Id id:{scope.removed,scope.inserted})
+                    need(g.posting(g.incoming_,id)==base.posting(base.incoming_,id),"APC bridge unchanged incoming dependency");
+            }else need(t.base->store.graph_==anchor,"APC bridge original concrete generation identity");
+            need(g.frozen_dictionary_==base.frozen_dictionary_&&g.posting(g.outgoing_,scope.subject)==base.posting(base.outgoing_,scope.subject),
+                 "APC bridge unchanged dictionary/outgoing dependency");
+            for(Id id:{scope.removed,scope.inserted}){
+                G::Cursor cursor;cursor.reset(g,{scope.subject,scope.predicate,id});detail::Triple row{};
+                need(cursor.next(row)==(id==scope.removed),"APC bridge exact admitted membership");
+            }
+        };
+        const std::array<std::string_view,2> requests=reverse_actor?std::array<std::string_view,2>{second,first}:
+                                                                  std::array<std::string_view,2>{first,second};
+        const std::size_t winner=reverse_actor?1:0,loser=1-winner;
+        std::array<std::size_t,2> frames{};
+        {
+            // Actual owner reserves both before either parser; tickets outlive
+            // all worker-local parser/scratch and explicit candidate disposal.
+            auto t0=owner.bridge_reserve(requests[0],initial,stop);
+            auto t1=owner.bridge_reserve(requests[1],initial,stop);
+            // Declared AFTER both tickets: even thread-launch/worker failure
+            // destroys every unpublished payload before either ticket releases.
+            std::array<std::shared_ptr<const View>,2> roots;
+            std::array<std::shared_ptr<const Capsule>,2> capsules;
+            std::array<std::shared_ptr<Lease>,2> leases;
+            std::array<std::shared_ptr<const Generation>,2> candidates;
+            std::array<Ticket*,2> tickets{&t0,&t1};
+            ledger_is(owner,2,0,first.size()+second.size(),0);
+            ordinary_refused(owner);busy(owner,initial);
+            std::mutex mu;std::condition_variable cv;bool abort=false,won=false;
+            std::array<bool,2> scratch{},ready{},stale{};
+            std::array<std::thread::id,2> ids{};
+            std::array<std::exception_ptr,2> errors{};
+            std::exception_ptr first_error,first_concrete;
+            const auto wake_abort=[&]{std::lock_guard lock(mu);abort=true;cv.notify_all();};
+            const auto record_failure=[&](std::exception_ptr error){
+                bool peer=false;
+                try{std::rethrow_exception(error);}catch(const std::runtime_error& e){
+                    peer=std::string_view(e.what())=="APC bridge reference peer aborted";
+                }catch(...){}
+                std::lock_guard lock(mu);
+                if(!first_error)first_error=error;
+                if(!peer&&!first_concrete)first_concrete=error;
+                abort=true;cv.notify_all();
+            };
+            const auto wait=[&](std::unique_lock<std::mutex>& lock,auto pred){
+                if(!cv.wait_for(lock,std::chrono::seconds(10),[&]{return abort||pred();})){
+                    abort=true;cv.notify_all();throw std::runtime_error("APC bridge reference barrier timeout");
+                }
+                if(abort)throw std::runtime_error("APC bridge reference peer aborted");
+            };
+            const auto worker=[&](std::size_t actor){
+                try{
+                    ids[actor]=std::this_thread::get_id();auto& ticket=*tickets[actor];
+                    leases[actor]=std::make_shared<Lease>(bridge_ledger);
+                    std::istringstream in{std::string(ticket.requested)};
+                    auto prepared=prepare_ops(current,in,stop,true,nullptr);
+                    const auto scope=prepared.scope();need(scope.has_value(),"APC bridge exact prepared scope");
+                    owner.bridge_register(ticket,scoped(*scope),leases[actor],stop);
+                    current_dependency(ticket,old_root,*scope);
+                    capsules[actor]=build(current,std::move(prepared),false,frames[actor],[&]{
+                        std::unique_lock lock(mu);scratch[actor]=true;cv.notify_all();
+                        wait(lock,[&]{return scratch[0]&&scratch[1];});
+                    },leases[actor]);
+                    roots[actor]=std::make_shared<const View>(View{anchor,{capsules[actor],{}},1});
+                    auto next=ticket.base->version;++next.revision;
+                    candidates[actor]=std::make_shared<const Generation>(Generation{Store(read_shell(roots[actor])),next});
+                    owner.bridge_ready(ticket,candidates[actor]);
+                    {
+                        std::unique_lock lock(mu);ready[actor]=true;cv.notify_all();
+                        wait(lock,[&]{return ready[0]&&ready[1]&&(actor==winner||won);});
+                    }
+                    if(actor==winner){
+                        const auto result=owner.bridge_publish(ticket,candidates[actor],leases[actor],stop);
+                        need(result.previous==initial&&result.current==next&&result.changes.deleted==1&&result.changes.inserted==1,
+                             "APC bridge exact V1 publication");
+                        std::lock_guard lock(mu);won=true;cv.notify_all();
+                    }else{
+                        std::stop_source stopped;stopped.request_stop();
+                        try{(void)owner.bridge_publish(ticket,candidates[actor],leases[actor],stopped.get_token());}
+                        catch(const BvOwner::Stale&){stale[actor]=true;}
+                        need(stale[actor],"APC bridge final stale-first despite stop");
+                        owner.bridge_retire(ticket);
+                    }
+                }catch(...){errors[actor]=std::current_exception();record_failure(errors[actor]);}
+            };
+            std::jthread left,right;
+            try{left=std::jthread(worker,0);right=std::jthread(worker,1);left.join();right.join();}
+            catch(...){wake_abort();throw;}
+            if(first_error){ // dispose all candidate custody before ticket destruction during unwind
+                for(auto& x:candidates)x.reset();for(auto& x:roots)x.reset();for(auto& x:capsules)x.reset();for(auto& x:leases)x.reset();
+                std::rethrow_exception(first_concrete?first_concrete:first_error);
+            }
+            need(ids[0]!=ids[1]&&scratch[0]&&scratch[1]&&ready[0]&&ready[1]&&won&&stale[loser],
+                 "APC bridge actual distinct simultaneous preparation plus one winner");
+            evidence.bv_overlap=1;evidence.bv_published=1;++evidence.bv_stale;
+            first_root=roots[winner];ca=capsules[winner];need(owner.version().revision==1,"APC bridge only V1");
+            bv_first_pin.emplace(owner.pin());
+            ledger_is(owner,1,requests[winner].size(),requests[loser].size(),1);
+            ordinary_refused(owner);busy(owner,owner.version());++evidence.bv_delayed;
+            // Actual stale candidate root/capsule/lease destruction observed
+            // before even the ledger slot release; keep ticket and credit.
+            const std::weak_ptr<const Generation> stale_candidate=candidates[loser];
+            const std::weak_ptr<const View> stale_root=roots[loser];
+            candidates[loser].reset();roots[loser].reset();capsules[loser].reset();leases[loser].reset();
+            need(stale_candidate.expired()&&stale_root.expired(),"APC bridge observed stale payload destruction");
+            owner.bridge_destroyed(*tickets[loser]);
+            ledger_is(owner,1,requests[winner].size(),requests[loser].size(),1);
+            busy(owner,owner.version());ordinary_refused(owner);++evidence.bv_delayed;
+            need(tickets[winner]->base&&tickets[winner]->base->version==initial,
+                 "APC bridge successful publisher base still held");
+            candidates[winner].reset();roots[winner].reset();capsules[winner].reset();leases[winner].reset();
+            owner.bridge_destroyed(*tickets[winner]);++evidence.bv_delayed;
+        }
+        ledger_is(owner,0,requests[winner].size(),0,1);
+        {
+            bool rejected=false;
+            try{(void)owner.bridge_reserve(requests[loser],initial,stop);}
+            catch(const BvOwner::Stale&){rejected=true;}
+            need(rejected,"APC bridge explicit stale retry refused");++evidence.bv_stale;
+            const auto expected=owner.version();auto ticket=owner.bridge_reserve(requests[loser],expected,stop);
+            {
+                auto lease=std::make_shared<Lease>(bridge_ledger);
+                std::istringstream in{std::string(ticket.requested)};auto prepared=prepare_ops(current,in,stop,true,nullptr);
+                const auto scope=prepared.scope();need(scope.has_value(),"APC bridge fresh retry parsed");
+                owner.bridge_register(ticket,scoped(*scope),lease,stop);current_dependency(ticket,first_root,*scope);
+                auto local_capsule=build(current,std::move(prepared),false,frames[loser],[] {},lease);
+                auto root=std::make_shared<const View>(View{anchor,{ca,local_capsule},2});
+                auto next=expected;++next.revision;
+                auto candidate=std::make_shared<const Generation>(Generation{Store(read_shell(root)),next});
+                owner.bridge_ready(ticket,candidate);
+                const auto result=owner.bridge_publish(ticket,candidate,lease,stop);
+                need(result.previous==expected&&result.current==next&&next.revision==2&&
+                     result.changes.deleted==1&&result.changes.inserted==1,"APC bridge exact fresh V2 receipt");
+                ++evidence.bv_published;cb=local_capsule;final_root=root;
+            } // Destroy all private request/parser/scratch/temporary handles first.
+            owner.bridge_destroyed(ticket);
+        }
+        bv_final_pin.emplace(owner.pin());
+        ledger_is(owner,0,first.size()+second.size(),0,2);
+        busy(owner,owner.version());ordinary_refused(owner);
+        need(bv_old_pin->version()==initial&&bv_first_pin->version().revision==1&&bv_first_pin->version().epoch==initial.epoch&&
+             bv_final_pin->version()==owner.version()&&bv_final_pin->version().epoch==initial.epoch&&
+             owner.bridge_snapshot().retained_generations==3,"APC bridge actual old/first/final Version pins");
+        {
+            bool rejected=false;
+            try{(void)owner.pin();}catch(const BvOwner::Busy&){rejected=true;}
+            need(rejected,"APC bridge existing actual reader cap");++evidence.bv_read_controls;
+            std::stop_source cancelled;cancelled.request_stop();std::size_t calls=0;rejected=false;
+            try{bv_old_pin->select("SELECT ?s WHERE { ?s ?p ?o }",[&](const Store::Row&){++calls;},cancelled.get_token());}
+            catch(const std::runtime_error& e){rejected=std::string_view(e.what())=="query cancelled";}
+            need(rejected&&!calls,"APC bridge actual ReadPin pre-stop");++evidence.bv_read_controls;
+            std::stop_source middle;rejected=false;bool in_use=false;
+            try{bv_old_pin->select("SELECT ?s WHERE { ?s ?p ?o }",[&](const Store::Row&){
+                ++calls;
+                try{(void)bv_old_pin->ask("ASK WHERE { ?s ?p ?o }");}catch(const BvOwner::Busy&){in_use=true;}
+                middle.request_stop();
+            },middle.get_token());}
+            catch(const std::runtime_error& e){rejected=std::string_view(e.what())=="query cancelled";}
+            need(in_use&&rejected&&calls==1,"APC bridge actual ReadPin reentrant use and callback stop");
+            ++evidence.bv_read_controls;
+        }
+        const auto compare_pin=[&](const BvOwner::ReadPin& actual,const Store& expected){
+            using Bag=std::vector<std::array<std::string,3>>;
+            Bag a,b;const auto copy=[](Bag& out,const Store::Row& row){if(row.size()!=3)throw std::logic_error("APC bridge row width");
+                out.push_back({std::string(row[0]),std::string(row[1]),std::string(row[2])});};
+            constexpr std::string_view query="SELECT ?s ?p ?o WHERE { ?s ?p ?o }";
+            actual.select(query,[&](const auto& row){copy(a,row);},stop);
+            bounded_select(expected,query,[&](const auto& row){copy(b,row);},stop);
+            std::sort(a.begin(),a.end());std::sort(b.begin(),b.end());
+            need(a==b&&a.size()==expected.size(),"APC bridge exact actual ReadPin lexical bag");
+            return a.size();
+        };
+        evidence.bv_old_rows=compare_pin(*bv_old_pin,current);
+        evidence.bv_first_rows=compare_pin(*bv_first_pin,independent_first);
+        evidence.bv_final_rows=compare_pin(*bv_final_pin,independent_final);
+        const std::array<const BvOwner::ReadPin*,3> pins{&*bv_old_pin,&*bv_first_pin,&*bv_final_pin};
+        const std::array<const Store*,3> refs{&current,&independent_first,&independent_final};
+        const std::array<Scope,2> scopes{ca->scope,cb->scope};
+        for(std::size_t i=0;i<pins.size();++i)for(std::size_t k=0;k<scopes.size();++k){
+            const auto& scope=scopes[k];
+            for(Id id:{scope.removed,scope.inserted}){
+                const auto request="ASK WHERE { "+std::string(base.term(scope.subject))+" "+
+                    std::string(base.term(scope.predicate))+" "+std::string(base.term(id))+" }";
+                const bool truth=i>k?(id==scope.inserted):(id==scope.removed);
+                need(pins[i]->ask(request,stop)==truth&&read_ask(*refs[i],request,stop)==truth,"APC bridge actual changed ASK");
+                ++evidence.bv_changed_asks;
+            }
+        }
+        evidence.max_callback_frame_bytes=std::max(frames[0],frames[1]);
+        // Separate cap2/no-payload cancel and scope-conflict probes on the same
+        // concrete anchor, no additional populated graph.
+        {
+            auto low=limits;low.generations=2;
+            BvOwner probe(low,current);
+            {
+                auto ticket=probe.bridge_reserve(first,probe.version(),stop);
+                busy(probe,probe.version());std::stop_source cancelled;cancelled.request_stop();bool rejected=false;
+                try{probe.bridge_register(ticket,{},nullptr,cancelled.get_token());}
+                catch(const std::runtime_error& e){rejected=std::string_view(e.what())=="query cancelled";}
+                need(rejected,"APC bridge actual zero-payload registration cancellation");
+                probe.bridge_retire(ticket);ordinary_refused(probe);busy(probe,probe.version());
+                probe.bridge_destroyed(ticket);busy(probe,probe.version());++evidence.bv_cancel;
+            }
+            ledger_is(probe,0,0,0,0);ordinary_refused(probe);++evidence.bv_cleanup;
+        }
+        for(bool incoming_overlap:{false,true}){
+            BvOwner probe(limits,current);
+            // Caller forms bytes from already validated independent scopes,
+            // not an unreserved parser. Parse each only after ticket admission.
+            const auto a_scope=ca->scope,b_scope=cb->scope;
+            const auto lexical=[&](Id id){return std::string(base.term(id));};
+            const std::string conflict=incoming_overlap?
+                "DELETE DATA { "+lexical(b_scope.subject)+" "+lexical(b_scope.predicate)+" "+lexical(b_scope.removed)+
+                " }; INSERT DATA { "+lexical(b_scope.subject)+" "+lexical(b_scope.predicate)+" "+lexical(a_scope.inserted)+" }":std::string(first);
+            {
+            auto a=probe.bridge_reserve(first,probe.version(),stop);auto b=probe.bridge_reserve(conflict,probe.version(),stop);
+            {
+                auto l=std::make_shared<Lease>(probe.bridge_ledger_);auto m=std::make_shared<Lease>(probe.bridge_ledger_);
+                std::istringstream in_a{std::string(a.requested)},in{std::string(b.requested)};
+                auto parsed_a=prepare_ops(current,in_a,stop,true,nullptr);auto pc=prepare_ops(current,in,stop,true,nullptr);
+                const auto scope=pc.scope();const auto admitted_a=parsed_a.scope();
+                need(scope&&admitted_a&&admitted_a->predicate==a_scope.predicate,"APC bridge conflict parsed scopes");
+                probe.bridge_register(a,scoped(*admitted_a),l,stop);probe.bridge_retire(a);
+                bool rejected=false;
+                try{probe.bridge_register(b,scoped(*scope),m,stop);}catch(const std::invalid_argument& e){rejected=std::string_view(e.what())=="APC bridge pending scope conflict";}
+                need(rejected,"APC bridge retiring registered scope conflict");++evidence.bv_conflicts;probe.bridge_retire(b);
+            }
+            probe.bridge_destroyed(a);probe.bridge_destroyed(b);
+            }
+            ledger_is(probe,0,0,0,0);need(probe.version().revision==0,"APC bridge conflict no publication");++evidence.bv_cleanup;
+        }
+        {
+            auto low=limits;low.generations=2;BvOwner probe(low,current);
+            {
+            auto ticket=probe.bridge_reserve(first,probe.version(),stop);
+            {
+                auto lease=std::make_shared<Lease>(probe.bridge_ledger_);
+                std::istringstream in{std::string(ticket.requested)};auto prepared=prepare_ops(current,in,stop,true,nullptr);
+                const auto scope=prepared.scope();need(scope.has_value(),"APC bridge fault scope");
+                probe.bridge_register(ticket,scoped(*scope),lease,stop);
+                std::size_t frame=0;bool rejected=false;
+                try{(void)build(current,std::move(prepared),false,frame,[]{throw std::bad_alloc();},lease);}
+                catch(const std::bad_alloc&){rejected=true;}
+                need(rejected,"APC bridge actual local scratch allocation fault control");
+                probe.bridge_retire(ticket);busy(probe,probe.version());ordinary_refused(probe);++evidence.bv_faults;
+            }
+            probe.bridge_destroyed(ticket);busy(probe,probe.version());
+            }
+            ledger_is(probe,0,0,0,0);need(probe.version().revision==0,"APC bridge fault no publication");++evidence.bv_cleanup;
+        }
+        {
+            auto low=limits;low.generations=2;BvOwner probe(low,current);
+            const auto expected=probe.version();
+            {
+            auto ticket=probe.bridge_reserve(first,expected,stop);
+            {
+                auto lease=std::make_shared<Lease>(probe.bridge_ledger_);
+                std::istringstream in{std::string(ticket.requested)};auto prepared=prepare_ops(current,in,stop,true,nullptr);
+                const auto scope=prepared.scope();need(scope.has_value(),"APC bridge final cancel scope");
+                probe.bridge_register(ticket,scoped(*scope),lease,stop);
+                std::size_t frame=0;auto capsule=build(current,std::move(prepared),false,frame,[] {},lease);
+                auto root=std::make_shared<const View>(View{anchor,{capsule,{}},1});
+                auto next=expected;++next.revision;
+                auto candidate=std::make_shared<const Generation>(Generation{Store(read_shell(root)),next});
+                probe.bridge_ready(ticket,candidate);
+                std::stop_source cancelled;cancelled.request_stop();bool rejected=false;
+                try{(void)probe.bridge_publish(ticket,candidate,lease,cancelled.get_token());}
+                catch(const std::runtime_error& e){rejected=std::string_view(e.what())=="query cancelled";}
+                need(rejected&&probe.version()==expected,"APC bridge valid current final cancellation");++evidence.bv_cancel;
+                probe.bridge_retire(ticket);busy(probe,expected);ledger_is(probe,1,0,first.size(),0);
+            }
+            probe.bridge_destroyed(ticket);busy(probe,expected);ledger_is(probe,1,0,first.size(),0);
+            }
+            ledger_is(probe,0,0,0,0);need(probe.version()==expected,"APC bridge final cancel no publication");++evidence.bv_cleanup;
+        }
+        for(const auto generation_cap:{2u,3u}){
+            // Cap2 isolates successful publisher base custody. Cap3 permits
+            // one further generation but the two fixed credits forbid it.
+            auto low=limits;low.generations=generation_cap;std::shared_ptr<BvOwner::BridgeLedger> retained_ledger;
+            {
+                BvOwner probe(low,current);retained_ledger=probe.bridge_ledger_;
+                const auto expected=probe.version();
+                {
+                    auto ticket=probe.bridge_reserve(first,expected,stop);
+                    const std::weak_ptr<const Generation> old_generation=ticket.base;
+                    {
+                        auto lease=std::make_shared<Lease>(probe.bridge_ledger_);
+                        std::istringstream in{std::string(ticket.requested)};auto prepared=prepare_ops(current,in,stop,true,nullptr);
+                        const auto scope=prepared.scope();need(scope.has_value(),"APC bridge successful cleanup scope");
+                        probe.bridge_register(ticket,scoped(*scope),lease,stop);
+                        std::size_t frame=0;auto capsule=build(current,std::move(prepared),false,frame,[] {},lease);
+                        auto root=std::make_shared<const View>(View{anchor,{capsule,{}},1});
+                        auto next=expected;++next.revision;
+                        auto candidate=std::make_shared<const Generation>(Generation{Store(read_shell(root)),next});
+                        probe.bridge_ready(ticket,candidate);
+                        const auto result=probe.bridge_publish(ticket,candidate,lease,stop);
+                        need(result.previous==expected&&result.current==next,"APC bridge successful cleanup receipt");
+                    }
+                    need(!old_generation.expired()&&probe.bridge_snapshot().retained_generations==2,
+                         "APC bridge completed publisher holds old Generation even without readers");
+                    ledger_is(probe,0,first.size(),0,1);
+                    if(generation_cap==2)busy(probe,probe.version());
+                    probe.bridge_destroyed(ticket);
+                    need(old_generation.expired()&&probe.bridge_snapshot().retained_generations==1,
+                         "APC bridge old Generation released only after actual publisher cleanup");
+                    {
+                        auto fresh=probe.bridge_reserve(second,probe.version(),stop);
+                        ledger_is(probe,1,first.size(),second.size(),1);
+                        probe.bridge_retire(fresh);probe.bridge_destroyed(fresh);
+                    }
+                    ledger_is(probe,0,first.size(),0,1);
+                    if(generation_cap==2)++evidence.bv_success_cleanup;
+                }
+                ledger_is(probe,0,first.size(),0,1);
+                if(generation_cap==3){
+                    const auto v=probe.version();
+                    {
+                        auto pending=probe.bridge_reserve(second,v,stop);
+                        const auto l=probe.bridge_snapshot();
+                        need(l.active==1&&l.pending==1&&l.retained_generations==1&&l.patches==1&&
+                             l.retained_credit+l.reserved_credit==BvOwner::bridge_credit_cap,
+                             "APC bridge credit distinct from generation, slot and patch cap");
+                        bool rejected=false;
+                        try{(void)probe.bridge_reserve("credit probe",v,stop);}
+                        catch(const BvOwner::Busy& e){rejected=std::string_view(e.what())=="APC bridge logical credit";}
+                        need(rejected&&probe.version()==v,"APC bridge exact independent credit refusal");
+                        ++evidence.bv_credit_refused;
+                        ledger_is(probe,1,first.size(),second.size(),1);
+                        probe.bridge_retire(pending);probe.bridge_destroyed(pending);
+                    }
+                    ledger_is(probe,0,first.size(),0,1);
+                }
+            }
+            std::lock_guard ledger(retained_ledger->mu);
+            need(!retained_ledger->reserved&&!retained_ledger->retained,"APC bridge unpinned successful capsule charge released");
+        }
+    }else
+#endif
     if (owner_mode) {
         need(fault==ApcFault::None,"APC owner separate fault controls only");
         owner_ref=std::make_unique<Owner>(old_root);
@@ -9844,6 +10297,43 @@ experimental::MemorySession::ApcEvidence experimental::MemorySession::apc_refere
     evidence.replacement_rows=ca->bucket.size+cb->bucket.size;
     evidence.retained_payload_capacity={ca->retained_capacity,cb->retained_capacity};
     evidence.row_scratch_capacity={ca->row_scratch_capacity,cb->row_scratch_capacity};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE
+    if(bridge_mode){
+        std::weak_ptr<const View> old_weak=old_root,first_weak=first_root,final_weak=final_root;
+        const std::array<std::weak_ptr<const BvOwner::Generation>,3> generations{
+            BvOwner::bridge_pin_weak(*bv_old_pin),BvOwner::bridge_pin_weak(*bv_first_pin),BvOwner::bridge_pin_weak(*bv_final_pin)};
+        const std::array<Scope,2> scopes{ca->scope,cb->scope};
+        ca.reset();cb.reset();old_root.reset();first_root.reset();final_root.reset();
+        bridge_owner.reset();
+        // V0 concrete base is intentionally not a shell; its root View was
+        // never installed in the actual owner, unlike V1/V2.
+        need(old_weak.expired()&&!first_weak.expired()&&!final_weak.expired(),"APC bridge roots held by actual ReadPins after owner");
+        for(const auto& g:generations)need(!g.expired(),"APC bridge actual Generation pinned after owner destruction");
+        std::size_t index=0;
+        for(auto* pin:{&bv_old_pin,&bv_first_pin,&bv_final_pin}){
+            need(pin->has_value()&&(*pin)->ask("ASK WHERE { ?s ?p ?o }",stop),"APC bridge actual pin outlives owner");
+            ++evidence.bv_post_owner;
+            for(std::size_t k=0;k<scopes.size();++k){
+                const auto& scope=scopes[k];
+                for(Id id:{scope.removed,scope.inserted}){
+                    const auto request="ASK WHERE { "+std::string(base.term(scope.subject))+" "+
+                        std::string(base.term(scope.predicate))+" "+std::string(base.term(id))+" }";
+                    need((*pin)->ask(request,stop)==(index>k?(id==scope.inserted):(id==scope.removed)),
+                         "APC bridge exact changed result after owner destruction");
+                    ++evidence.bv_changed_asks;
+                }
+            }
+            pin->reset();
+            need(generations[index].expired(),"APC bridge actual Generation last pin expiry");
+            for(std::size_t j=index+1;j<generations.size();++j)need(!generations[j].expired(),"APC bridge independent later Generation");
+            ++index;++evidence.bv_generation_reclaimed;
+        }
+        need(first_weak.expired()&&final_weak.expired(),"APC bridge actual root weak expiry");
+        {std::lock_guard lock(bridge_ledger->mu);
+         need(!bridge_ledger->reserved&&!bridge_ledger->retained,"APC bridge actual final shared ledger release");}
+        evidence.bv_reclaimed=2;
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE
     if(read_mode){
         using Triple=detail::Triple;
