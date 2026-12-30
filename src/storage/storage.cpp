@@ -288,7 +288,8 @@ void Graph::normalize_terms() {
     ids_ = std::move(normalized.ids_);
     if (!aliases) return;
     TripleGroups groups;
-    for (const auto& [predicate, bucket] : buckets_) {
+    for (const auto& [predicate, entry] : buckets_) {
+        const auto& bucket = bucket_view(entry);
         auto& rows = groups[remap[predicate]];
         for (const auto& block : bucket.so.blocks) {
             std::size_t offset = 0;
@@ -434,8 +435,8 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
 
         std::vector<Pair> existing;
         if (current != buckets_.end()) {
-            existing.reserve(static_cast<std::size_t>(current->second.size));
-            for (const auto& block : current->second.so.blocks) {
+            existing.reserve(static_cast<std::size_t>(bucket_view(current->second).size));
+            for (const auto& block : bucket_view(current->second).so.blocks) {
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
                     existing.push_back(block.decode(offset));
@@ -479,6 +480,22 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
     return changed;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_SHARED_BUCKETS
+void Graph::freeze_inline_buckets(std::stop_token stop) {
+    // Limit additional separately allocated owners per generation. Large
+    // directories retain existing immutable handles but do not create more.
+    // A single bucket has no cross-predicate copy savings.
+    if (disk_ || visible_blanks_ || !canonical_terms_ ||
+        buckets_.size() < 2 || buckets_.size() > shared_bucket_cap) return;
+    std::size_t checked = 0;
+    for (auto& [predicate, entry] : buckets_) {
+        if ((checked++ & 63u) == 0 && stop.stop_requested())
+            throw std::runtime_error("query cancelled");
+        entry.seal();
+    }
+}
+#endif
+
 void Graph::rebuild_postings() {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     frozen_endpoints_.reset();
@@ -486,7 +503,8 @@ void Graph::rebuild_postings() {
 #endif
     outgoing_.clear();
     incoming_.clear();
-    for (const auto& [predicate, bucket] : buckets_) {
+    for (const auto& [predicate, entry] : buckets_) {
+        const auto& bucket = bucket_view(entry);
         const auto build = [&](const Direction& direction, Postings& postings) {
             Id previous = 0;
             for (const auto& block : direction.blocks) {
@@ -762,7 +780,8 @@ std::vector<Graph::PredicateStats> Graph::collect_statistics(std::stop_token sto
     };
     std::vector<PredicateStats> result;
     result.reserve(buckets_.size());
-    for (const auto& [predicate, bucket] : buckets_) {
+    for (const auto& [predicate, entry] : buckets_) {
+        const auto& bucket = bucket_view(entry);
         check();
         result.push_back({predicate, bucket.size, summarize(bucket.so), summarize(bucket.os)});
     }
@@ -810,7 +829,7 @@ std::uint64_t Graph::eager_count(Id subject, Id predicate, Id object) const {
     }
     if (!predicate) return triple_count_;
     const auto entry = buckets_.find(predicate);
-    return entry == buckets_.end() ? 0 : entry->second.size;
+    return entry == buckets_.end() ? 0 : bucket_view(entry->second).size;
 }
 
 std::size_t Graph::eager_predicate_count_bound(Id subject, Id object) const {
@@ -831,7 +850,8 @@ std::vector<std::pair<Id, std::uint64_t>> Graph::eager_predicate_counts(
     std::vector<std::pair<Id, std::uint64_t>> result;
     result.reserve(groups);
     if (!subject && !object) {
-        for (const auto& [predicate, bucket] : buckets_) {
+        for (const auto& [predicate, entry] : buckets_) {
+            const auto& bucket = bucket_view(entry);
             check();
             if (bucket.size) result.emplace_back(predicate, bucket.size);
         }
@@ -912,7 +932,7 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
     if (predicate != 0) {
         const auto entry = buckets_.find(predicate);
         if (entry == buckets_.end()) return 0;
-        count = entry->second.size;
+        count = bucket_view(entry->second).size;
     }
     const auto bound = [&](const Postings& index, Id id) -> std::uint64_t {
         const auto* entries = posting(index, id);
