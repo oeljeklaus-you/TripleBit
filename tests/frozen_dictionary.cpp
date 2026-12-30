@@ -285,12 +285,136 @@ void block_pair_delta(){
     current.save(path);verify_saved(path,wanted);
 }
 
+// Explicit isolated cross-build fixture: one changed 1024-row high-ID
+// target block in each orientation. Two crossed edges force both delta signs
+// regardless of the within-triple subject/object ID assignment order.
+Triple bkr_cross_pair(char kind,std::size_t s,std::size_t o){
+    const auto make=[&](char role,std::size_t i){
+        return "<urn:bkr-cross:"+std::string(1,kind)+":"+std::string(1,role)+":"+std::to_string(i)+">";
+    };
+    return {make('s',s),make('p',0),make('o',o)};
 }
-int main(){
+Rows bkr_cross_seed(std::ostringstream* out=nullptr){
+    Rows r;
+    for(char kind:{'f','t'})for(std::size_t i=0;i<(kind=='f'?9000:1024);++i){
+        auto row=bkr_cross_pair(kind,i,i);require(r.insert(row).second,"BKR cross unique fixture");
+        if(out)*out<<rdf(row)<<'\n';
+    }
+    return r;
+}
+void bkr_cross(const std::string_view mode,const std::filesystem::path& path){
+    constexpr std::size_t target=1024;
+    const auto from=bkr_cross_pair('t',1,1),to=bkr_cross_pair('t',1,0);
+    const auto from2=bkr_cross_pair('t',0,0),to2=bkr_cross_pair('t',0,2);
+    std::ostringstream data;
+    auto old_rows=bkr_cross_seed(&data);auto expected=old_rows;
+    require(expected.erase(from)==1&&expected.erase(from2)==1&&expected.insert(to).second&&expected.insert(to2).second,"BKR cross independent oracle");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    constexpr std::string_view codec="on";
+#else
+    constexpr std::string_view codec="off";
+#endif
+    if(mode=="save"){
+        require(!std::filesystem::exists(path),"BKR cross fresh save");
+        std::istringstream input(data.str());auto old=Store::build(input);
+        auto staged=stage(old,del(from)+"; "+del(from2)+"; "+add(to)+"; "+add(to2));receipt(staged,2,2);
+        require(all(old)==old_rows&&all(staged.store)==expected,"BKR cross exact old/new bags");
+        staged.store.save(path);verify_saved(path,expected);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        const auto proof=MemorySession::verify_bkr_legacy_roundtrip(staged.store,Store::open(path));
+        require(proof.relative_blocks==2&&proof.legacy_bytes>=proof.stream_bytes+2*target,
+                "BKR cross actual in-memory relative SO/OS");
+        std::cout<<"BKR_CROSS_RELATIVE blocks="<<proof.relative_blocks<<" stream="<<proof.stream_bytes<<" legacy="<<proof.legacy_bytes<<'\n';
+#endif
+    }else if(mode=="check"){
+        verify_saved(path,expected);
+        auto eager=Store::open(path);auto disk=Store::open_disk(path,disk_budget);
+        for(std::size_t i:{0u,1u,7u,8u,15u,16u,1023u}){
+            auto edge=bkr_cross_pair('t',i,i==0?2:(i==1?0:i));
+            require(ask(eager,edge)&&ask(disk,edge),"BKR cross restart-edge lookup");
+        }
+        require(!ask(eager,from)&&!ask(disk,from)&&!ask(eager,from2)&&!ask(disk,from2),"BKR cross absent removed rows");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        auto proof=MemorySession::verify_bkr_legacy_roundtrip(eager,eager);
+        require(proof.relative_blocks==0&&proof.stream_bytes==proof.legacy_bytes,"BKR cross reopened raw only");
+#endif
+        Temp temp;const auto mutable_file=temp.path/"cross-wal.tb";
+        require(std::filesystem::copy_file(path,mutable_file),"BKR copy test snapshot");
+        std::istringstream d(rdf(to)+"\n"+rdf(to2)+"\n"),i(rdf(from)+"\n"+rdf(from2)+"\n");
+        auto edit=Store::update_snapshot(mutable_file,d,i,disk_budget);
+        require(edit.inserted==2&&edit.deleted==2,"BKR cross raw WAL receipt");
+        verify_saved(mutable_file,old_rows);Store::checkpoint(mutable_file,disk_budget);
+        verify_saved(mutable_file,old_rows);
+        require(all(eager)==expected&&all(disk)==expected,"BKR cross old pins unchanged");
+    }else if(mode=="reject"){
+        bool rejected=false;
+        try{(void)Store::verify(path);}catch(const std::exception&){rejected=true;}
+        require(rejected,"BKR cross corrupt raw file rejected");
+    }else throw std::invalid_argument("BKR cross mode");
+    std::cout<<"BKR_CROSS "<<codec<<' '<<mode<<" rows="<<expected.size()<<" PASS\n";
+}
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+void bkr_roundtrip(){
+    constexpr std::size_t filler=9000,target=1024;
+    const auto make=[](char kind,char role,std::size_t i){
+        return "<urn:bkr:"+std::string(1,kind)+":"+std::string(1,role)+":"+std::to_string(i)+">";
+    };
+    const auto pair=[&](char kind,std::size_t s,std::size_t o){
+        return Triple{make(kind,'s',s),make(kind,'p',0),make(kind,'o',o)};
+    };
+    Rows expected;std::ostringstream data;
+    // Input order allocates >18,000 existing lexical IDs before target.
+    for(char kind:{'f','t'})for(std::size_t i=0;i<(kind=='f'?filler:target);++i){
+        const auto row=pair(kind,i,i);
+        require(expected.insert(row).second,"BKR unique fixture");data<<rdf(row)<<'\n';
+    }
+    std::istringstream in(data.str());const auto old=Store::build(in);const auto old_rows=expected;
+    const auto removed=pair('t',0,0), inserted=pair('t',0,1);
+    auto staged=stage(old,del(removed)+"; "+add(inserted));receipt(staged,1,1);
+    require(expected.erase(removed)==1&&expected.insert(inserted).second,"BKR edit oracle");
+    require(all(old)==old_rows&&all(staged.store)==expected,"BKR exact old/current bags");
+    Temp tmp;auto path=tmp.path/"rebased.tb";
+    staged.store.save(path);verify_saved(path,expected);
+    auto eager=Store::open(path);
+    const auto proof=MemorySession::verify_bkr_legacy_roundtrip(staged.store,eager);
+    require(proof.relative_blocks==2&&proof.legacy_bytes>=proof.stream_bytes+2*target&&proof.restart_bytes>0,
+            "BKR exactly two changed target blocks rebased and legacy streams exact");
+    const auto legacy=MemorySession::verify_bkr_legacy_roundtrip(eager,eager);
+    require(legacy.relative_blocks==0&&legacy.stream_bytes==legacy.legacy_bytes,
+            "BKR reopen has raw mode exclusively");
+    std::cout<<"bkr_blocks="<<proof.blocks<<" bkr_relative_blocks="<<proof.relative_blocks
+             <<" bkr_stream_bytes="<<proof.stream_bytes<<" bkr_legacy_bytes="<<proof.legacy_bytes
+             <<" bkr_restart_bytes="<<proof.restart_bytes<<'\n';
+    auto disk_pin=Store::open_disk(path,disk_budget);
+    std::istringstream d(rdf(inserted)+"\n"),i(rdf(removed)+"\n");
+    auto edit=Store::update_snapshot(path,d,i,disk_budget);
+    require(edit.inserted==1&&edit.deleted==1,"BKR persisted raw WAL receipt");
+    verify_saved(path,old_rows);
+    Store::checkpoint(path,disk_budget);verify_saved(path,old_rows);
+    require(all(disk_pin)==expected&&all(old)==old_rows&&all(staged.store)==expected,
+            "BKR old eager and disk pins after checkpoint");
+    std::istringstream bulk_data(data.str());const auto bulk_path=tmp.path/"bulk.tb";
+    require(Store::build_snapshot(bulk_data,bulk_path,disk_budget)==old_rows.size(),"BKR independent raw bulk count");
+    verify_saved(bulk_path,old_rows);auto bulk=Store::open(bulk_path);
+    require(MemorySession::verify_bkr_legacy_roundtrip(bulk,bulk).relative_blocks==0,"BKR bulk raw only");
+    std::stop_source stop;stop.request_stop();bool cancelled=false;
+    try{(void)stage(staged.store,del(inserted)+"; "+add(removed),stop.get_token());}
+    catch(const std::runtime_error& e){cancelled=std::string_view(e.what())=="query cancelled";}
+    require(cancelled&&all(staged.store)==expected&&all(old)==old_rows,"BKR cancellation unchanged");
+}
+#endif
+
+}
+int main(int argc,char** argv){
     try{
+        if(argc==4&&std::string_view(argv[1])=="--bkr-cross"){bkr_cross(argv[2],argv[3]);return 0;}
+        require(argc==1,"unexpected test arguments");
         Temp temp;const auto snapshot=temp.path/"graph.tb";
         auto s=boundary_and_mixed();s.save(snapshot);verify_saved(snapshot,swapped_rows());
         wal(snapshot);blanks();endpoint_delta();block_pair_delta();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        bkr_roundtrip();
+#endif
 #if defined(__linux__)
         active_reader_pin();
 #endif

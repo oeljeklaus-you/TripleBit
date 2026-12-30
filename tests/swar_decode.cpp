@@ -22,6 +22,41 @@ struct SwarDecodeOutcome {
 
 struct SwarDecodeTestAccess {
     static bool word_decoder_enabled() noexcept { return Graph::Block::word_decoder_enabled(); }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+    template<class Check>
+    static void check_rebase(const std::vector<Pair>& pairs,bool reversed,bool relative,const Check& check){
+        const auto raw=Graph::encode(pairs,reversed,false);
+        const auto opt=Graph::encode(pairs,reversed,true);
+        check(raw.blocks.size()==1&&opt.blocks.size()==1,"BKR fixed one block");
+        const auto& a=raw.blocks.front();const auto& b=opt.blocks.front();
+        check(!a.bkr_relative&&b.bkr_relative==relative&&a.size==b.size&&
+              a.min_key==b.min_key&&a.max_key==b.max_key&&a.object_first==b.object_first,
+              "BKR unchanged headers and admission");
+        if(relative){
+            check(!b.bytes.empty()&&b.bytes.front()==(reversed?0x80U:0U),"BKR relative first key exactly zero in both roles");
+            const auto copy=b.bytes;
+            check(b.bytes.size()+b.size<=a.bytes.size()&&b.legacy_bytes()==a.bytes&&b.bytes==copy,
+                  "BKR guaranteed per-row saving and exact nonmutating legacy bytes");
+        }else check(a.bytes==b.bytes&&a.restarts==b.restarts,"BKR fallback raw identical");
+        std::size_t ao=0,bo=0;
+        for(std::size_t i=0;i<pairs.size();++i){
+            check(a.decode(ao)==pairs[i]&&b.decode(bo)==pairs[i]&&b.at(i)==pairs[i],
+                  "BKR both orientations sequential and restart exact");
+        }
+        check(ao==a.bytes.size()&&bo==b.bytes.size(),"BKR exact EOF");
+        if(relative){
+            auto bad=b;bad.min_key=0;std::size_t off=0;bool failed=false;
+            try{(void)bad.decode(off);}catch(const std::runtime_error&){failed=true;}
+            check(failed,"BKR zero base rejected");
+            bad=b;bad.restarts[0]=1;failed=false;
+            try{(void)bad.legacy_bytes();}catch(const std::logic_error&){failed=true;}
+            check(failed,"BKR malformed restart rejected before persistence");
+            bad=b;bad.max_key=bad.min_key-1;off=0;failed=false;
+            try{(void)bad.decode(off);}catch(const std::runtime_error&){failed=true;}
+            check(failed,"BKR invalid range rejected before addition");
+        }
+    }
+#endif
     static SwarDecodeOutcome decode(bool object_first, const std::vector<std::uint8_t>& bytes,
                                     std::size_t offset) {
         Graph::Block block;
@@ -213,6 +248,25 @@ int main() {
         require(SwarDecodeTestAccess::word_decoder_enabled() == expected_word, "linked decoder policy");
         boundary_matrix();
         malformed_matrix();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_BKR_KEY_REBASE
+        for(bool reverse:{false,true}){
+            std::vector<Pair> dense,low,tiny,scatter,wide;
+            constexpr Id max=std::numeric_limits<Id>::max();
+            for(Id i=0;i<1024;++i){
+                dense.emplace_back(1000000+i,1000001+i);
+                low.emplace_back(1+i,2+i);
+                scatter.emplace_back(1+i*1000000,2+i);
+                wide.emplace_back(max-1023+i,i+1);
+                if(i<32)tiny.emplace_back(1000000+i,1000001+i);
+            }
+            SwarDecodeTestAccess::check_rebase(dense,reverse,true,require);
+            SwarDecodeTestAccess::check_rebase(low,reverse,false,require);
+            SwarDecodeTestAccess::check_rebase(scatter,reverse,false,require);
+            SwarDecodeTestAccess::check_rebase(tiny,reverse,false,require);
+            SwarDecodeTestAccess::check_rebase(wide,reverse,true,require);
+        }
+        std::cout<<"PASS BKR role codec, widened maximum IDs, relative zero, raw transcode, restart/error/fallback\n";
+#endif
         require(accepted>0&&rejected>0&&checked_cases==106368,"exact differential case inventory");
         std::vector<Pair> pairs;
         for(Id i=1;i<=2051;++i)
