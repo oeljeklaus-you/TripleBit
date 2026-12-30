@@ -431,9 +431,22 @@ private:
     // opening a random point cursor for every seed. This is narrowly
     // eligible on immutable disk bases; WAL overlays retain the original
     // order and indexed join. Both existing frames are reused, not buffered.
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR
+    struct OrderedPairDecision {
+        std::size_t left, right, key_slot, right_key_pos;
+        Triple left_values;
+        Id target_predicate;
+    };
+
+    std::optional<OrderedPairDecision> plan_ordered_pair(std::optional<std::size_t> forced) {
+#else
     template<class Emit, class Guard>
     std::optional<bool> ordered_pair(Emit& emit, std::stop_token stop, std::size_t first,
                                     Guard& guard, std::optional<std::size_t> forced = {}) {
+#endif
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+        detail::observe_ordered_probe(detail::OrderedProbeStage::PlanAttempt);
+#endif
         if (base_predicate_rows_.empty() || !storage_.has_exact_degrees() || !domains_.empty())
             return {};
         std::array<std::size_t,2> remaining{};
@@ -468,6 +481,10 @@ private:
         };
         auto candidate = eligible(remaining[0], remaining[1]);
         if (!candidate) candidate = eligible(remaining[1], remaining[0]);
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+        if (candidate && forced && *forced != candidate->left)
+            detail::observe_ordered_probe(detail::OrderedProbeStage::PlanForcedRejected);
+#endif
         if (!candidate || (forced && *forced != candidate->left)) return {};
         const auto [a,b,key_slot,right_key_pos,left_values] = *candidate;
         const auto target_predicate = patterns_[b][1].constant;
@@ -475,6 +492,10 @@ private:
         // two patterns remain: the seed has two bound fields, target only
         // one. Avoid altering selective probes or choosing a new seed.
         const auto rows = [&](std::size_t i, Triple v) {
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+            detail::observe_ordered_probe(i == a ? detail::OrderedProbeStage::PlanSeedEstimate :
+                                                  detail::OrderedProbeStage::PlanTargetEstimate);
+#endif
             auto& base = base_predicate_rows_[i];
             if (!base) base = storage_.disk_base_predicate_rows(v[1]);
             return storage_.estimate(v[0], v[1], v[2], base, degrees_ ? &*degrees_ : nullptr);
@@ -483,6 +504,26 @@ private:
         // Keep the existing selective index path below one full chunk;
         // the measured reference candidate sets contain 1024–3472 keys.
         if (seed_rows < 1024 || seed_rows > rows(b,{0,target_predicate,0})) return {};
+#ifdef TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR
+        detail::observe_ordered_probe(detail::OrderedProbeStage::PlanAccepted);
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR
+        return OrderedPairDecision{a,b,key_slot,right_key_pos,left_values,target_predicate};
+    }
+
+    template<class Emit, class Guard>
+    std::optional<bool> ordered_pair(Emit& emit, std::stop_token stop, std::size_t first,
+                                    Guard& guard, std::optional<std::size_t> forced = {}) {
+        const auto decision = plan_ordered_pair(forced);
+        if (!decision) return {};
+        return execute_ordered_pair(*decision, emit, stop, first, guard);
+    }
+
+    template<class Emit, class Guard>
+    bool execute_ordered_pair(const OrderedPairDecision& decision, Emit& emit,
+                              std::stop_token stop, std::size_t first, Guard& guard) {
+        const auto& [a,b,key_slot,right_key_pos,left_values,target_predicate] = decision;
+#endif
 
         detail::observe_ordered_probe(detail::OrderedProbeStage::Pair);
         auto& left = frames_[first];

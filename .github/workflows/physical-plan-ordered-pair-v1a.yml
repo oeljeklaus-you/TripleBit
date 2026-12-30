@@ -1,0 +1,165 @@
+name: Physical plan V1a ordered pair exact correctness
+on:
+  push:
+    branches: [validation/physical-plan-ordered-pair-v1a-20261230]
+permissions:
+  contents: read
+concurrency:
+  group: physical-plan-v1a-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  exact-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/physical-plan-ordered-pair-v1a-20261230' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [ordinary-pair, diagnostic-pair, sanitize-nohook]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source and isolated first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/validation/physical-plan-ordered-pair-v1a-20261230
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD^:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          test "$(git rev-parse HEAD^:src/storage/ordered_probe_test.hpp)" = a5bd8430759648aaf91877b4cd891e85a0e13dcf
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = f7adbc4f63e84302a6b9baa4720a72251ce1bf91
+          test "$(git rev-parse HEAD:src/storage/ordered_probe_test.hpp)" = 78b0c38cf7880285c7399dedd9b90d36165b81de
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 977c05f0aed202704a363d84d43356bd353d3e82
+          test "$(git rev-parse HEAD:tests/physical_ordered_pair.cpp)" = c69f6a2b5153e4612001d8d956d002c43a39390f
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 57f1d8f80a81c98c6dbd8db47a265d57da942c16
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 597cec6b4f2e830e7920150bee26806b444e2dd9
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = 75e0698d0219202fc8224f30b7c150a4bb46d258
+          test "$(git rev-parse HEAD:tests/engine.cpp)" = 8f16790a5ae9194ece70a8399c080198bc77d4a0
+          git diff --check HEAD^ HEAD
+          mkdir evidence
+          git rev-parse HEAD HEAD^{tree} HEAD^ | tee evidence/source.txt
+          git diff --name-only HEAD^ HEAD | LC_ALL=C sort > evidence/actual-paths.txt
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/physical-plan-ordered-pair-v1a.yml CMakeLists.txt src/query/execution.cpp src/storage/ordered_probe_test.hpp tests/physical_ordered_pair.cpp | LC_ALL=C sort > evidence/expected-paths.txt
+          diff -u evidence/expected-paths.txt evidence/actual-paths.txt
+          git show HEAD^:.github/workflows/ci.yml | sed 's|^  push:$|  push:\n    branches-ignore: [validation/physical-plan-ordered-pair-v1a-20261230]|' > evidence/expected-ci.yml
+          cmp evidence/expected-ci.yml .github/workflows/ci.yml
+          sha256sum .github/workflows/{ci,physical-plan-ordered-pair-v1a}.yml CMakeLists.txt src/query/{execution,algebra}.cpp src/storage/{ordered_probe_test.hpp,scan.cpp,graph.hpp} include/triplebit.hpp tests/{physical_ordered_pair,engine}.cpp | tee evidence/pins.txt
+          python3 - <<'PY_SOURCE'
+          import pathlib,re,subprocess
+          pattern=re.compile(rb'^#ifdef TRIPLEBIT_(?:EXPERIMENTAL_PHYSICAL_ORDERED_PAIR|TEST_PHYSICAL_ORDERED_PAIR)\n(.*?)(?:^#else\n(.*?))?^#endif\n',re.S|re.M)
+          for path in ('src/query/execution.cpp','src/storage/ordered_probe_test.hpp'):
+              old=subprocess.check_output(['git','show','HEAD^:'+path])
+              new=pathlib.Path(path).read_bytes()
+              assert pattern.sub(lambda m:m[2] or b'',new)==old
+              if path.endswith('execution.cpp'):
+                  on=pattern.sub(lambda m:m[1] if b'EXPERIMENTAL' in m[0].splitlines()[0] else (m[2] or b''),new)
+                  first=b'        if (base_predicate_rows_.empty() || !storage_.has_exact_degrees() || !domains_.empty())'
+                  kernel=b'        detail::observe_ordered_probe(detail::OrderedProbeStage::Pair);'
+                  after=b'    bool start(Frame& frame'
+                  assert old[old.index(first):old.index(kernel)].rstrip() in on
+                  assert old[old.index(kernel):old.index(after)]==on[on.index(kernel):on.index(after)]
+                  assert b'return execute_ordered_pair(*decision, emit, stop, first, guard);' in on
+          print('OFF/nohook inverse exact; ON original shape and cost guards/kernel exact; consumed decision')
+          PY_SOURCE
+      - name: Build exact modes and verify ordinary and diagnostic receipts
+        shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          compiler="$(readlink -f /usr/bin/c++)"
+          test -x "$compiler"
+          sha256sum "$compiler" | tee evidence/compiler.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          case "$LANE" in
+            ordinary-pair) modes=(off on); diagnostic=0 ;;
+            diagnostic-pair) modes=(off on); diagnostic=1 ;;
+            sanitize-nohook) modes=(on); diagnostic=0 ;;
+            *) exit 1 ;;
+          esac
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="evidence/$mode"
+            mkdir "$out"
+            enable=OFF
+            if [[ "$mode" == on ]]; then enable=ON; fi
+            flags=; linker=; build_type=Release
+            if [[ "$diagnostic" == 1 ]]; then flags=-DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1; fi
+            if [[ "$LANE" == sanitize-nohook ]]; then
+              flags="-fsanitize=address,undefined -fno-omit-frame-pointer"; linker="-fsanitize=address,undefined"; build_type=Debug
+            fi
+            cmake -S . -B "$build" -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE="$build_type" -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR="$enable" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+            python3 - "$build" "$mode" "$diagnostic" "$LANE" "$compiler" <<'PY_FLAGS'
+          import json,pathlib,shlex,sys
+          build,mode,diagnostic,lane,compiler=sys.argv[1:]
+          rows=json.load(open(build+"/compile_commands.json"))
+          core=test=0
+          for row in rows:
+              args=row.get("arguments") or shlex.split(row["command"])
+              assert pathlib.Path(args[0]).resolve()==pathlib.Path(compiler)
+              c="CMakeFiles/triplebit_core.dir/" in row["command"]
+              t=pathlib.Path(row["file"]).name=="physical_ordered_pair.cpp"
+              core+=c;test+=t
+              assert [a for a in args if "TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR" in a]==(["-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=1"] if mode=="on" and c else [])
+              assert [a for a in args if "TRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR" in a]==(["-DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1"] if diagnostic=="1" else [])
+              assert ("-fsanitize=address,undefined" in args)==(lane=="sanitize-nohook")
+              assert not any(a.startswith("-DTRIPLEBIT_PRIVATE_MEMORY_") or (a.startswith("-DTRIPLEBIT_TEST_") and a!="-DTRIPLEBIT_TEST_PHYSICAL_ORDERED_PAIR=1") for a in args)
+          assert core==21 and test==1
+          PY_FLAGS
+            cp "$build/compile_commands.json" "$out/"
+            cmake --build "$build" --parallel 2 --target triplebit_physical_ordered_pair_test triplebit_tests triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test
+            regex='^(physical_ordered_pair_exact|engine|checked_cursor_interior|exact_pair_replay)$'
+            ctest --test-dir "$build" --show-only=json-v1 -R "$regex" > "$out/ctest-inventory.json"
+            python3 - "$out/ctest-inventory.json" <<'PY_INVENTORY'
+          import json,sys
+          names=[x["name"] for x in json.load(open(sys.argv[1]))["tests"]]
+          assert len(names)==4 and set(names)=={"physical_ordered_pair_exact","engine","checked_cursor_interior","exact_pair_replay"}
+          PY_INVENTORY
+            ctest --test-dir "$build" --output-on-failure -V -R "$regex" | tee "$out/ctest.txt"
+            python3 - "$out" "$diagnostic" <<'PY_RECEIPTS'
+          import pathlib,re,json,sys
+          out,diagnostic=pathlib.Path(sys.argv[1]),int(sys.argv[2])
+          text=(out/"ctest.txt").read_text()
+          assert "100% tests passed, 0 tests failed out of 4" in text
+          assert text.count("PHYS_PAIR_EXACT_DONE 22")==1
+          lines=re.findall(r"PHYS_PAIR (\S+) rows (\d+) hash (\d+)((?: \d+){9}) probe((?: \d+){6}) probe((?: \d+){6})",text)
+          assert len(lines)==22
+          result={}
+          for label,n,h,stages,p0,p1 in lines:
+              assert label not in result
+              s=list(map(int,stages.split()))
+              if not diagnostic:assert s[4:]==[0]*5
+              else:assert s[4]==1 and s[7]==0 and s[8]==s[0]
+              result[label]=dict(rows=int(n),hash=int(h),stages=s,probe=[list(map(int,p0.split())),list(map(int,p1.split()))])
+          expected=set()
+          for side in ("so","os"):
+              expected.update(f"{side}-{n}-wide" for n in (1023,1024,1025))
+              expected.update(f"{side}-1024-{shape}" for shape in ("small","equal"))
+              expected.update(f"{side}-1024-wide-{shape}" for shape in ("swapped","variable","costed-allvar","repeated","wal","folded"))
+          assert set(result)==expected
+          (out/"receipts.json").write_text(json.dumps(result,sort_keys=True)+"\n")
+          PY_RECEIPTS
+          done
+          if [[ "$LANE" != sanitize-nohook ]]; then
+            cmp evidence/off/receipts.json evidence/on/receipts.json
+          fi
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: physical-ordered-pair-v1a-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

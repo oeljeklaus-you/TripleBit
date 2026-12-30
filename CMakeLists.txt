@@ -40,6 +40,10 @@ target_include_directories(triplebit_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
+option(TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR "Use a private ordered-pair physical decision" OFF)
+if(TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR)
+    target_compile_definitions(triplebit_core PRIVATE TRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=1)
+endif()
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
@@ -170,6 +174,11 @@ if(BUILD_TESTING)
         add_test(NAME swar_decode_scalar COMMAND triplebit_swar_decode_scalar_test)
         set_tests_properties(swar_decode_scalar PROPERTIES TIMEOUT 30)
     endif()
+    add_executable(triplebit_physical_ordered_pair_test tests/physical_ordered_pair.cpp)
+    target_include_directories(triplebit_physical_ordered_pair_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_physical_ordered_pair_test PRIVATE triplebit_core)
+    add_test(NAME physical_ordered_pair_exact COMMAND triplebit_physical_ordered_pair_test)
+    set_tests_properties(physical_ordered_pair_exact PROPERTIES TIMEOUT 180)
     add_executable(triplebit_tests tests/engine.cpp)
     target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
