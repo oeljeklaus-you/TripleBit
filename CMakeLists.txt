@@ -432,3 +432,10 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only residual witness pair helper; no install or native run at build time.
+option(TRIPLEBIT_BUILD_DCC_RWC_TIMING "Build synthetic residual witness timing helper" OFF)
+if(TRIPLEBIT_BUILD_DCC_RWC_TIMING)
+    add_executable(triplebit_dcc_rwc_timing tests/dcc_rwc_timing.cpp)
+    target_link_libraries(triplebit_dcc_rwc_timing PRIVATE triplebit_core)
+endif()

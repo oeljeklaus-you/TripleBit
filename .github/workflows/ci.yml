@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/dcc-residual-witness-linux-first-20261230]
+    branches-ignore: [validation/dcc-residual-witness-linux-first-20261230, validation/dcc-rwc-timing-build-20261230]
   pull_request:
 
 jobs:

@@ -1,0 +1,32 @@
+name: DCC baseline vs RWC no-hook build-only pair
+on:
+  push:
+    branches: [validation/dcc-rwc-timing-build-20261230]
+permissions:
+  contents: read
+jobs:
+  pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dcc-rwc-timing-build-20261230' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prove exact DCC baseline vs RWC pair and compile without executing helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          printf '%s  %s\n' 6fffb3579ff9eec4c320032cecbe7c59d2d2f6a3a7e8606935a2519d19231fe2 tests/dcc_rwc_timing_build.py | sha256sum --check
+          python3 -B tests/dcc_rwc_timing_build.py
+          (cd "$RUNNER_TEMP/dcc-rwc-buffered-pair" && sha256sum --check SHA256SUMS)
+      - name: Upload exact paired executables and build-only proof
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dcc-rwc-buffered-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/dcc-rwc-buffered-pair/
+          retention-days: 1
+          if-no-files-found: error
