@@ -21,7 +21,7 @@
 
 namespace {
 using triplebit::Id;
-using triplebit::Triple;
+using triplebit::detail::Triple;
 using triplebit::Store;
 using triplebit::detail::Graph;
 using Lex = std::array<std::string,3>;
