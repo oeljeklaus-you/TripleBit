@@ -7,6 +7,7 @@ on:
       - validation/corpus-input-benign-qualify-20261231
       - validation/corpus-input-benign-qualify-exec-nofollow-20261231
       - validation/corpus-input-benign-qualify-canonical-fd-20261231
+      - validation/corpus-input-benign-wrong-final-grant-20261231
   pull_request:
 
 jobs:
