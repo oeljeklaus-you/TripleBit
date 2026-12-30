@@ -1,0 +1,41 @@
+name: Resident analyzed build retained RSS compiler only
+on:
+  push:
+    branches: [validation/resident-analyzed-build-retained-iostream-init-fix-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: resident-analyzed-build-retained-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-analyzed-build-retained-iostream-init-fix-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and fixed independent pure model; compile only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 31f0396dec210999e364791f17ea14d15220bd72
+          test "$(git rev-parse HEAD^^{tree})" = 5c3357f51e8e04a24d7afc6478ea899c6f3d2315
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' b01b919aa4a10efe9e65231cb4c69c4f3f48848c97949338f57c24971d79efb6 tests/resident_analyzed_retained.cpp | sha256sum -c -
+          printf '%s  %s\n' 79ac46063b37d5c70ffc892f745b26f1c82da336d18042ce3b2f80ccaa3d5b29 tests/resident_analyzed_retained_validate.py | sha256sum -c -
+          printf '%s  %s\n' af96cf513529279c2cec956bb9027a50559fc8877d540fb149a4249ca332b29d tests/resident_analyzed_retained_build.py | sha256sum -c -
+          python3 -B tests/resident_analyzed_retained_validate.py
+          python3 -B tests/resident_analyzed_retained_build.py --selftest
+          python3 -B tests/resident_analyzed_retained_build.py
+          (cd "$RUNNER_TEMP/resident-analyzed-retained-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: resident-analyzed-retained-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/resident-analyzed-retained-build-only/
+          retention-days: 7
+          if-no-files-found: error
