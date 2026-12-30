@@ -437,3 +437,8 @@ target_link_libraries(triplebit_retrieval_bench PRIVATE triplebit_core)
 # Opt-in warm eager count benchmark; not part of release or correctness gates.
 add_executable(triplebit_eager_count_bench EXCLUDE_FROM_ALL tests/benchmark_eager_metadata_counts.cpp)
 target_link_libraries(triplebit_eager_count_bench PRIVATE triplebit_core)
+
+# Validation-only source-pinned benchmark; never part of ordinary build/test.
+add_executable(triplebit_dpc_matched EXCLUDE_FROM_ALL tests/dpc_matched/bench.cpp)
+target_include_directories(triplebit_dpc_matched PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(triplebit_dpc_matched PRIVATE triplebit_core)

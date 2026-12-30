@@ -1,0 +1,93 @@
+name: DPC matched private stage compiler-only pair
+on:
+  push:
+    branches: [validation/dpc-deferred-predicate-clone-matched-compile-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: dpc-matched-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/dpc-deferred-predicate-clone-matched-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify fixed source, model and qualified ancestry
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/dpc-matched-artifact"
+          python3 -B .github/benchmarks/dpc-matched/build.py source "$out"
+          python3 -B tests/dpc_matched/model.py > "$out/model.json"
+          printf '%s  %s\n' bf1a303577abebab0e9c768254a3fe7019e02e75b858af0c3c4ebe4796df5930 "$out/model.json" | sha256sum -c -
+      - name: Compile exact max common OFF and ON at same absolute paths; no native helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          out="$RUNNER_TEMP/dpc-matched-artifact"
+          scratch="$(mktemp -d "$RUNNER_TEMP/dpc-pair.XXXXXX")"
+          src="$scratch/source"
+          build="$scratch/build"
+          mkdir "$src"
+          compiler="$(readlink -f /usr/bin/c++)"
+          ar="$(readlink -f /usr/bin/ar)"
+          ranlib="$(readlink -f /usr/bin/ranlib)"
+          nm="$(readlink -f /usr/bin/nm)"
+          readelf="$(readlink -f /usr/bin/readelf)"
+          cxxfilt="$(readlink -f /usr/bin/c++filt)"
+          python3 - "$out" "$compiler" "$ar" "$ranlib" "$nm" "$readelf" "$cxxfilt" <<'PY_TOOLS'
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          out=Path(sys.argv[1]);d={}
+          for p in sys.argv[2:]:
+              path=Path(p);assert path.is_absolute() and path.is_file()
+              d[p]=dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest(),version=subprocess.check_output([p,'--version'],text=True))
+          (out/'tools.json').write_text(json.dumps(d,sort_keys=True)+'\n')
+          PY_TOOLS
+          git archive "$GITHUB_SHA" | tar -xf - -C "$src"
+          flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          for mode in off on; do
+            opt=OFF
+            if [[ "$mode" == on ]]; then opt=ON; fi
+            test ! -e "$build"
+            mkdir "$out/$mode"
+            set +e
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_AR=$ar" "-DCMAKE_RANLIB=$ranlib" "-DCMAKE_CXX_FLAGS=$flags" "-DTRIPLEBIT_PRIVATE_MEMORY_DEFERRED_PREDICATE_CLONE=$opt" 2>&1 | tee "$out/$mode/configure.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s %s\n' "${statuses[0]}" "${statuses[1]}" > "$out/$mode/configure.status"
+            # Preserve each available raw recipe even on a configure failure.
+            if [[ -f "$build/compile_commands.json" ]]; then cp "$build/compile_commands.json" "$out/$mode/compile_commands.json"; fi
+            if [[ -f "$build/CMakeFiles/triplebit_dpc_matched.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_dpc_matched.dir/link.txt" "$out/$mode/link.txt"; fi
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/$mode/core-link.txt"; fi
+            [[ "${statuses[0]}" == 0 && "${statuses[1]}" == 0 ]]
+            set +e
+            cmake --build "$build" --target triplebit_dpc_matched --parallel 2 --verbose 2>&1 | tee "$out/$mode/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s %s\n' "${statuses[0]}" "${statuses[1]}" > "$out/$mode/build.status"
+            if [[ -f "$build/CMakeFiles/triplebit_dpc_matched.dir/tests/dpc_matched/bench.cpp.o.d" ]]; then cp "$build/CMakeFiles/triplebit_dpc_matched.dir/tests/dpc_matched/bench.cpp.o.d" "$out/$mode/helper-deps.d"; fi
+            # Never turn partial compile evidence into success or run a helper.
+            [[ "${statuses[0]}" == 0 && "${statuses[1]}" == 0 ]]
+            python3 -B .github/benchmarks/dpc-matched/build.py mode "$out" "$src" "$build" "$mode" "$compiler" "$ar" "$ranlib" "$nm" "$readelf" "$cxxfilt"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B .github/benchmarks/dpc-matched/build.py pair "$out"
+          test -z "$(git status --porcelain)"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+          # Explicitly no product executable, helper, ctest, ldd or runtime invocation.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dpc-matched-compile-pair-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dpc-matched-artifact/
+          retention-days: 2
+          if-no-files-found: error
