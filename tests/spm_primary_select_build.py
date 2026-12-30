@@ -1,6 +1,8 @@
 """Source-only future compile-only builder. Deliberate HOLD until actual full proof is pinned."""
 from pathlib import Path
 import hashlib,json,os,re,shlex,subprocess,shutil,importlib.util
+import spm_static_section_witness as section_witness
+import spm_bounded_disasm as expanded_witness
 ROOT=Path.cwd().resolve()
 BASE='79fcdaf0d570196528aacc75b2ba0e2a6175104e'
 TREE='5761591d2c32164bf6063d81ebb3f6ee61e06906'
@@ -8,7 +10,12 @@ FOCUSED='3c1c02652fe14f5c49665e30985d15d63897b876'
 FOCUSED_TREE='59a754166248fea3f14e2fb14e8b3ec3a51344a8'
 MAIN='c488ccf8c06819e51d739878225f368909c0ad56'
 MAIN_TREE='109d22dd74be764bb604a05f738b98ec49ecacb1'
-BRANCH='validation/spm-genuine-resident-select-pair-build-only-20261231'
+BRANCH='validation/spm-genuine-resident-select-section-witness-build-only-20261231'
+FAILED='cdf9db3596e9f9dc917ac298816d8a9247d63cb4'
+FAILED_TREE='324cebc17d31fa83adc0b6c2a0925087d289e2c3'
+SECTION_SHA='68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7'
+EXPANDED_SHA='95cd86d2007652419bcadb148a317fe20c5ba2a5b1285512d43519ec51e5fa65'
+FAILED_PROOF_SHA='2efeb6e3768a09bf8f5f843d82758d6490a8bd7f1be35218778b174f35bdcb05'
 HELPER='tests/spm_primary_select.cpp'
 RECEIPT='tests/spm_primary_select_receipts.py'
 GATE='tests/spm_primary_select_full_proof.json'
@@ -41,13 +48,17 @@ def tool(path):
 def verify_source():
     need(FULL_PROOF_SHA is not None and re.fullmatch('[a-f0-9]{64}',FULL_PROOF_SHA),'HOLD until full actual raw proof sealed')
     need(git('rev-parse','HEAD')==os.environ['GITHUB_SHA'] and os.environ['GITHUB_REF']=='refs/heads/'+BRANCH and os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_EVENT_NAME']=='push','exact designated first build-only source')
-    need(git('rev-parse','HEAD^')==BASE and git('rev-parse',BASE+'^{tree}')==TREE and git('rev-parse',BASE+'^')==FOCUSED and git('rev-parse',FOCUSED+'^{tree}')==FOCUSED_TREE and git('rev-parse',FOCUSED+'^')==MAIN and git('rev-parse',MAIN+'^{tree}')==MAIN_TREE,'exact reviewed actual lineage')
+    need(git('rev-parse','HEAD^')==FAILED and git('rev-parse',FAILED+'^{tree}')==FAILED_TREE and git('rev-parse',FAILED+'^')==BASE and git('rev-parse',BASE+'^{tree}')==TREE and git('rev-parse',BASE+'^')==FOCUSED and git('rev-parse',FOCUSED+'^{tree}')==FOCUSED_TREE and git('rev-parse',FOCUSED+'^')==MAIN and git('rev-parse',MAIN+'^{tree}')==MAIN_TREE,'exact reviewed actual lineage')
     need(git('status','--porcelain')=='' and file_sha(ROOT/HELPER)==HELPER_SHA and file_sha(ROOT/RECEIPT)==RECEIPT_SHA,'exact clean helper/oracle')
     delta=set(git('diff','--name-only','HEAD^','HEAD').splitlines())
-    need(delta=={'.github/workflows/ci.yml','.github/workflows/spm-primary-select-build-only.yml',HELPER,RECEIPT,GATE,'tests/spm_primary_select_build.py'},'exact six validation-only paths')
+    need(delta=={'.github/workflows/ci.yml','.github/workflows/spm-primary-select-section-witness-build-only.yml','tests/spm_static_section_witness.py','tests/spm_bounded_disasm.py','tests/spm_primary_failed_text_witness.json','tests/spm_primary_select_build.py'},'exact six evidence-only paths')
     need((ROOT/'CMakeLists.txt').read_bytes()==checked(['git','show',BASE+':CMakeLists.txt']),'product CMake exact; no added test target')
     for path in ('src/query/execution.cpp','src/query/algebra.cpp','src/storage/storage.cpp','src/storage/graph.hpp','include/triplebit.hpp','tests/spm_resident.cpp','tests/spm_genuine_expected.json'):
         need(git('rev-parse','HEAD:'+path)==git('rev-parse',BASE+':'+path),'exact unchanged reviewed product')
+    need(file_sha(ROOT/'tests/spm_static_section_witness.py')==SECTION_SHA and file_sha(ROOT/'tests/spm_bounded_disasm.py')==EXPANDED_SHA and file_sha(ROOT/'tests/spm_primary_failed_text_witness.json')==FAILED_PROOF_SHA,'exact reviewed evidence-only source pins')
+    need(git('rev-parse','HEAD:'+HELPER)==git('rev-parse',FAILED+':'+HELPER) and git('rev-parse','HEAD:'+RECEIPT)==git('rev-parse',FAILED+':'+RECEIPT),'exact prior failed helper and receipt bytes')
+    failed=json.loads((ROOT/'tests/spm_primary_failed_text_witness.json').read_bytes())
+    need(failed['run']==52819004614 and failed['job']==163499649707 and failed['head']==FAILED and failed['tree']==FAILED_TREE and failed['conclusion']=='failure' and failed['original_complete_output_bytes'] is None and failed['raw_artifact_count']==0 and failed['no_retry'] is True,'prior exact HOLD retained')
     # Compact source gate must be constructed only after actual full raw observation.
     raw=(ROOT/GATE).read_bytes();g=json.loads(raw)
     need(sha(raw)==FULL_PROOF_SHA and g['actual_full_complete'] is True and g['full_run']==52814005320 and g['oldoff_run']==52814005168 and g['head']==BASE and g['tree']==TREE and g['full_raw_proof_sha256']==FULL_RAW_PROOF_SHA,'actual exact full independent gate')
@@ -120,19 +131,29 @@ def mode_build(mode,work):
     raw=exe.read_bytes();need(0<len(raw)<=8*1024*1024 and raw[:6]==b'\x7fELF\x02\x01' and raw[18:20]==b'>\0','exact bounded x86-64 ELF64')
     dynamic=checked(['readelf','-d',exe]).decode();needed=re.findall(r'Shared library: \[([^\]]+)\]',dynamic)
     need(not any(x in dynamic for x in ('RPATH','RUNPATH')) and set(needed)=={'libcrypto.so.3','libpcre2-8.so.0','libstdc++.so.6','libm.so.6','libgcc_s.so.1','libc.so.6'},'exact dynamic library inventory without RPATH')
-    disasm=checked(['/usr/bin/objdump','-drC',obj]);need(0<len(disasm)<=2_000_000,'actual bounded helper object disassembly')
-    helper={'disassembly_sha256':sha(disasm),'sha256':file_sha(obj),'bytes':obj.stat().st_size,'repo_dependencies':repo,'system_dependencies_sha256':sha(('\n'.join(system)+'\n').encode()),'symbols':symbols(obj),'compiler_recipe':hcmd,'link_recipe':recipe}
+    section=section_witness.verify(obj.read_bytes())
+    need(section['object_sha256']==file_sha(obj) and section['object_bytes']==obj.stat().st_size and section['exec_sections'] and section['relocations'],'exact full static machine-code witness')
+    text_witness=expanded_witness.witness(obj)
+    # Persist immutable separate diagnostic evidence immediately, including overflow/failure.
+    evidence=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'spm-primary-static-text-evidence'
+    with (evidence/(mode.lower()+'.json')).open('x') as f:json.dump({'mode':mode,'object_sha256':section['object_sha256'],'section_witness_sha256':sha(json.dumps(section,sort_keys=True,separators=(',',':')).encode()),'original_expanded_text_witness':text_witness},f,sort_keys=True);f.write('\n')
+    need(text_witness['status'] in ('COMPLETE','UNAVAILABLE_CAP_CROSSED'),'exact static tool result; only reviewed explicit expansion overflow separately recorded')
+    helper={'section_witness':section,'sha256':file_sha(obj),'bytes':obj.stat().st_size,'repo_dependencies':repo,'system_dependencies_sha256':sha(('\n'.join(system)+'\n').encode()),'symbols':symbols(obj),'compiler_recipe':hcmd,'link_recipe':recipe}
     record={'compiler_recipes':core,'configured_recipes':configured,'archive_recipes':links,'core_objects':objs,'archive_sha256':file_sha(archive),'helper':helper,'binary_sha256':sha(raw),'binary_bytes':len(raw),'dynamic_needed':needed}
     # Store raw object, dependency list, symbol proof and actual compiler/archiver evidence; do not run binary.
     saved=work/(mode.lower()+'-build');build.rename(saved);src.rename(work/(mode.lower()+'-source'))
-    return record,saved/'spm-primary-select'
+    return record,saved/'spm-primary-select',text_witness
 def main():
     gate=verify_source();tools={n:tool(n) for n in PINS}
     need(all(tools[n]['path']==n and tools[n]['sha256']==h for n,h in PINS.items()),'same actual prior compiler/ar/ranlib exact bytes')
     toolmore={n:tool(n) for n in ('/usr/bin/nm','/usr/bin/readelf','/usr/bin/objdump')}
     work=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'spm-primary-select-compile-only'
     need(not work.exists(),'fresh scoped build-only root');work.mkdir()
-    old,oldexe=mode_build('OLD',work);off,offexe=mode_build('OFF',work);on,onexe=mode_build('ON',work)
+    evidence=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'spm-primary-static-text-evidence';need(not evidence.exists(),'fresh immutable text evidence root');evidence.mkdir()
+    old,oldexe,ot=mode_build('OLD',work);off,offexe,ft=mode_build('OFF',work);on,onexe,nt=mode_build('ON',work)
+    need(ot['status']==ft['status']==nt['status'],'identical helper text witness class across modes')
+    if ot['status']=='COMPLETE':need(ot==ft==nt,'complete expanded text witness exactly identical')
+    else:need(all(x['status']=='UNAVAILABLE_CAP_CROSSED' and x['observed_prefix_bytes']==2000001 and x['complete_stdout_bytes'] is None and x['complete_stdout_sha256'] is None and x['cleanup_reaped'] is True for x in (ot,ft,nt)),'explicit original text witness unavailable across all modes; not a full text success')
     need(old==off and off['archive_sha256']==ARCHIVE_SHA,'actual OLD and OFF object/archive/ELF/helper/recipes exactly same and independent prior archive pin')
     need(off['compiler_recipes']==on['compiler_recipes'] and off['configured_recipes']==on['configured_recipes'] and off['archive_recipes']==on['archive_recipes'] and off['helper']==on['helper'] and off['dynamic_needed']==on['dynamic_needed'],'exact normalized matched core and identical macro-free helper')
     changed=[n for n in CORE if off['core_objects'][n]!=on['core_objects'][n]]
@@ -146,7 +167,7 @@ def main():
     shutil.copyfile(offexe.parent/'helper.d',out/'helper.d')
     (out/'helper-nm.txt').write_bytes(checked(['/usr/bin/nm','-u','-C',out/'helper.o']))
     need(file_sha(out/'helper.o')==off['helper']['sha256'] and file_sha(out/'helper-nm.txt')==off['helper']['symbols']['sha256'],'exact raw public helper witness')
-    result={'kind':'spm-primary-select-matched-compile-only-v1','source':git('rev-parse','HEAD'),'tree':git('rev-parse','HEAD^{tree}'),'parent':BASE,'parent_tree':TREE,'full_gate':gate,'helper_sha256':HELPER_SHA,'receipt_sha256':RECEIPT_SHA,'actual_tools':{**tools,**toolmore},'native_workload_executed':False,'performance_benchmark_executed':False,'old_off_equivalent':True,'changed_core_objects':changed,'old':old,'off':off,'on':on}
+    result={'kind':'spm-primary-select-static-section-matched-compile-only-v2','prior_failed_head':FAILED,'prior_failed_tree':FAILED_TREE,'prior_failed_proof_sha256':FAILED_PROOF_SHA,'static_section_witness_sha256':SECTION_SHA,'bounded_expanded_witness_sha256':EXPANDED_SHA,'expanded_text_witnesses':{'old':ot,'off':ft,'on':nt},'expanded_text_witness_complete':ot['status']=='COMPLETE','source':git('rev-parse','HEAD'),'tree':git('rev-parse','HEAD^{tree}'),'parent':FAILED,'parent_tree':FAILED_TREE,'full_source_parent':BASE,'full_source_tree':TREE,'full_gate':gate,'helper_sha256':HELPER_SHA,'receipt_sha256':RECEIPT_SHA,'actual_tools':{**tools,**toolmore},'native_workload_executed':False,'performance_benchmark_executed':False,'old_off_equivalent':True,'changed_core_objects':changed,'old':old,'off':off,'on':on}
     (out/'manifest.json').write_text(json.dumps(result,sort_keys=True,indent=2)+'\n')
     names=sorted(x.name for x in out.iterdir());(out/'SHA256SUMS').write_text(''.join(f'{file_sha(out/n)}  {n}\n' for n in names))
     need(len(list(out.iterdir()))==7 and sum(x.stat().st_size for x in out.iterdir())<=12*1024*1024,'bounded exact compile-only artifact')

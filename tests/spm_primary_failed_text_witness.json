@@ -1,0 +1,16 @@
+{
+  "actual_phase": "OLD static objdump witness after compile/link; no OFF/ON; no helper runtime",
+  "conclusion": "failure",
+  "head": "cdf9db3596e9f9dc917ac298816d8a9247d63cb4",
+  "job": 163499649707,
+  "kind": "prior-actual-compile-only-expansion-witness-hold-v1",
+  "no_retry": true,
+  "observed_failure": "RuntimeError: actual bounded helper object disassembly",
+  "original_complete_output_bytes": null,
+  "original_complete_output_sha256": null,
+  "original_text_cap": 2000000,
+  "raw_artifact_count": 0,
+  "raw_log_sha256": "3f2c49d4ada4e10841ee995117d971eebb2d49543edea5619ff50a143b3ff84b",
+  "run": 52819004614,
+  "tree": "324cebc17d31fa83adc0b6c2a0925087d289e2c3"
+}

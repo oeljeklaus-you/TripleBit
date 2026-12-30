@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/spm-genuine-resident-full-linux-20261231, validation/spm-genuine-resident-select-pair-build-only-20261231]
+    branches-ignore: [validation/spm-genuine-resident-full-linux-20261231, validation/spm-genuine-resident-select-pair-build-only-20261231, validation/spm-genuine-resident-select-section-witness-build-only-20261231]
   pull_request:
 
 jobs:

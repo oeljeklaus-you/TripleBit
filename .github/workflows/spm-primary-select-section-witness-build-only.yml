@@ -1,0 +1,50 @@
+name: SPM genuine resident public SELECT matched compile-only structured static witness
+on:
+  push:
+    branches: [validation/spm-genuine-resident-select-section-witness-build-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: spm-primary-select-section-witness-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  pair:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/spm-genuine-resident-select-section-witness-build-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Exact reviewed source and pure raw wire model
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = cdf9db3596e9f9dc917ac298816d8a9247d63cb4
+          test "$(git rev-parse HEAD^^{tree})" = 324cebc17d31fa83adc0b6c2a0925087d289e2c3
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 5176223f27ef3593d3146c73a2eae2a8b00717393f98b813fc420f1043bd6236 tests/spm_primary_select_build.py 85a7629096b33da066506ff1a7fa6afadf878b14c229d123c146743768036114 tests/spm_primary_select.cpp ae65100e0943b6c9dd2b652f1f1dc3b57b0202cf3849318d4f9e7374e9f8f154 tests/spm_primary_select_receipts.py e04608371ff522b85f044ec4951037e01d498a60cfd6b09bba4eadeae98e6ab7 tests/spm_primary_select_full_proof.json 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 tests/spm_static_section_witness.py 95cd86d2007652419bcadb148a317fe20c5ba2a5b1285512d43519ec51e5fa65 tests/spm_bounded_disasm.py 2efeb6e3768a09bf8f5f843d82758d6490a8bd7f1be35218778b174f35bdcb05 tests/spm_primary_failed_text_witness.json | sha256sum -c -
+          python3 -B tests/spm_primary_select_receipts.py
+          python3 -B tests/spm_bounded_disasm.py
+      - name: Compile only old analyzed ABC, candidate OFF and ON; never execute helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          python3 -B tests/spm_primary_select_build.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spm-genuine-primary-select-section-witness-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/spm-primary-select-artifact/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve exact expanded-text evidence and any original cap crossing or failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: spm-primary-static-text-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/spm-primary-static-text-evidence/
+          if-no-files-found: warn
+          retention-days: 7
