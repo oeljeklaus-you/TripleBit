@@ -5,6 +5,11 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+#ifndef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE
+#error "Adaptive resident monotone requires explicit resident monotone feature"
+#endif
+#endif
 #ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
 #include "storage/resident_monotone_range_test.hpp"
 #endif
@@ -126,11 +131,19 @@ struct Candidate {
     Triple values{};
 };
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+// Only the admitted natural two-pattern tail requests the already-computed count.
+template<bool CaptureDegree = false>
+#endif
 Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patterns,
                          const std::vector<bool>& chosen, const std::vector<Id>& bindings,
                          const std::vector<std::vector<Triple>>* groups,
                          std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+                         Graph::DegreeCache* degrees = nullptr, std::uint64_t* selected_degree = nullptr) {
+#else
                          Graph::DegreeCache* degrees = nullptr) {
+#endif
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -159,6 +172,9 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             candidate = {i, values};
             best = count;
             best_bound = bound;
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+            if constexpr (CaptureDegree) *selected_degree = count;
+#endif
         }
     }
     return candidate;
@@ -540,18 +556,49 @@ private:
     }
 
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+        const bool monotone_tail = resident_monotone_ && !groups && &frame == &frames_.back();
+        std::uint64_t selected_degree = 0;
+        const auto [index, values] = first
+            ? Candidate{*first, constants(patterns_[*first])}
+            : monotone_tail
+                ? choose_pattern<true>(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
+                                       degrees_ ? &*degrees_ : nullptr, &selected_degree)
+                : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
+                                 degrees_ ? &*degrees_ : nullptr);
+#else
         const auto [index, values] = first
             ? Candidate{*first, constants(patterns_[*first])}
             : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
                              degrees_ ? &*degrees_ : nullptr);
+#endif
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
 #if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+        if (monotone_tail) {
+#else
         if (resident_monotone_ && !groups && &frame == &frames_.back()) {
+#endif
             auto* scan = frame.stats ? &frame.stats->probe : probe_;
 #ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
             if (!scan) scan = detail::resident_monotone_scan();
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+            // Here the immutable eager fixed-predicate one-endpoint estimate
+            // is the exact posting degree, not a planner approximation.
+            // Eight or more equal rows cannot be followed by a greater-key
+            // witness in the bounded eight-decode search. Keep the ordinary
+            // cursor, and never advertise this multi-row range as singleton.
+            if (selected_degree >= 8 && values[1] && ((values[0] == 0) != (values[2] == 0))) {
+                resident_probe_.rows = 2;
+                resident_probe_.drained = false;
+                frame.cursor.reset(storage_, values, false, scan);
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+                detail::resident_monotone_large_degree_bypass();
+#endif
+            } else
 #endif
             frame.cursor.reset_resident_monotone(storage_, values, resident_probe_, scan);
         } else
@@ -801,6 +848,9 @@ void execute_query(const Graph& storage, const Query& query,
     const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+    std::uint64_t monotone_hub_minimum = 0;
+#endif
     if (!skipped && patterns.empty()) {
         strategy = Strategy::Identity;
     } else if (!skipped && patterns.size() == 1) {
@@ -821,6 +871,9 @@ void execute_query(const Graph& storage, const Query& query,
             smallest = std::min(smallest, count);
             largest = std::max(largest, count);
         }
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+        monotone_hub_minimum = smallest;
+#endif
         if (smallest == 0) selected_workers = 0;
         else {
             const bool indexed = pair && patterns.size() == 2 ? pair->prefer_index : largest / smallest >= 16;
@@ -1030,6 +1083,17 @@ void execute_query(const Graph& storage, const Query& query,
         };
         resident_monotone = anchor_target(patterns[0], patterns[1]) ||
                             anchor_target(patterns[1], patterns[0]);
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+        // Anchored eligible shape cannot produce a costed_pair. Its exact
+        // one-row minimum is the natural first seed count (or a tie of ones),
+        // so there cannot be a second tail reset to reuse.
+        if (resident_monotone && monotone_hub_minimum <= 1) {
+            resident_monotone = false;
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+            detail::resident_monotone_single_seed_bypass();
+#endif
+        }
+#endif
     }
 #ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
     if (resident_monotone) detail::resident_monotone_admit();

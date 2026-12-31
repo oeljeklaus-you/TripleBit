@@ -13,6 +13,9 @@
 #include <stop_token>
 #include <string>
 #include <vector>
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_ADAPTIVE
+#include <tuple>
+#endif
 namespace {
 using triplebit::Store;
 using triplebit::detail::Graph;
@@ -38,6 +41,9 @@ void check_zero_admission(){
 #ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
     const auto c=triplebit::detail::resident_monotone_counts();
     need(c.admissions==0&&c.reuses==0&&c.bounded_fallbacks==0&&c.scan.opens==0,"out-of-scope route unchanged");
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+    need(c.single_seed_bypasses==0&&c.large_degree_bypasses==0,"out-of-scope adaptive gate unchanged");
+#endif
 #endif
 }
 void natural_skew(bool incoming){
@@ -155,10 +161,119 @@ void direct_controls(bool incoming){
     std::cout<<"RESIDENT_MONOTONE_DIRECT "<<incoming<<' '<<exact<<" OK\n";
 }
 #endif
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_ADAPTIVE
+#ifndef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+#error "Adaptive focused tests require exact original diagnostic counters"
+#endif
+// Use the unchanged performance fixture input order, independent first-seen
+// lexical IDs and exact sorted edge adjacency, not engine degree estimates.
+std::vector<Edge> adaptive_fixture(unsigned g){
+    std::vector<Edge> e;
+    if(g==2)for(unsigned i=0;i<65536;++i)e.push_back({i,i%8,(i+1)%65536});
+    if(g==3)for(unsigned k=0;k<4;++k)for(unsigned a=0;a<128;++a)for(unsigned b=0;b<128;++b)
+        e.push_back({k*128+a,b%8,((k+1)%4)*128+b});
+    if(g==4){
+        for(unsigned k=0;k<32;++k)e.push_back({0,0,100+k});
+        for(unsigned k=0;k<32;++k)for(unsigned j=0;j<(k==8?1040u:1u);++j)e.push_back({100+k,1,20000+j});
+        for(unsigned k=0;k<8192;++k)e.push_back({1000+k,1,22000});
+        for(unsigned k=0;k<256;++k)e.push_back({1,2,100+k});
+        for(unsigned k=0;k<256;++k)for(unsigned j=0;j<(k%2?16u:1u);++j)e.push_back({100+k,3,23000+j});
+        for(unsigned k=0;k<8192;++k)e.push_back({1000+k,3,24000});
+    }
+    if(g==6){
+        for(unsigned k=0;k<64;++k)e.push_back({0,0,100+k});
+        for(unsigned k=0;k<64;++k){
+            const unsigned degree=k%4==1?7u:k%4==3?8u:1u;
+            for(unsigned j=0;j<degree;++j)e.push_back({100+k,1,23000+j});
+        }
+        for(unsigned k=0;k<8192;++k)e.push_back({1000+k,1,24000});
+    }
+    return e;
+}
+void adaptive_natural(const char* label,unsigned g,unsigned anchor,unsigned p0,unsigned p1,
+                      unsigned probes,unsigned rows,unsigned multi,unsigned reuse,unsigned old_fail,
+                      bool incoming=false){
+    const auto edges=adaptive_fixture(g);
+    std::map<std::string,std::size_t> ids;
+    auto intern=[&](const std::string& term){
+        return ids.try_emplace(term,ids.size()+1).first->second;
+    };
+    std::ostringstream data;
+    std::multimap<unsigned,unsigned> tails;
+    for(const auto& e:edges){
+        const auto s=v(e[incoming?2:0]),pred=p(e[1]),o=v(e[incoming?0:2]);
+        intern(s);intern(pred);intern(o);
+        data<<s<<' '<<pred<<' '<<o<<" .\n";
+        if(e[1]==p1)tails.emplace(e[0],e[2]);
+    }
+    std::vector<std::tuple<std::size_t,std::size_t,std::string,std::string>> lex;
+    for(const auto& e:edges)if(e[0]==anchor&&e[1]==p0){
+        auto [i,end]=tails.equal_range(e[2]);
+        for(;i!=end;++i)lex.emplace_back(ids.at(v(e[2])),ids.at(v(i->second)),v(e[2]),v(i->second));
+    }
+    std::sort(lex.begin(),lex.end());
+    Rows expected;
+    for(const auto& x:lex)expected.push_back({std::get<2>(x),std::get<3>(x)});
+    need(expected.size()==rows,"independent exact adaptive lexical tuple count");
+    std::istringstream in(data.str());const auto db=Store::build(in);
+    const std::string body=incoming?
+        "?m "+p(p0)+" "+v(anchor)+" . ?e "+p(p1)+" ?m .":
+        v(anchor)+" "+p(p0)+" ?m . ?m "+p(p1)+" ?e .";
+    std::istringstream query("SELECT ?m ?e WHERE { "+body+" }");
+    auto q=triplebit::parse_query(query);
+    const auto plan=db.explain(q);
+    need(plan.strategy==triplebit::QueryPlan::Strategy::IndexedJoin&&plan.patterns.size()==2&&
+         plan.patterns[0].estimated_rows==probes&&plan.first_pattern==0,"exact natural indexed anchor seed");
+    reset_counts();Rows ordinary;(void)db.profile(q,[&](const Store::Row& r){ordinary.emplace_back(r.begin(),r.end());});
+    need(ordinary==expected,"exact ordinary profiled reference path");check_zero_admission();
+    reset_counts();Rows forced;(void)db.profile_join(q,Store::JoinAlgorithm::Indexed,[&](const Store::Row& r){forced.emplace_back(r.begin(),r.end());});
+    auto forced_expected=expected;std::sort(forced.begin(),forced.end());std::sort(forced_expected.begin(),forced_expected.end());
+    need(forced==forced_expected,"forced indexed profile exact bag");check_zero_admission();
+    reset_counts();Rows actual;
+    db.select(q,[&](const Store::Row& r){actual.emplace_back(r.begin(),r.end());});
+    need(actual==expected,"adaptive exact natural order and multiplicity");
+    const auto c=triplebit::detail::resident_monotone_counts();
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+    const auto singleton_guard=probes==1?1u:0u;
+    need(c.single_seed_bypasses==singleton_guard&&c.large_degree_bypasses==multi,"actual exact structural bypass counters");
+    need(c.admissions==(singleton_guard?0u:1u)&&c.scan.opens==(singleton_guard?0u:probes)&&c.scan.rows==(singleton_guard?0u:rows)&&
+         c.bounded_fallbacks==0&&c.reuses==reuse,"actual adaptive exact target and adverse work");
+    std::cout<<"RESIDENT_MONOTONE_ADAPTIVE "<<label<<' '<<incoming<<' '<<rows<<' '<<c.admissions<<' '<<c.single_seed_bypasses<<' '<<c.large_degree_bypasses<<' '<<c.reuses<<' '<<c.bounded_fallbacks<<' '<<c.scan.opens<<' '<<c.scan.rows<<'\n';
+#else
+    need(c.admissions==1&&c.scan.opens==probes&&c.scan.rows==rows&&
+         c.bounded_fallbacks==(enabled?old_fail:0u),"ordinary original exact diagnostic work");
+    need(c.reuses==(enabled?(g==6?0u:reuse):0u),"original known exact reuse");
+    std::cout<<"RESIDENT_MONOTONE_ADAPTIVE_BASE "<<label<<' '<<incoming<<' '<<rows<<' '<<c.admissions<<' '<<c.reuses<<' '<<c.bounded_fallbacks<<' '<<c.scan.opens<<' '<<c.scan.rows<<'\n';
+#endif
+    need(c.scan.disk_reads==0&&c.scan.disk_hits==0,"no disk path");
+    if(g==2){
+        std::vector<std::tuple<std::size_t,std::size_t,std::string,std::string>> full;
+        for(const auto& e:edges)if(e[1]==p1)
+            full.emplace_back(ids.at(v(e[0])),ids.at(v(e[2])),v(e[0]),v(e[2]));
+        std::sort(full.begin(),full.end());Rows full_expected;
+        for(const auto& x:full)full_expected.push_back({std::get<2>(x),std::get<3>(x)});
+        need(full_expected.size()==8192,"fixed exact fullscan oracle");
+        std::istringstream scan_query("SELECT ?m ?e WHERE { ?m "+p(p1)+" ?e . }");
+        const auto full_q=triplebit::parse_query(scan_query);
+        need(db.explain(full_q).strategy==triplebit::QueryPlan::Strategy::SerialScan,"exact natural fullscan route");
+        reset_counts();Rows full_actual;db.select(full_q,[&](const Store::Row& r){full_actual.emplace_back(r.begin(),r.end());});
+        need(full_actual==full_expected,"fullscan exact lexical order");check_zero_admission();
+        std::cout<<"RESIDENT_MONOTONE_ADAPTIVE_FULLSCAN 8192 OK\n";
+    }
+}
+#endif
 }
 int main(){
     natural_skew(false);natural_skew(true);
 #if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
     direct_controls(false);direct_controls(true);
+#endif
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_ADAPTIVE
+    adaptive_natural("sparse",2,0,0,1,1,1,0,0,0);
+    adaptive_natural("dense",3,0,0,1,16,256,16,0,0);
+    adaptive_natural("boundary",4,0,0,1,32,1071,1,28,0);
+    adaptive_natural("alternating",4,1,2,3,256,2176,128,0,4);
+    adaptive_natural("alternating-os",4,1,2,3,256,2176,128,0,4,true);
+    adaptive_natural("degree7-8",6,0,0,1,64,272,16,15,1);
 #endif
 }

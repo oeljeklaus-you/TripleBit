@@ -17,6 +17,10 @@ void resident_monotone_reset_counters() noexcept { resident_monotone_counters = 
 ResidentMonotoneCounters resident_monotone_counts() noexcept { return resident_monotone_counters; }
 QueryProfile::Scan* resident_monotone_scan() noexcept { return &resident_monotone_counters.scan; }
 void resident_monotone_admit() noexcept { ++resident_monotone_counters.admissions; }
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+void resident_monotone_single_seed_bypass() noexcept { ++resident_monotone_counters.single_seed_bypasses; }
+void resident_monotone_large_degree_bypass() noexcept { ++resident_monotone_counters.large_degree_bypasses; }
+#endif
 #endif
 namespace {
 

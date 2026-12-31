@@ -1,0 +1,119 @@
+name: Resident monotone range adaptive focused correctness
+on:
+  push:
+    branches: [validation/resident-monotone-range-adaptive-focused-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-monotone-range-adaptive-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, offdiag, ondiag, san]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact adaptive resident monotone range source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA f977b5cdef6a07ff51a4b010c777b2331a30b353"
+          test "$(git rev-parse HEAD^^{tree})" = 3710d36dfb8984e592cc1575bcaeb1d00eefb858
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/resident-monotone-range-adaptive-focused.yml src/query/execution.cpp src/storage/resident_monotone_range_test.hpp src/storage/scan.cpp tests/resident_monotone_adaptive_focused_verify.py tests/resident_monotone_range.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = dcced47578da3bcddfd44a72cd571c391799bdcf
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 101a71428d54b92247e4c55665501f0e41f58888
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 417edada172e0b0d2c4878709fb57d17a5216bd9
+          test "$(git rev-parse HEAD:src/storage/resident_monotone_range_test.hpp)" = 855343350b2b32cee9cfba40ec5031b5d03d5939
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 2876f4c172e017cca1ac4a3d9fd8b1ef80c99b6f
+          test "$(git rev-parse HEAD:tests/resident_monotone_adaptive_focused_verify.py)" = 3b338ee45ab8b7782ddaf81cbb33d40b688118c1
+          test "$(git rev-parse HEAD:tests/resident_monotone_range.cpp)" = ca74c7f4e728d20bbe92f8530de62fac3c676cbc
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          mapfile -t inherited < <(git ls-tree -r --name-only HEAD^ .github/workflows)
+          test "${#inherited[@]}" = 7
+          for path in "${inherited[@]}"; do cmp <(git show "HEAD^:$path") "$path"; done
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          printf '%s\n' 'Adaptive resident monotone range only; original RANGE enabled in all five modes, ADAPTIVE default off; no donor; correctness and scoped SAN only, prior performance HOLD unchanged.' > evidence/scope.txt
+      - name: Uniform flags and actual build witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|on|offdiag|ondiag|san)$ ]]
+          flags=; linker=; typ=Release
+          compiler="$(readlink -f /usr/bin/c++)"
+          flags="$flags -DTRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE=1"
+          if [[ "$MODE" == on || "$MODE" == ondiag || "$MODE" == san ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE=1"; fi
+          if [[ "$MODE" == offdiag || "$MODE" == ondiag || "$MODE" == san ]]; then flags="$flags -DTRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE=1 -DTRIPLEBIT_TEST_RESIDENT_MONOTONE_ADAPTIVE=1"; fi
+          if [[ "$MODE" == san ]]; then
+            compiler=/usr/bin/clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker=-fsanitize=address,undefined; typ=Debug
+          fi
+          test -x "$compiler"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$resolved" > evidence/compiler.sha256
+          "$compiler" --version > evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_RESIDENT_MONOTONE_RANGE_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          targets=(triplebit_resident_monotone_range_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_overlay_estimates_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            p="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$p" ]]; then cp "$p" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/resident_monotone_adaptive_focused_verify.py "$MODE" "$compiler" evidence build
+      - name: Fixed exact focused correctness, no timing benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$(head -n1 evidence/compiler.driver)"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then caps=(); fi # ASan shadow mapping requires unbounded AS; separate scope
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          for name in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$name ]]; then printf '%s=' "$name"; cat "/sys/fs/cgroup/$name"; else printf '%s=unavailable\n' "$name"; fi
+          done > evidence/observed-cgroup.txt
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt; fi
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^(resident_monotone_range_exact|checked_cursor_interior|exact_pair_replay|eager_factorized_star|overlay_estimates|swar_decode_default|swar_decode_scalar)$'
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/resident_monotone_adaptive_focused_verify.py "$MODE" "$compiler" evidence receipt
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: resident-monotone-adaptive-focused-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
