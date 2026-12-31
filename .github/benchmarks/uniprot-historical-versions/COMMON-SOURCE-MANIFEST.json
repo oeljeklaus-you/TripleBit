@@ -1,0 +1,469 @@
+{
+  "kind": "Source-only historical-version native read common helper and prior guard pins",
+  "status": "COMMON_SOURCE_ABI_COMPATIBLE_STATIC_COMPILER_STAGE_NOT_EXECUTED",
+  "stable": {
+    "commit": "4b7f88dbe75af122e3491b1eb15a2daa6ca31e60",
+    "tree": "69bcd04f145dcfdce314ad38c4e72d7542dc3647",
+    "leaves": 1221,
+    "dirs": 51,
+    "canonical_leaf_inventory_sha256": "91da32186d8bee970fd7ea6222ec7c6c68882dc8f97327e7cbcc4874613adc9b",
+    "pins": {
+      "src/retrieval/hybrid.cpp": "dc2591b0076dc4bfeb1ddf5f02c1bc7f91d6dcb4",
+      "src/retrieval/text.cpp": "34b268b06159d31f58dcb3ad2732987c8be308f0",
+      "src/retrieval/vector.cpp": "7e1bb8d662386fc3a3325d56e8d90b7164531a4d",
+      "src/rdf/regex.cpp": "4ed4de7173958134293a569368b454038c7373d7",
+      "src/rdf/digest.cpp": "2baf796aa3a7db5b5da1b935df3bd155fa638dca",
+      "src/rdf/rdf_value.cpp": "ac1b433bdd6ad177218cdc162ea92965baf5cdf9",
+      "src/rdf/shacl.cpp": "f05640926c99b90dc00b424edb506b44210ff44c",
+      "src/sparql/syntax.cpp": "732879bc76cc0174e23f2b3e7c649f15f5cbb9f1",
+      "src/sparql/sparql_update.cpp": "f81e25b8e5319f2ba55fadda900f5d9b1a7e21a9",
+      "src/query/algebra.cpp": "1ecc2d574ec934d12e394dc296c2ae6203f4684a",
+      "src/query/execution.cpp": "d76b593df4deebecb5caa67c85e2342be7d588b1",
+      "src/query/explore.cpp": "f33df2d7a73ebff68b009743b1a6c6f2c27380dc",
+      "src/query/parallel/parallel_scan.cpp": "760a6070300fecbb898dbed52646c3cd70d29987",
+      "src/query/parallel/query_workers.cpp": "56d2369a9ce54e18ec62fec0bba78693480fa251",
+      "src/storage/storage.cpp": "532a954f4ba2ca3c89a965e25ffe85e5eab8430b",
+      "src/storage/wal_changes.cpp": "88464a680663633b3076b04ea976f0691e58813d",
+      "src/storage/wal_dictionary.cpp": "f7c748a1d48f65f6151f829c5ff9c3900c8b5894",
+      "src/storage/scan.cpp": "7f234736a2d19d78282243296734836f9610ad59",
+      "src/storage/snapshot.cpp": "3c1417cdc2ffbecbbf7e247f8196982341da1c33",
+      "src/storage/dataset_backup.cpp": "f739ebfaef98c33e249b85b6fc85f662cdcbafc9",
+      "src/storage/dataset_vacuum.cpp": "b69c2cb964784e2c2e78f669857a75d1b35e31a6",
+      "include/triplebit.hpp": "652ed3d7f97d99fd3ba2d2cfe52812270eee7ef9",
+      "src/storage/graph.hpp": "285b495747c8570fd6c88fd104a269cac549fcb9",
+      "CMakeLists.txt": "2cefead7ad0afaf57fe3dcdf4410e8bd0898ff79"
+    }
+  },
+  "current": {
+    "commit": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+    "leaves": 1491,
+    "dirs": 52,
+    "canonical_leaf_inventory_sha256": "083286e83e16b477b059d1a187cb924add5b6036a4d2ab696aab270591914ba3",
+    "pins": {
+      "src/retrieval/hybrid.cpp": "dc2591b0076dc4bfeb1ddf5f02c1bc7f91d6dcb4",
+      "src/retrieval/text.cpp": "34b268b06159d31f58dcb3ad2732987c8be308f0",
+      "src/retrieval/vector.cpp": "7e1bb8d662386fc3a3325d56e8d90b7164531a4d",
+      "src/rdf/regex.cpp": "4ed4de7173958134293a569368b454038c7373d7",
+      "src/rdf/digest.cpp": "2baf796aa3a7db5b5da1b935df3bd155fa638dca",
+      "src/rdf/rdf_value.cpp": "ac1b433bdd6ad177218cdc162ea92965baf5cdf9",
+      "src/rdf/shacl.cpp": "8a4e84668c4252a1508812aefa4116c8b84c6048",
+      "src/sparql/syntax.cpp": "66fe7b41a5b37af5ab64cdf0400614d85b6a1ab5",
+      "src/sparql/sparql_update.cpp": "26be0f97d3bad3974512c2dc3974b8e4bed7036d",
+      "src/query/algebra.cpp": "75e0698d0219202fc8224f30b7c150a4bb46d258",
+      "src/query/execution.cpp": "d76b593df4deebecb5caa67c85e2342be7d588b1",
+      "src/query/explore.cpp": "f33df2d7a73ebff68b009743b1a6c6f2c27380dc",
+      "src/query/parallel/parallel_scan.cpp": "760a6070300fecbb898dbed52646c3cd70d29987",
+      "src/query/parallel/query_workers.cpp": "56d2369a9ce54e18ec62fec0bba78693480fa251",
+      "src/storage/storage.cpp": "53b7a5ec5a3d52245b5b4560a3bad394d9118c8d",
+      "src/storage/wal_changes.cpp": "80deea400233c350f45c617a228412987761f365",
+      "src/storage/wal_dictionary.cpp": "f7c748a1d48f65f6151f829c5ff9c3900c8b5894",
+      "src/storage/scan.cpp": "57f1d8f80a81c98c6dbd8db47a265d57da942c16",
+      "src/storage/snapshot.cpp": "fc8329302a1c93db32e651ebcd4153dcadd6b75b",
+      "src/storage/dataset_backup.cpp": "f739ebfaef98c33e249b85b6fc85f662cdcbafc9",
+      "src/storage/dataset_vacuum.cpp": "b69c2cb964784e2c2e78f669857a75d1b35e31a6",
+      "include/triplebit.hpp": "9356be6b7a1e97e1f7d1a83572253cb3c1820241",
+      "src/storage/graph.hpp": "597cec6b4f2e830e7920150bee26806b444e2dd9",
+      "CMakeLists.txt": "34ee19e6802b36a2e9751f0716960ce46bd51ab9"
+    }
+  },
+  "role_order": [
+    "old",
+    "current",
+    "current",
+    "old"
+  ],
+  "helper": {
+    "path": "tests/uniprot_version_read.cpp",
+    "prior_commit": "35bfcb98f7ec0dd3f3c5e9bea2ffef2c7cb122d2",
+    "prior_git_blob": "a6a2e4bd539184642b1901ff3c7173ed6e930464",
+    "prior_sha256": "ccbf58dffae5b8f8298187c2cab6ffdfad78d3d0a5de1f5ed2fa6f30382331c7",
+    "git_blob": "e712d5d17376da583dbaed203f760771c3876b56",
+    "sha256": "feecb6dd8e0f04efa244378e49d5f255079c39eb852a2d294aa12652dbf725cc",
+    "size": 32775,
+    "replacements": [
+      [
+        "#ifndef TB_FIXED_DB_TIMING_ANALYZED\n#error required fixed helper mode\n#endif\nstatic_assert(TB_FIXED_DB_TIMING_ANALYZED==0||TB_FIXED_DB_TIMING_ANALYZED==1);\nconstexpr bool analyzed_mode=TB_FIXED_DB_TIMING_ANALYZED==1;",
+        "constexpr bool analyzed_mode=false;"
+      ],
+      [
+        "const auto store=[&](){if constexpr(analyzed_mode)return triplebit::Store::build_analyzed(input,8);else return triplebit::Store::build(input);}();",
+        "const auto store=triplebit::Store::build(input);"
+      ]
+    ],
+    "wire_mode_each_role": 0,
+    "argv": [],
+    "exact_inverse": true
+  },
+  "prior_receipt": {
+    "git_blob": "2fdac5f875ee76dc38b27eeac643e4b1a3de6e25",
+    "sha256": "70811ab64ff3514cb3ea874350057cfca3ee792ecb3e825a15c9ce696f8aad3b",
+    "size": 6142
+  },
+  "prior_build_verifier": {
+    "git_blob": "16e6a0c2cb981dffd46b4c086b043fb257ef3f4c",
+    "sha256": "fb1e3ea6203d3b85e515a6a3f4b8920e7add3132c344a70cf0ca2567941b997d"
+  },
+  "header_compatibility": {
+    "query_plan_profile_byte_equal": true,
+    "store_class_only_difference": "added private friend class experimental::MemorySession; no layout change; common public Build, Select, Explain methods identical",
+    "execution_cpp_identical": true,
+    "source_proof_not_native_ABI": true
+  },
+  "prior_guard": {
+    "head": "da8644f547fb84c189b5a766151222f42f55610a",
+    "tree": "5d877e51ebf469127791ddccc8ab31bad48ef678",
+    "parent": "125afa51046ee204972422a5665335362fe02a1d",
+    "source_pins": [
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/CURRENT-PINS.json",
+        "git_blob": "20316c7226c9b4789e43aa076f6951a020a723d7",
+        "size": 19072,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/OFF-ACTUAL-PROOF.json",
+        "git_blob": "4ee1ba819b9c04fc1d033ebeb076542aae36740b",
+        "size": 6081,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/OFF-OFFLINE-PROOF.json",
+        "git_blob": "0f2c6a2360fdb9ea95f5e8a71dce5c0a0503ce5c",
+        "size": 2691,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/ON-ACTUAL-PROOF.json",
+        "git_blob": "857a048cc25a8e955f54b6ec61f227b5438b6c80",
+        "size": 5907,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/ON-OFFLINE-PROOF.json",
+        "git_blob": "49af6a9275001794a75db6598e78dbb8e3f4d567",
+        "size": 2683,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/PAIR-STATIC-PROOF.json",
+        "git_blob": "055cbb100e7dde74f2a9a2a0ad0b934e8f5b1e34",
+        "size": 7596,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/RENEWED-BUILD-PROOF.json",
+        "git_blob": "95156d16c66ff9e581cc6c23ce9f6186ece74b1c",
+        "size": 2145,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/RENEWED-KERNEL-PROOF.json",
+        "git_blob": "5d53cebb6dc81f752f2521da0de38dc46ebd7592",
+        "size": 21751,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/arm_authority.py",
+        "git_blob": "8f5f55c364f374dd533709cb6d7862ad6c7ef38a",
+        "size": 1650,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/batch_compare.py",
+        "git_blob": "20321d3eaaa6f63ad03408eef7c24c315677ca7f",
+        "size": 4349,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/batch_run.py",
+        "git_blob": "8825171027653477c1d97b37411ed182d8955edf",
+        "size": 12794,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/benign_probe.py",
+        "git_blob": "e4716185167ee23557d530726661847d6df63290",
+        "size": 14756,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/corpus_controller.py",
+        "git_blob": "1445d99303078d79d1500c4f6f95538b5f6dc52d",
+        "size": 6162,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/corpus_guard.py",
+        "git_blob": "de8418215ee05fe59243305fd205aa415d9e90e7",
+        "size": 45247,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/corpus_observer.py",
+        "git_blob": "4c619e0e8f614c33dbe3305e80f0e07fcc9ccc86",
+        "size": 35354,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/corpus_probe.py",
+        "git_blob": "13f7f61b89593cf7db9284669689bb40680cfe7f",
+        "size": 11868,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/corpus_provider.py",
+        "git_blob": "74efa290345a01817c8c184f3c35dd5bbc9a5b8d",
+        "size": 6657,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/expiry_chain.py",
+        "git_blob": "49d3784e7d36a90ef1bf42f374bba108577f16e4",
+        "size": 4433,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/final_binding.py",
+        "git_blob": "492a4b8de7f78052e77c7f681525bf248d2412aa",
+        "size": 3546,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/host_transport.py",
+        "git_blob": "1d3a707fb0fb70eb04cbef70d5bfbd676bdffbad",
+        "size": 6764,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/kernel_exit_observer.py",
+        "git_blob": "029d996e905ae5bdccab601db5a4cc873af811f0",
+        "size": 8173,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/live_authority.py",
+        "git_blob": "812609e676122c5456093ecfcfa7ea6a99f19e1e",
+        "size": 3786,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/offline_batch.py",
+        "git_blob": "c73512ace6b0100cf122ffb7c3cecc81ac2a4749",
+        "size": 5376,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/offline_verify.py",
+        "git_blob": "bbb7721f35510f6be37a68d0ac6ce9d4f11b68a5",
+        "size": 16400,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/pair_archive.py",
+        "git_blob": "45a3252c62d9c9dd63e7de3851de64497d7d1e3e",
+        "size": 3687,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/prework_guard.py",
+        "git_blob": "47f187a56cf23a44acdecbb2c2c121f557cb37ec",
+        "size": 38914,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/prework_probe.py",
+        "git_blob": "9f122061161e9c8ff907dbddc15874210e6d380f",
+        "size": 14524,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/provider_host.py",
+        "git_blob": "4dbf73b42e5c5253feb1af072d4dbdf9fc30b28d",
+        "size": 3906,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/recovery_guard.py",
+        "git_blob": "645a89cfc07caef3755bf5d66c432cbabf39f5f3",
+        "size": 45862,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/reviewed-files.sha256",
+        "git_blob": "3c263706bbbe990262633a32d8a6add96fb7666c",
+        "size": 3079,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/reviewed-paths.txt",
+        "git_blob": "72e0a230093bdd2b078d8477821e5400bb7d043d",
+        "size": 3265,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/run_arm.sh",
+        "git_blob": "ccdbe6d43e1f3074429c0afd0c77497d5cab6199",
+        "size": 1896,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/trace_prework_guard.py",
+        "git_blob": "c87ae294bf470ab5c839a97214087b7b1d57e44e",
+        "size": 26091,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/transport_codec.py",
+        "git_blob": "76e764e32ee2d9c68aed2fcbead22d0275563be3",
+        "size": 3785,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/uniprot_fixed_db_off_receipts.py",
+        "git_blob": "c2fe0a6be3cd2d514aabdada7e49d62c567f5280",
+        "size": 4120,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/uniprot_fixed_db_receipts.py",
+        "git_blob": "a25709a79d800c794cfb7f747e2da628bf50e2ae",
+        "size": 4051,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/uniprot_j2_receipts.py",
+        "git_blob": "2fdac5f875ee76dc38b27eeac643e4b1a3de6e25",
+        "size": 6142,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/verify_history.py",
+        "git_blob": "2082bbd7df7b5a9f72c7abe47107bc07b6e7abbe",
+        "size": 3574,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/Dockerfile",
+        "git_blob": "aeec5e153094346cd916528ba7ef2a1a5a9e6b40",
+        "size": 244,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/benign_prework.cpp",
+        "git_blob": "eecb5f3f834307ebcbd8aa6edbbe09e23613afe1",
+        "size": 1324,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/benign_probe.py",
+        "git_blob": "e4716185167ee23557d530726661847d6df63290",
+        "size": 14756,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/kernel_exit_observer.py",
+        "git_blob": "029d996e905ae5bdccab601db5a4cc873af811f0",
+        "size": 8173,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/live_expiry.py",
+        "git_blob": "75943e20f5a551da1efeb38ddcd6072cf0925b6b",
+        "size": 1339,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/observe_prework_probe.py",
+        "git_blob": "76e40ec91a135be84db37fe95362fee0db62922c",
+        "size": 6893,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/prepare_approval.py",
+        "git_blob": "7db67d3d64abc1f5340ac0f1ee685b27704081d9",
+        "size": 2537,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/prepare_benign_input.py",
+        "git_blob": "85f9c11876e0684e3c16666ab7317bf8bd80a6fe",
+        "size": 4828,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/prework_guard.py",
+        "git_blob": "47f187a56cf23a44acdecbb2c2c121f557cb37ec",
+        "size": 38914,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/prework_probe.py",
+        "git_blob": "9f122061161e9c8ff907dbddc15874210e6d380f",
+        "size": 14524,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/recovery_guard.py",
+        "git_blob": "645a89cfc07caef3755bf5d66c432cbabf39f5f3",
+        "size": 45862,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/reviewed-files.sha256",
+        "git_blob": "d67671ef5d67faf44e9c98a1fd99683309aedaa3",
+        "size": 1364,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/run_gate.sh",
+        "git_blob": "8d3a9005d173c5553d68f00e933c244501ba1341",
+        "size": 1357,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/trace_prework_guard.py",
+        "git_blob": "c87ae294bf470ab5c839a97214087b7b1d57e44e",
+        "size": 26091,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/verify_expiry_chain.py",
+        "git_blob": "44325bff15b393ca705444366fbca68b98e9e8b2",
+        "size": 2335,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/verify_renewed_raw.py",
+        "git_blob": "9af8e5ee6fb8db7d5650b1e96904d448acd02aa7",
+        "size": 5608,
+        "mode": "100644"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/verify_samearm_raw.py",
+        "git_blob": "30ced0b97982c094b6e7ae97ad28f499a2dd2880",
+        "size": 1891,
+        "mode": "100644"
+      }
+    ],
+    "reviewed_sets": [
+      {
+        "path": ".github/benchmarks/corpus-j2-protected/reviewed-files.sha256",
+        "git_blob": "3c263706bbbe990262633a32d8a6add96fb7666c",
+        "sha256": "23fc30817d5bb11300c828c20540c81be0255c364a8b85b6f96f3469cdd6965b"
+      },
+      {
+        "path": ".github/benchmarks/corpus-j2-renewed/reviewed-files.sha256",
+        "git_blob": "d67671ef5d67faf44e9c98a1fd99683309aedaa3",
+        "sha256": "9d26c9297efd4a10e60a643b4bb487f71ffd32f01ff13919ae346f4e9be5428b"
+      }
+    ],
+    "prior_actual_run": 52889420884,
+    "prior_actual_raw_proof_sha256": "38e9fb4b6f13392ab24953402ddc9110cde872996183dc59972b8734db9fcb86",
+    "prior_failed_timing_gate": "HOLD_UNCHANGED",
+    "guard_source_unchanged": true
+  },
+  "native": false,
+  "remote_mutation": false,
+  "benchmark": false
+}
