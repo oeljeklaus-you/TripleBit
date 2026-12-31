@@ -1,0 +1,26 @@
+{
+  "kind": "hash-only prior independently checked evidence; not launch authority",
+  "hard_draft_sha256": "5e7daf813be3c8624287a6afec12c9b76d57559f70851bf8272eda2f54f1f931",
+  "clean_product_manifest_sha256": "1b5fb2a5093c36b52b1bf7bc8c88b5942f6455eaa647e9ab1d832b43f5b4098b",
+  "prior_no_file_run": 53014563546,
+  "prior_no_file_source_sha256": "bc8422bb59a66be166511cffd51131eb2fa26f967abb0468f3d2fc51f8985ac0",
+  "prior_no_file_raw_sha256": [
+    "87bb3d2407a260719d9ebe25c9ec1725a36fdf359272f3f8a0bc5e97de1124a9",
+    "cc8b57a63e5864e23041a1b739bbd437f3e604385ee83123014b8e2b357787e9"
+  ],
+  "current_target_stock_run": 53017015909,
+  "current_target_stock_raw_sha256": "85b41773069fd61561eb198b80d198f73e285eb7e8ef6e7ead3921c23233cec8",
+  "current_target_stock_head": "aea45198",
+  "prior_focused_run": 52997485626,
+  "prior_focused_results": [
+    "fixed 84 focused cases",
+    "broad 141 independent correctness cases not yet executed"
+  ],
+  "performance_claim": false,
+  "current_target_actual_run": 53017016129,
+  "current_target_actual_dual_raw_sha256": [
+    "2bc05e33c88925e6e6f594b0fe1e8fc3b9e363a2612a117f52aa82a1e7ced59d",
+    "774d271df2fb696b1537c8373ac5463d495ec68d8c4fbfb93bd80e5c0de5f4e0"
+  ],
+  "current_target_actual_scope": "narrow target only; not broad correctness authority"
+}
