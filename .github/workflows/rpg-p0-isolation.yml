@@ -1,0 +1,121 @@
+name: RPG exact original P0 disk fixture only
+on:
+  push:
+    branches: [validation/rpg-p0-disk-ordered-pair-only-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rpg-p0-disk-ordered-pair-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, san]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact standalone current-main RPG source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 2d2c41429680c5742f86fc7ad128a790c40c0159"
+          test "$(git rev-parse HEAD^^{tree})" = eaeb9fde7ac6d41e4783629e65472e043da2a4f1
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/rpg-p0-isolation.yml CMakeLists.txt tests/rpg_p0_disk_ordered_pair.cpp tests/rpg_p0_isolation_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          test "$(git rev-parse HEAD:.github/workflows/java-sdk.yml)" = 9167e2a3b4fcc52b9aab5001d89428b377767623
+          test "$(git rev-parse HEAD:.github/workflows/macos-package.yml)" = c33958a666d0c9c430274b0f22d99f54e1f3e910
+          test "$(git rev-parse HEAD:.github/workflows/s3-patents.yml)" = e2e3472494acde977d0208a833eee6ee66cb5b8d
+          test "$(git rev-parse HEAD:.github/workflows/s4-retrieval.yml)" = 49d9749e6fbcc73838f270c4d48aa62a7c78216d
+          test "$(git rev-parse HEAD:.github/workflows/volatile-endpoint.yml)" = 7cd38d8d681b2e5dcf954777633f92493408442d
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 252772754efb42cd8cc2dd7f5507193787584ecb
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 0d49bfeb3ebc145cec496ed9b1d3b3e95333f203
+          test "$(git rev-parse HEAD:src/query/resident_projection_gather_test.hpp)" = 196b86aef6cf9083a252208ccf18bf97ab9bf771
+          test "$(git rev-parse HEAD:tests/engine.cpp)" = 8f16790a5ae9194ece70a8399c080198bc77d4a0
+          test "$(git rev-parse HEAD:tests/resident_projection_gather.cpp)" = 95dd4a6a4ad4ec425c94a52e9072aac5201d6ce9
+          test "$(git rev-parse HEAD:tests/rpg_focused_verify.py)" = 03a4a10ea81cbbc113fea5c4403089015a9826f1
+          test "$(git rev-parse HEAD:tests/rpg_p0_disk_ordered_pair.cpp)" = 231246c9dd80a4c759d06500b30831b12dd91149
+          test "$(git rev-parse HEAD:.github/workflows/rpg-focused.yml)" = 7ef52a5b0ade2a51e7ac029d6a8214b42c991d9c
+          test "$(git rev-parse HEAD:tests/rpg_p0_isolation_verify.py)" = b122623bbe79a11748b5f6196189246c8f2e6b2c
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          printf '%s\n' 'Exact original isolated P0 ordered disk pair fixture only; prior whole engine run 52898423597 failure and HOLD unchanged; no latency; all inherited workflows unchanged.' > evidence/scope.txt
+      - name: Uniform flags and actual build witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|on|san)$ ]]
+          flags=; linker=; typ=Release
+          compiler="$(readlink -f /usr/bin/c++)"
+          if [[ "$MODE" == on || "$MODE" == san ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER=1"; fi
+          if [[ "$MODE" == san ]]; then
+            compiler=/usr/bin/clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker=-fsanitize=address,undefined; typ=Debug
+          fi
+          test -x "$compiler"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$resolved" > evidence/compiler.sha256
+          "$compiler" --version > evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_RPG_TESTS=OFF -DTRIPLEBIT_BUILD_RPG_P0_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          targets=(triplebit_rpg_p0_only_test)
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            p="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$p" ]]; then cp "$p" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/rpg_p0_isolation_verify.py "$MODE" "$compiler" evidence build
+      - name: Fixed exact focused correctness, no timing benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$(head -n1 evidence/compiler.driver)"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then caps=(); fi # ASan shadow mapping requires unbounded AS; separate scope
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          for name in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$name ]]; then printf '%s=' "$name"; cat "/sys/fs/cgroup/$name"; else printf '%s=unavailable\n' "$name"; fi
+          done > evidence/observed-cgroup.txt
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt; fi
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^rpg_p0_disk_ordered_pair_exact$'
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/rpg_p0_isolation_verify.py "$MODE" "$compiler" evidence receipt
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rpg-p0-isolation-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
