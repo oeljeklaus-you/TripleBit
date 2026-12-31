@@ -3,6 +3,8 @@ from prework_guard import *
 import prework_guard as prior
 import kernel_exit_observer as oracle
 import platform, struct
+import default_scope_capture as ds
+import default_scope_observer as dso
 def prework_terminal(d,stdout,stderr,status):
     return prior.prework_terminal(d,stdout,stderr,status) and oracle.verify(d,stdout,stderr,status)
 def validate_completion(returned,terminal_bytes,marker_bytes,stdout,stderr,status,elapsed):
@@ -15,6 +17,7 @@ class TraceDriver(prior.PreworkDriver):
         super().__init__(workspace,root,spec)
         self.trace_attach=None;self.trace_stop=None;self.trace_continue=None;self.trace_actions=[];self.cleaning=False
         self.ptrace=None;self.trace_cont_admitted=False
+        self.default_scope_before=None;self.default_scope_after=None;self.default_scope_records=[]
     def recover_exe_exit_race(self,exc,observed,cleanup):raise exc
     def recover_fd_directory_exit(self,exc,observed,cleanup,actual_exe,limits):raise exc
     def cleanup(self):
@@ -87,6 +90,7 @@ class TraceDriver(prior.PreworkDriver):
         x.update({'siginfo_hex':sig.hex(),'eventmsg_hex':msg.hex()})
         x.update(self.snapshot(True))
         need(x['fdinfo']==self.positive_prework['pidfd_fdinfo'],'same actual PIDFD through prework and traced stop')
+        ds.capture(self,'kernel-exit-stop')
         # Child cannot produce more userspace data. Explicitly drain all pipes to EAGAIN.
         for key in list(self.sel.get_map().values()):
             if key.data=='pidfd':continue
@@ -131,6 +135,7 @@ class TraceDriver(prior.PreworkDriver):
         need(ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)==0,'subreaper')
         resource.setrlimit(resource.RLIMIT_AS,(AS_HARD,AS_HARD));need(resource.getrlimit(resource.RLIMIT_AS)==(AS_HARD,AS_HARD),'supervisor AS cap')
         need(self.spec.verify_ordinary_ci() is True and self.spec.verify_runtime_approval() is True and self.spec.verify_provenance() is True,'exact ordinary CI, explicit new guard approval, and source/artifact admission')
+        need(self.spec.allocator=='default','distinct exact default allocator scope');self.default_scope_before=ds.supervisor()
         quiet=[]
         for _ in range(5):
             self.sample();before=cpu_ticks();t=time.monotonic();time.sleep(1);after=cpu_ticks();need(time.monotonic()-t>=1 and after[0]>before[0] and 0<=after[1]-before[1]<=after[0]-before[0],'complete one-second CPU measurement')
@@ -159,6 +164,7 @@ class TraceDriver(prior.PreworkDriver):
         self.ready_evidence={'identity':dataclasses.asdict(observed),'limits':list(limits),'expected_fds':expected_fds,'observed_fds':fdobs,'ready_frame_sha256':sha(self.status),'pidfd_positive':True}
         again,st2=hash_fd(self.execfd,16*MIB);need(again==h and (st2.st_dev,st2.st_ino)==(st.st_dev,st.st_ino),'exact pinned executable before ACK')
         self.attach_owned()
+        ds.capture(self,'preexec')
         self.status.clear();need(os.write(ack_w,b'G')==1,'positive exec ACK sent');self.close(ack_w);self.preexec_ack_sent=True;self.trace_attach['preexec_ack_elapsed_s']=time.monotonic()-self.state.start
         while 'status' not in self.eof or bytes(self.out)!=PREWORK_READY:
             need(not self.poll_exit(),'child exited before verified prework exec');self.sample();self.pump();need(not self.status,'exec status error')
@@ -183,6 +189,8 @@ class TraceDriver(prior.PreworkDriver):
         need((flags&os.O_ACCMODE)==os.O_RDONLY and not (flags&os.O_NONBLOCK) and tracked_pipe_fds==[work_w] and work_w in self.openfds and fd_identity(work_w)==write_pipe and (writer_flags&os.O_ACCMODE)==os.O_WRONLY and not (writer_flags&os.O_NONBLOCK),'same source-pinned blocking stdin and sole tracked parent writer before grant')
         need(work_w>2 and work_w not in expected_fds and expected_post[0]==read_pipe,'distinct closed-in-child writer and exact live stdin FD')
         need(time.monotonic()<self.state.end-CLEANUP_RESERVE and not self.poll_exit(),'live process and original deadline before grant')
+        ds.capture(self,'live-before-grant')
+        need(time.monotonic()<self.state.end-CLEANUP_RESERVE and not self.poll_exit(),'same live child and original deadline after scope verification before grant')
         write_count=os.write(work_w,PREWORK_GRANT);grant_time=time.monotonic()-self.state.start
         need(write_count==len(PREWORK_GRANT),'exact one-byte workload grant')
         self.close(work_w);close_time=time.monotonic()-self.state.start
@@ -196,6 +204,7 @@ class TraceDriver(prior.PreworkDriver):
             self.pump()
             if not self.poll_exit():self.sample()
         self.finish_kernel_exit()
+        self.default_scope_after=ds.supervisor()
         need(self.code==0,'native nonzero exit');again,st2=hash_fd(self.execfd,16*MIB);need(again==h and (st2.st_dev,st2.st_ino)==(st.st_dev,st.st_ino),'unchanged pinned executable after native')
         need(self.spec.verify_provenance() is True,'unchanged exact source/artifact proof')
         result=self.spec.verify_receipts(bytes(self.out),bytes(self.err));need(type(result) is dict and result.get('verified') is True,'exact receipt adapter proof')
@@ -227,12 +236,17 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
         if d.cleanup_errors or remaining!=[] or (d.pid is not None and not d.reaped):failure=(failure or '')+'; owned cleanup HOLD'
         try:
             write_new(output/'native.stdout',d.out);write_new(output/'native.stderr',d.err);write_new(output/'gate-status.partial',d.status)
+            if failure is None:
+                scope_raw=canon(ds.witness(d))+b'\n';write_new(output/'default-scope.json',scope_raw)
+                need(read_regular(output/'default-scope.json',MIB)==scope_raw,'exact actual default scope witness readback')
             now=time.monotonic();need(now<d.state.end,'180s overall guard including cleanup/capture')
             need(shutil.disk_usage(workspace).free>=WORK_MIN and shutil.disk_usage('/tmp').free>=TMP_MIN and logical_size((*spec.artifact_roots,output),d.scratch_identities)<=SCRATCH_MAX,'final disk gates')
         except BaseException as e:failure=(failure or '')+'; '+repr(e);failure_oserror=failure_oserror or os_error_detail(e)
         terminal={'kind':'new-guard-recovery-candidate-v1','original_guard_recovered':False,'scope':spec.scope,'final_event':'HOLD' if failure else 'PASS','failure':failure,'failure_oserror':failure_oserror,'exit_readiness_revision':EXIT_READINESS_REVISION,'prework_revision':PREWORK_REVISION,'fd_exit_revision':FD_EXIT_REVISION,'fd_exit_race':d.fd_exit_race,'positive_prework':d.positive_prework,'ptrace_revision':oracle.REVISION,'ptrace_attach':d.trace_attach,'ptrace_exit_stop':d.trace_stop,'ptrace_continue':d.trace_continue,'ptrace_actions':d.trace_actions,'exit_race':d.exit_race,'cleanup_oserrors':d.cleanup_oserrors,'phase':d.state.phase,'quiet_cpu_samples':d.quiet_samples,'positive_preexec':d.ready_evidence,'positive_exec':d.exec_evidence,'result':result if failure is None else None,'typed_native_failure':spec.diagnose_failure(bytes(d.out),bytes(d.err)) if failure and d.code==2 and hasattr(spec,'diagnose_failure') else None,'cleanup_errors':d.cleanup_errors,'remaining_owned_children':remaining,'child_reaped':d.reaped,'exitcode':d.code,'stdout_sha256':sha(d.out),'stderr_sha256':sha(d.err),'stdout_bytes':len(d.out),'stderr_bytes':len(d.err),'gate_status_sha256':sha(d.status),'peak_aggregate_rss':d.state.peak,'workspace_free_min':d.state.min_work,'tmp_free_min':d.state.min_tmp,'scratch_peak':d.state.peak_scratch,'elapsed_s':time.monotonic()-d.state.start}
         if failure is None:
-            try:prework_terminal(g.unique_json(canon(terminal)),bytes(d.out),bytes(d.err),bytes(d.status))
+            try:
+                prework_terminal(g.unique_json(canon(terminal)),bytes(d.out),bytes(d.err),bytes(d.status))
+                dso.verify_scope(read_regular(output/'default-scope.json',MIB),g.unique_json(canon(terminal)))
             except BaseException as e:
                 failure=repr(e);terminal['failure']=failure;terminal['failure_oserror']=os_error_detail(e);terminal['result']=None;terminal['final_event']='HOLD'
         # PASS exists only as the actual returned result after exact marker/readback

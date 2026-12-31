@@ -1,16 +1,16 @@
-name: Renewed standalone harmless kernel exit-stop qualification only
+name: Distinct default allocator stack16 harmless kernel exit-stop qualification only
 on:
   push:
-    branches: [validation/kernel-exit-stop-benign-renewal-20261231]
+    branches: [validation/kernel-exit-stop-benign-default16-20261231]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-kernel-exit-stop-benign-renewal-20261231
+  group: validation-kernel-exit-stop-benign-default16-20261231
   cancel-in-progress: false
 jobs:
   kernel-exit-stop-benign:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/kernel-exit-stop-benign-renewal-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/kernel-exit-stop-benign-default16-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,14 +23,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=5d3d3e7f4203b77970ab885345fab9d8764ec265
+          BASE=48a0a4b17a737180743514a4b3224399eee0ab61
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = b7cbb21775b383e33b8b669407f86ec1c389033d
+          test "$(git rev-parse "$BASE^{tree}")" = 224a8388ed03bd228719fa113bf9e7ab0fc6f2a5
           CODE=.github/benchmarks/kernel-exit-stop-benign
-          printf '%s  %s\n' 8f1b8b057608803c93cacadbeeb12ce7a80a4980cbb5bb5d6504f259eed23400 "$CODE/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' 93964f3d70f227de82892b90ca1928b1e0a50a07262af52afa7777041d5df95e "$CODE/reviewed-paths.txt" | sha256sum --check
+          printf '%s  %s\n' 788725c38158dc0f32e24dd55961bed4463c8d22b67012c9078f4ac2145bd06d "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 58c70a2183b91fdcf54e7daf7cfe0e85ef3fe4252a455dbdf6d2a075ac8c54b0 "$CODE/reviewed-paths.txt" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
       - name: Authenticate exact harmless compiler-only artifact; no execution
@@ -79,7 +79,7 @@ jobs:
           test "$(id -g)" != 0
           python3 -B .github/benchmarks/kernel-exit-stop-benign/live_expiry.py --stage batch > "$RUNNER_TEMP/prework-benign-provider/host-before-container.json"
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --user "$(id -u):$(id -g)" --read-only --ulimit stack=16777216:-1 --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
             --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/kernel-exit-stop-benign,dst=/bench-code,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/prework-benign-bounded,dst=/bench" \
             -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
@@ -92,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: kernel-exit-stop-benign-renewal-qualification-${{ github.sha }}-${{ github.run_id }}
+          name: kernel-exit-stop-benign-default16-qualification-${{ github.sha }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/prework-benign-provider/verification.json
             ${{ runner.temp }}/prework-benign-provider/host-*.json

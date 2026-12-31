@@ -8,6 +8,7 @@ import trace_prework_guard as h
 import prework_probe as p
 import benign_probe as normal
 import kernel_exit_observer as kernel_oracle
+import default_scope_observer as dso
 OBSERVED='prework-probe-observed.json'
 def source_pins(launcher_sha,observer_sha):
     src=pathlib.Path(__file__).resolve(strict=True)
@@ -16,7 +17,7 @@ def source_pins(launcher_sha,observer_sha):
     g.need(pathlib.Path(kernel_oracle.__file__).resolve(strict=True)==p.CODE/'kernel_exit_observer.py','exact separate observer source path')
     g.read_regular(p.CODE/'kernel_exit_observer.py',g.MIB,'adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc')
 def verify_files(paths,launcher_sha,ci,elapsed):
-    g.need(paths.proof.resolve(strict=True)==paths.proof and paths.output.resolve(strict=True)==paths.output and {n.name for n in paths.proof.iterdir()}=={'approval.json','attempt-once.json'} and {n.name for n in paths.output.iterdir()}=={'terminal.json','completion.json','probe-verification.json','native.stdout','native.stderr','gate-status.partial'},'exact positive prework probe inventory, no HOLD')
+    g.need(paths.proof.resolve(strict=True)==paths.proof and paths.output.resolve(strict=True)==paths.output and {n.name for n in paths.proof.iterdir()}=={'approval.json','attempt-once.json'} and {n.name for n in paths.output.iterdir()}=={'terminal.json','completion.json','probe-verification.json','native.stdout','native.stderr','gate-status.partial','default-scope.json'},'exact positive prework probe inventory, no HOLD')
     approval=g.read_regular(paths.approval,g.MIB);approval_sha=g.sha(approval);x=p.approval_schema(approval,approval_sha,launcher_sha)
     g.need(x['ci']==ci,'same actual CI approval')
     spec=p.BenignPrework(x,approval_sha,launcher_sha,paths);g.need(spec.verify_provenance() is True,'unchanged exact benign input and prior normal gate proof')
@@ -26,12 +27,13 @@ def verify_files(paths,launcher_sha,ci,elapsed):
     # Consumer acceptance also depends on actual observer normal-return record.
     v=p.validate_completion({**disk,'final_event':'PASS'},terminal,marker,*captures,x,elapsed)
     g.need(kernel_oracle.verify(disk,*captures) is True,'independent actual kernel exit stop proof')
+    scope_raw=g.read_regular(paths.output/'default-scope.json',g.MIB);dso.verify_scope(scope_raw,disk);v['default_scope_sha256']=g.sha(scope_raw)
     v.update({'approval_sha256':approval_sha,'prework_guard_sha256':p.PREWORK_SHA,'launcher_sha256':launcher_sha,'attempt_sha256':g.sha(attempt),'ci':ci})
     raw=g.read_regular(paths.output/'probe-verification.json',g.MIB);g.need(raw==g.canon(v)+b'\n','exact verified persisted harmless prework result')
     return v,raw
 def observation(v,raw,launcher_sha,observer_sha,ci,elapsed):
     g.need(type(elapsed) in (float,int) and math.isfinite(elapsed) and 0<elapsed<g.DEADLINE and v['final_event']=='PREWORK_PROBE_PASS' and v['ci']==ci and v['launcher_sha256']==launcher_sha and v['prework_guard_sha256']==p.PREWORK_SHA and g.shape(observer_sha),'actual positive harmless prework launcher observation')
-    return {'kind':'benign-prework-kernel-exit-observed-v1','returncode':0,'stdout_sha256':g.sha(raw),'stderr_sha256':g.sha(b''),'verification_sha256':g.sha(raw),'approval_sha256':v['approval_sha256'],'terminal_sha256':v['terminal_sha256'],'completion_candidate_sha256':v['completion_candidate_sha256'],'prework_evidence_sha256':v['prework_evidence_sha256'],'ptrace_revision':v['ptrace_revision'],'kernel_exit_stop_observed':v['kernel_exit_stop_observed'],'ptrace_evidence_sha256':v['ptrace_evidence_sha256'],'build_proof_sha256':v['build_proof_sha256'],'attempt_sha256':v['attempt_sha256'],'base_guard_sha256':p.BASE_SHA,'prework_guard_sha256':p.PREWORK_SHA,'launcher_sha256':launcher_sha,'observer_sha256':observer_sha,'ci':ci,'elapsed_s':elapsed}
+    return {'kind':'benign-prework-kernel-exit-observed-v1','returncode':0,'stdout_sha256':g.sha(raw),'stderr_sha256':g.sha(b''),'verification_sha256':g.sha(raw),'approval_sha256':v['approval_sha256'],'terminal_sha256':v['terminal_sha256'],'completion_candidate_sha256':v['completion_candidate_sha256'],'prework_evidence_sha256':v['prework_evidence_sha256'],'ptrace_revision':v['ptrace_revision'],'kernel_exit_stop_observed':v['kernel_exit_stop_observed'],'ptrace_evidence_sha256':v['ptrace_evidence_sha256'],'build_proof_sha256':v['build_proof_sha256'],'default_scope_sha256':v['default_scope_sha256'],'attempt_sha256':v['attempt_sha256'],'base_guard_sha256':p.BASE_SHA,'prework_guard_sha256':p.PREWORK_SHA,'launcher_sha256':launcher_sha,'observer_sha256':observer_sha,'ci':ci,'elapsed_s':elapsed}
 
 def verify_observed_prework_probe(workspace,launcher_sha,observer_sha,ci,observed_sha):
     paths=p.Paths.from_arg(workspace);source_pins(launcher_sha,observer_sha)
