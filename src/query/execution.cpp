@@ -1,4 +1,5 @@
 #include "algebra.hpp"
+#include "select_dispatch.hpp"
 #include "dataset_merge.hpp"
 #include "profile_clock.hpp"
 #include "rdf/rdf_value.hpp"
@@ -1155,12 +1156,10 @@ void Store::describe(const Query& query, const std::function<void(const Row&)>& 
     check_cancelled(stop);
 }
 
-void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
-                            std::size_t workers, std::stop_token cancellation) const {
-    if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
-    check_workers(workers);
-    const auto graph = graph_;  // Keep the graph alive across callbacks.
-    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+void detail::execute_select_legacy(const Graph& graph, const Query& query,
+                                   const std::function<void(const Store::Row&)>& emit,
+                                   std::size_t workers, const std::stop_token& cancellation) {
+    execute_query(graph, query, [&](const Store::Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);
 }
