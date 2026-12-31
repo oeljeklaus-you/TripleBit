@@ -1,0 +1,161 @@
+name: S0 clean SELECT seam protected baseline overhead groups
+on:
+  push:
+    branches: [validation/rcc-macro-free-select-seam-s0-protected-overhead-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-s0-select-seam-protected-overhead-20261231
+  cancel-in-progress: false
+jobs:
+  s0-select-seam-protected-group:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rcc-macro-free-select-seam-s0-protected-overhead-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default]
+        group: ['0', '1', '2']
+    env:
+      S0_STACK: ${{ matrix.stack }}
+      S0_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=2a41edad7451a044b3df3e24c37009da119d4f73
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = bdbcdbf834e9bd2ad4e7e6697e9c148a26afb0a9
+          CODE=.github/benchmarks/s0-select-seam-protected-group
+          printf '%s  %s\n' 5a9d3d873ac8a979f9552861eb152d71fc3febcee4d74c7f64ed9037f1e2fb31 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 372fc5e674c407a823de72e43e387dbf1f472891f10cb52178f68586e99f54d0 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          mapfile -t inherited < <(git ls-tree -r --name-only "$BASE" .github/workflows)
+          test "${#inherited[@]}" = 7
+          for path in "${inherited[@]}"; do cmp <(git show "$BASE:$path") "$path"; done
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact S0 focused and current stock, static pair and renewed harmless proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$S0_STACK" = default
+          [[ "$S0_GROUP" =~ ^[0-2]$ ]]
+          META="$RUNNER_TEMP/s0-provider"
+          BENIGN_META="$RUNNER_TEMP/s0-benign-provider"
+          BENCH="$RUNNER_TEMP/s0-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/s0-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/s0-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/s0-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/s0-select-seam-protected-group
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52949996477" "$META/correct-run.json"
+          fetch "$API/actions/runs/52949996477/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52949996575" "$META/build-run.json"
+          fetch "$API/actions/runs/52949996575/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/08c5abf6be4842a243d436bef24e046c7249137f" "$META/source-commit.json"
+          fetch "$API/git/commits/2a41edad7451a044b3df3e24c37009da119d4f73" "$META/build-commit.json"
+          fetch "$API/actions/runs/52949996575/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52938400353" "$META/prior-full-run.json"
+          fetch "$API/actions/runs/52938400353/jobs?per_page=100" "$META/prior-full-jobs.json"
+          fetch "$API/actions/runs/52949996477/artifacts?per_page=100" "$META/correct-artifacts.json"
+          fetch "$API/actions/runs/52938400353/artifacts?per_page=100" "$META/prior-full-artifacts.json"
+          fetch "$API/actions/runs/52938400576" "$META/focused-run.json"
+          fetch "$API/actions/runs/52938400576/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/actions/runs/52938400576/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52945712988" "$META/baseline-static-run.json"
+          fetch "$API/actions/runs/52945712988/jobs?per_page=100" "$META/baseline-static-jobs.json"
+          fetch "$API/actions/runs/52945712988/artifacts?per_page=100" "$META/baseline-static-artifacts.json"
+          fetch "$API/actions/runs/52945712859" "$META/baseline-stock-run.json"
+          fetch "$API/actions/runs/52945712859/jobs?per_page=100" "$META/baseline-stock-jobs.json"
+          fetch "$API/actions/runs/52945712859/artifacts?per_page=100" "$META/baseline-stock-artifacts.json"
+          fetch "$API/git/commits/0e97c1052192cd3bcd30c3971e302458edd54c7d" "$META/baseline-commit.json"
+          pair_id=18322409335
+          fetch "$API/actions/artifacts/$pair_id/zip" "$ZIP_PAIR"
+          fetch "$API/actions/runs/52883470375" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52883470375/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52883470375/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/a30caf61ef15fb8a60347f24b99ade0a9108ea71" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18296255932/zip" "$ZIP_BENIGN"
+          fetch "$API/actions/runs/52884868222" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52884868222/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52884868222/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/48a0a4b17a737180743514a4b3224399eee0ab61" "$META/kernel-commit.json"
+          fetch "$API/actions/artifacts/18297405093/zip" "$ZIP_KERNEL"
+          unset GH_TOKEN
+          (set -C; python3 -B "$CODE/s0_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$S0_STACK" --group "$S0_GROUP" > "$BENCH/s0-provider-sha.txt")
+          chmod 0400 "$BENCH/s0-provider-sha.txt" "$BENCH/s0-provider.json" "$BENCH/s0-group.json"
+          (set -C; python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json")
+          chmod 0400 "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-s0-select-seam-protected-group:local --file .github/benchmarks/s0-select-seam-protected-group/Dockerfile .github/benchmarks/s0-select-seam-protected-group
+          IMAGE_ID="$(docker image inspect triplebit-s0-select-seam-protected-group:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'S0_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job renewed harmless gate then selected S0 baseline group
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/s0-select-seam-protected-group/live_expiry.py --stage batch > "$RUNNER_TEMP/s0-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/s0-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/s0-select-seam-protected-group,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/s0-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$S0_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact S0 group raw receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: s0-select-seam-protected-overhead-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/s0-benign-provider/verification.json
+            ${{ runner.temp }}/s0-bounded/expiry-*.json
+            ${{ runner.temp }}/s0-bounded/s0-provider-sha.txt
+            ${{ runner.temp }}/s0-bounded/s0-provider.json
+            ${{ runner.temp }}/s0-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/s0-bounded/s0-group.json
+            ${{ runner.temp }}/s0-bounded/prework-probe-proof/
+            ${{ runner.temp }}/s0-bounded/prework-probe-run1/
+            ${{ runner.temp }}/s0-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/s0-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/s0-bounded/s0-batch-proof/
+            ${{ runner.temp }}/s0-bounded/s0-batch-return.json
+            ${{ runner.temp }}/s0-bounded/s0-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
