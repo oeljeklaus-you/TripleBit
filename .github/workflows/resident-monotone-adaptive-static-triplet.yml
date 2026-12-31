@@ -1,0 +1,189 @@
+name: Adaptive resident monotone natural SELECT matched compile-only triplet
+on:
+  push:
+    branches: [validation/resident-monotone-adaptive-static-triplet-20261231]
+permissions:
+  contents: read
+jobs:
+  matched-compile:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/resident-monotone-adaptive-static-triplet-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 6
+          persist-credentials: false
+      - name: Exact qualified source and compile-only change scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 8be7c81546ebf53636064b66ba7d98a6b15875e8"
+          test "$(git rev-parse HEAD^^{tree})" = 6d661d0478cd08155b1a1d638cc20d972e328726
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/resident-monotone-adaptive-static-triplet.yml tests/resident_monotone_compile_verify.py tests/resident_monotone_receipts.py tests/resident_monotone_timing.cpp tests/resident_monotone_timing_plan.json)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = dcced47578da3bcddfd44a72cd571c391799bdcf
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 101a71428d54b92247e4c55665501f0e41f58888
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 417edada172e0b0d2c4878709fb57d17a5216bd9
+          test "$(git rev-parse HEAD:src/storage/resident_monotone_range_test.hpp)" = 855343350b2b32cee9cfba40ec5031b5d03d5939
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 2876f4c172e017cca1ac4a3d9fd8b1ef80c99b6f
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:tests/resident_monotone_compile_verify.py)" = 3a2425ea8a790321f54b13a2a65c28c22059ace2
+          test "$(git rev-parse HEAD:tests/resident_monotone_focused_verify.py)" = 4bcc865777fb12a4cbc766c7cee07962d57b6d17
+          test "$(git rev-parse HEAD:tests/resident_monotone_range.cpp)" = ca74c7f4e728d20bbe92f8530de62fac3c676cbc
+          test "$(git rev-parse HEAD:tests/resident_monotone_receipts.py)" = 000fa3172b5be97aacf0af1724dadfe52ddbc0f6
+          test "$(git rev-parse HEAD:tests/resident_monotone_timing_plan.json)" = c7388658c94457982a83ead115c45ccbb21be39f
+          test "$(git rev-parse HEAD:tests/resident_monotone_timing.cpp)" = 5d9b768bd5c9263958139795ad7122c3b9be06ca
+          test "$(git rev-parse HEAD:tests/resident_monotone_adaptive_focused_verify.py)" = 3b338ee45ab8b7782ddaf81cbb33d40b688118c1
+          mapfile -t inherited < <(git ls-tree -r --name-only HEAD^ .github/workflows)
+          test "${#inherited[@]}" = 8
+          for path in "${inherited[@]}"; do cmp <(git show "HEAD^:$path") "$path"; done
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Same-host same-path resident monotone OFF, RANGE, ADAPTIVE compile only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          scratch="$(mktemp -d "$RUNNER_TEMP/mono-timing-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="/usr/bin/x86_64-linux-gnu-g++-13"
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          test -x "$nm"
+          test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee evidence/tools.sha256
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib' '2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784  /usr/bin/x86_64-linux-gnu-nm' 'b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9  /usr/bin/x86_64-linux-gnu-readelf') evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          test "$(head -n1 evidence/compiler.version)" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          printf '%s\n' "$compiler" > evidence/compiler.driver.txt
+          test "$(sha256sum "$(readlink -f "$compiler")" | cut -d' ' -f1)" = 1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769
+          python3 -B - <<'PY_FIXTURE' | tee evidence/receiver-pure.txt
+          import json,sys
+          sys.path.insert(0,'tests')
+          import resident_monotone_receipts as receipt
+          with open('tests/resident_monotone_timing_plan.json',encoding='utf-8') as f:
+              plan=json.load(f)
+          assert tuple(tuple(x) for x in plan['groups'])==receipt.GROUPS
+          assert tuple(plan['counts'])==receipt.COUNTS and tuple(plan['labels'])==receipt.LABELS
+          assert set(plan['targets'])==receipt.TARGETS
+          assert {k:tuple(v) for k,v in plan['scope_guards']['same_host_ABBA'].items()}==receipt.ORDERS
+          assert plan['scope_guards']['comparison_targets']=={'end-to-end':[0,2],'incremental':[]}
+          assert plan['scope_guards']['comparison_controls']=={'end-to-end':[1,3,4,5,6,7,8],'incremental':list(range(9))}
+          assert plan['actual_compile_transport_cap_bytes']==28*1024**2
+          assert {x['group'] for x in plan['fixture_and_output_bounds']}==set(range(7))
+          for info in plan['fixture_and_output_bounds']:
+              g=info['group'];e=receipt.fixture(g)
+              assert len(e)==info['fixture']==receipt.SIZES[g]
+              rows=[[i,len(receipt.rows_for(g,i,e)),str(receipt.hash_rows(receipt.rows_for(g,i,e)))] for i in receipt.GROUPS[g]]
+              assert rows==info['rows'] and info['raw_upper']<=receipt.CAP
+          assert receipt.gamma_hist(bytes([0xa5]),8,3,2,5)==[1,1,3]
+          try:
+              receipt.gamma_hist(bytes([0xa5]),7,3,2,5)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError('malformed gamma padding accepted')
+          print('MONO_RECEIVER_PURE_FIXTURES_7_EXACT')
+          PY_FIXTURE
+          for mode in off range adaptive; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            tree="$(git rev-parse HEAD^{tree})"
+            printf '%s\n' "$tree" > "$out/clean-tree.txt"
+            git archive "$tree" | tar -xf - -C "$src"
+            test "$(git hash-object "$src/CMakeLists.txt")" = dcced47578da3bcddfd44a72cd571c391799bdcf
+            test "$(git hash-object "$src/include/triplebit.hpp")" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+            test "$(git hash-object "$src/src/query/execution.cpp")" = 101a71428d54b92247e4c55665501f0e41f58888
+            test "$(git hash-object "$src/src/storage/graph.hpp")" = 417edada172e0b0d2c4878709fb57d17a5216bd9
+            test "$(git hash-object "$src/src/storage/resident_monotone_range_test.hpp")" = 855343350b2b32cee9cfba40ec5031b5d03d5939
+            test "$(git hash-object "$src/src/storage/scan.cpp")" = 2876f4c172e017cca1ac4a3d9fd8b1ef80c99b6f
+            test "$(git hash-object "$src/src/storage/storage.cpp")" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+            test "$(git hash-object "$src/tests/resident_monotone_compile_verify.py")" = 3a2425ea8a790321f54b13a2a65c28c22059ace2
+            test "$(git hash-object "$src/tests/resident_monotone_focused_verify.py")" = 4bcc865777fb12a4cbc766c7cee07962d57b6d17
+            test "$(git hash-object "$src/tests/resident_monotone_range.cpp")" = ca74c7f4e728d20bbe92f8530de62fac3c676cbc
+            test "$(git hash-object "$src/tests/resident_monotone_receipts.py")" = 000fa3172b5be97aacf0af1724dadfe52ddbc0f6
+            test "$(git hash-object "$src/tests/resident_monotone_timing_plan.json")" = c7388658c94457982a83ead115c45ccbb21be39f
+            test "$(git hash-object "$src/tests/resident_monotone_timing.cpp")" = 5d9b768bd5c9263958139795ad7122c3b9be06ca
+            modeflags=""
+            if [[ "$mode" == range || "$mode" == adaptive ]]; then modeflags="-DTRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE=1"; fi
+            if [[ "$mode" == adaptive ]]; then modeflags="$modeflags -DTRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE=1"; fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$modeflags" 2>&1 | tee "$out/configure.log"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            set +e
+            python3 - "$src" "$build" "$out" "$compiler" <<'PY_HELPER' 2>&1 | tee "$out/helper-build.log"
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler=sys.argv[1:];src,build,out=map(Path,(src,build,out))
+          obj=build/'mono_helper.o';binary=build/'mono_timing'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-MMD','-MP','-MF',str(build/'mono_helper.d'),'-c',str(src/'tests/resident_monotone_timing.cpp'),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compile and link only. Never invoke the resulting executable.
+          PY_HELPER
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/helper-build-pipestatus.txt"
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            cp "$build/mono_helper.d" "$out/"
+            python3 -B tests/resident_monotone_compile_verify.py mode --mode "$mode" --src "$src" --build "$build" --out "$out" --compiler "$compiler" --ar "$ar" --ranlib "$ranlib" --nm "$nm" --readelf "$readelf"
+            cp "$build/mono_timing" "$build/mono_helper.o" "$build/libtriplebit_core.a" "$out/"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B tests/resident_monotone_compile_verify.py compare --out "$PWD/evidence"
+          cmp "$scratch/build-off/mono_helper.o" "$scratch/build-range/mono_helper.o"
+          cmp "$scratch/build-off/mono_helper.o" "$scratch/build-adaptive/mono_helper.o"
+          sha256sum -c evidence/tools.sha256
+          cp tests/resident_monotone_receipts.py evidence/
+          cp tests/resident_monotone_timing.cpp tests/resident_monotone_timing_plan.json evidence/
+          python3 -B - <<'PY_CAP'
+          from pathlib import Path
+          assert sum(p.stat().st_size for p in Path('evidence').rglob('*') if p.is_file())+256<=28*1024**2
+          PY_CAP
+          # No product helper, executable, probe, or benchmark is executed.
+          printf '%s\n' "MONO_ADAPTIVE_STATIC_TRIPLET_ONLY_PASS" | tee evidence/exact.txt
+      - name: Bound complete evidence including failure
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY_BOUND'
+          from pathlib import Path
+          files=[p for p in Path('evidence').rglob('*') if not p.is_dir()]
+          assert files and all(p.is_file() and not p.is_symlink() for p in files)
+          assert sum(p.stat().st_size for p in files)<=28*1024**2
+          PY_BOUND
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded.outcome == 'success'
+        with:
+          name: resident-monotone-adaptive-static-triplet-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
