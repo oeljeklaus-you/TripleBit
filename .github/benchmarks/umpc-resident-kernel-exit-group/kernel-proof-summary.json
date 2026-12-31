@@ -1,0 +1,103 @@
+{
+  "artifact_id": 18297405093,
+  "zip_sha256": "cfc65dedf5312598771662a2cbbfb29c00400d43b0ec4e2652fdd9ad4bbb5ca2",
+  "zip_bytes": 13037,
+  "members": {
+    "prework-benign-bounded/container-postprobe.json": {
+      "sha256": "2678714bfe4482fef7ed7294d49af52c67f44d35aa26a50f687808a989833148",
+      "bytes": 230
+    },
+    "prework-benign-bounded/container-preapproval.json": {
+      "sha256": "1841d0723a6e07c93feb6f646cd99fbf80cebc9d297ad6993507eaa5c9e41f84",
+      "bytes": 229
+    },
+    "prework-benign-bounded/container-preprobe.json": {
+      "sha256": "c22a59312e461d83f2bd630a05aeb1e4835867bdcf7d27637377cfef6b0dfda0",
+      "bytes": 229
+    },
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "sha256": "debe6fc7430bd8d28f6fd15333852dc80db00a057c12e9ee4bc94a88b455f9de",
+      "bytes": 1528
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "sha256": "debe6fc7430bd8d28f6fd15333852dc80db00a057c12e9ee4bc94a88b455f9de",
+      "bytes": 1528
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "sha256": "9dea6599262ed8b33f29002497bf8f4aad3b6828de8861403740e0b77287d7ac",
+      "bytes": 1908
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "sha256": "d12ea743fa9d8ce1fd7ea8bb6dbc50b0268edf1293685a7141ff3072a4b425ca",
+      "bytes": 302
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "sha256": "7a1313c0c03902dcbece026905d9281f51739388519c3663c30e2f86eac3bec4",
+      "bytes": 158
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "sha256": "9b0d7877e4e3540737e451a12056eb60c02f06d1d5664a6919ec81d85110e0b9",
+      "bytes": 47
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "sha256": "5cfb381e3830a2b16a27d100a3c9619967c1bfbfba6dcff9a0780b62ee86b913",
+      "bytes": 1335
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "sha256": "c41a963e307930918d794c9b16696238233af2fd1a5b489f8b5264ffe2068447",
+      "bytes": 10574
+    },
+    "prework-benign-provider/host-after-provider.json": {
+      "sha256": "0f9f2bf911963911a2551db97c6492096570f071b964c70de6a52074ad4688ea",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-before-container.json": {
+      "sha256": "77da1725fe74f549e9ecd0cf488b07d40b61f1c2ba6afb191d41a36e04ae9efb",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-before-fetch.json": {
+      "sha256": "10168b0a71b79deda1a16d0abcdd78f161372bc5571f60a83add09b534868090",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-before-zip.json": {
+      "sha256": "b1af567181e56b4cc7f8e036b0b2a006cdcd6ceba577dd8045066b8d685dae6f",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-final.json": {
+      "sha256": "5fabf4f00bd5f5759c759918c201f5bd4e044cb2b2eb4c3eab29514cd2d4ff1d",
+      "bytes": 230
+    },
+    "prework-benign-provider/utc-chain.json": {
+      "sha256": "68c97ccb4582a72e6eb9590bb7757fea2200e14c7b1b69ec438cb5b610de372c",
+      "bytes": 2277
+    },
+    "prework-benign-provider/verification.json": {
+      "sha256": "0cb18303d5a7a1eb27995a68885c6b67f4efa9e9a36fdb4a6eedf5b8271c2b15",
+      "bytes": 640
+    }
+  },
+  "kernel_exit_stop_observed": true,
+  "normal_return_log_matches": true,
+  "ci": {
+    "head_sha": "48a0a4b17a737180743514a4b3224399eee0ab61",
+    "job": "kernel-exit-stop-benign",
+    "run_attempt": "1",
+    "run_id": "52884868222"
+  },
+  "ptrace_evidence_sha256": "8cf23f4687743ddce1440c1e2bb0e41ab858292b009061e8f07a463c314623f1",
+  "observed_sha256": "debe6fc7430bd8d28f6fd15333852dc80db00a057c12e9ee4bc94a88b455f9de",
+  "utc_chain_sha256": "68c97ccb4582a72e6eb9590bb7757fea2200e14c7b1b69ec438cb5b610de372c",
+  "provider_sha256": "0cb18303d5a7a1eb27995a68885c6b67f4efa9e9a36fdb4a6eedf5b8271c2b15",
+  "independent_raw_proof_sha256": "c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8",
+  "actual_benign_only": true,
+  "product_native_executed": false,
+  "performance_claim": false
+}
