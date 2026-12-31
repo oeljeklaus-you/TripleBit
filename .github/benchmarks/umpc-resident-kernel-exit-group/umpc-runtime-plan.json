@@ -1,0 +1,130 @@
+{
+  "kind": "umpc-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-select-bottleneck-diagnostic-kernel-exit-group-v1",
+  "scope": "Private natural SELECT bottleneck diagnostic on exact current main: four fixed synthetic shape groups, matched OFF/DIAG binaries, separate parse and absolute exclusive stage clocks; no official speed, no retained graph RSS, no analyzed donor or merge",
+  "source": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "source_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+  "pair_commit": "3988a81eb6ac817c1d2fe615b55b5f927f28afec",
+  "pair_tree": "849c01837b7a66d93ca69355825a90dd54f6ec1f",
+  "pair_pins_sha256": "80583111439e56f47c443f474d3a75d90aeac639e5379050772d7be1f1fbe13e",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "1": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "2": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "3": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "perturbation_review_pct": 5,
+    "diagnostic_only": true,
+    "external_pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "inner_pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "no_official_performance_claim": true,
+    "uncounted_stage_overhead_not_subtracted": true,
+    "no_automatic_merge": true,
+    "store_retained_at_exit": false,
+    "no_whole_native_or_direct_class_clock": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "resident_workload_receipt_blob": "2f27397c270268ebea1e23273c297c763d3f8da7",
+  "prior_static_pair_build_run": 52882819113,
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "0f7e5ef33dd97b8ef02da68e8bc24c39d42bdf59a863c0bab4432dc351c23ad0",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "03b05f3c83617f7112029b6ba7b74a43230853f530db1c5e998d0a9b8a13d2b9",
+    "prepare_approval.py": "9338a9b495b91501f815bf1bb271217028147fcb1d3dfa71bee70607f3acde07",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "umpc_resident_receipts.py": "915c2801cfe234146f7ca6e1c9786ef1f0e91e2d3633563e490963d7f0bc2ae7",
+    "umpc-build-pins.json": "80583111439e56f47c443f474d3a75d90aeac639e5379050772d7be1f1fbe13e",
+    "umpc_adapter.py": "6b7dcb26802638ebdfc1f3deb49c702db2f97df6fc8b390db6c930e9ed5a57a3",
+    "umpc_admission.py": "421a36c93fbaa8fa68bd366f35da434cc3f8fff11568e8ec6752472bc8503feb",
+    "umpc_kernel_exit_observer.py": "fd62ba527915cf41b69a23e9fff67421c0f0b5d90e4381205ce18e7086e4c683",
+    "umpc_observe.py": "c572ee7142a4bb6e54d671494ecd4d3ff6172754f0d8c8c7a580f57581fe73b4",
+    "umpc_provider.py": "6e84339291c7caf3d23f735214276f0bfc57c169d5b55a03d0a9a1c43454cea8",
+    "umpc_scope.py": "e01c3f9d440449a52edfe94daf91ae89b3aac08fb1d64b9cf2ab446458393939",
+    "umpc_trace_prework_guard.py": "3204fa85693b2a92109d9d339edfab05278ba2ab873e268b992e3883a08ecd6f",
+    "umpc_observation.py": "ee16b71dbda3d69b7d26f1d20769a96c1d8231fada1126e4001920f153124aba"
+  },
+  "prior_main_stock_ci_run": 52688103636,
+  "prior_main_combo_ci_run": 52688103675,
+  "diagnostic_only": true
+}

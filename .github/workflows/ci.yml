@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/select-bottleneck-diagnostic-matched-build-20261231]
+    branches-ignore: [validation/select-bottleneck-diagnostic-matched-build-20261231, validation/select-bottleneck-diagnostic-protected-kernel-exit-group-20261231]
   pull_request:
 
 jobs:
