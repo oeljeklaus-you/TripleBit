@@ -193,7 +193,11 @@ std::pair<std::size_t, std::size_t> Graph::Direction::chunk_range(Id key) const 
 
 Graph Graph::build(std::istream& triples) {
     Graph graph;
+#ifdef TRIPLEBIT_PRIVATE_INITIAL_BUILD_GROUP_MEMO
+    auto groups = graph.read_triples_initial(triples, Store::Edit::Insert);
+#else
     auto groups = graph.read_triples(triples, Store::Edit::Insert);
+#endif
     for (auto& [predicate, pairs] : groups) graph.add_bucket(predicate, std::move(pairs), {});
     graph.seal_indexes();
     return graph;
@@ -224,6 +228,46 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit,
     return groups;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_INITIAL_BUILD_GROUP_MEMO
+Graph::TripleGroups Graph::read_triples_initial(std::istream& triples, Store::Edit edit, const BlankEncoder& encode) {
+    TripleGroups groups;
+    static_assert(TRIPLEBIT_PRIVATE_INITIAL_BUILD_GROUP_MEMO == 0 || TRIPLEBIT_PRIVATE_INITIAL_BUILD_GROUP_MEMO == 1);
+    [[maybe_unused]] Id memo_predicate = 0;
+    [[maybe_unused]] std::vector<Pair>* memo_rows = nullptr;
+    const auto resolve = [&](const std::string& input) {
+        std::string encoded;
+        if (encode && input.starts_with("_:")) encoded = encode(std::string_view(input).substr(2));
+        const auto& text = encoded.empty() ? input : encoded;
+        if (edit == Store::Edit::Delete) return lookup(text);
+        if (canonical_terms_) {
+            if (const auto normalized = canonical_term(text)) return intern(*normalized);
+        }
+        return intern(text);
+    };
+    parse_triples(triples, [&](const LexicalTriple& triple) {
+        const auto subject = resolve(triple[0]);
+        const auto predicate = resolve(triple[1]);
+        const auto object = resolve(triple[2]);
+        if (subject != 0 && predicate != 0 && object != 0) {
+            if constexpr (TRIPLEBIT_PRIVATE_INITIAL_BUILD_GROUP_MEMO == 1) {
+                if (!memo_rows || memo_predicate != predicate) {
+                    memo_rows = &groups[predicate];
+                    memo_predicate = predicate;
+                }
+                memo_rows->emplace_back(subject, object);
+            } else {
+                groups[predicate].emplace_back(subject, object);
+            }
+        }
+    });
+    for (auto& [predicate, pairs] : groups) {
+        std::sort(pairs.begin(), pairs.end());
+        pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+    }
+    return groups;
+}
+
+#endif
 Id Graph::lookup(std::string_view term) const {
     const auto normalized = canonical_terms_ ? canonical_term(term) : std::nullopt;
     if (normalized) term = *normalized;

@@ -181,6 +181,9 @@ private:
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
+#ifdef TRIPLEBIT_PRIVATE_INITIAL_BUILD_GROUP_MEMO
+    TripleGroups read_triples_initial(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
+#endif
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
     void rebuild_postings();

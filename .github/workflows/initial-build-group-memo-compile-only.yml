@@ -1,0 +1,57 @@
+name: Initial build A isolated direct compiler evidence
+on:
+  push:
+    branches: [validation/initial-build-group-memo-compile-only-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: initial-build-A-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/initial-build-group-memo-compile-only-v2-20261231' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [default, focused]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, pure test, direct compile/link only
+        shell: bash
+        env:
+          PHASE: ${{ matrix.phase }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 7afb067464c7c0d9ed92084f795b6bb99a7319b709c8f59d0296e4b34cb6203c .github/benchmarks/initial-build-group-memo/compile.py | sha256sum -c -
+          printf '%s  %s\n' 762b8ae6497bf2ab730f0ba29c75d88ba9acb235e3928900fb6ff246f51d4601 .github/benchmarks/initial-build-group-memo/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' a39a1bbf11bcb34de02ed1560213d1ef44447e989425c0e1367369124e4c86f7 .github/benchmarks/initial-build-group-memo/expected.txt | sha256sum -c -
+          python3 -B .github/benchmarks/initial-build-group-memo/compile.py --selftest
+          python3 -B .github/benchmarks/initial-build-group-memo/compile.py "$PHASE"
+          (cd "$RUNNER_TEMP/initial-build-static-$PHASE" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static evidence gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PHASE: ${{ matrix.phase }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 7afb067464c7c0d9ed92084f795b6bb99a7319b709c8f59d0296e4b34cb6203c .github/benchmarks/initial-build-group-memo/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/initial-build-group-memo/compile.py --artifact-gate "$RUNNER_TEMP/initial-build-static-$PHASE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: initial-build-A-${{ matrix.phase }}-static-${{ github.sha }}
+          path: ${{ runner.temp }}/initial-build-static-${{ matrix.phase }}
+          if-no-files-found: error
+          retention-days: 1

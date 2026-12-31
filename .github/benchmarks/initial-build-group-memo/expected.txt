@@ -1,0 +1,20 @@
+group 0 0 0 0 0 0
+group 1 1 1 1 3 0
+group 2 16 16 1 18 15
+group 3 17 17 2 20 0
+group 4 12 3 3 5 0
+group 5 8 1 1 3 7
+group 6 3 2 2 4 0
+group 7 2 2 1 5 1
+group 8 2 1 1 3 1
+group 9 2 1 1 3 1
+group 10 1030 1030 1 1042 1029
+group 11 20 20 20 22 0
+group 12 17 9 3 7 14
+group 13 4000 4000 4 4041 3996
+invalid 14 rejected
+invalid 15 rejected
+invalid 16 rejected
+invalid 17 rejected
+invalid 18 rejected
+invalid 19 rejected
