@@ -1,0 +1,60 @@
+name: Stage posting-run memo exact matched compiler evidence
+on:
+  push:
+    branches: [validation/stage-posting-run-memo-matched-compile-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: stage-posting-run-memo-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/stage-posting-run-memo-matched-compile-only-20261231' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [default, zero, matched]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, pure receiver and direct compile/link only
+        shell: bash
+        env:
+          PHASE: ${{ matrix.phase }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          unset PYTHONOPTIMIZE
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check "$BASE" HEAD
+          printf '%s  %s\n' fc1bc46373d84f0837f35c911b058c8d07c993d8f060257508b48e458afdbf96 .github/benchmarks/stage-posting-run-memo/compile.py | sha256sum -c -
+          printf '%s  %s\n' faa3fd638f9d78cb3948a51312a6bcde04be53659660e1d231b5a58a97976ec2 .github/benchmarks/stage-posting-run-memo/verify_focus.py | sha256sum -c -
+          python3 -B .github/benchmarks/stage-posting-run-memo/verify_focus.py --selftest
+          python3 -B .github/benchmarks/stage-posting-run-memo/compile.py --selftest
+          python3 -B .github/benchmarks/stage-posting-run-memo/compile.py "$PHASE"
+          (cd "$RUNNER_TEMP/posting-run-memo-static-$PHASE" && sha256sum -c SHA256SUMS)
+      - name: Exact bounded static evidence gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PHASE: ${{ matrix.phase }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' fc1bc46373d84f0837f35c911b058c8d07c993d8f060257508b48e458afdbf96 .github/benchmarks/stage-posting-run-memo/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/stage-posting-run-memo/compile.py --artifact-gate "$PHASE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: stage-posting-run-memo-${{ matrix.phase }}-static-${{ github.sha }}
+          path: ${{ runner.temp }}/posting-run-memo-static-${{ matrix.phase }}
+          if-no-files-found: error
+          retention-days: 1

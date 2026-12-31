@@ -8773,13 +8773,21 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     } else {
         prepare(next->outgoing_, base.frozen_endpoints_ ? base.frozen_endpoints_->outgoing : base.outgoing_);
         prepare(next->incoming_, base.frozen_endpoints_ ? base.frozen_endpoints_->incoming : base.incoming_);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO) && TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO == 1
+        next->rebuild_postings_run_memo();
+#else
         next->rebuild_postings();
+#endif
         next->freeze_inline_endpoints();
     }
 #else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO) && TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO == 1
+    next->rebuild_postings_run_memo();
+#else
     next->rebuild_postings();
+#endif
 #endif
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY

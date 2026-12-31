@@ -184,6 +184,9 @@ private:
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
     void rebuild_postings();
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO) && TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO == 1
+    void rebuild_postings_run_memo();
+#endif
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);

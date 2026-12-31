@@ -506,6 +506,38 @@ void Graph::rebuild_postings() {
     }
     seal_indexes();
 }
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO) && TRIPLEBIT_PRIVATE_MEMORY_POSTING_RUN_MEMO == 1
+void Graph::rebuild_postings_run_memo() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    frozen_endpoints_.reset();
+    incoming_overrides_.clear();
+#endif
+    outgoing_.clear();
+    incoming_.clear();
+    for (const auto& [predicate, bucket] : buckets_) {
+        const auto build = [&](const Direction& direction, Postings& postings) {
+            Id previous = 0;
+            Posting* current = nullptr;
+            for (const auto& block : direction.blocks) {
+                std::size_t offset = 0;
+                for (std::size_t row = 0; row < block.size; ++row) {
+                    const auto id = block.decode(offset).first;
+                    if (id != previous) {
+                        current = &postings[id];
+                        current->entries.emplace_back(predicate, 0);
+                        previous = id;
+                    }
+                    ++current->total;
+                    ++current->entries.back().second;
+                }
+            }
+        };
+        build(bucket.so, outgoing_);
+        build(bucket.os, incoming_);
+    }
+    seal_indexes();
+}
+#endif
 
 void Graph::register_bucket(Id predicate, Bucket bucket) {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
