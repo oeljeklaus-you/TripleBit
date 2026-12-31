@@ -1,0 +1,895 @@
+{
+  "scope": "ACTUAL STATIC ONLY PASS; no native execution/data/timing.",
+  "run": 52986035311,
+  "job": 164056682559,
+  "head": "324c8e412bf25822f796ce5cd9394025b520b57b",
+  "parent": "ba1c7d7fccf711f5288a2fb2e1644a5335de4ed7",
+  "tree": "322a1245ad54595e5b92f8403cf634dddc858929",
+  "source_manifest_sha256": "58c4e0e79cfef00e61364b890f422a662da9a2c922b64e83e552aba1b30ba89c",
+  "source_independent_sha256": "474469496bfd6f8ee158714fe0d5f412ac1f6484fb78c345350267a0de81bb3d",
+  "prior_raw_bindings": {
+    "scan": {
+      "run": 52974931377,
+      "sha256": "c25f9ea9b48e7ca03d7df0a5c75f95e32cec6d4e3d5c14132cc362d68e22da79"
+    },
+    "focus": {
+      "run": 52980611571,
+      "job": 164038585650,
+      "head": "e688f1a187a662e456a08a522fb6ec30a556afec",
+      "tree": "9585ed28beb866a7227bc8cba0d4bb0001547d9a",
+      "artifact": 18336981259,
+      "sha256": "7313ba6db8c5d583eab3535ce2e849e2061d21b49a1084ddd4ac5b873e0c8cc6"
+    },
+    "stock": {
+      "run": 52980611505,
+      "head": "e688f1a187a662e456a08a522fb6ec30a556afec",
+      "tree": "9585ed28beb866a7227bc8cba0d4bb0001547d9a",
+      "proof_sha256": "26f9ef2e7fd308bde214be6eae6b938de32bcbf86134ebec84adc3bc6dff86fc",
+      "jobs": [
+        164038585958,
+        164038586235,
+        164038586262,
+        164038586535
+      ],
+      "skipped": [
+        164038588558,
+        164053064778
+      ],
+      "artifact_count": 0
+    },
+    "count": {
+      "run": 52959984573,
+      "artifact": 18327437819,
+      "sha256": "5e5f2985bef87987338d773cf750d817fc33fc7eb0f56a24399fff3c2ab8da78",
+      "head": "7ce5406c7a1d53ed7330e9a7d0f78c8ee3d76016",
+      "tree": "b3724ed0831a6457d016bae829b1dbe1767fb3ab",
+      "current_archive": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "current_elf": {
+        "bytes": 2840576,
+        "sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1"
+      },
+      "stock": {
+        "run": 52959984530,
+        "proof_sha256": "8de0e5889cfb895946ffc6705ecb0b62af15351ba1042bf5d19d85f2d40100bc"
+      },
+      "helper_compile_log": {
+        "bytes": 409,
+        "sha256": "ab9f2860b48dc74e6e9a428eafde3cfe802f19fcb0553b8d91077738e6b992c5"
+      },
+      "helper_link_log": {
+        "bytes": 365,
+        "sha256": "47337f7d5fe024f218c6b1176045796ae766608fcecf92b1e97d5e9d5c3892ed"
+      }
+    }
+  },
+  "provider": {
+    "jobs": [
+      {
+        "id": 164056682559,
+        "name": "compile",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 52986035311,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Exact source and prior raw role identity, compile and link only",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Strict bounded static evidence gate",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11
+          }
+        ]
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 18337638505,
+        "name": "count-control-scan-uniprot-static-324c8e412bf25822f796ce5cd9394025b520b57b",
+        "size_in_bytes": 10113022,
+        "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18337638505",
+        "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18337638505/zip",
+        "expired": false,
+        "created_at": "2026-12-31T15:00:22Z",
+        "expires_at": "2027-01-01T15:00:20Z",
+        "updated_at": "2026-12-31T15:00:22Z",
+        "digest": "sha256:36e3c2615be138c9adfd619ee4e0359a4858ae00dffc89567d2fe03ca74f279b",
+        "workflow_run": {
+          "id": 52986035311,
+          "repository_id": 1478038091,
+          "head_repository_id": 1478038091,
+          "head_branch": "validation/count-control-legacy-scan-uniprot-compile-only-20261231",
+          "head_sha": "324c8e412bf25822f796ce5cd9394025b520b57b"
+        }
+      }
+    ],
+    "workflow_runs": [
+      {
+        "id": 52986035160,
+        "name": "CI",
+        "status": "in_progress",
+        "conclusion": null,
+        "run_number": 1153,
+        "jobs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52986035160/jobs",
+        "logs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52986035160/logs",
+        "workflow_id": 435844491
+      },
+      {
+        "id": 52986035311,
+        "name": "COUNT control scan real helper matched compiler evidence",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 1,
+        "jobs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52986035311/jobs",
+        "logs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52986035311/logs",
+        "workflow_id": 475769455
+      }
+    ],
+    "log_checkout": [
+      "2026-12-31T14:57:23.5301328Z [command]/usr/bin/git checkout --progress --force 324c8e412bf25822f796ce5cd9394025b520b57b"
+    ],
+    "log_pure": [
+      "2026-12-31T14:57:23.9053044Z pure prior static identity and focused stock gate; no compiler/native"
+    ],
+    "provider_all74_checksum_names": true,
+    "first_checksum": "2026-12-31T15:00:20.1647970Z common/common.d: OK",
+    "last_checksum": "2026-12-31T15:00:20.1808948Z manifest.json: OK",
+    "upload": [
+      "2026-12-31T15:00:22.1976396Z Artifact count-control-scan-uniprot-static-324c8e412bf25822f796ce5cd9394025b520b57b.zip successfully finalized. Artifact ID 18337638505",
+      "2026-12-31T15:00:22.1977101Z Artifact count-control-scan-uniprot-static-324c8e412bf25822f796ce5cd9394025b520b57b has been successfully uploaded! Final size is 10113022 bytes. Artifact ID is 18337638505"
+    ]
+  },
+  "actual": {
+    "artifact": {
+      "bytes": 10113022,
+      "sha256": "36e3c2615be138c9adfd619ee4e0359a4858ae00dffc89567d2fe03ca74f279b"
+    },
+    "raw_total": 29685661,
+    "members": {
+      "SHA256SUMS": {
+        "bytes": 6639,
+        "sha256": "21ca44c4270a8dc6a3b95604bb5bc7a02a6ef72eb334c284b3e87a693a701ba0"
+      },
+      "common/common.d": {
+        "bytes": 15244,
+        "sha256": "329e031407f4f54c0fb49d41ab72adf991a4e23bd6341f1c0d1c6ba4eab54375"
+      },
+      "common/common.o": {
+        "bytes": 131216,
+        "sha256": "b8076da7bcd4582f6ca4e0338f5611a6b72034521335e459756fe88660618e4b"
+      },
+      "common/common.su": {
+        "bytes": 10020,
+        "sha256": "7a46b3500cfb8f39bcc68560fb4badfec354988a9693ab47bc21d9d5a4fb7cc3"
+      },
+      "common/helper-build.log": {
+        "bytes": 409,
+        "sha256": "ab9f2860b48dc74e6e9a428eafde3cfe802f19fcb0553b8d91077738e6b992c5"
+      },
+      "common/helper-dependencies.json": {
+        "bytes": 53715,
+        "sha256": "12ef85fe3862623d25bca4aeedbbb05de7a54dcad4bdbfceb3107c1e9ef7f0a5"
+      },
+      "common/helper-nm.txt": {
+        "bytes": 3180,
+        "sha256": "5e531fe5a9f6babe7c7a688b2e9a3419f4ceda0ac447847cfd40c651e0f2b112"
+      },
+      "common/section.json": {
+        "bytes": 18524,
+        "sha256": "d8b7893c09ebb8e9f4b35989c7c51ebb5a5ab76d235d66d59a34844af81773db"
+      },
+      "control/algebra.cpp.o.d": {
+        "bytes": 18237,
+        "sha256": "3890e6ae67d0b678aee80cec98330eba6c7f5dc12534429434f5db243cd3bb07"
+      },
+      "control/compiler.log": {
+        "bytes": 16329,
+        "sha256": "1b8a21dabf5733a55eaa688792652225854d421c3acc413f5822c3ddf3b23106"
+      },
+      "control/count-elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "f4b33703a5f6b90ce9b87ef079fe40bd62ddf4cf82a0972e101b344168be9de3"
+      },
+      "control/count-elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "c1c00c53297b2dad16f735b1f682baca2484a987e6a474153466250a05f6c147"
+      },
+      "control/count-link.log": {
+        "bytes": 365,
+        "sha256": "47337f7d5fe024f218c6b1176045796ae766608fcecf92b1e97d5e9d5c3892ed"
+      },
+      "control/dataset_backup.cpp.o.d": {
+        "bytes": 14955,
+        "sha256": "033975f01b3e299a7fc969b9e633f46f11fb6f1eb9515b965caab660820f982f"
+      },
+      "control/dataset_vacuum.cpp.o.d": {
+        "bytes": 16227,
+        "sha256": "f24dd8dddba2cb88bd4eaa2abecca0e67a0687c944dfbac11dd598b1f5f2bf57"
+      },
+      "control/digest.cpp.o.d": {
+        "bytes": 12972,
+        "sha256": "35a555b50a71ec743c12d2bd9f4a97c9859b9982f72cb931a753cf257dbad4f3"
+      },
+      "control/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "bc96582a0f3c9efd9c64148c525623b6d82caadb4b8c789e7526165f933814cc"
+      },
+      "control/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "2d883629d2eaed63ff95774ac289f38c1309023406e15983c9079b7dc2456783"
+      },
+      "control/entry.o": {
+        "bytes": 1390272,
+        "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+      },
+      "control/entry.o.d": {
+        "bytes": 19231,
+        "sha256": "c3589e3c08ed9cf71bd4bf25deb2381a1619e6397d988bf9a2ed3a22d4426ca4"
+      },
+      "control/execution.cpp.o.d": {
+        "bytes": 17627,
+        "sha256": "d062a732a1b2f1eef1a579e55bd41eb70de55a42701cbd7e9ab5f9c92f131370"
+      },
+      "control/explore.cpp.o.d": {
+        "bytes": 15013,
+        "sha256": "908688a5b363a9ade18a783ef11b349a6692c820c85d14519352b562eb51c46b"
+      },
+      "control/hybrid.cpp.o.d": {
+        "bytes": 14948,
+        "sha256": "4749c6be7bef94a1765552e3e2a4fd1fc1a5d9c1ecbfce22ee579f610f3923f4"
+      },
+      "control/libtriplebit_core.a": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "control/ordinary": {
+        "bytes": 3878872,
+        "sha256": "a35b59ae2a87b69b07e48f9c14f381762e1120fc13cd0d9a2953e9c4feca89c7"
+      },
+      "control/parallel_scan.cpp.o.d": {
+        "bytes": 14852,
+        "sha256": "2414ed8afe374ae2fb6a0e70963aac857cbcc3e65c84ef316adf5f93768229a0"
+      },
+      "control/query_workers.cpp.o.d": {
+        "bytes": 14317,
+        "sha256": "ce61366ade7f1cf79ea6ba7b34a692be2082e99d88e936f5e6e7fd543c62c201"
+      },
+      "control/rdf_value.cpp.o.d": {
+        "bytes": 14036,
+        "sha256": "331d4a4c994bd8b02457bb7194232c424efda469656968c7cb50709497378192"
+      },
+      "control/regex.cpp.o.d": {
+        "bytes": 11815,
+        "sha256": "f5dd2cce98e3e7d348e8d8f8fd84c22e430b653267008bfbdf0a6105e0c747ee"
+      },
+      "control/role.json": {
+        "bytes": 859453,
+        "sha256": "cb9420eb7b7f750168ccb2679c0ed4b2b0eed801137744bc74a7c7430a281fdd"
+      },
+      "control/scan.cpp.o.d": {
+        "bytes": 14800,
+        "sha256": "7c9ab22c8b3d3893d21260bdf86c8ec1a61baaeb5dd8ca8cce5c6b5d6f7be99c"
+      },
+      "control/shacl.cpp.o.d": {
+        "bytes": 15354,
+        "sha256": "841ce693e0ceaab8388c6c9f3aadafaa78c9b3a406358b8215639a1fdd509434"
+      },
+      "control/snapshot.cpp.o.d": {
+        "bytes": 20441,
+        "sha256": "32a2ab144f421ec339d3493ab425a5f3c3e7fa3d929fb49a870d0c2891786b32"
+      },
+      "control/sparql_update.cpp.o.d": {
+        "bytes": 15737,
+        "sha256": "1463ad47d575be30e8b50670f03f83e81d8c2027fd897a22f228df33468a7d15"
+      },
+      "control/storage.cpp.o.d": {
+        "bytes": 16195,
+        "sha256": "c1562c8ae9706d01e0c35915c39d4f19296b9d6b56845109382dc537d109efca"
+      },
+      "control/syntax.cpp.o.d": {
+        "bytes": 14797,
+        "sha256": "08f17fdb363831fd7658a80884127b8a687337be26592ec5af211d430891daf2"
+      },
+      "control/text.cpp.o.d": {
+        "bytes": 16040,
+        "sha256": "e4d6a0c1b4491d187b4a47fc334398579c396d8f02790c60f7427aea2307d2c6"
+      },
+      "control/uniprot-count-path": {
+        "bytes": 2840576,
+        "sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1"
+      },
+      "control/vector.cpp.o.d": {
+        "bytes": 16320,
+        "sha256": "28de4beb98c1f082e0edfd07d493a9e63bf3c927d02a3026a01bc2c44a7a264e"
+      },
+      "control/wal_changes.cpp.o.d": {
+        "bytes": 14084,
+        "sha256": "c103c23906882bc636a778fb769ee1a16e7967f001525c3d162b1a8256c66cf0"
+      },
+      "control/wal_dictionary.cpp.o.d": {
+        "bytes": 14424,
+        "sha256": "7c4b2b12855d02284bb5448b0fe7c90f4ec1d11d8f1afd3fd23f890f16c0e33e"
+      },
+      "legacy/algebra.cpp.o.d": {
+        "bytes": 18237,
+        "sha256": "3890e6ae67d0b678aee80cec98330eba6c7f5dc12534429434f5db243cd3bb07"
+      },
+      "legacy/compiler.log": {
+        "bytes": 16384,
+        "sha256": "9c2a6fabb0652248b1f0f0de7369c0216291c5c96c32639663741f69a301056b"
+      },
+      "legacy/count-elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "ab99b5e8138f9cdc7ec578165afd45b51d9786af6df99b229a8169c532309941"
+      },
+      "legacy/count-elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "56e978ebab4e57409abd2b8d67afbc6d6f19555f62839eb94c702d1789dcb335"
+      },
+      "legacy/count-link.log": {
+        "bytes": 365,
+        "sha256": "47337f7d5fe024f218c6b1176045796ae766608fcecf92b1e97d5e9d5c3892ed"
+      },
+      "legacy/dataset_backup.cpp.o.d": {
+        "bytes": 14955,
+        "sha256": "033975f01b3e299a7fc969b9e633f46f11fb6f1eb9515b965caab660820f982f"
+      },
+      "legacy/dataset_vacuum.cpp.o.d": {
+        "bytes": 16227,
+        "sha256": "f24dd8dddba2cb88bd4eaa2abecca0e67a0687c944dfbac11dd598b1f5f2bf57"
+      },
+      "legacy/digest.cpp.o.d": {
+        "bytes": 12972,
+        "sha256": "35a555b50a71ec743c12d2bd9f4a97c9859b9982f72cb931a753cf257dbad4f3"
+      },
+      "legacy/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "005ffa6e44d8c17dadc01de08726a1dc23d0caaff8fb854a679f425accea4722"
+      },
+      "legacy/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "776a250d4789720a330ebbd2ff4f54e3e7bfda74a56fd0e2443709297e9b0642"
+      },
+      "legacy/entry.o": {
+        "bytes": 1390272,
+        "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+      },
+      "legacy/entry.o.d": {
+        "bytes": 19231,
+        "sha256": "c3589e3c08ed9cf71bd4bf25deb2381a1619e6397d988bf9a2ed3a22d4426ca4"
+      },
+      "legacy/execution.cpp.o.d": {
+        "bytes": 17627,
+        "sha256": "d062a732a1b2f1eef1a579e55bd41eb70de55a42701cbd7e9ab5f9c92f131370"
+      },
+      "legacy/explore.cpp.o.d": {
+        "bytes": 15013,
+        "sha256": "908688a5b363a9ade18a783ef11b349a6692c820c85d14519352b562eb51c46b"
+      },
+      "legacy/hybrid.cpp.o.d": {
+        "bytes": 14948,
+        "sha256": "4749c6be7bef94a1765552e3e2a4fd1fc1a5d9c1ecbfce22ee579f610f3923f4"
+      },
+      "legacy/libtriplebit_core.a": {
+        "bytes": 5379242,
+        "sha256": "76a29e5179fd9c7f7069ce9b1e066c6095e82159de45c9584ad70518c7ba3fcc"
+      },
+      "legacy/ordinary": {
+        "bytes": 3878872,
+        "sha256": "5e9fb946b8f02521a39c3f61b2be4702969a0d57d79506bcb14366e2d7a1418c"
+      },
+      "legacy/parallel_scan.cpp.o.d": {
+        "bytes": 14852,
+        "sha256": "2414ed8afe374ae2fb6a0e70963aac857cbcc3e65c84ef316adf5f93768229a0"
+      },
+      "legacy/query_workers.cpp.o.d": {
+        "bytes": 14317,
+        "sha256": "ce61366ade7f1cf79ea6ba7b34a692be2082e99d88e936f5e6e7fd543c62c201"
+      },
+      "legacy/rdf_value.cpp.o.d": {
+        "bytes": 14036,
+        "sha256": "331d4a4c994bd8b02457bb7194232c424efda469656968c7cb50709497378192"
+      },
+      "legacy/regex.cpp.o.d": {
+        "bytes": 11815,
+        "sha256": "f5dd2cce98e3e7d348e8d8f8fd84c22e430b653267008bfbdf0a6105e0c747ee"
+      },
+      "legacy/role.json": {
+        "bytes": 859507,
+        "sha256": "d7011ac2cdc9542e0ee560a6e12156334f13e982eeec2bad4f4ef6ea88c6ec4f"
+      },
+      "legacy/scan.cpp.o.d": {
+        "bytes": 14800,
+        "sha256": "7c9ab22c8b3d3893d21260bdf86c8ec1a61baaeb5dd8ca8cce5c6b5d6f7be99c"
+      },
+      "legacy/shacl.cpp.o.d": {
+        "bytes": 15354,
+        "sha256": "841ce693e0ceaab8388c6c9f3aadafaa78c9b3a406358b8215639a1fdd509434"
+      },
+      "legacy/snapshot.cpp.o.d": {
+        "bytes": 20441,
+        "sha256": "32a2ab144f421ec339d3493ab425a5f3c3e7fa3d929fb49a870d0c2891786b32"
+      },
+      "legacy/sparql_update.cpp.o.d": {
+        "bytes": 15737,
+        "sha256": "1463ad47d575be30e8b50670f03f83e81d8c2027fd897a22f228df33468a7d15"
+      },
+      "legacy/storage.cpp.o.d": {
+        "bytes": 16195,
+        "sha256": "c1562c8ae9706d01e0c35915c39d4f19296b9d6b56845109382dc537d109efca"
+      },
+      "legacy/syntax.cpp.o.d": {
+        "bytes": 14797,
+        "sha256": "08f17fdb363831fd7658a80884127b8a687337be26592ec5af211d430891daf2"
+      },
+      "legacy/text.cpp.o.d": {
+        "bytes": 16040,
+        "sha256": "e4d6a0c1b4491d187b4a47fc334398579c396d8f02790c60f7427aea2307d2c6"
+      },
+      "legacy/uniprot-count-path": {
+        "bytes": 2840576,
+        "sha256": "eaccd6dfe192c428451d68faa8e9e4cfb452d6fddc1cf766179ebb933f40e7a2"
+      },
+      "legacy/vector.cpp.o.d": {
+        "bytes": 16320,
+        "sha256": "28de4beb98c1f082e0edfd07d493a9e63bf3c927d02a3026a01bc2c44a7a264e"
+      },
+      "legacy/wal_changes.cpp.o.d": {
+        "bytes": 14084,
+        "sha256": "c103c23906882bc636a778fb769ee1a16e7967f001525c3d162b1a8256c66cf0"
+      },
+      "legacy/wal_dictionary.cpp.o.d": {
+        "bytes": 14424,
+        "sha256": "7c4b2b12855d02284bb5448b0fe7c90f4ec1d11d8f1afd3fd23f890f16c0e33e"
+      },
+      "manifest.json": {
+        "bytes": 11871,
+        "sha256": "f272157961c1988deaa89f9cd1671bac8c21d6fbd237daad20b59e4d3ce36c75"
+      }
+    },
+    "roleproof": {
+      "control": {
+        "archive": {
+          "bytes": 5379290,
+          "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+        },
+        "core": {
+          "algebra.cpp.o": {
+            "bytes": 779552,
+            "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+          },
+          "dataset_backup.cpp.o": {
+            "bytes": 52792,
+            "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+          },
+          "dataset_vacuum.cpp.o": {
+            "bytes": 77568,
+            "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+          },
+          "digest.cpp.o": {
+            "bytes": 8136,
+            "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+          },
+          "execution.cpp.o": {
+            "bytes": 313192,
+            "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+          },
+          "explore.cpp.o": {
+            "bytes": 168136,
+            "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+          },
+          "hybrid.cpp.o": {
+            "bytes": 157928,
+            "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+          },
+          "parallel_scan.cpp.o": {
+            "bytes": 52888,
+            "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+          },
+          "query_workers.cpp.o": {
+            "bytes": 81208,
+            "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+          },
+          "rdf_value.cpp.o": {
+            "bytes": 135768,
+            "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+          },
+          "regex.cpp.o": {
+            "bytes": 23224,
+            "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+          },
+          "scan.cpp.o": {
+            "bytes": 23704,
+            "sha256": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6"
+          },
+          "shacl.cpp.o": {
+            "bytes": 404328,
+            "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+          },
+          "snapshot.cpp.o": {
+            "bytes": 1796264,
+            "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+          },
+          "sparql_update.cpp.o": {
+            "bytes": 78976,
+            "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+          },
+          "storage.cpp.o": {
+            "bytes": 152048,
+            "sha256": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3"
+          },
+          "syntax.cpp.o": {
+            "bytes": 405680,
+            "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+          },
+          "text.cpp.o": {
+            "bytes": 183360,
+            "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+          },
+          "vector.cpp.o": {
+            "bytes": 181280,
+            "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+          },
+          "wal_changes.cpp.o": {
+            "bytes": 61896,
+            "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+          },
+          "wal_dictionary.cpp.o": {
+            "bytes": 51256,
+            "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+          }
+        },
+        "entry": {
+          "bytes": 1390272,
+          "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+        },
+        "ordinary": {
+          "bytes": 3878872,
+          "sha256": "a35b59ae2a87b69b07e48f9c14f381762e1120fc13cd0d9a2953e9c4feca89c7"
+        },
+        "count": {
+          "bytes": 2840576,
+          "sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1"
+        },
+        "count_profile_symbol": [
+          [
+            18,
+            16,
+            595712,
+            334
+          ]
+        ],
+        "count_elf": {
+          "type": 3,
+          "machine": 62,
+          "program_headers": 14,
+          "stack_flags": 6,
+          "no_wx_load": true,
+          "no_rpath": true,
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ]
+        },
+        "ordinary_elf": {
+          "type": 3,
+          "machine": 62,
+          "program_headers": 14,
+          "stack_flags": 6,
+          "no_wx_load": true,
+          "no_rpath": true,
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ]
+        },
+        "core_recipes": 25,
+        "dependency_receipts": 22,
+        "exact_prior_role_raw_all29": true
+      },
+      "legacy": {
+        "archive": {
+          "bytes": 5379242,
+          "sha256": "76a29e5179fd9c7f7069ce9b1e066c6095e82159de45c9584ad70518c7ba3fcc"
+        },
+        "core": {
+          "algebra.cpp.o": {
+            "bytes": 779552,
+            "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+          },
+          "dataset_backup.cpp.o": {
+            "bytes": 52792,
+            "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+          },
+          "dataset_vacuum.cpp.o": {
+            "bytes": 77568,
+            "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+          },
+          "digest.cpp.o": {
+            "bytes": 8136,
+            "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+          },
+          "execution.cpp.o": {
+            "bytes": 313192,
+            "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+          },
+          "explore.cpp.o": {
+            "bytes": 168136,
+            "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+          },
+          "hybrid.cpp.o": {
+            "bytes": 157928,
+            "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+          },
+          "parallel_scan.cpp.o": {
+            "bytes": 52888,
+            "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+          },
+          "query_workers.cpp.o": {
+            "bytes": 81208,
+            "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+          },
+          "rdf_value.cpp.o": {
+            "bytes": 135768,
+            "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+          },
+          "regex.cpp.o": {
+            "bytes": 23224,
+            "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+          },
+          "scan.cpp.o": {
+            "bytes": 23656,
+            "sha256": "8e4bf948c7181780c0ae244721cf10e7ebb26216f80248b55f397eac0f31f30c"
+          },
+          "shacl.cpp.o": {
+            "bytes": 404328,
+            "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+          },
+          "snapshot.cpp.o": {
+            "bytes": 1796264,
+            "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+          },
+          "sparql_update.cpp.o": {
+            "bytes": 78976,
+            "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+          },
+          "storage.cpp.o": {
+            "bytes": 152048,
+            "sha256": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3"
+          },
+          "syntax.cpp.o": {
+            "bytes": 405680,
+            "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+          },
+          "text.cpp.o": {
+            "bytes": 183360,
+            "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+          },
+          "vector.cpp.o": {
+            "bytes": 181280,
+            "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+          },
+          "wal_changes.cpp.o": {
+            "bytes": 61896,
+            "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+          },
+          "wal_dictionary.cpp.o": {
+            "bytes": 51256,
+            "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+          }
+        },
+        "entry": {
+          "bytes": 1390272,
+          "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+        },
+        "ordinary": {
+          "bytes": 3878872,
+          "sha256": "5e9fb946b8f02521a39c3f61b2be4702969a0d57d79506bcb14366e2d7a1418c"
+        },
+        "count": {
+          "bytes": 2840576,
+          "sha256": "eaccd6dfe192c428451d68faa8e9e4cfb452d6fddc1cf766179ebb933f40e7a2"
+        },
+        "count_profile_symbol": [
+          [
+            18,
+            16,
+            595712,
+            334
+          ]
+        ],
+        "count_elf": {
+          "type": 3,
+          "machine": 62,
+          "program_headers": 14,
+          "stack_flags": 6,
+          "no_wx_load": true,
+          "no_rpath": true,
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ]
+        },
+        "ordinary_elf": {
+          "type": 3,
+          "machine": 62,
+          "program_headers": 14,
+          "stack_flags": 6,
+          "no_wx_load": true,
+          "no_rpath": true,
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ]
+        },
+        "core_recipes": 25,
+        "dependency_receipts": 22,
+        "exact_prior_role_raw_all29": true
+      }
+    },
+    "helper": {
+      "compile": [
+        "/usr/bin/x86_64-linux-gnu-g++-13",
+        "-O3",
+        "-DNDEBUG",
+        "-std=c++20",
+        "-fPIE",
+        "-fstack-protector-strong",
+        "-D_FORTIFY_SOURCE=2",
+        "-fstack-usage",
+        "-I/home/runner/work/_temp/uniprot-version-compiler/source/include",
+        "-MD",
+        "-MF",
+        "/home/runner/work/_temp/uniprot-version-compiler/build/common.d",
+        "-c",
+        "/home/runner/work/_temp/uniprot-version-compiler/helper/uniprot_count_path.cpp",
+        "-o",
+        "/home/runner/work/_temp/uniprot-version-compiler/build/common.o"
+      ],
+      "deps_sha256": "b095a79d1d91f18b9a8afecc4cea96b5cc40511d3fe1f9833a3d31b35c9a9b17",
+      "previous_current_exact": true,
+      "roles": {
+        "control": {
+          "archive": {
+            "bytes": 5379290,
+            "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+          },
+          "binary": {
+            "bytes": 2840576,
+            "sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1"
+          },
+          "helper": {
+            "bytes": 131216,
+            "sha256": "b8076da7bcd4582f6ca4e0338f5611a6b72034521335e459756fe88660618e4b"
+          },
+          "link": [
+            "/usr/bin/x86_64-linux-gnu-g++-13",
+            "-O3",
+            "-DNDEBUG",
+            "-pie",
+            "-Wl,-z,noexecstack",
+            "/home/runner/work/_temp/uniprot-version-compiler/build/common.o",
+            "-o",
+            "/home/runner/work/_temp/uniprot-version-compiler/build/uniprot-count-path",
+            "/home/runner/work/_temp/uniprot-version-compiler/build/libtriplebit_core.a",
+            "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+            "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+          ],
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "profile_defined_once": true
+        },
+        "legacy": {
+          "archive": {
+            "bytes": 5379242,
+            "sha256": "76a29e5179fd9c7f7069ce9b1e066c6095e82159de45c9584ad70518c7ba3fcc"
+          },
+          "binary": {
+            "bytes": 2840576,
+            "sha256": "eaccd6dfe192c428451d68faa8e9e4cfb452d6fddc1cf766179ebb933f40e7a2"
+          },
+          "helper": {
+            "bytes": 131216,
+            "sha256": "b8076da7bcd4582f6ca4e0338f5611a6b72034521335e459756fe88660618e4b"
+          },
+          "link": [
+            "/usr/bin/x86_64-linux-gnu-g++-13",
+            "-O3",
+            "-DNDEBUG",
+            "-pie",
+            "-Wl,-z,noexecstack",
+            "/home/runner/work/_temp/uniprot-version-compiler/build/common.o",
+            "-o",
+            "/home/runner/work/_temp/uniprot-version-compiler/build/uniprot-count-path",
+            "/home/runner/work/_temp/uniprot-version-compiler/build/libtriplebit_core.a",
+            "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+            "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+          ],
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "profile_defined_once": true
+        }
+      },
+      "same_helper_once": true,
+      "source": {
+        "digest": "ca04a2641e2313bc8d83c9e52a113d922bf9455fc823fb0c06f733b628da98fc",
+        "dirs": 54,
+        "leaves": 1493
+      }
+    },
+    "head": "324c8e412bf25822f796ce5cd9394025b520b57b",
+    "parent": "ba1c7d7fccf711f5288a2fb2e1644a5335de4ed7",
+    "prior58_raw_equal": true,
+    "common_source_and_raw_identity": true,
+    "helper_dependency_receipt354": true,
+    "actual_elf_raw_profile_symbol": true,
+    "native": false
+  },
+  "limitations": "Exact actual prior role raw byte-for-byte equality including full dependency records; helper symbol table and ELF raw inspection not generated executable invocation. Ordinary stock is independent and pending at this audit. No performance or merge claim."
+}

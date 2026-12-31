@@ -1,0 +1,865 @@
+{
+  "kind": "independent actual raw COUNT V5 protected historical read comparison review",
+  "status": "PASS_RAW_COMPARISON_HOLD_CONTROL_REGRESSION",
+  "scope": "historical stable versus current, exact fixed UniProt ordinary resident single-worker two COUNT shapes; target improvement not isolated same-version causality or overall read/write/merge claim",
+  "run_id": 52968652348,
+  "job_id": 163998930234,
+  "head": "d8f8e5e2f359b0c4386f53128b84991cdf6a404a",
+  "tree": "5f77faee54f93ba74c971758f34f989eb915bc4a",
+  "artifact": {
+    "id": 18331422779,
+    "bytes": 1954920,
+    "sha256": "8d3584d7e8481f59577a9a591d24cd2394894fa115e7638082ed6b9e24480876",
+    "raw_bytes": 4152781,
+    "unique_crc_clean_members": 251,
+    "max_member": 640829
+  },
+  "provider": {
+    "jobs": [
+      {
+        "id": 163998930234,
+        "name": "corpus-j2-protected-abba",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 52968652348,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Verify exact reviewed first-ref source and historical provenance",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Authenticate exact current role source and prior raw authority",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Prepare unchanged isolated Debian image",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "One fixed verified opaque transport and four protected historical arms",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Independent exact raw historical batch verification",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7
+          },
+          {
+            "name": "Bound exact raw receipt evidence before upload",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8
+          },
+          {
+            "name": "Upload only bounded historical raw evidence",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 9
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 18
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 19
+          }
+        ]
+      }
+    ],
+    "artifact": {
+      "id": 18331422779,
+      "name": "fixed-uniprot-historical-count-raw-d8f8e5e2f359b0c4386f53128b84991cdf6a404a",
+      "size_in_bytes": 1954920,
+      "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18331422779",
+      "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18331422779/zip",
+      "expired": false,
+      "created_at": "2026-12-31T12:59:46Z",
+      "expires_at": "2027-01-07T12:59:45Z",
+      "updated_at": "2026-12-31T12:59:46Z",
+      "digest": "sha256:8d3584d7e8481f59577a9a591d24cd2394894fa115e7638082ed6b9e24480876",
+      "workflow_run": {
+        "id": 52968652348,
+        "repository_id": 1478038091,
+        "head_repository_id": 1478038091,
+        "head_branch": "validation/corpus-uniprot-historical-count-protected-abba-v5-20261231",
+        "head_sha": "d8f8e5e2f359b0c4386f53128b84991cdf6a404a"
+      }
+    },
+    "checkout": "2026-12-31T12:57:10.8467143Z",
+    "batch_log": "2026-12-31T12:59:43.0384239Z",
+    "independent_hold_log": "2026-12-31T12:59:45.1250246Z HOLD",
+    "bounded_log": "2026-12-31T12:59:45.2504843Z BOUNDED_HISTORICAL_RECEIPTS_ONLY 251 4152781",
+    "artifact_digest_log": "2026-12-31T12:59:46.4115323Z",
+    "artifact_complete": "2026-12-31T12:59:46.7607084Z",
+    "raw_batch_json_equals_artifact": true
+  },
+  "actual": {
+    "all_match": true,
+    "batch_elapsed": 125459461176,
+    "decision": "HOLD",
+    "head": "d8f8e5e2f359b0c4386f53128b84991cdf6a404a",
+    "raws": [
+      {
+        "binary_bytes": 2710744,
+        "binary_sha256": "e9252aceded56bbb9f75f7e070e8275447a598324eb061e4dded158a983fbfc6",
+        "bound_ns": 10395525022,
+        "build_ns": 166597963,
+        "classes": [
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 4709302265,
+            "direct_wall_ns": 4709369779,
+            "emitted_rows_per_call": 1,
+            "id": 10,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": false,
+              "operators": [
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          },
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 4887126256,
+            "direct_wall_ns": 4887172745,
+            "emitted_rows_per_call": 1,
+            "id": 11,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": false,
+              "operators": [
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          }
+        ],
+        "i": 0,
+        "lower_ns": 9763140487,
+        "ordinal_class_hashes": [
+          "978b2d9878a40faaf6755f563e07b28a68372255c3bd4edc42c80ded402fa779",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "ececf06644be9888120c849c9a3a398e880332d44fc1371039051f051ebdaa0f",
+          "991861d30edfc2d3db3c26f5ede2c20f62c4f5c5f3d29f5e361deeee76044b3c",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "0166861a43c5a642790c80c59c4aef12b5d718ddc8ffbb28bbc7215e8137bf96",
+          "e4ce4039612494e2864b52b80fb9c591bb1c60bdfbe16d40d60d0f984830da60",
+          "e67934063696f9ab4cf262b0f3f05a88594a751d0257af2692a817f6b2bd67f9",
+          "b9505ae99e7002446d0c93748c714f97ef07eaebaaebc2c73f24fd54048cc25a",
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "ordinal_sha": "e57c44e2fff0f0a8106452ccb6889ded49b5bf96596026f99ccb1454f5f16179",
+        "raw_bytes": 640800,
+        "raw_sha": "f0d2bdf535b06722d1aac0afb49be7bef9dffad8c0b17545fb9fe02073123c98",
+        "role": "old",
+        "rss": 104361984,
+        "source": "4b7f88dbe75af122e3491b1eb15a2daa6ca31e60",
+        "tree": "69bcd04f145dcfdce314ad38c4e72d7542dc3647",
+        "wire_mode": 0
+      },
+      {
+        "binary_bytes": 2840576,
+        "binary_sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1",
+        "bound_ns": 6158032663,
+        "build_ns": 216194147,
+        "classes": [
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 453382896,
+            "direct_wall_ns": 453404433,
+            "emitted_rows_per_call": 1,
+            "id": 10,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": true,
+              "operators": [
+                "factorized-star-count",
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "5c813954d8e96c217f0da535efcea9e86cb3c29df40856f5bd7db1708f1650a9",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          },
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 4942131891,
+            "direct_wall_ns": 4942158838,
+            "emitted_rows_per_call": 1,
+            "id": 11,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": false,
+              "operators": [
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          }
+        ],
+        "i": 1,
+        "lower_ns": 5611757418,
+        "ordinal_class_hashes": [
+          "978b2d9878a40faaf6755f563e07b28a68372255c3bd4edc42c80ded402fa779",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "ececf06644be9888120c849c9a3a398e880332d44fc1371039051f051ebdaa0f",
+          "991861d30edfc2d3db3c26f5ede2c20f62c4f5c5f3d29f5e361deeee76044b3c",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "0166861a43c5a642790c80c59c4aef12b5d718ddc8ffbb28bbc7215e8137bf96",
+          "e4ce4039612494e2864b52b80fb9c591bb1c60bdfbe16d40d60d0f984830da60",
+          "e67934063696f9ab4cf262b0f3f05a88594a751d0257af2692a817f6b2bd67f9",
+          "b9505ae99e7002446d0c93748c714f97ef07eaebaaebc2c73f24fd54048cc25a",
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "ordinal_sha": "e57c44e2fff0f0a8106452ccb6889ded49b5bf96596026f99ccb1454f5f16179",
+        "raw_bytes": 640829,
+        "raw_sha": "11c1940b71164519004dc38835c8e09cc839d9898c40fd6a873587cc19631662",
+        "role": "current",
+        "rss": 104325120,
+        "source": "c488ccf8c06819e51d739878225f368909c0ad56",
+        "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+        "wire_mode": 0
+      },
+      {
+        "binary_bytes": 2840576,
+        "binary_sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1",
+        "bound_ns": 6488946898,
+        "build_ns": 186557171,
+        "classes": [
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 452653911,
+            "direct_wall_ns": 452674721,
+            "emitted_rows_per_call": 1,
+            "id": 10,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": true,
+              "operators": [
+                "factorized-star-count",
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "5c813954d8e96c217f0da535efcea9e86cb3c29df40856f5bd7db1708f1650a9",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          },
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 5315443955,
+            "direct_wall_ns": 5315487646,
+            "emitted_rows_per_call": 1,
+            "id": 11,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": false,
+              "operators": [
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          }
+        ],
+        "i": 2,
+        "lower_ns": 5954719538,
+        "ordinal_class_hashes": [
+          "978b2d9878a40faaf6755f563e07b28a68372255c3bd4edc42c80ded402fa779",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "ececf06644be9888120c849c9a3a398e880332d44fc1371039051f051ebdaa0f",
+          "991861d30edfc2d3db3c26f5ede2c20f62c4f5c5f3d29f5e361deeee76044b3c",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "0166861a43c5a642790c80c59c4aef12b5d718ddc8ffbb28bbc7215e8137bf96",
+          "e4ce4039612494e2864b52b80fb9c591bb1c60bdfbe16d40d60d0f984830da60",
+          "e67934063696f9ab4cf262b0f3f05a88594a751d0257af2692a817f6b2bd67f9",
+          "b9505ae99e7002446d0c93748c714f97ef07eaebaaebc2c73f24fd54048cc25a",
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "ordinal_sha": "e57c44e2fff0f0a8106452ccb6889ded49b5bf96596026f99ccb1454f5f16179",
+        "raw_bytes": 640829,
+        "raw_sha": "60d619340b7b1ab04dd39522b50da66b5032a8f1726d0fb4c61d01835d412282",
+        "role": "current",
+        "rss": 105041920,
+        "source": "c488ccf8c06819e51d739878225f368909c0ad56",
+        "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+        "wire_mode": 0
+      },
+      {
+        "binary_bytes": 2710744,
+        "binary_sha256": "e9252aceded56bbb9f75f7e070e8275447a598324eb061e4dded158a983fbfc6",
+        "bound_ns": 11040484846,
+        "build_ns": 165034227,
+        "classes": [
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 5017365063,
+            "direct_wall_ns": 5017397910,
+            "emitted_rows_per_call": 1,
+            "id": 10,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": false,
+              "operators": [
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          },
+          {
+            "accepted": 768,
+            "adequate": true,
+            "api_sum_ns": 5209976577,
+            "direct_wall_ns": 5210010387,
+            "emitted_rows_per_call": 1,
+            "id": 11,
+            "logical_input_rows": 23811,
+            "plan": {
+              "factorized": false,
+              "operators": [
+                "basic-graph-pattern",
+                "aggregate",
+                "select-expression"
+              ],
+              "sha256": "05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee",
+              "strategy": 8,
+              "workers": 1
+            },
+            "profile": {
+              "actual_strategy": 8,
+              "aggregate_groups": 1,
+              "aggregate_input_rows": 23811,
+              "chunks": 46,
+              "decoded_bytes": 210446,
+              "disk_hits": 0,
+              "disk_reads": 0,
+              "output_rows": 1,
+              "scan_opens": 2,
+              "scanned_rows": 45468,
+              "timing_claim": false,
+              "workers": 1
+            },
+            "scalar": "\"23811\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+            "warmups": 16
+          }
+        ],
+        "i": 3,
+        "lower_ns": 10392442524,
+        "ordinal_class_hashes": [
+          "978b2d9878a40faaf6755f563e07b28a68372255c3bd4edc42c80ded402fa779",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "ececf06644be9888120c849c9a3a398e880332d44fc1371039051f051ebdaa0f",
+          "991861d30edfc2d3db3c26f5ede2c20f62c4f5c5f3d29f5e361deeee76044b3c",
+          "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "0166861a43c5a642790c80c59c4aef12b5d718ddc8ffbb28bbc7215e8137bf96",
+          "e4ce4039612494e2864b52b80fb9c591bb1c60bdfbe16d40d60d0f984830da60",
+          "e67934063696f9ab4cf262b0f3f05a88594a751d0257af2692a817f6b2bd67f9",
+          "b9505ae99e7002446d0c93748c714f97ef07eaebaaebc2c73f24fd54048cc25a",
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "ordinal_sha": "e57c44e2fff0f0a8106452ccb6889ded49b5bf96596026f99ccb1454f5f16179",
+        "raw_bytes": 640800,
+        "raw_sha": "e399ed4a008499620e40c61ca96a3f22c24e8dd33b1ad64208515dc672faee04",
+        "role": "old",
+        "rss": 104443904,
+        "source": "4b7f88dbe75af122e3491b1eb15a2daa6ca31e60",
+        "tree": "69bcd04f145dcfdce314ad38c4e72d7542dc3647",
+        "wire_mode": 0
+      }
+    ],
+    "tree": "5f77faee54f93ba74c971758f34f989eb915bc4a"
+  },
+  "expiry": {
+    "arm_wall_sum_ns": 122878989009,
+    "arms": [
+      {
+        "elapsed_ns": 33130160655,
+        "finish": 1798721890880806000,
+        "i": 0,
+        "normal_sha": "453041c1b175e4f914ded60318f70027bfe37863517112716e077f68911d108b",
+        "payload": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b",
+        "start": 1798721857750502100
+      },
+      {
+        "elapsed_ns": 28265551914,
+        "finish": 1798721919783876600,
+        "i": 1,
+        "normal_sha": "8fcaee8ff6d60cafbcba36b3f0e850e9d8880744aad9cc0d99d3d22e76d78f21",
+        "payload": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b",
+        "start": 1798721891518190000
+      },
+      {
+        "elapsed_ns": 28460207139,
+        "finish": 1798721948879608600,
+        "i": 2,
+        "normal_sha": "f6911ccad21cdc04dbf2cd46c5a8b4708b4f55da003d435d4acd8b3a3fb291f9",
+        "payload": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b",
+        "start": 1798721920419275500
+      },
+      {
+        "elapsed_ns": 33023069301,
+        "finish": 1798721982543597600,
+        "i": 3,
+        "normal_sha": "0ce525ad5069842535875ecc9c755f0dd023f9e7230c7e29108c311d9775c718",
+        "payload": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b",
+        "start": 1798721949520407300
+      }
+    ],
+    "batch_json_sha": "2d0f8d7edf2b13543dfe2a1c65b5456d73e3cab7d0de702046e579eb141230a7",
+    "ctx": {
+      "active_static_proof_sha256": "5e5f2985bef87987338d773cf750d817fc33fc7eb0f56a24399fff3c2ab8da78",
+      "branch": "refs/heads/validation/corpus-uniprot-historical-count-protected-abba-v5-20261231",
+      "ci": {
+        "head_sha": "d8f8e5e2f359b0c4386f53128b84991cdf6a404a",
+        "job": "corpus-j2-protected-abba",
+        "run_attempt": "1",
+        "run_id": "52968652348"
+      },
+      "control_plane": "reviewed-first-ref-push; external-root-approval-required",
+      "current_stock_proof_sha256": "8de0e5889cfb895946ffc6705ecb0b62af15351ba1042bf5d19d85f2d40100bc",
+      "head": "d8f8e5e2f359b0c4386f53128b84991cdf6a404a",
+      "kind": "historical-count-runtime-source-observed-v1",
+      "original_guard_pins_sha256": "58a0190340554bb4e12d46a8ad98f3ce176cb38174f0e3ddef4d000ff2da709e",
+      "parent": "8ff8e3977d86a5f61d9ef497afe3f0be6e9bb286",
+      "parent_tree": "85becf89a67898052e1bf2db6d074e67d4e8b77d",
+      "plan_sha256": "fadfe67fc8d6e53bc6f07c5036bba3ea26c0949cdaa6325a618e6546d7a97611",
+      "provider_set_sha256": "b0f0f8dd6f03255955f9771652ed3bf3405ad4e78a671a5e3c00b549e0647dcd",
+      "renewed_actual_proof_sha256": "c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8",
+      "reviewed_paths_sha256": "ec8c53b0dd6b07110873a1b64491643d1a4866fca530ff8c619877b815d02ab0",
+      "source_set_sha256": "f6a1062a524f45d4b4636f19dbfffaa46ee014418d3b5d643c7adf7d50072ef5",
+      "stable_stock_proof_sha256": "dc29e534e9f85a3111f3da2cf6fa004fef19c0b5c91ae3e2c82baeafc2d1c75d",
+      "tree": "5f77faee54f93ba74c971758f34f989eb915bc4a"
+    },
+    "earliest_id": 18292570543,
+    "expiry_occurrences": 551,
+    "min_headroom_ns": 42949965686000,
+    "transport_sha": "2482327de98a9e0a4ea38193b4f01ab0f6a28393a16c5876d5c2bf81eb926b60",
+    "unique_expiry_stage_timestamp": 83
+  },
+  "comparison": {
+    "build_ns_individual": [
+      166597963,
+      216194147,
+      186557171,
+      165034227
+    ],
+    "charged_peak_rss_bytes_individual": [
+      104361984,
+      104325120,
+      105041920,
+      104443904
+    ],
+    "charged_rss_ratios": [
+      [
+        2830,
+        2831
+      ],
+      [
+        25645,
+        25499
+      ]
+    ],
+    "classes": [
+      {
+        "all_four_adequate": true,
+        "control_pass": true,
+        "id": 10,
+        "pairs": [
+          {
+            "control_pass": true,
+            "pair": [
+              0,
+              1
+            ],
+            "ratios": {
+              "api_qps": [
+                4709302265,
+                453382896
+              ],
+              "p50_ns": [
+                45292,
+                471407
+              ],
+              "p95_ns": [
+                604693,
+                6179685
+              ],
+              "p99_ns": [
+                629749,
+                6250931
+              ],
+              "wall_qps": [
+                4709369779,
+                453404433
+              ]
+            }
+          },
+          {
+            "control_pass": true,
+            "pair": [
+              3,
+              2
+            ],
+            "ratios": {
+              "api_qps": [
+                557485007,
+                50294879
+              ],
+              "p50_ns": [
+                294103,
+                3083789
+              ],
+              "p95_ns": [
+                75541,
+                895811
+              ],
+              "p99_ns": [
+                206549,
+                2417666
+              ],
+              "wall_qps": [
+                5017397910,
+                452674721
+              ]
+            }
+          }
+        ],
+        "raw_metrics": [
+          {
+            "adequate": true,
+            "api_ns": 4709302265,
+            "p50_ns": 6128291,
+            "p95_ns": 6179685,
+            "p99_ns": 6250931,
+            "wall_ns": 4709369779
+          },
+          {
+            "adequate": true,
+            "api_ns": 453382896,
+            "p50_ns": 588796,
+            "p95_ns": 604693,
+            "p99_ns": 629749,
+            "wall_ns": 453404433
+          },
+          {
+            "adequate": true,
+            "api_ns": 452653911,
+            "p50_ns": 588206,
+            "p95_ns": 604328,
+            "p99_ns": 619647,
+            "wall_ns": 452674721
+          },
+          {
+            "adequate": true,
+            "api_ns": 5017365063,
+            "p50_ns": 6167578,
+            "p95_ns": 7166488,
+            "p99_ns": 7252998,
+            "wall_ns": 5017397910
+          }
+        ],
+        "role": "factorized-count-target",
+        "target_pass": true
+      },
+      {
+        "all_four_adequate": true,
+        "control_pass": false,
+        "id": 11,
+        "pairs": [
+          {
+            "control_pass": false,
+            "pair": [
+              0,
+              1
+            ],
+            "ratios": {
+              "api_qps": [
+                4887126256,
+                4942131891
+              ],
+              "p50_ns": [
+                6413425,
+                6359024
+              ],
+              "p95_ns": [
+                6514155,
+                6404611
+              ],
+              "p99_ns": [
+                6985107,
+                6500387
+              ],
+              "wall_qps": [
+                4887172745,
+                4942158838
+              ]
+            }
+          },
+          {
+            "control_pass": false,
+            "pair": [
+              3,
+              2
+            ],
+            "ratios": {
+              "api_qps": [
+                5209976577,
+                5315443955
+              ],
+              "p50_ns": [
+                6700515,
+                6377938
+              ],
+              "p95_ns": [
+                2509159,
+                2471519
+              ],
+              "p99_ns": [
+                3917273,
+                3862635
+              ],
+              "wall_qps": [
+                5210010387,
+                5315487646
+              ]
+            }
+          }
+        ],
+        "raw_metrics": [
+          {
+            "adequate": true,
+            "api_ns": 4887126256,
+            "p50_ns": 6359024,
+            "p95_ns": 6404611,
+            "p99_ns": 6500387,
+            "wall_ns": 4887172745
+          },
+          {
+            "adequate": true,
+            "api_ns": 4942131891,
+            "p50_ns": 6413425,
+            "p95_ns": 6514155,
+            "p99_ns": 6985107,
+            "wall_ns": 4942158838
+          },
+          {
+            "adequate": true,
+            "api_ns": 5315443955,
+            "p50_ns": 6700515,
+            "p95_ns": 7527477,
+            "p99_ns": 7834546,
+            "wall_ns": 5315487646
+          },
+          {
+            "adequate": true,
+            "api_ns": 5209976577,
+            "p50_ns": 6377938,
+            "p95_ns": 7414557,
+            "p99_ns": 7725270,
+            "wall_ns": 5210010387
+          }
+        ],
+        "role": "same-path-count-expression-control",
+        "target_pass": false
+      }
+    ],
+    "decision": "HOLD",
+    "historical_version_delta_only": true,
+    "no_cross_host_pool": true,
+    "not_runtime_admission": true,
+    "rss_control_pass": true,
+    "wire_mode": 0
+  },
+  "correctness": {
+    "all_complete_prefix": true,
+    "original_ordinal_wire_bytes": 627658,
+    "original_prefix_stdout_bytes": 627844,
+    "ordinal_occurrences_per_arm": 156897,
+    "total_ordinal_occurrences": 627588,
+    "all_four_original_prefix_sha256": "e57c44e2fff0f0a8106452ccb6889ded49b5bf96596026f99ccb1454f5f16179",
+    "all_ten_class_hashes_byte_identical_across_roles": true,
+    "graph_count": 91174,
+    "typed_count_target_and_control": 23811,
+    "call_counts": {
+      "timed_per_class_arm": 768,
+      "warmups_per_class_arm": 16,
+      "all_timed": 6144,
+      "all_warmups": 128
+    },
+    "all_eight_api_and_wall_clocks_adequate": true,
+    "profile": "Actual target factorized-star-count only in current arms; all others fallback; physical scan counters all identical 2 opens, 46 chunks, 45468 rows, 210446 decoded bytes, disk0. This evidence indicates aggregation/execution-route savings, not fewer physical scans."
+  },
+  "decision": "HOLD: same-path COUNT(?d) control pair(0,1) P99 ratio 6985107/6500387=1.07456787, pair(3,2) P50 6700515/6377938=1.0505770, both exceed 1.05 gate. Target passes both pairs but whole candidate fails registered gate; do not merge or claim overall gain.",
+  "review_method": "Read-only cached ZIP, raw V3 receiver and exact comparison model replayed with pure source modules against native stdout/stderr; exact receipt matched independent and terminal record, ratios exact, original ordinal stream checks, external role mapping and binary/source pins, serial previous-normal hash/actual arm chronology and artifact expiry recursively validated. Provider actual batch JSON byte-identical and independent HOLD output observed. No native/ELF execution, new download, remote mutation or benchmark launch by reviewer. Separate calibration owns full physical guard/exit/reap evidence.",
+  "prior_historical_hold": "unchanged"
+}

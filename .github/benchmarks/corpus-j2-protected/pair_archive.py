@@ -19,4 +19,4 @@ def select_fixed_arm(index,raw,proof_raw):
     fs=verify_pair(raw,proof_raw)
     b=fs[role+'/uniprot-count-path'];pin=PINS['binaries'][role];s=identity.SOURCE[role]
     identity.need(identity.info(b)==pin,'exact source-bound role ELF from actual compiler artifact')
-    return {'index':index,'role':role,'wire_mode':WIRE,'source_commit':s['commit'],'source_tree':s['tree'],'binary_sha256':pin['sha256'],'binary_bytes':pin['bytes'],'pair_artifact_id':PINS['artifact_id'],'pair_artifact_sha256':ZIP_SHA,'binary':b,'identity_only':True,'guard_admission':False}
+    return {'index':index,'role':role,'wire_mode':WIRE,'scan_macro_mode':identity.SCAN_MODE[role],'source_commit':s['commit'],'source_tree':s['tree'],'binary_sha256':pin['sha256'],'binary_bytes':pin['bytes'],'pair_artifact_id':PINS['artifact_id'],'pair_artifact_sha256':ZIP_SHA,'binary':b,'identity_only':True,'guard_admission':False}

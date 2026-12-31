@@ -14,7 +14,7 @@ FACTOR=[b'factorized-star-count',*FALLBACK]
 def need(v,msg):
     if not v:raise ValueError(msg)
 def verify(stdout,stderr,role):
-    need(role in ('old','current') and type(stdout) is bytes and type(stderr) is bytes and stderr==b'' and len(stdout)<=CAP,'exact role/cap')
+    need(role in ('control','legacy') and type(stdout) is bytes and type(stderr) is bytes and stderr==b'' and len(stdout)<=CAP,'exact role/cap')
     native=off.verify(stdout[:off.STDOUT_BYTES],stderr)
     raw=stdout[off.STDOUT_BYTES:]
     need(0<len(raw)<=16384+len(TAIL) and raw.startswith(HEADER) and raw.endswith(TAIL),'exact COUNT timing framing')
@@ -40,7 +40,7 @@ def verify(stdout,stderr,role):
         need(wall<=AGGREGATE_CAP_NS-aggregate,'disjoint build and class walls exceed fixed native cap')
         aggregate+=wall
         start=cursor
-        factor=int(role=='current' and cid==10)
+        factor=int(cid==10)
         want=FACTOR if factor else FALLBACK
         need(u()==8 and u()==1 and u()==factor and u()==len(want),'exact role-specific natural plan')
         ops=[txt() for _ in want];need(ops==want,'fixed plan operators, no extras')
@@ -49,10 +49,11 @@ def verify(stdout,stderr,role):
         need((actual,workers,rows,inputs,groups)==(8,1,1,23811,1),'actual natural profile and exact count cardinality')
         opens,scanned,chunks,decoded,dreads,dhits=(u() for _ in range(6))
         need(dreads==dhits==0,'resident only')
-        if factor:
-            need(opens==2 and 0<scanned<=28980+16488 and 0<chunks<=29+17 and scanned<=1024*chunks and 2*scanned<=decoded<=10*scanned,'factorized exact physical scan bounds')
-        else:
-            need(0<opens<=2+28980+16488 and 0<chunks<=29*opens and 0<scanned<=1024*chunks and 2*scanned<=decoded<=65536*chunks,'fallback cursor witness with conservative structural cap')
+        # The same prior current ELF produced this independently observed
+        # exact work for both scalar classes. Diagnostic removes only both-bound
+        # replay; these natural queries must retain their exact physical work.
+        need((opens,scanned,chunks,decoded,dreads,dhits)==(2,45468,46,210446,0,0),'exact unchanged current physical scan work, no route/work change')
+        need(plan_sha==('5c813954d8e96c217f0da535efcea9e86cb3c29df40856f5bd7db1708f1650a9' if factor else '05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee'),'exact previous current canonical COUNT plan')
         need(txt()==SCALAR,'independent checked exact scalar lexical form')
         samples=[u() for _ in range(768)]
         need(all(0<x<MAX_NS for x in samples) and sum(samples)==total,'exact positive sample clocks')
@@ -69,28 +70,30 @@ def model(role):
     txt=lambda x:pack(len(x))+x
     raw=bytearray(off.model()+HEADER+pack(1,0,1_000_000,2))
     for cid in (10,11):
-        fac=int(role=='current' and cid==10)
+        fac=int(cid==10)
         ops=FACTOR if fac else FALLBACK
         raw+=pack(cid,23811,16,768,768_000_000,960_000_000,8,1,fac,len(ops))
         for op in ops:raw+=txt(op)
-        raw+=pack(8,1,1,23811,1,2 if fac else 100,40000,42,100000,0,0)
+        raw+=pack(8,1,1,23811,1,2,45468,46,210446,0,0)
         raw+=txt(SCALAR)+pack(*([1_000_000]*768))
     return bytes(raw+TAIL)
 def selftest():
     n=0
-    for role in ('old','current'):
+    for role in ('control','legacy'):
         raw=model(role);need(verify(raw,b'',role)['actual_count']==1536,'model accepted')
         first=off.STDOUT_BYTES+8+4*8
         mut=lambda off,v:raw[:off]+struct.pack('<Q',v)+raw[off+8:]
-        wrong='old' if role=='current' else 'current'
+        wrong='old'
+        other='legacy' if role=='control' else 'control'
+        need(verify(raw,b'',other)['role']==other,'same wire0 semantics; external coordinate alone binds role')
         tests=[(raw[:-1],b'',role),(raw+b'x',b'',role),(raw,b'x',role),(raw,b'',wrong),
                (mut(first,11),b'',role),(mut(first+8,23810),b'',role),(mut(first+16,15),b'',role),
                (mut(first+24,767),b'',role),(mut(first+32,1),b'',role),(mut(first+40,1),b'',role),
-               (mut(first+48,6),b'',role),(mut(first+56,2),b'',role),(mut(first+64,1 if role=='old' else 0),b'',role),
+               (mut(first+48,6),b'',role),(mut(first+56,2),b'',role),(mut(first+64,0),b'',role),
                (mut(first+40,174_999_999_999),b'',role),(mut(first+72,7),b'',role),(raw.replace(SCALAR,b'"23810"^^<http://www.w3.org/2001/XMLSchema#integer>',1),b'',role)]
         # Locate exact profile fields after the known plan, not a search for a marker.
-        po=first+80+sum(8+len(x) for x in (FACTOR if role=='current' else FALLBACK))
-        tests.extend([(mut(po+5*8,(1<<64)-1),b'',role),(mut(po+8*8,(1<<64)-1),b'',role),
+        po=first+80+sum(8+len(x) for x in (FACTOR))
+        tests.extend([(mut(po+5*8,3),b'',role),(mut(po+6*8,45467),b'',role),(mut(po+7*8,45),b'',role),(mut(po+8*8,210445),b'',role),(mut(po+5*8,(1<<64)-1),b'',role),(mut(po+8*8,(1<<64)-1),b'',role),
                       (mut(po+7*8,1),b'',role)])
         for bad,err,r in tests:
             try:verify(bad,err,r)

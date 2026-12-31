@@ -1,0 +1,344 @@
+{
+  "status": "PASS_STATIC_ONLY",
+  "run": 52986035311,
+  "job": 164056682559,
+  "artifact": 18337638505,
+  "head": "324c8e412bf25822f796ce5cd9394025b520b57b",
+  "tree": "322a1245ad54595e5b92f8403cf634dddc858929",
+  "parent": "ba1c7d7fccf711f5288a2fb2e1644a5335de4ed7",
+  "zip_sha256": "36e3c2615be138c9adfd619ee4e0359a4858ae00dffc89567d2fe03ca74f279b",
+  "source": {
+    "manifest_sha256": "58c4e0e79cfef00e61364b890f422a662da9a2c922b64e83e552aba1b30ba89c",
+    "info": {
+      "parent": {
+        "leaves": 1493,
+        "dirs": 54,
+        "digest": "ca04a2641e2313bc8d83c9e52a113d922bf9455fc823fb0c06f733b628da98fc"
+      },
+      "child": {
+        "leaves": 1498,
+        "dirs": 55,
+        "digest": "039243761a79deae19541dd18d3ca301a2a8017618eccd102841c0c1be9c047b"
+      }
+    },
+    "mods": [],
+    "add": [
+      ".github/benchmarks/uniprot-historical-count/COMMON-SOURCE-MANIFEST.json",
+      ".github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py",
+      ".github/benchmarks/uniprot-historical-count/uniprot_count_path.cpp",
+      ".github/benchmarks/uniprot-historical-count/uniprot_static_section_witness.py",
+      ".github/workflows/count-control-legacy-scan-uniprot-compile-only.yml"
+    ],
+    "pin": [
+      {
+        "path": ".github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py",
+        "exact": true
+      },
+      {
+        "path": ".github/benchmarks/uniprot-historical-count/COMMON-SOURCE-MANIFEST.json",
+        "exact": true
+      },
+      {
+        "path": ".github/benchmarks/uniprot-historical-count/uniprot_count_path.cpp",
+        "exact": true
+      },
+      {
+        "path": ".github/benchmarks/uniprot-historical-count/uniprot_static_section_witness.py",
+        "exact": true
+      },
+      {
+        "path": ".github/workflows/count-control-legacy-scan-uniprot-compile-only.yml",
+        "exact": true
+      }
+    ],
+    "inherited_compiler": "95279f88c2479c25b9b11814ecbe4e9198b339b9b898d50c277663a06953b038",
+    "match": true
+  },
+  "raw": {
+    "all_exact": true,
+    "compressed_bytes": 10113022,
+    "helper": {
+      "common.d": {
+        "bytes": 15244,
+        "sha256": "329e031407f4f54c0fb49d41ab72adf991a4e23bd6341f1c0d1c6ba4eab54375"
+      },
+      "common.o": {
+        "bytes": 131216,
+        "sha256": "b8076da7bcd4582f6ca4e0338f5611a6b72034521335e459756fe88660618e4b"
+      },
+      "common.su": {
+        "bytes": 10020,
+        "sha256": "7a46b3500cfb8f39bcc68560fb4badfec354988a9693ab47bc21d9d5a4fb7cc3"
+      },
+      "helper-nm.txt": {
+        "bytes": 3180,
+        "sha256": "5e531fe5a9f6babe7c7a688b2e9a3419f4ceda0ac447847cfd40c651e0f2b112"
+      },
+      "section.json": {
+        "bytes": 18524,
+        "sha256": "d8b7893c09ebb8e9f4b35989c7c51ebb5a5ab76d235d66d59a34844af81773db"
+      }
+    },
+    "helper_compile_log": {
+      "bytes": 409,
+      "sha256": "ab9f2860b48dc74e6e9a428eafde3cfe802f19fcb0553b8d91077738e6b992c5"
+    },
+    "helper_dep_count": 354,
+    "helper_deps": "b095a79d1d91f18b9a8afecc4cea96b5cc40511d3fe1f9833a3d31b35c9a9b17",
+    "helper_link_log": {
+      "bytes": 365,
+      "sha256": "47337f7d5fe024f218c6b1176045796ae766608fcecf92b1e97d5e9d5c3892ed"
+    },
+    "manifest_sha256": "f272157961c1988deaa89f9cd1671bac8c21d6fbd237daad20b59e4d3ce36c75",
+    "raw_members": 75,
+    "raw_sum": 29685661,
+    "roles": {
+      "control": {
+        "archive": {
+          "bytes": 5379290,
+          "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+        },
+        "compiler_log": {
+          "bytes": 16329,
+          "sha256": "1b8a21dabf5733a55eaa688792652225854d421c3acc413f5822c3ddf3b23106"
+        },
+        "count_binary": {
+          "bytes": 2840576,
+          "sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1"
+        },
+        "dep_files": 22,
+        "entry": {
+          "bytes": 1390272,
+          "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+        },
+        "object_hashes": {
+          "algebra.cpp.o": {
+            "bytes": 779552,
+            "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+          },
+          "dataset_backup.cpp.o": {
+            "bytes": 52792,
+            "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+          },
+          "dataset_vacuum.cpp.o": {
+            "bytes": 77568,
+            "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+          },
+          "digest.cpp.o": {
+            "bytes": 8136,
+            "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+          },
+          "execution.cpp.o": {
+            "bytes": 313192,
+            "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+          },
+          "explore.cpp.o": {
+            "bytes": 168136,
+            "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+          },
+          "hybrid.cpp.o": {
+            "bytes": 157928,
+            "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+          },
+          "parallel_scan.cpp.o": {
+            "bytes": 52888,
+            "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+          },
+          "query_workers.cpp.o": {
+            "bytes": 81208,
+            "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+          },
+          "rdf_value.cpp.o": {
+            "bytes": 135768,
+            "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+          },
+          "regex.cpp.o": {
+            "bytes": 23224,
+            "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+          },
+          "scan.cpp.o": {
+            "bytes": 23704,
+            "sha256": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6"
+          },
+          "shacl.cpp.o": {
+            "bytes": 404328,
+            "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+          },
+          "snapshot.cpp.o": {
+            "bytes": 1796264,
+            "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+          },
+          "sparql_update.cpp.o": {
+            "bytes": 78976,
+            "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+          },
+          "storage.cpp.o": {
+            "bytes": 152048,
+            "sha256": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3"
+          },
+          "syntax.cpp.o": {
+            "bytes": 405680,
+            "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+          },
+          "text.cpp.o": {
+            "bytes": 183360,
+            "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+          },
+          "vector.cpp.o": {
+            "bytes": 181280,
+            "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+          },
+          "wal_changes.cpp.o": {
+            "bytes": 61896,
+            "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+          },
+          "wal_dictionary.cpp.o": {
+            "bytes": 51256,
+            "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+          }
+        },
+        "ordinary": {
+          "bytes": 3878872,
+          "sha256": "a35b59ae2a87b69b07e48f9c14f381762e1120fc13cd0d9a2953e9c4feca89c7"
+        },
+        "profile_defined": true,
+        "recipes": 25,
+        "role_manifest_sha256": "cb9420eb7b7f750168ccb2679c0ed4b2b0eed801137744bc74a7c7430a281fdd",
+        "source_inventory": {
+          "digest": "ca04a2641e2313bc8d83c9e52a113d922bf9455fc823fb0c06f733b628da98fc",
+          "dirs": 54,
+          "leaves": 1493
+        }
+      },
+      "legacy": {
+        "archive": {
+          "bytes": 5379242,
+          "sha256": "76a29e5179fd9c7f7069ce9b1e066c6095e82159de45c9584ad70518c7ba3fcc"
+        },
+        "compiler_log": {
+          "bytes": 16384,
+          "sha256": "9c2a6fabb0652248b1f0f0de7369c0216291c5c96c32639663741f69a301056b"
+        },
+        "count_binary": {
+          "bytes": 2840576,
+          "sha256": "eaccd6dfe192c428451d68faa8e9e4cfb452d6fddc1cf766179ebb933f40e7a2"
+        },
+        "dep_files": 22,
+        "entry": {
+          "bytes": 1390272,
+          "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+        },
+        "object_hashes": {
+          "algebra.cpp.o": {
+            "bytes": 779552,
+            "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+          },
+          "dataset_backup.cpp.o": {
+            "bytes": 52792,
+            "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+          },
+          "dataset_vacuum.cpp.o": {
+            "bytes": 77568,
+            "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+          },
+          "digest.cpp.o": {
+            "bytes": 8136,
+            "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+          },
+          "execution.cpp.o": {
+            "bytes": 313192,
+            "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+          },
+          "explore.cpp.o": {
+            "bytes": 168136,
+            "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+          },
+          "hybrid.cpp.o": {
+            "bytes": 157928,
+            "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+          },
+          "parallel_scan.cpp.o": {
+            "bytes": 52888,
+            "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+          },
+          "query_workers.cpp.o": {
+            "bytes": 81208,
+            "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+          },
+          "rdf_value.cpp.o": {
+            "bytes": 135768,
+            "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+          },
+          "regex.cpp.o": {
+            "bytes": 23224,
+            "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+          },
+          "scan.cpp.o": {
+            "bytes": 23656,
+            "sha256": "8e4bf948c7181780c0ae244721cf10e7ebb26216f80248b55f397eac0f31f30c"
+          },
+          "shacl.cpp.o": {
+            "bytes": 404328,
+            "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+          },
+          "snapshot.cpp.o": {
+            "bytes": 1796264,
+            "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+          },
+          "sparql_update.cpp.o": {
+            "bytes": 78976,
+            "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+          },
+          "storage.cpp.o": {
+            "bytes": 152048,
+            "sha256": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3"
+          },
+          "syntax.cpp.o": {
+            "bytes": 405680,
+            "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+          },
+          "text.cpp.o": {
+            "bytes": 183360,
+            "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+          },
+          "vector.cpp.o": {
+            "bytes": 181280,
+            "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+          },
+          "wal_changes.cpp.o": {
+            "bytes": 61896,
+            "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+          },
+          "wal_dictionary.cpp.o": {
+            "bytes": 51256,
+            "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+          }
+        },
+        "ordinary": {
+          "bytes": 3878872,
+          "sha256": "5e9fb946b8f02521a39c3f61b2be4702969a0d57d79506bcb14366e2d7a1418c"
+        },
+        "profile_defined": true,
+        "recipes": 25,
+        "role_manifest_sha256": "d7011ac2cdc9542e0ee560a6e12156334f13e982eeec2bad4f4ef6ea88c6ec4f",
+        "source_inventory": {
+          "digest": "ca04a2641e2313bc8d83c9e52a113d922bf9455fc823fb0c06f733b628da98fc",
+          "dirs": 54,
+          "leaves": 1493
+        }
+      }
+    }
+  },
+  "checks": [
+    "75 regular ZIP members CRC and 74 exact checksummed member bytes. All member/text/total caps checked.",
+    "Exact full parent and child Git recursive maps read and canonical inventory digests independently reconstructed. Only five additions, no prior changes. All five source files exact SHA256/Git blob/bytes. Inherited compiler raw hash exact.",
+    "42 core objects independently parsed from actual GNU archive bytes, exact prior raw pins and ordered member names; sole scan changed. Both ordinary archive/CLI entry and ELF prior exact.",
+    "Both exact closed raw role manifests and compiler logs match full prior pins; actual 25-command recipe each independently reparsed. Private macro only legacy scan TU. Raw deps 22 per role parsed and exact repo SHA1 matched against actual parent tree; all system/dependency closures equal across roles.",
+    "Common V5 helper object/.d/.su/nm/section raw exact prior pins; original pure section witness independently operated on actual raw object bytes, exact JSON. Dependency receipt 354 exact unique path records, 352 system, one common helper and unchanged public header. Both exact previous raw compile and link log pins.",
+    "Independent raw ELF dynamic and symbol table parser showed PIE, NX stack, no WX load or RPATH and exact needed6; both linked COUNT binaries define same public Store::profile once, raw common unresolved once; text evidence corroborated. Control exact prior historical ELF; legacy distinct same-sized."
+  ],
+  "scope": "Static-only cached raw proof. No native or data access, remote branch, download or performance claim. Runtime correctness/authority/stock gates separate.",
+  "native": false,
+  "real_data": false,
+  "performance_claim": false
+}

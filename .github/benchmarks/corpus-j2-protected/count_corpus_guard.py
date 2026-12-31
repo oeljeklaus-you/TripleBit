@@ -403,7 +403,7 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
     Caller must be a dedicated fresh process with actual external slot approval.
     `spec` is a reviewed exact adapter, never user-supplied arbitrary script.
     """
-    require_base_guard();need(type(spec.mode) is int and spec.mode==0 and type(spec.role) is str and spec.role in ('old','current') and getattr(spec,'prework_protocol',None)==PREWORK_PROTOCOL and spec.scope==SCOPE and spec.binary==pathlib.Path('/bench/fixed-db-input/uniprot-fixed-db') and spec.argv==[str(spec.binary)],'exact fixed harmless-only kernel exit adapter')
+    require_base_guard();need(type(spec.mode) is int and spec.mode==0 and type(spec.role) is str and spec.role in ('control','legacy') and getattr(spec,'prework_protocol',None)==PREWORK_PROTOCOL and spec.scope==SCOPE and spec.binary==pathlib.Path('/bench/fixed-db-input/uniprot-fixed-db') and spec.argv==[str(spec.binary)],'exact fixed harmless-only kernel exit adapter')
     workspace=pathlib.Path(workspace).resolve(strict=True);output=pathlib.Path(output)
     need(not output.exists() and not output.is_symlink() and output.parent.resolve(strict=True).is_relative_to(workspace),'fresh output under workspace')
     output=output.parent.resolve(strict=True)/output.name

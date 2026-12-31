@@ -1,0 +1,89 @@
+name: Fixed UniProt identical-source COUNT scan diagnostic ABBA
+on:
+  push:
+    branches: [validation/corpus-uniprot-scan-count-diagnostic-protected-abba-v2-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-corpus-uniprot-scan-count-diagnostic-protected-abba-v2-20261231
+  cancel-in-progress: false
+jobs:
+  corpus-j2-protected-abba:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-uniprot-scan-count-diagnostic-protected-abba-v2-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 6
+          persist-credentials: false
+      - name: Verify exact reviewed first-ref source and historical provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=d8f8e5e2f359b0c4386f53128b84991cdf6a404a
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 5f77faee54f93ba74c971758f34f989eb915bc4a
+          P=.github/benchmarks/corpus-j2-protected
+          R=.github/benchmarks/corpus-j2-renewed
+          printf '%s  %s\n' e5dcdcbd8ffeda799752d6efd59a7f178d19dd8ea16f43ce78bb41f365b4732e "$P/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 9d26c9297efd4a10e60a643b4bb487f71ffd32f01ff13919ae346f4e9be5428b "$R/reviewed-files.sha256" | sha256sum --check
+          (cd "$P" && sha256sum --check reviewed-files.sha256)
+          (cd "$R" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort > "$RUNNER_TEMP/scan-count-j2-paths.txt"
+          printf '%s  %s\n' b7314c0f6846e98a97a09d095e2ed3e156820bac5530c5a77e886cbc4d57a4fb "$P/reviewed-paths.txt" | sha256sum --check
+          cmp "$RUNNER_TEMP/scan-count-j2-paths.txt" "$P/reviewed-paths.txt"
+          git diff --check "$BASE" "$GITHUB_SHA"
+          PYTHONPATH="$P" python3 -B -c 'import historical_external_review as e; e.prepare_host()'
+      - name: Authenticate exact current role source and prior raw authority
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 -B .github/benchmarks/corpus-j2-protected/provider_host.py
+      - name: Prepare unchanged isolated Debian image
+        shell: bash
+        run: |
+          set -euo pipefail
+          R=.github/benchmarks/corpus-j2-renewed
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-corpus-j2:local --file "$R/Dockerfile" "$R"
+          printf 'CORPUS_IMAGE_ID=%s\n' "$(docker image inspect --format '{{.Id}}' triplebit-corpus-j2:local)" >> "$GITHUB_ENV"
+      - name: One fixed verified opaque transport and four protected same-source scan diagnostic arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B .github/benchmarks/corpus-j2-protected/batch_run.py
+      - name: Independent exact raw scan diagnostic batch verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.github/benchmarks/corpus-j2-protected python3 -B - <<'PY'
+          from pathlib import Path
+          import os,offline_batch,host_transport as t,recovery_guard as g
+          root=Path(os.environ['RUNNER_TEMP'])
+          code=Path('.github/benchmarks/corpus-j2-protected')
+          result=offline_batch.verify(root/'j2-raw-evidence',root/'j2-provider-raw',t.ci_context(),g.sha((code/'reviewed-files.sha256').read_bytes()))
+          print(result['comparison']['decision'])
+          PY
+      - name: Bound exact raw receipt evidence before upload
+        id: receipt_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B .github/benchmarks/corpus-j2-protected/historical_artifact_bound.py
+      - name: Upload only bounded scan diagnostic raw evidence
+        if: ${{ always() && steps.receipt_gate.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fixed-uniprot-scan-count-diagnostic-raw-${{ github.sha }}
+          path: ${{ runner.temp }}/j2-raw-evidence/
+          if-no-files-found: error
+          retention-days: 7
