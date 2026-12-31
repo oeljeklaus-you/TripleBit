@@ -10,10 +10,10 @@ import historical_role_identity as identity
 CODE=pathlib.Path(__file__).resolve(strict=True).parent
 ROOT=CODE.parents[2] if CODE!=pathlib.Path('/bench-db') else None
 NAME='historical-runtime-source.json'
-PARENT='da8644f547fb84c189b5a766151222f42f55610a'
-PARENT_TREE='5d877e51ebf469127791ddccc8ab31bad48ef678'
-PROVIDER_SET_SHA='2d3681f0bead41a2225aa1ab73b3f80253d6d87bcde418e355a971d81d9d6f76'
-CURRENT_STOCK_SHA='1e36eb1d510324c83c5b0401cf934e2576cb713c5bcccb4fbc25edf41014c2a5'
+PARENT='8ff8e3977d86a5f61d9ef497afe3f0be6e9bb286'
+PARENT_TREE='85becf89a67898052e1bf2db6d074e67d4e8b77d'
+PROVIDER_SET_SHA='b0f0f8dd6f03255955f9771652ed3bf3405ad4e78a671a5e3c00b549e0647dcd'
+CURRENT_STOCK_SHA='8de0e5889cfb895946ffc6705ecb0b62af15351ba1042bf5d19d85f2d40100bc'
 RENEWED_SHA='c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8'
 def ci_context():
     import benign_probe as normal
@@ -53,16 +53,16 @@ def _host_identity():
     g.need(want==actual and not git('diff','--check',PARENT,head),'exact reviewed changed path inventory')
     return ci,tree,g.sha(want)
 def _record(ci,tree,source,paths_sha):
-    return {'kind':'historical-version-runtime-source-observed-v1','ci':ci,'branch':identity.BRANCH,'head':ci['head_sha'],'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'source_set_sha256':source,'reviewed_paths_sha256':paths_sha,'original_guard_pins_sha256':identity.ORIGINAL_GUARD_PINS_SHA,'plan_sha256':identity.PLAN_SHA,'active_static_proof_sha256':identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'],'stable_stock_proof_sha256':identity.STABLE_HISTORY_PROOF_SHA,'current_stock_proof_sha256':CURRENT_STOCK_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA,'control_plane':'reviewed-first-ref-push; external-root-approval-required'}
+    return {'kind':'historical-count-runtime-source-observed-v1','ci':ci,'branch':identity.BRANCH,'head':ci['head_sha'],'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'source_set_sha256':source,'reviewed_paths_sha256':paths_sha,'original_guard_pins_sha256':identity.ORIGINAL_GUARD_PINS_SHA,'plan_sha256':identity.PLAN_SHA,'active_static_proof_sha256':identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'],'stable_stock_proof_sha256':identity.STABLE_HISTORY_PROOF_SHA,'current_stock_proof_sha256':CURRENT_STOCK_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA,'control_plane':'reviewed-first-ref-push; external-root-approval-required'}
 def prepare_host():
     import expiry_chain as expiry
     g.need(ROOT is not None,'host source context only')
     ci,tree,paths_sha=_host_identity()
     source=source_set(full=True)
-    g.read_regular(CODE/'HISTORICAL-VERSION-CURRENT-PINS.json',g.MIB,PROVIDER_SET_SHA)
-    g.read_regular(CODE/'HISTORICAL-VERSION-PAIR-STATIC-PROOF.json',g.MIB,identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'])
+    g.read_regular(CODE/'HISTORICAL-COUNT-CURRENT-PINS.json',g.MIB,PROVIDER_SET_SHA)
+    g.read_regular(CODE/'HISTORICAL-COUNT-PAIR-STATIC-PROOF.json',g.MIB,identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'])
     g.read_regular(CODE/'HISTORICAL-STABLE-STOCK-PROOF.json',g.MIB,identity.STABLE_HISTORY_PROOF_SHA)
-    g.read_regular(CODE/'HISTORICAL-CURRENT-STOCK-PROOF.json',g.MIB,CURRENT_STOCK_SHA)
+    g.read_regular(CODE/'HISTORICAL-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,CURRENT_STOCK_SHA)
     g.read_regular(CODE/'RENEWED-KERNEL-PROOF.json',g.MIB,RENEWED_SHA)
     record=_record(ci,tree,source,paths_sha)
     expiry.write_immutable(path(),expiry.canonical(record))
