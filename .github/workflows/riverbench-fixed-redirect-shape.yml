@@ -1,0 +1,40 @@
+name: RiverBench fixed first redirect metadata shape only
+on:
+  push:
+    branches:
+      - validation/riverbench-fixed-redirect-shape-v2-20261231
+permissions:
+  contents: read
+jobs:
+  riverbench-redirect-shape:
+    if: github.run_attempt == '1' && github.event.created == true && github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.sha }}
+      - name: Fixed first response redacted shape only, never continue
+        shell: bash
+        env:
+          TRIPLEBIT_PUSH_CREATED: ${{ github.event.created }}
+          TRIPLEBIT_PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE PYTHONPATH PYTHONHOME
+          script="$GITHUB_WORKSPACE/.github/benchmarks/riverbench-fixed-redirect-shape/diagnose.py"
+          printf '%s  %s\n' 'fcbb145d4d89438e5feb4f51ee85597fb7295306f7defe50d1320955ca5afd45' "$script" | sha256sum -c -
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $parent"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$(git diff --name-status "$parent" HEAD)" = "$(printf 'A\t.github/benchmarks/riverbench-fixed-redirect-shape/diagnose.py\nA\t.github/workflows/riverbench-fixed-redirect-shape.yml\n')"
+          git diff --check "$parent" HEAD
+          test -z "$(git status --porcelain)"
+          test "$TRIPLEBIT_PUSH_CREATED" = true
+          test "$TRIPLEBIT_PUSH_BEFORE" = 0000000000000000000000000000000000000000
+          printf 'Reviewed-parent actual-tree %s %s\n' "$parent" "$tree"
+          env -i PATH=/usr/bin:/bin GITHUB_ACTIONS=true GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_JOB="$GITHUB_JOB" TRIPLEBIT_SOURCE_PARENT="$parent" TRIPLEBIT_SOURCE_TREE="$tree" TRIPLEBIT_PUSH_CREATED="$TRIPLEBIT_PUSH_CREATED" TRIPLEBIT_PUSH_BEFORE="$TRIPLEBIT_PUSH_BEFORE" timeout --foreground --signal=TERM --kill-after=5s 20s python3 -I -B "$script"
+          printf 'RIVERBENCH_FIRST_REDIRECT_SHAPE_ONLY_PASS\n'
