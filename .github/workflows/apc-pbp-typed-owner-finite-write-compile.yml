@@ -1,0 +1,111 @@
+name: APC private finite accepted-write matched compile-only
+on:
+  push:
+    branches: [validation/apc-pbp-typed-owner-finite-write-compile-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: apc-pbp-typed-owner-finite-write-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apc-pbp-typed-owner-finite-write-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ["on"]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source-only child and prior owner HOLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:tests/apc_finite_write_compile_verify.py)" = 84ab407ce77d846b034b0a5aaad5dcabd6001d1b
+          python3 -B tests/apc_finite_write_compile_verify.py source --pins '{"CMakeLists.txt":"5de10074d04230f5667e69267cfd10ecbf99e710","src/storage/apc_owner_reference.hpp":"9063f6159d158b232c0c37597a6eddde5981f1dd","src/storage/memory_session.hpp":"a4c2acfccea02fc98ee9384549dab4208286450b","src/storage/snapshot.cpp":"c90195389bac0e379dc1017ae22acfa3e11ee351","tests/tipf_reference.cpp":"05cf7e49f85236a32437e434ed3d4d63031afe9c","src/storage/graph.hpp":"ca2ad40373366e810a61355f9fb5a8fc46b684d9","src/storage/storage.cpp":"d554e9f8c0652c876808aa70ad4330d767750f2d","src/sparql/sparql_update.cpp":"26be0f97d3bad3974512c2dc3974b8e4bed7036d","src/storage/memory_generation.hpp":"e037c84c4589a97a40f201302a95ba5e75d90129","src/storage/scan.cpp":"276252ff9cd0266ff87ba001389fcfefb1435e4b","include/triplebit.hpp":"a895d81d6bfe0f152df867de6932a3def692a63c",".github/workflows/ci.yml":"85eacfb2c42faf0c1478fc6a195d05f808180f20","tests/apc_payload_pool_reference.hpp":"b884f0f872e116103060ce65ab8a3f6eaea6291a","tests/apc_payload_pool_trial.hpp":"a76f7253b84c4f99753e011cbb20fe9cd8e8acee","src/storage/apc_block_codec_reference.hpp":"80abea07540d3302e6bf29cd86135a59fb189f2a","tests/apc_block_codec_trial.hpp":"cf96c0bbb5a82c96cfd862db9946d05273428194","src/storage/apc_block_view_range.hpp":"e189e605e6d2bdd7050b2edce5c09be79957dbdc","tests/apc_block_view_trial.hpp":"177c064d3436aad0633f5127def19eb8bcff623c","tests/apc_resident_block_view_trial.hpp":"346f9926016dc4862ea6c7b696661b3fc35a5607","tests/apc_finite_write_correctness.cpp":"e04ae2bf926eac01176da5668f6a1d79b706484e","tests/apc_finite_write_trial.inc":"78ba3d1287d7a46f6e054f3754837fcb95e8d68f","tests/apc_finite_write_bench_main.hpp":"f78dc07ea8eee75d2f380c7b84fc82a8a1158111","tests/apc_finite_write_official_bench.cpp":"17cdd904aedea23ba45ca1a01e0f49696e21f548","tests/apc_finite_write_diagnostic_bench.cpp":"c3af1dd9161ad97b446f440f664d0c7080dca5a0"}'
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          printf '%s\n' 'Private finite accepted-write U/D/H timing binaries: compile/link/static proof only; no executable invocation. Prior actual multigraph correctness run 52881674591 Release/SAN raw PASS. P permits concurrent preparation, M matched serial, S ordinary sequential. Separate diagnostic binary; no performance or production claim.' > evidence/scope.txt
+      - name: Build actual exact uniform PBP codec/view/resident stack, typed Owner OFF/ON
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          test "$(uname -m)" = x86_64
+          case "$MODE" in on|san) ;; *) exit 1;; esac
+          flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_PAYLOAD_POOL_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE=1'
+          flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE=1"
+          flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE=1"
+          flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION=1 -DTRIPLEBIT_PRIVATE_APC_FINITE_WRITE_TRIAL=1"
+          compiler="$(readlink -f /usr/bin/c++)"; typ=Release; link=
+          if [[ "$MODE" == san ]]; then
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            typ=Debug; link=-fsanitize=address,undefined
+          fi
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          resolved="$(readlink -f "$compiler")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          printf '%s\n' "$compiler" "$resolved" "$ar" "$ranlib" > evidence/tools.driver
+          sha256sum "$compiler" "$resolved" "$ar" "$ranlib" | tee evidence/tools.sha256
+          "$compiler" --version > evidence/compiler.version
+          "$ar" --version > evidence/ar.version
+          "$ranlib" --version > evidence/ranlib.version
+          test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+          set +e
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_TIPF_REFERENCE=ON -DTRIPLEBIT_BUILD_TIPF_PREPARED=ON -DTRIPLEBIT_BUILD_APC_FINITE_WRITE_TRIAL=ON -DTRIPLEBIT_BUILD_APC_FINITE_WRITE_TIMING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE="$typ" -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link" 2>&1 | tee evidence/configure.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/configure-pipe-status.txt
+          if [[ -f build/compile_commands.json ]]; then cp build/compile_commands.json evidence/; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_finite_write_compile_verify.py abi "$MODE" evidence "$compiler"
+          targets=(triplebit_apc_finite_write_official_bench triplebit_apc_finite_write_diagnostic_bench)
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            f="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$f" ]]; then cp "$f" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_finite_write_compile_verify.py links "$MODE" evidence "$compiler" "$ar" "$ranlib"
+          sha256sum -c evidence/tools.sha256
+      - name: Static ELF/archive proof only, never invoke either helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$MODE" = on
+          python3 -B tests/apc_finite_write_compile_verify.py static evidence
+          sha256sum -c evidence/tools.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: apc-pbp-typed-owner-finite-write-compile-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
