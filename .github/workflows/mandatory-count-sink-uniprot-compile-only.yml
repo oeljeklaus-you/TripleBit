@@ -1,0 +1,52 @@
+name: Mandatory COUNT sink UniProt matched compiler only
+on:
+  push:
+    branches: [validation/mandatory-count-sink-uniprot-compile-only-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: mandatory-count-sink-uniprot-compile-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.event.created == true && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.event.ref == github.ref && github.ref == 'refs/heads/validation/mandatory-count-sink-uniprot-compile-only-v2-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and compiler only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = 6f609384cd3b3f972b6132eb16f86cc57f5aa775
+          test "$(git rev-parse HEAD^^{tree})" = 2304a5d4f9b65b828fa2886e8bc5fddf6444acf6
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 96bb566705c71f9522125de610da3d4a15e68571718de37b7945cd9b04a78fb4 .github/benchmarks/mandatory-count-sink-uniprot/uniprot_count_path.cpp | sha256sum -c -
+          printf '%s  %s\n' 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 .github/benchmarks/mandatory-count-sink-uniprot/uniprot_static_section_witness.py | sha256sum -c -
+          printf '%s  %s\n' 8aea34e8990ef51b1e6037fe43a6a806986b2df12f4778f3823e8d68769524a7 .github/benchmarks/mandatory-count-sink-uniprot/compile.py | sha256sum -c -
+          printf '%s  %s\n' 4d7e35251806d2e34b7993dab0b47d89c55c20ec85f596cb3edde20780b144dc .github/benchmarks/mandatory-count-sink/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-uniprot/compile.py --selftest
+          python3 -B .github/benchmarks/mandatory-count-sink-uniprot/compile.py
+          (cd "$RUNNER_TEMP/mandatory-count-sink-uniprot-static" && sha256sum -c SHA256SUMS)
+      - name: Exact complete bounded static receipt gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 8aea34e8990ef51b1e6037fe43a6a806986b2df12f4778f3823e8d68769524a7 .github/benchmarks/mandatory-count-sink-uniprot/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-uniprot/compile.py --artifact-gate "$RUNNER_TEMP/mandatory-count-sink-uniprot-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ success() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-uniprot-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-count-sink-uniprot-static
+          if-no-files-found: error
+          retention-days: 1
