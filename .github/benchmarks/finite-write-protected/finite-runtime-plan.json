@@ -1,0 +1,156 @@
+{
+  "kind": "finite-write-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-private-finite-write-default16-v1",
+  "scope": "Private finite typed Owner U sparse D dense H skewed accepted-write bursts only; no public Store/Owner, stock, sustained or production throughput claim",
+  "source": "bc4b6d3a0606d7c90bbe057eaedce87bc3b0209e",
+  "source_tree": "8c17a7be77cd5ac2039513bd03615c1b64f54948",
+  "pair_commit": "8fe63bd1cc58ae89c4ec509946fdd5d1fd0fb95f",
+  "pair_tree": "001d16c064ba94a49596c83692d6bc6c7731942b",
+  "pair_pins_sha256": "d19d940954a0941040bb75d37b582fe2da0ddc171f85e3e6d113b082c584d1e1",
+  "allocator": "default",
+  "stack_soft": 16777216,
+  "stack_hard": "unlimited",
+  "groups": {
+    "u-pm": [
+      "U-M-official",
+      "U-P-official",
+      "U-P-official",
+      "U-M-official"
+    ],
+    "u-ps": [
+      "U-S-official",
+      "U-P-official",
+      "U-P-official",
+      "U-S-official"
+    ],
+    "u-diagnostic": [
+      "U-S-diagnostic",
+      "U-M-diagnostic",
+      "U-P-diagnostic"
+    ],
+    "d-pm": [
+      "D-M-official",
+      "D-P-official",
+      "D-P-official",
+      "D-M-official"
+    ],
+    "d-ps": [
+      "D-S-official",
+      "D-P-official",
+      "D-P-official",
+      "D-S-official"
+    ],
+    "d-diagnostic": [
+      "D-S-diagnostic",
+      "D-M-diagnostic",
+      "D-P-diagnostic"
+    ],
+    "h-pm": [
+      "H-M-official",
+      "H-P-official",
+      "H-P-official",
+      "H-M-official"
+    ],
+    "h-ps": [
+      "H-S-official",
+      "H-P-official",
+      "H-P-official",
+      "H-S-official"
+    ],
+    "h-diagnostic": [
+      "H-S-diagnostic",
+      "H-M-diagnostic",
+      "H-P-diagnostic"
+    ]
+  },
+  "stacks": [
+    "default16"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 10,
+    "sampled_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "all_classes_all_arms_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "fixed_bursts_per_arm": 128,
+    "accepted_per_burst": 2,
+    "primary_metrics": "accepted burst QPS >=1.10 and accepted end-to-end P95 <=0.90 both pairs",
+    "controls": "accepted P50/P99 <=1.05, full class accepted QPS >=0.95 and aggregate peak RSS <=1.05 both pairs",
+    "diagnostic_no_ratio": true,
+    "no_automatic_merge": true,
+    "prior_stock_owner_hold": true,
+    "prior_actual_allocation_failure_hold": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "693e9e32d48c8b8e79b1ca2af91b2d795901490e2501bf560caa45cc1baf2763",
+  "kernel_compact_proof_sha256": "5e64792c3cafe1ec467fefdbdab7b612f027ea0b700ed74ac8b15d77ade03c8a",
+  "prior_stock_owner_hold": true,
+  "prior_actual_allocation_failure_hold": true,
+  "earliest_artifact_expiry": {
+    "artifact_id": 18296255932,
+    "created_utc": "2026-12-31T02:04:51Z",
+    "expires_utc": "2027-01-01T02:04:50Z",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "files": {
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "trace_prework_guard.py": "8ea27072ef3a58ceb7165fd4b7cf30f424a2c4f940648746e0421a21924728a5",
+    "default_scope_capture.py": "46148791a2bf24b1798405a8b7bc11bfa1edcb9b4778539d3832146e6236d996",
+    "default_scope_observer.py": "730d44df1a5280b2ada8d32cdbcd7b54f9d3c59d3b215a102953e7858b6bc421",
+    "prework_probe.py": "dc72188cef95dcfd3a3590dda7575f3145a30a035c95da7c9911caf020e494b3",
+    "observe_prework_probe.py": "93fb1986a9435e16c521ea383dd953915d3cbe8623e32e79a22d407593dcc2fb",
+    "prepare_benign_input.py": "e76e273c81dc0a1bf5a876912ad1cedf371e7a1e989a5f42a1c9d8612b3de335",
+    "prepare_approval.py": "0156efcfc0c2c7628a0344fd87dfb7793913551dbcb9972e4b8b9ee1f1f23397",
+    "live_expiry.py": "ed2ca2841566c475f6b52f8f92e3e578a45ea97c6c59beee5c88671f00ef4ec5",
+    "finite_trace_prework_guard.py": "0958fcbaf6bad0c88e32a643cead67abb6980bb7425077f9581a726c0d2a56ae",
+    "finite_kernel_exit_observer.py": "206b1b833c6d4ee605b0a9e1c910e057cdd0c60e27fb4a16e3c6ffc263f5c4ba",
+    "finite_observe.py": "baf1dfa127fe5c3fe222cb466f6d096d84e6bcad3384e979241e3a355d989d49",
+    "finite_scope.py": "8c53f47cd838a44f5b0c0e4be1ccfa074df64c822d07d0bf1a64ba8bf7ebf005",
+    "finite_receipts.py": "fbc10ac96203f72c737632d9a9141e456e094c0c5cb14b00f0b13123f919145d",
+    "finite_provider.py": "1e4e3afc84fb4346fda8694112b94f1e86144adba5cee0b740f564e258293ebb",
+    "finite-build-pins.json": "d19d940954a0941040bb75d37b582fe2da0ddc171f85e3e6d113b082c584d1e1",
+    "kernel-qualification-pins.json": "693e9e32d48c8b8e79b1ca2af91b2d795901490e2501bf560caa45cc1baf2763",
+    "kernel-proof-summary.json": "5e64792c3cafe1ec467fefdbdab7b612f027ea0b700ed74ac8b15d77ade03c8a",
+    "finite_admission.py": "c8e2e9bf40cc1b362cea555b08ace98b8ca18a57dc6f3ce8785f899832bd5ec9",
+    "finite_adapter.py": "32faef4d6485027ae3e274c046f3cd11efc75c7bc4c20aaef30e50061e44aded",
+    "arm_runner.py": "5d7f9deed34e62e79afb7102125932420a2c501638be5a612a74e0a409a0d4b7",
+    "paired_batch.py": "0f8fe0b91c8cf6e37c6a1e512f5b95acdd799f6d8d75f453490a65fca9e765c4"
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "artifact_id": 18295303727,
+  "size": 4775862,
+  "zip_sha256": "ce2739746796dadf3435b0f9d50d3963c1469cdaa8a96ff965466c4aa317e679",
+  "created_utc": "2026-12-31T02:08:16Z",
+  "expires_utc": "2027-01-07T02:08:15Z",
+  "head": "8fe63bd1cc58ae89c4ec509946fdd5d1fd0fb95f",
+  "run": 52883765589,
+  "job": 163718609574,
+  "members": {
+    "abi.json": {
+      "sha256": "656e1979c140d6133bf6dfae728b5cde0ca5175871e7a0d1948415e4be8f426c",
+      "size": 1567
+    },
+    "actual-build.json": {
+      "sha256": "9c4560b48a26b10250ce5974dc28af5fc8bb80c1a803b349830ba634d8613620",
+      "size": 37121
+    },
+    "ar.version": {
+      "sha256": "7ac005d69683d0de20ba048eade500afe576c8e0e802f903f4e1a31428942755",
+      "size": 283
+    },
+    "build-pipe-status.txt": {
+      "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "size": 4
+    },
+    "build.txt": {
+      "sha256": "8e61f685f8a1c3166f9f678a93e7fa2e412c29ae4c3df03ee40cc6a8048f3fe2",
+      "size": 49125
+    },
+    "compile_commands.json": {
+      "sha256": "d8a5606dbcd3b8549b72eae1d3a0ae0dd267ae12cbe1fa9c1f95d98dcc7cf2dc",
+      "size": 92003
+    },
+    "compiler.version": {
+      "sha256": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+      "size": 266
+    },
+    "configure-pipe-status.txt": {
+      "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+      "size": 4
+    },
+    "configure.txt": {
+      "sha256": "b9343c81e4f0cafc6061ea98fefb2cf14184aad6161726c83c18912203c17184",
+      "size": 639
+    },
+    "links/triplebit_apc_finite_write_diagnostic_bench.txt": {
+      "sha256": "91ed5cae8696046d27caeb9004f38bd94dc5b4b54089342058b64b6ca1778653",
+      "size": 1165
+    },
+    "links/triplebit_apc_finite_write_official_bench.txt": {
+      "sha256": "060e442de2bbea148e69b8576d0aef6eeac7f522a4cd5ae15b01617001c86f28",
+      "size": 1157
+    },
+    "links/triplebit_core.txt": {
+      "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+      "size": 1311
+    },
+    "payload/libtriplebit_core.a": {
+      "sha256": "4ff2f0e2c6cb6f423e76a18204a0865b3cd2b9ad95528fd575db92bd9deca5a3",
+      "size": 6241536
+    },
+    "payload/triplebit_apc_finite_write_diagnostic_bench": {
+      "sha256": "b921a086a50c723416bef0bd0ad26e37c634df7d293e21e1070bb3b749f7e455",
+      "size": 3446232
+    },
+    "payload/triplebit_apc_finite_write_diagnostic_bench.o": {
+      "sha256": "75f115f2dd3917f5dc720ebbdfaf9ffc2c6d6bba022dd100f4767de83037c292",
+      "size": 381192
+    },
+    "payload/triplebit_apc_finite_write_official_bench": {
+      "sha256": "5bb784acd6cce8428914dbeb0136970dcb0783cfcd72a5149ffc4db6673c0b3f",
+      "size": 3437528
+    },
+    "payload/triplebit_apc_finite_write_official_bench.o": {
+      "sha256": "151b6b2d308f53e23c69c3821bda9c2e45fddd88713a2cfc9e216b34694daa08",
+      "size": 382752
+    },
+    "ranlib.version": {
+      "sha256": "bf03a38f82c08e8bb3e9bc9cd6242011e7654667c07ad60194fd81db1365b06e",
+      "size": 287
+    },
+    "scope.txt": {
+      "sha256": "1744d6c8bc308fb3e7f39945961959f23cd27a50aa2a4883f970eb63774f8d03",
+      "size": 324
+    },
+    "source.txt": {
+      "sha256": "0c25471b04bbd37f110077aa1b38b3435060ea16e7e4512c01aad576550cb3c5",
+      "size": 164
+    },
+    "static-build.json": {
+      "sha256": "5f82b797046637693b8586e80db2925663b8ae015a094532387d9ca1af565e33",
+      "size": 1901
+    },
+    "tools.driver": {
+      "sha256": "74ff9bfdf0e62fd54f5dc8b85333fa9d744929a51c3dd4aa22b76b9334a82b0e",
+      "size": 128
+    },
+    "tools.sha256": {
+      "sha256": "0298fa447751d7cee36bec1f2c79eb33c0736ec0a0b327246471ef36cf2d20eb",
+      "size": 392
+    },
+    "triplebit_apc_finite_write_diagnostic_bench.elf-dynamic.txt": {
+      "sha256": "7165918f7ffbf7e89d7e93334c04441b789449fee9ede8cef87b00bba8d70cf0",
+      "size": 1826
+    },
+    "triplebit_apc_finite_write_diagnostic_bench.elf-header.txt": {
+      "sha256": "1aa0682f5111cab961b810526321c8198ddc2375429c483b2a4c956487979f9c",
+      "size": 977
+    },
+    "triplebit_apc_finite_write_diagnostic_bench.elf-program.txt": {
+      "sha256": "4a06c978ae19e5d8923d9fbf5ea0668b6bdd01c16ca47f3f9de31239c2b61a8f",
+      "size": 2236
+    },
+    "triplebit_apc_finite_write_diagnostic_bench.elf-undefined.txt": {
+      "sha256": "121e50733f240897c82698cd09a9e2ffa0dc671576eba634fd24da35dd70d43f",
+      "size": 17140
+    },
+    "triplebit_apc_finite_write_diagnostic_bench.helper-undefined.txt": {
+      "sha256": "a0303dd0b6440fa06aef0f22144466f3538c72ca2ee4a54d03aafbe6d9eb031f",
+      "size": 6572
+    },
+    "triplebit_apc_finite_write_official_bench.elf-dynamic.txt": {
+      "sha256": "f1b1cac7c42ce647db6c9c3944a92af39b43be0e3f727f45d0d3e943837ad29d",
+      "size": 1826
+    },
+    "triplebit_apc_finite_write_official_bench.elf-header.txt": {
+      "sha256": "c5078f729886514a8e8ab8d81d28265e5ef07605d51d6116d2df9ca5e2385601",
+      "size": 977
+    },
+    "triplebit_apc_finite_write_official_bench.elf-program.txt": {
+      "sha256": "199709a2ad01ba30ac122c1b7810fbde31a4d67423ee10756ce62e8cbc62f71c",
+      "size": 2236
+    },
+    "triplebit_apc_finite_write_official_bench.elf-undefined.txt": {
+      "sha256": "121e50733f240897c82698cd09a9e2ffa0dc671576eba634fd24da35dd70d43f",
+      "size": 17140
+    },
+    "triplebit_apc_finite_write_official_bench.helper-undefined.txt": {
+      "sha256": "a0303dd0b6440fa06aef0f22144466f3538c72ca2ee4a54d03aafbe6d9eb031f",
+      "size": 6572
+    }
+  },
+  "total": 14134583,
+  "archive_sha256": "4ff2f0e2c6cb6f423e76a18204a0865b3cd2b9ad95528fd575db92bd9deca5a3",
+  "binaries": {
+    "official": {
+      "size": 3437528,
+      "sha256": "5bb784acd6cce8428914dbeb0136970dcb0783cfcd72a5149ffc4db6673c0b3f",
+      "path": "payload/triplebit_apc_finite_write_official_bench"
+    },
+    "diagnostic": {
+      "size": 3446232,
+      "sha256": "b921a086a50c723416bef0bd0ad26e37c634df7d293e21e1070bb3b749f7e455",
+      "path": "payload/triplebit_apc_finite_write_diagnostic_bench"
+    }
+  },
+  "static_manifest_sha256": "5f82b797046637693b8586e80db2925663b8ae015a094532387d9ca1af565e33"
+}
