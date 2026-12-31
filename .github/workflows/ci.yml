@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/resident-analyzed-build-full-linux-20261231]
+    branches-ignore: [validation/resident-analyzed-build-full-linux-20261231, validation/uniprot-fixed-db-build-only-v2-20261231]
   pull_request:
 
 jobs:

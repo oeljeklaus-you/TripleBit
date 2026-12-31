@@ -1,0 +1,138 @@
+{
+  "analyzed_source": {
+    "head": "31f0396dec210999e364791f17ea14d15220bd72",
+    "jobs": [
+      163428405597,
+      163428406057,
+      163428406247
+    ],
+    "provider_all_success": true,
+    "provider_artifacts": [
+      {
+        "id": 18261875814,
+        "name": "resident-analyzed-build-full-linux-linux-b1-combo-sanitizer-stock-31f0396dec210999e364791f17ea14d15220bd72",
+        "sha": "sha256:8a53c7d5a6060a8a71d8561bb13459c0abc802f778cb067d9a8d5342f2bd0ee3",
+        "size": 26986
+      },
+      {
+        "id": 18261531411,
+        "name": "resident-analyzed-build-full-linux-linux-default-pair-31f0396dec210999e364791f17ea14d15220bd72",
+        "sha": "sha256:d216f6cf68ac30e2397597c8f1ffcc3da52ecd18788f6ded6cfaeacf113ad971",
+        "size": 111049
+      },
+      {
+        "id": 18261161685,
+        "name": "resident-analyzed-build-full-linux-linux-b1-pair-31f0396dec210999e364791f17ea14d15220bd72",
+        "sha": "sha256:dc9df13e2e694c085f4e811934dd9bc5a5c881057e4d4df5ee96d03c70917591",
+        "size": 111185
+      }
+    ],
+    "provider_metadata_scope": "actual successful run/jobs/artifact identities; independent earlier full raw qualification is a separate root prerequisite",
+    "run": 52798135819,
+    "sole_parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "tree": "5c3357f51e8e04a24d7afc6478ea899c6f3d2315"
+  },
+  "kind": "fixed-academic-db-compiler-only-admission-v1",
+  "native_executed": false,
+  "performance_claim": false,
+  "prior_real_dc_actual": {
+    "artifact": 18289697908,
+    "byte_witness_only": true,
+    "head": "4ea1e5f86477bce9062018011803721bf2f9792d",
+    "job": 163671163891,
+    "proof_sha256": "6adb9526cefc78e53ca31339b25c417d99932d30e183855862915564d803139e",
+    "run": 52869528257,
+    "zip_sha256": "56b7255bf423dee47098ac70e7b6e2ebad9cbc3b67b2ba733970e96870e9ad2f"
+  },
+  "real_data_used": false,
+  "reference": {
+    "distinct_triples": 91174,
+    "fixed_query_meta": [
+      {
+        "distinct_projected_rows": 91174,
+        "exact_count": 91174,
+        "name": "full-scan-count",
+        "notes": "count query result scalar exact_count; row digest is underlying graph bag",
+        "query": "SELECT (COUNT(*) AS ?count) WHERE { ?s ?p ?o . }",
+        "sorted_bag_sha256_length_prefix": "fd5af7c19eda1a3dea6b02f37132638b4f3247dcc56342c2cbd027d37cb802d8"
+      },
+      {
+        "distinct_projected_rows": 6990,
+        "exact_count": 6990,
+        "name": "type-scan",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d WHERE { ?d <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://purl.uniprot.org/core/Disease> . }",
+        "sorted_bag_sha256_length_prefix": "ff134eef1ad08cb099aa1e78002040e858812415e5365c8dabbcd3b95687f317"
+      },
+      {
+        "distinct_projected_rows": 8,
+        "exact_count": 8,
+        "name": "bound-subject-all",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?p ?o WHERE { <http://purl.uniprot.org/diseases/4240> ?p ?o . }",
+        "sorted_bag_sha256_length_prefix": "03f31d0e8e03fa2d2280cbba6d75d9c802daf83b56a1837b7be46b394d2d7abe"
+      },
+      {
+        "distinct_projected_rows": 6841,
+        "exact_count": 6841,
+        "name": "dense-object-bound",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?x WHERE { ?x <http://www.w3.org/2000/01/rdf-schema#comment> \"phenotype\" . }",
+        "sorted_bag_sha256_length_prefix": "34ee154a56139428bafbaa0a6089ed247a1b5cc010e1216e1105e52bc3d39b3e"
+      },
+      {
+        "distinct_projected_rows": 6990,
+        "exact_count": 6990,
+        "name": "star-3",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?name ?code WHERE { ?d <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://purl.uniprot.org/core/Disease> . ?d <http://www.w3.org/2004/02/skos/core#prefLabel> ?name . ?d <http://purl.uniprot.org/core/mnemonic> ?code . }",
+        "sorted_bag_sha256_length_prefix": "a55f835dfbf3185e318b07b584b3cc87391af5afc83e758159ee6b361c9248a3"
+      },
+      {
+        "distinct_projected_rows": 23811,
+        "exact_count": 23811,
+        "name": "path-2",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?xref ?db WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+        "sorted_bag_sha256_length_prefix": "96d5b1be5c10625d238ddb77361605a5eaf35889531accae731e022c2b6a42d0"
+      },
+      {
+        "distinct_projected_rows": 8569,
+        "exact_count": 8569,
+        "name": "path-selective-db",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?xref ?name WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> <http://purl.uniprot.org/database/MedGen> . ?d <http://www.w3.org/2004/02/skos/core#prefLabel> ?name . }",
+        "sorted_bag_sha256_length_prefix": "23233a7508e527ac04d481323a5fd2a5518235debed9afdb3e880fb9ee4ba355"
+      },
+      {
+        "distinct_projected_rows": 592,
+        "exact_count": 592,
+        "name": "star-skew-bound",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?alias ?name WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> <http://purl.uniprot.org/keywords/991> . ?d <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . ?d <http://www.w3.org/2004/02/skos/core#prefLabel> ?name . }",
+        "sorted_bag_sha256_length_prefix": "510c180a16a85783f81445ce55a50cd3e559e7fa1ba7d498f17a72f3d965a6c9"
+      },
+      {
+        "distinct_projected_rows": 11922,
+        "exact_count": 11922,
+        "name": "shared-alias",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?z ?alias WHERE { ?d <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . ?z <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . }",
+        "sorted_bag_sha256_length_prefix": "40062d493345d47a3ef6821a023a70ab7fa40f19bca11434d28dadc524193ba9"
+      },
+      {
+        "distinct_projected_rows": 0,
+        "exact_count": 0,
+        "name": "empty-missing",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> <urn:triplebit:benchmark:absent> . }",
+        "sorted_bag_sha256_length_prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "ordinal_wire_bytes": 627658,
+    "physical_lines": 98643,
+    "query_meta_sha256": "d8b332588ab6744165ac5871beb525b8764f84d90bafb2c86acce9e52ef94b7c",
+    "raw_bytes": 14470954,
+    "raw_sha256": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b"
+  }
+}
