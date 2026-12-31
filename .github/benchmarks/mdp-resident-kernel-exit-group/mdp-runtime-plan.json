@@ -1,0 +1,158 @@
+{
+  "kind": "mdp-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-mdp-v2-resident-kernel-exit-group-v1",
+  "scope": "Distinct hub-witness V2 current-main MDP default-stack natural resident SELECT; identical genuine analyzed constructor; prior V1 (52881699165), EEIE, disk and PRB measured HOLD retained; no default/merge claim",
+  "source": "ea8d70862ce7ce9a321f4712b2400cb7967a7142",
+  "source_tree": "0a8c458a87feba93b33dc63fd201fd8e81f49575",
+  "pair_commit": "f665183d1366ba58cb8737710fbb964e0c760e3c",
+  "pair_tree": "553dec1b87e035b87d38a4113ab5a9a59a2c0aa1",
+  "pair_pins_sha256": "4bf927ca2f63c81b8e31c1fd3c6c1906cd75e08e29cffa85486c8f138d2f62ff",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "1": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "2": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "3": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "4": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "5": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "6": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "7": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 10,
+    "sampled_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "all_four_class_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "primary_metrics": "API QPS >=1.10 and sampled API P95 <=0.90 in both pairs",
+    "all_classes_max_regression": "API, call-wall and direct-class QPS >=0.95; API and call-wall sampled P50/P95/P99 <=1.05",
+    "guard_elapsed_wall_and_peak_aggregate_rss_max_ratio": 1.05,
+    "no_automatic_merge": true,
+    "natural_total_select_only": true,
+    "old_eeie_disk_and_prb_performance_hold": true,
+    "prior_mdp_v1_performance_hold": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+  "kernel_compact_proof_sha256": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+  "resident_workload_receipt_blob": "5bdca19e3a2ee0ec40ffd0bb7f358c0338e9bc81",
+  "prior_full_correctness_run": 52886489444,
+  "prior_old_off_run": 52886489393,
+  "prior_static_pair_build_run": 52890055872,
+  "workload_plan_sha256": "226a0d25215042b3f697fe575aa73e4164fae567a935d0a3e7ed0141819e4a0a",
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18296255932,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-31T02:04:51Z",
+    "expires_utc": "2027-01-01T02:04:50Z"
+  },
+  "files": {
+    "arm_runner.py": "57264cf7f9d8b1e67fa8a17e04ee1876d4800ba5d70315929114c02865137e4d",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "mdp-build-pins.json": "4bf927ca2f63c81b8e31c1fd3c6c1906cd75e08e29cffa85486c8f138d2f62ff",
+    "mdp-resident-bench-plan.json": "226a0d25215042b3f697fe575aa73e4164fae567a935d0a3e7ed0141819e4a0a",
+    "mdp_adapter.py": "589a1a1ad3139350ead99a65e92f09ab34269e69b85cc0386ab9746befaa70fa",
+    "mdp_admission.py": "a1491ba75ae0a71202a5e33d368d2ff7bd1f89f183948796dfec785f9d2005ae",
+    "mdp_kernel_exit_observer.py": "a636f61b1d01991fa6487f04c9b8e99325eeac9da0e97ad0520aa924f4246b53",
+    "mdp_observe.py": "7953d963fb8469bfcf00f18cc34cefdb5b241a0844563a55ca40128e6934eb57",
+    "mdp_provider.py": "f78f1abf0d743353a8d25e089da71e73acfda821ec54ca908be9a29ee59c682f",
+    "mdp_resident_bench_receipts.py": "3989759b68536c8ac4e7b48175380420bd1535f72b30ec096e3d8d93f01f911b",
+    "mdp_scope.py": "32f9dd94bab7473b4a9aa32f19ef6a9e460f8d26845e35e173b2f58cd0c85226",
+    "mdp_trace_prework_guard.py": "2a8d2ee64b0f25a1f7adb3e3c16eb2c8b446f87565069fa53b592062170571f2",
+    "kernel-proof-summary.json": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+    "kernel-qualification-pins.json": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "ed2ca2841566c475f6b52f8f92e3e578a45ea97c6c59beee5c88671f00ef4ec5",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "5d111f721729f8a4c17cdce0d1186cb897fb4ea9da4094de0652af01fc0cc823",
+    "prepare_approval.py": "80e354ccf53a3aaa2cc17c6cf788e345608c18f1acddb6aa49efa41422c97b5e",
+    "prepare_benign_input.py": "800fab5323eedabc74304905fbec9937af5d6a4c3f2e507a0f52ae1828bf675b",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "mdp-fixture-topology.json": "1994fe549504a49426320084215f29fc0b285680741cce633ee6ecc16468c7aa"
+  },
+  "prior_focused_correctness_run": 52886489385,
+  "old_eeie_disk_and_prb_performance_hold": true,
+  "prior_mdp_v1_measured_hold_run": 52881699165,
+  "source_stock_run": 52886489446,
+  "build_stock_run": 52890055867
+}
