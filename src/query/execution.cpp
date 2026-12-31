@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+#include "query/resident_projection_gather_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -27,6 +30,9 @@ using detail::Graph;
 using detail::Phase;
 using detail::ProfileClock;
 using detail::Triple;
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+thread_local detail::ProjectionGatherCounters rpg_counts_local;
+#endif
 
 void check_cancelled(std::stop_token cancellation) {
     if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
@@ -707,7 +713,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+                   bool operator_details = false, bool natural_select_root = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -876,7 +886,22 @@ void execute_query(const Graph& storage, const Query& query,
     if (strategy == Strategy::Empty) return;
 
     Store::Row row(projection.size());
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+    // Only the public ordinary basic resident serial SELECT reaches this
+    // direct lexical gather. All other paths preserve the original scratch.
+    const bool direct_projection = natural_select_root && workers == 1 &&
+        !storage.on_disk() && !query.distinct && !profile && !plan && !algorithm &&
+        !operator_details && query.form == Query::Form::Select &&
+        !patterns.empty() && !projection.empty() &&
+        (runtime_strategy == Strategy::SerialScan || runtime_strategy == Strategy::MergeJoin ||
+         runtime_strategy == Strategy::IndexedJoin || runtime_strategy == Strategy::SemiJoin);
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+    if (direct_projection) ++rpg_counts_local.queries;
+#endif
+    std::pmr::vector<Id> projected(direct_projection ? 0 : projection.size(), &memory);
+#else
     std::pmr::vector<Id> projected(projection.size(), &memory);
+#endif
     std::pmr::unordered_set<std::pmr::vector<Id>, RowHash> seen(&memory);
     std::pmr::vector<std::pmr::string> lexical(&memory);
     if (storage.on_disk()) lexical.resize(projection.size());
@@ -915,6 +940,30 @@ void execute_query(const Graph& storage, const Query& query,
         return emit(row) || (remaining && --*remaining == 0);
     };
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+    // The accessor is valid only during this synchronous call. No temporary
+    // ID row or disk/allocator/term-decoding change is needed.
+    const auto output_resident = [&](const auto& id_at) {
+        auto project = clock.measure(Phase::Project);
+        check_cancelled(cancellation);
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+        ++rpg_counts_local.candidates;
+#endif
+        if (offset != 0) {
+            --offset;
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+            ++rpg_counts_local.skipped;
+#endif
+            return false;
+        }
+        for (std::size_t i = 0; i < row.size(); ++i) row[i] = storage.term(id_at(i));
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+        ++rpg_counts_local.rows;
+#endif
+        auto output = clock.measure(Phase::Output);
+        return emit(row) || (remaining && --*remaining == 0);
+    };
+#endif
     if (patterns.empty()) {
         output_ids({});
         return;
@@ -937,7 +986,12 @@ void execute_query(const Graph& storage, const Query& query,
         Graph::Cursor cursor;
         cursor.reset(storage, constants(pattern), false, profile ? &profile->patterns.front().probe : nullptr);
         Graph::Cursor::Batch batch;
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+        std::vector<Id> ids(direct_projection ? 0 : projection.size());
+        const auto scan_with = [&](const auto& consume) {
+#else
         std::vector<Id> ids(projection.size());
+#endif
         for (;;) {
             check_cancelled(cancellation);
             auto cap = batch.capacity;
@@ -960,10 +1014,31 @@ void execute_query(const Graph& storage, const Query& query,
             }
             for (auto mask = batch.selected; mask; mask &= mask - 1) {
                 const auto row = std::countr_zero(mask);
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+                if (consume(row)) return;
+#else
                 for (std::size_t i = 0; i < projection.size(); ++i) ids[i] = batch.columns[slot_column[projection[i]]][row];
                 if (output_ids(ids)) return;
+#endif
             }
         }
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+        };
+        if (direct_projection) {
+            scan_with([&](std::size_t selected_row) {
+                return output_resident([&](std::size_t i) {
+                    return batch.columns[slot_column[projection[i]]][selected_row];
+                });
+            });
+        } else {
+            scan_with([&](std::size_t selected_row) {
+                for (std::size_t i = 0; i < projection.size(); ++i)
+                    ids[i] = batch.columns[slot_column[projection[i]]][selected_row];
+                return output_ids(ids);
+            });
+        }
+        return;
+#endif
     }
     if (runtime_strategy == Strategy::ParallelJoin) {
         auto work = clock.measure(Phase::Join);
@@ -977,7 +1052,11 @@ void execute_query(const Graph& storage, const Query& query,
 
     Domains domains;
     JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr);
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+    std::vector<Id> serial_ids(direct_projection ? 0 : projection.size());
+#else
     std::vector<Id> serial_ids(projection.size());
+#endif
     const auto output = [&] {
         for (std::size_t i = 0; i < projection.size(); ++i) serial_ids[i] = join.bindings[projection[i]];
         return output_ids(serial_ids);
@@ -994,6 +1073,10 @@ void execute_query(const Graph& storage, const Query& query,
         return;
     }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+    // Select the callback once, outside every candidate/merge loop.
+    const auto join_with = [&](auto& output) {
+#endif
     struct MergeInput {
         Graph::Cursor cursor;
         std::size_t endpoint;
@@ -1092,6 +1175,17 @@ void execute_query(const Graph& storage, const Query& query,
         if (target == std::numeric_limits<Id>::max()) return;
         ++target;
     }
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+    };
+    if (direct_projection) {
+        const auto gather = [&] {
+            return output_resident([&](std::size_t i) { return join.bindings[projection[i]]; });
+        };
+        join_with(gather);
+    } else {
+        join_with(output);
+    }
+#endif
 }
 
 void check_workers(std::size_t workers) {
@@ -1101,6 +1195,10 @@ void check_workers(std::size_t workers) {
 }
 
 }  // namespace
+#ifdef TRIPLEBIT_TEST_RESIDENT_PROJECTION_GATHER
+void detail::rpg_reset() noexcept { rpg_counts_local = {}; }
+detail::ProjectionGatherCounters detail::rpg_counts() noexcept { return rpg_counts_local; }
+#endif
 
 bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
                                 const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
@@ -1160,8 +1258,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_PROJECTION_GATHER
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
