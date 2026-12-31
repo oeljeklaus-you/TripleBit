@@ -1,4 +1,4 @@
-"""Source-only J2 comparison scaffold. Inputs MUST come from future reviewed independent exact raw guard verifier.
+"""Source-only historical COUNT comparison scaffold. Inputs MUST come from future reviewed independent exact raw guard verifier.
 No provider fetch, native invocation, file access, or runtime admission. Fixed historical external roles only; both child receipts are ordinary wire0."""
 from fractions import Fraction
 from math import ceil
@@ -6,9 +6,12 @@ from hashlib import sha256
 import historical_role_identity as identity
 import historical_external_review as external
 ORDER=identity.ORDER
-CLASSES=(4,5)
-COUNTS={4:6990,5:23811}
-SAMPLES=64
+CLASSES=(10,11)
+COUNTS={10:23811,11:23811}
+SAMPLES=768
+SCALAR='"23811"^^<http://www.w3.org/2001/XMLSchema#integer>'
+FALLBACK=['basic-graph-pattern','aggregate','select-expression']
+FACTOR=['factorized-star-count',*FALLBACK]
 FLOOR=100_000_000
 RSS_MAX=1<<30
 CAP_NS=180_000_000_000
@@ -21,7 +24,7 @@ def percentile(raw,p):
     return sorted(raw)[ceil(Fraction(len(raw)*p,100))-1]
 def metric(x):
     n=x['samples_ns'];need(len(n)==SAMPLES and all(exact_pos(v,CAP_NS-1) for v in n),'all exact positive raw nanos')
-    s=sum(n);w=x['direct_wall_ns'];need(s==x['api_sum_ns'] and s<=w<CAP_NS and x['accepted']==SAMPLES and x['warmups']==16 and x['rows']==COUNTS[x['id']],'exact counts, sums and direct wall')
+    s=sum(n);w=x['direct_wall_ns'];need(s==x['api_sum_ns'] and s<=w<CAP_NS and x['accepted']==SAMPLES and x['warmups']==16 and x['logical_input_rows']==COUNTS[x['id']] and x['emitted_rows_per_call']==1 and x['scalar']==SCALAR,'exact counts, sums and direct wall')
     adequate=s>=FLOOR and w>=FLOOR
     need(type(x['adequate']) is bool and x['adequate']==adequate,'exact floor disclosure')
     return {'api_ns':s,'wall_ns':w,'p50_ns':percentile(n,50),'p95_ns':percentile(n,95),'p99_ns':percentile(n,99),'adequate':adequate}
@@ -32,12 +35,19 @@ def _decision_model(bound_arms,batch_elapsed_ns):
     for i,bound in enumerate(bound_arms):
         need(type(bound) is dict and set(bound)=={'coordinate','receipt'},'explicit separately verified coordinate plus unchanged raw receipt')
         c=bound['coordinate'];role=ORDER[i];s=identity.SOURCE[role];p=identity.ACTUAL_STATIC_PINS;pin=p['binaries'][role]
-        need(type(c) is dict and c['kind']=='historical-version-arm-coordinate-v1' and type(c['index']) is int and c['index']==i and c['role']==role and type(c['wire_mode']) is int and c['wire_mode']==0 and c['source_commit']==s['commit'] and c['source_tree']==s['tree'] and c['binary_sha256']==pin['sha256'] and type(c['binary_bytes']) is int and c['binary_bytes']==pin['bytes'] and c['pair_artifact_id']==p['artifact_id'] and c['pair_artifact_sha256']==p['zip']['sha256'],'exact independently verified per-index external role/source/binary/artifact and ordinary wire0')
+        need(type(c) is dict and c['kind']=='historical-count-arm-coordinate-v1' and type(c['index']) is int and c['index']==i and c['role']==role and type(c['wire_mode']) is int and c['wire_mode']==0 and c['source_commit']==s['commit'] and c['source_tree']==s['tree'] and c['binary_sha256']==pin['sha256'] and type(c['binary_bytes']) is int and c['binary_bytes']==pin['bytes'] and c['pair_artifact_id']==p['artifact_id'] and c['pair_artifact_sha256']==p['zip']['sha256'],'exact independently verified per-index external role/source/binary/artifact and ordinary wire0')
         arms.append(bound['receipt'])
     for i,a in enumerate(arms):
         # Expected API receiver output plus explicit actual resource record from future independent guard.
-        need(type(a['mode']) is int and a['mode']==0 and a['actual_count']==128 and exact_pos(a['build_ns'],CAP_NS-1) and exact_pos(a['charged_peak_rss_bytes'],RSS_MAX),'exact ordinary wire0/positive build and charged resource witness')
-        need([x['id'] for x in a['classes']]==list(CLASSES),'exact ordered two classes')
+        need(type(a['mode']) is int and a['mode']==0 and a['actual_count']==1536 and a['role']==ORDER[i] and exact_pos(a['build_ns'],CAP_NS-1) and exact_pos(a['charged_peak_rss_bytes'],RSS_MAX),'exact ordinary wire0/positive build and charged resource witness')
+        need([x['id'] for x in a['classes']]==list(CLASSES),'exact ordered two COUNT classes')
+        lower=a['build_ns']+sum(x['direct_wall_ns'] for x in a['classes'])
+        need(type(lower) is int and lower==a['aggregate_native_lower_bound_ns'] and 0<lower<=175000000000,'exact COUNT serial lower bound after actual independent guard')
+        for x in a['classes']:
+            factor=ORDER[i]=='current' and x['id']==10
+            p=x['plan'];q=x['profile']
+            need(p['strategy']==8 and p['workers']==1 and type(p['factorized']) is bool and p['factorized']==factor and p['operators']==(FACTOR if factor else FALLBACK) and identity.shape(p['sha256']),'exact role-specific COUNT plan')
+            need(q['actual_strategy']==8 and q['workers']==1 and q['output_rows']==1 and q['aggregate_input_rows']==23811 and q['aggregate_groups']==1 and q['disk_reads']==q['disk_hits']==0 and q['timing_claim'] is False,'exact independent COUNT profile scope; not timed')
         need(a['full_ordinal_correctness']['ordinal_total']==156897 and a['full_ordinal_correctness']['counts']==[91174,6990,8,6841,6990,23811,8569,592,11922,0],'full preclock ordinal verification scope (raw proof separate)')
     need(all(arms[0]['classes'][i]['plan']==arms[3]['classes'][i]['plan'] and arms[1]['classes'][i]['plan']==arms[2]['classes'][i]['plan'] for i in range(2)),'same-role actual full canonical plan reproducibility')
     pairs=((0,1),(3,2))
@@ -47,7 +57,7 @@ def _decision_model(bound_arms,batch_elapsed_ns):
     report=[];all_controls=True
     for i,c in enumerate(CLASSES):
         raw=[metric(a['classes'][i]) for a in arms];adequate=all(x['adequate'] for x in raw)
-        details=[];ok=adequate;target=adequate and c==5
+        details=[];ok=adequate;target=adequate and c==10
         if adequate:
             for oi,ni in pairs:
                 o,n=raw[oi],raw[ni]
@@ -55,12 +65,12 @@ def _decision_model(bound_arms,batch_elapsed_ns):
                 ratios.update({k:Fraction(n[k],o[k]) for k in ('p50_ns','p95_ns','p99_ns')})
                 ctrl=all(ratios[k]>=Fraction(95,100) for k in ('api_qps','wall_qps')) and all(ratios[k]<=Fraction(105,100) for k in ('p50_ns','p95_ns','p99_ns'))
                 ok &= ctrl
-                if c==5:target &= ratios['api_qps']>=Fraction(110,100) and ratios['p95_ns']<=Fraction(90,100)
+                if c==10:target &= ratios['api_qps']>=Fraction(110,100) and ratios['p95_ns']<=Fraction(90,100)
                 details.append({'pair':[oi,ni],'ratios':{k:[v.numerator,v.denominator] for k,v in ratios.items()},'control_pass':ctrl})
         # No pool, no ratio for inadequate class; complete raw times remain required.
         all_controls &= ok
-        report.append({'id':c,'role':'bound-star-control' if c==4 else 'eligible-path-target','all_four_adequate':adequate,'raw_metrics':raw,'pairs':details,'control_pass':ok,'target_pass':target})
-    return {'classes':report,'build_ns_individual':[a['build_ns'] for a in arms],'charged_peak_rss_bytes_individual':[a['charged_peak_rss_bytes'] for a in arms],'charged_rss_ratios':[[x.numerator,x.denominator] for x in rss],'rss_control_pass':rss_ok,'decision':'HISTORICAL_READ_TARGET_ONLY' if all_controls and rss_ok and report[1]['target_pass'] else 'HOLD','wire_mode':0,'historical_version_delta_only':True,'no_cross_host_pool':True,'not_runtime_admission':True}
+        report.append({'id':c,'role':'factorized-count-target' if c==10 else 'same-path-count-expression-control','all_four_adequate':adequate,'raw_metrics':raw,'pairs':details,'control_pass':ok,'target_pass':target})
+    return {'classes':report,'build_ns_individual':[a['build_ns'] for a in arms],'charged_peak_rss_bytes_individual':[a['charged_peak_rss_bytes'] for a in arms],'charged_rss_ratios':[[x.numerator,x.denominator] for x in rss],'rss_control_pass':rss_ok,'decision':'COUNT_PATH_TARGET_ONLY' if all_controls and rss_ok and report[0]['target_pass'] else 'HOLD','wire_mode':0,'historical_version_delta_only':True,'no_cross_host_pool':True,'not_runtime_admission':True}
 
 def decision(arms,batch_elapsed_ns):
     # Actual external first-ref source context and independent raw guard

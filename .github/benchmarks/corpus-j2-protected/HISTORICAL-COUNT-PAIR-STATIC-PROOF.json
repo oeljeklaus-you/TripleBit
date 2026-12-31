@@ -1,0 +1,218 @@
+{
+  "kind": "independent actual raw COUNT matched compiler review",
+  "status": "PASS_STATIC_ONLY",
+  "run_id": 52959984573,
+  "job_id": 163970203557,
+  "head": "7ce5406c7a1d53ed7330e9a7d0f78c8ee3d76016",
+  "tree": "b3724ed0831a6457d016bae829b1dbe1767fb3ab",
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "source_gate_sha256": "c9d6c036114c545ea9b9d008615804ea738ffeb13942771e7e5e9ad1b306efb5",
+  "source_manifest": "a86193c31327cde736d9fe2d8c253b99ba93980e4a8e49e1ecccbbe6acc15b77",
+  "helper_source_git_blob": "222f948200f25e8315c089cce5064e485806cab8",
+  "artifact": {
+    "id": 18327437819,
+    "bytes": 6389921,
+    "sha256": "3f3d4098e926ab85f9d0ac51926f514896fda3047ee35634ae93a898e6d9ec42",
+    "raw": 20029650,
+    "unique_crc_clean_members": 72,
+    "raw_payload_hashes": 71,
+    "max_member": 5379290
+  },
+  "provider": {
+    "jobs": [
+      {
+        "id": 163970203557,
+        "name": "compile",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 52959984573,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Exact source and pure verifier; compile only",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Bound any static evidence before upload",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13
+          }
+        ]
+      }
+    ],
+    "artifact": {
+      "id": 18327437819,
+      "name": "uniprot-historical-count-compile-only-7ce5406c7a1d53ed7330e9a7d0f78c8ee3d76016",
+      "size_in_bytes": 6389921,
+      "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18327437819",
+      "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18327437819/zip",
+      "expired": false,
+      "created_at": "2026-12-31T11:56:54Z",
+      "expires_at": "2027-01-01T11:56:52Z",
+      "updated_at": "2026-12-31T11:56:54Z",
+      "digest": "sha256:3f3d4098e926ab85f9d0ac51926f514896fda3047ee35634ae93a898e6d9ec42",
+      "workflow_run": {
+        "id": 52959984573,
+        "repository_id": 1478038091,
+        "head_repository_id": 1478038091,
+        "head_branch": "validation/uniprot-historical-count-compile-only-v2-20261231",
+        "head_sha": "7ce5406c7a1d53ed7330e9a7d0f78c8ee3d76016"
+      }
+    },
+    "checkout_current": "2026-12-31T11:55:01.3260836Z",
+    "checkout_stable": "2026-12-31T11:55:02.3430755Z",
+    "compile_success": "2026-12-31T11:56:52.3697176Z",
+    "bounded_success": "2026-12-31T11:56:52.4211556Z",
+    "upload_digest": "2026-12-31T11:56:54.7450776Z",
+    "upload_final": "2026-12-31T11:56:55.1384963Z",
+    "actual_ok_names": 71
+  },
+  "prior_archive": {
+    "run_id": 52949462140,
+    "artifact_id": 18323158663,
+    "zip_bytes": 6414688,
+    "sha256": "c8561564d519f1fd73bfc042dfd454b6ce2307537c052ac04c58122ac26007ea",
+    "comparison": "Both role raw archive bytes equal prior exactly; parsed all 42 GNU ar raw members and independently compared size and SHA to old and new manifest. All 42 raw core dependency files exact previous bytes and hash. Configured recipes, archive recipes, actual core command and grammar receipts, source pre/post identities, tool/library identities and configure argv equal prior actual. Eight role-different core members unchanged from prior role split."
+  },
+  "roles": {
+    "old": {
+      "commit": "4b7f88dbe75af122e3491b1eb15a2daa6ca31e60",
+      "tree": "69bcd04f145dcfdce314ad38c4e72d7542dc3647",
+      "leaves": 1221,
+      "dirs": 51,
+      "archive": {
+        "bytes": 5133970,
+        "sha256": "66f03aa8cdae37f812610206b7d3e28a85888e4371c21d5551e723ce83388e80"
+      },
+      "binary": {
+        "bytes": 2710744,
+        "sha256": "e9252aceded56bbb9f75f7e070e8275447a598324eb061e4dded158a983fbfc6"
+      },
+      "elf": {
+        "entry": 265040,
+        "noexecstack": true,
+        "program_headers": 14,
+        "section_headers": 34
+      }
+    },
+    "current": {
+      "commit": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+      "leaves": 1491,
+      "dirs": 52,
+      "archive": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "binary": {
+        "bytes": 2840576,
+        "sha256": "71b5fb9f598b750d18b4a3178aeedf0caa18fbc807d6c7aad0c61ad0dff12bd1"
+      },
+      "elf": {
+        "entry": 277648,
+        "noexecstack": true,
+        "program_headers": 14,
+        "section_headers": 34
+      }
+    }
+  },
+  "common_helper": {
+    "bytes": 131216,
+    "sha256": "b8076da7bcd4582f6ca4e0338f5611a6b72034521335e459756fe88660618e4b",
+    "exact_raw_equal": true,
+    "exact_configured_and_actual_recipe": true,
+    "dependencies_each": 354,
+    "sections": 74,
+    "exec_sections": 18,
+    "relocation_sections": 20,
+    "relocation_entries": 1392,
+    "section_receipt_sha256": "d8b7893c09ebb8e9f4b35989c7c51ebb5a5ab76d235d66d59a34844af81773db",
+    "undefined_symbols": 71,
+    "profile_raw": "_ZNK9triplebit5Store7profileERKNS_5QueryERKSt8functionIFvRKSt6vectorISt17basic_string_viewIcSt11char_traitsIcEESaIS9_EEEEmSt10stop_token",
+    "profile_verified": "Exactly one undefined reference in each common object, exactly one definition in each linked role ELF; raw symbol tables parsed in memory.",
+    "stack_frames": 44,
+    "max_frame_bytes": 8000,
+    "sum_frame_bytes": 14384
+  },
+  "compiler_each": {
+    "configured": 27,
+    "actual": 21,
+    "library_members": 21,
+    "closed_grammar": {
+      "ar": 1,
+      "blank": 2,
+      "diagnostic-caret": 7,
+      "diagnostic-include": 6,
+      "diagnostic-source": 7,
+      "diagnostic-warning": 7,
+      "directory": 1,
+      "driver": 21,
+      "invocation": 1,
+      "make-directory": 8,
+      "orchestration": 9,
+      "orchestration-progress": 2,
+      "progress": 23,
+      "ranlib": 1
+    },
+    "needed": [
+      "libpcre2-8.so.0",
+      "libcrypto.so.3",
+      "libstdc++.so.6",
+      "libm.so.6",
+      "libgcc_s.so.1",
+      "libc.so.6"
+    ]
+  },
+  "review_method": "Read-only cached ZIP audit. Exact source compiled verifier grammar and ELF section/stack/symbol classifiers replayed purely in memory against raw bytes. No product/ELF executed. Checked 71 provider checksum OK names equal exact success inventory. Exact 72 bounded ordinary regular members; logs within 2 MB; total within 32 MiB. No new download or writes beyond private note.",
+  "native_executed": false,
+  "real_data_used": false,
+  "performance_claim": false,
+  "stock": "separate pending",
+  "runtime": "HOLD separate role-aware guard, independently cross-bind aggregate native lower bound to G-grant actual exit/reap elapsed; no actual performance or semantics claim",
+  "prior_historical_hold": "unchanged"
+}
