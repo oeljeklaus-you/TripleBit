@@ -1,0 +1,179 @@
+{
+  "allocator": "single-arena",
+  "authorization_ref": "independent-linux-ci-ast-direct-emplacement-protected-renewed-kernel-exit-group-v1",
+  "candidate_static_stock_run": 52912425028,
+  "cli_transport_claim": false,
+  "direct_focused_run": 52908446386,
+  "direct_full_run": 52908446243,
+  "distinct_binaries_runtime_mode": "ON",
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18296255932,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-31T02:04:51Z",
+    "expires_utc": "2027-01-01T02:04:50Z"
+  },
+  "files": {
+    "arm_runner.py": "0f7e5ef33dd97b8ef02da68e8bc24c39d42bdf59a863c0bab4432dc351c23ad0",
+    "ast-fixed-plan.json": "6e7cba07d76f9412349d5adc029d121dd1fa437d2bb94da5f952574725f3af68",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+    "kernel-qualification-pins.json": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "ed2ca2841566c475f6b52f8f92e3e578a45ea97c6c59beee5c88671f00ef4ec5",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "9ae9c6a14e57f5c083bbb9d053693215cf03fde37df8855eab0ab58dbe6d15ac",
+    "prepare_approval.py": "05abef6956d95008fd0b0c89650685c6552bbbac16b6c48206ff4f4818dd3b7c",
+    "prepare_benign_input.py": "e76e273c81dc0a1bf5a876912ad1cedf371e7a1e989a5f42a1c9d8612b3de335",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "umpc-build-pins.json": "b5d8123d102968c88b3e0f9d43447ce81733a29000f243dae92acf4d3af3e2d3",
+    "umpc_adapter.py": "5d36de68a8e8694698a265a932fe3632e63094c06be529d36af3156a95471ed6",
+    "umpc_admission.py": "90436e4076ec71586d2cb126613ec70fd3733d9bbdbe718dc1c8ce7c66ab979a",
+    "umpc_kernel_exit_observer.py": "7d8b83cdd697f9fc0ce489595458b41a78a712c2556d6b0bff881942d01bc54a",
+    "umpc_observation.py": "e8f07ea11dff44ab7f1c02608f78e23c5d00fbd479fdf00f2fcfbf819416bff3",
+    "umpc_observe.py": "968e95977fa7e910808a4f9f85096885d25c9ef879b1e66f781f2171d299710a",
+    "umpc_provider.py": "ec2bce059aa7f73da751d00f1801205748dfdf8ecfb284f8864a075e3de97918",
+    "umpc_resident_receipts.py": "e01b3d0e8cbf887d07657c02cc4dc1abc8c35e6b979caeccc14a5cfe5f86047f",
+    "umpc_scope.py": "95b6485cc7685ab8fe42d065070b4ac3a44ea0d4114d266f0e8f87aa7f3b992a",
+    "umpc_trace_prework_guard.py": "ac7499874b8d1c051491e8eb79057f69b0477cecb46499c453dd56becd19598d"
+  },
+  "first_attempt_only": true,
+  "fixed_plan_sha256": "6e7cba07d76f9412349d5adc029d121dd1fa437d2bb94da5f952574725f3af68",
+  "groups": {
+    "0": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "1": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "2": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "3": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "4": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "5": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "6": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ],
+    "7": [
+      "old",
+      "direct",
+      "direct",
+      "old"
+    ]
+  },
+  "kernel_compact_proof_sha256": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+  "kind": "umpc-resident-kernel-exit-reviewed-group-plan-v1",
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "negative_focused_correctness_run": 52894608450,
+  "negative_full_correctness_run": 52894608073,
+  "no_merge_or_release": true,
+  "pair_commit": "70a0f8cba0a7cdafc679f5cf98aed9376cdc748e",
+  "pair_pins_sha256": "b5d8123d102968c88b3e0f9d43447ce81733a29000f243dae92acf4d3af3e2d3",
+  "pair_tree": "e5a8207d683581083131ad0c8ac0b791183832ba",
+  "performance_decision": {
+    "adverse_max_pct": 5,
+    "all_four_class_floor_before_ratio": true,
+    "all_other_groups_controls": true,
+    "both_native_modes_ON": true,
+    "direct_qps_and_aggregate_rss_adverse_max_pct": 5,
+    "exact_individual_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "fixed_timed_calls": [
+      131072,
+      131072,
+      131072,
+      131072,
+      131072,
+      16384,
+      16384,
+      184320
+    ],
+    "floor_ns": 100000000,
+    "no_automatic_merge": true,
+    "no_cli_transport_claim": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "primary_groups": [
+      1,
+      3
+    ],
+    "prior_memo_off_on_hold_preserved": true,
+    "private_eager_stage_only": true,
+    "target_direct_qps_min_pct": 10,
+    "target_min_pct": 10,
+    "untimed_fixture_and_warmups_in_each_arm": true
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "prior_focused_correctness_run": 52892935796,
+  "prior_full_correctness_run": 52892935746,
+  "prior_kernel_qualification_sha256": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+  "prior_memo_off_on_hold_raw_sha256": "412e2aba90d791124d665837c7fbf70b7efe97aa1eb17efeaa583da1f67cf8e9",
+  "prior_memo_off_on_hold_run": 52905416092,
+  "prior_static_pair_build_run": 52912425087,
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "resident_workload_receipt_blob": "3c5f38da2e93570d707ecc11f45a66d7f8b508fe",
+  "same_job_standalone_prework_required": true,
+  "scope": "Private AST memo direct emplacement versus old temporary-move, both runtime ON; public parse+Store SELECT callback and private eager stage; eight fixed groups; no CLI lifecycle, transport, HTTP, durable, owner, retained graph, or default claim",
+  "source": "a93144129917738d0dcc8ea0f38da1d1418734ae",
+  "source_tree": "4dc5187f2115a488dff1c29fda617644b01738fe",
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "untimed_fixture_and_warmups_in_each_arm": true
+}
