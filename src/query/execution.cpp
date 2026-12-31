@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+#include "natural_merge_dead_pair_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -81,7 +84,13 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     return rows;
 }
 
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+thread_local detail::MergeDeadPairCounters mdp_counts_local;
+#endif
 std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+    ++mdp_counts_local.calls;
+#endif
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
     if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
@@ -89,13 +98,22 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
         if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
             !graph.statistics(p[1].constant)) return {};
     }
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+    ++mdp_counts_local.admitted;
+#endif
     std::optional<CostedPair> best;
     for (std::size_t i = 0; i < patterns.size(); ++i) {
         for (std::size_t j = i + 1; j < patterns.size(); ++j) {
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+            ++mdp_counts_local.visits;
+#endif
             const auto& a = patterns[i];
             const auto& b = patterns[j];
             const auto common = [&](std::size_t end) { return a[end].slot == b[0].slot || a[end].slot == b[2].slot; };
             if (common(0) == common(2)) continue;  // Need exactly one equijoin key.
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+            ++mdp_counts_local.eligible;
+#endif
             const bool ao = common(2);
             const auto slot = a[ao ? 2 : 0].slot;
             const bool bo = b[2].slot == slot;
@@ -244,6 +262,54 @@ std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {
     return std::nullopt;
 }
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_NATURAL_MERGE_DEAD_PAIR
+enum class MergeHubWitnessKind { Legacy, Absent, Present };
+struct MergeHubWitness {
+    MergeHubWitnessKind kind = MergeHubWitnessKind::Legacy;
+    std::size_t slot = 0;
+};
+
+// Called only for a fixed bounded K with K+1 existing variable slots. The
+// first and last patterns are necessary witnesses for every global hub.
+MergeHubWitness merge_hub_witness(const std::vector<Pattern>& patterns) {
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+    ++mdp_counts_local.witnesses;
+#endif
+    const auto& first = patterns.front();
+    const auto& last = patterns.back();
+    const auto absent = [] {
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+        ++mdp_counts_local.witness_absent;
+#endif
+        return MergeHubWitness{MergeHubWitnessKind::Absent};
+    };
+    if (first[1].variable || last[1].variable) return absent();
+    const auto supports = [](const Pattern& pattern, std::size_t slot) {
+        return !pattern[1].variable &&
+            ((pattern[0].variable && pattern[0].slot == slot) ||
+             (pattern[2].variable && pattern[2].slot == slot));
+    };
+    std::optional<std::size_t> common;
+    for (const auto endpoint : {0U, 2U}) {
+        const auto& operand = first[endpoint];
+        if (!operand.variable || !supports(last, operand.slot)) continue;
+        // More than one potential hub: retain the exact legacy tie and order.
+        if (common && *common != operand.slot) return {};
+        common = operand.slot;
+    }
+    if (!common) return absent();
+    // No other global hub is possible. The endpoint witnesses are already
+    // checked, so only the interior needs the original support predicate.
+    for (std::size_t i = 1; i + 1 < patterns.size(); ++i) {
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+        ++mdp_counts_local.witness_interior;
+#endif
+        if (!supports(patterns[i], *common)) return absent();
+    }
+    return {MergeHubWitnessKind::Present, *common};
+}
+
+#endif
 bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     std::size_t slot_count, Domains& domains, QueryProfile* profile,
                     std::stop_token cancellation) {
@@ -707,7 +773,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#ifdef TRIPLEBIT_EXPERIMENTAL_NATURAL_MERGE_DEAD_PAIR
+                   bool operator_details = false, bool natural_select_root = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -761,8 +831,29 @@ void execute_query(const Graph& storage, const Query& query,
     const bool existence_only = query.form == Query::Form::Ask;
     const bool skipped = missing_constant || query.limit == 0;
     const auto window = detail::row_window(query);
+#ifdef TRIPLEBIT_EXPERIMENTAL_NATURAL_MERGE_DEAD_PAIR
+    // Only the public, top-level, requested-single-worker basic SELECT can
+    // omit an unused pair estimate. All explicit plan/profile/forced and
+    // nested paths continue to ask for the original pair.
+    const bool defer_pair = natural_select_root && workers == 1 && !skipped &&
+        !plan && !profile && !algorithm && !operator_details &&
+        query.form == Query::Form::Select && !query.distinct && !query.limit && !query.offset &&
+        patterns.size() >= 16 && patterns.size() <= 32 && !storage.on_disk() &&
+        !storage.has_dataset_blanks() && storage.has_statistics();
+    // The existing slot table makes independent free leaves a cheap necessary
+    // filter; with a proven common hub and fixed predicates K+1 slots implies
+    // that every opposite endpoint is a different free leaf.
+    const auto witness = defer_pair && slots.size() == patterns.size() + 1
+        ? merge_hub_witness(patterns) : MergeHubWitness{};
+    const bool deferred_hub = witness.kind == MergeHubWitnessKind::Present;
+    auto hub = deferred_hub ? std::optional{witness.slot} : std::nullopt;
+    auto pair = skipped || deferred_hub ? std::nullopt : costed_pair(storage, patterns);
+    if (witness.kind == MergeHubWitnessKind::Legacy)
+        hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
+#else
     const auto pair = skipped ? std::nullopt : costed_pair(storage, patterns);
     const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
+#endif
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
     if (!skipped && patterns.empty()) {
@@ -785,6 +876,19 @@ void execute_query(const Graph& storage, const Query& query,
             smallest = std::min(smallest, count);
             largest = std::max(largest, count);
         }
+#ifdef TRIPLEBIT_EXPERIMENTAL_NATURAL_MERGE_DEAD_PAIR
+        // The exact existing K>2 cardinality rule forces natural serial
+        // MergeJoin here; neither its pair nor seed is consumed. The entire
+        // read-only pair admission is dead, including per-predicate stats
+        // lookup. Preserve the exact legacy pair for zero/skewed counts.
+        if (deferred_hub) {
+            if (smallest != 0 && largest / smallest < 16) {
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+                ++mdp_counts_local.omitted;
+#endif
+            } else pair = costed_pair(storage, patterns);
+        }
+#endif
         if (smallest == 0) selected_workers = 0;
         else {
             const bool indexed = pair && patterns.size() == 2 ? pair->prefer_index : largest / smallest >= 16;
@@ -1101,6 +1205,10 @@ void check_workers(std::size_t workers) {
 }
 
 }  // namespace
+#ifdef TRIPLEBIT_TEST_NATURAL_MERGE_DEAD_PAIR
+void detail::mdp_reset() noexcept { mdp_counts_local = {}; }
+detail::MergeDeadPairCounters detail::mdp_counts() noexcept { return mdp_counts_local; }
+#endif
 
 bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
                                 const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
@@ -1160,8 +1268,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#ifdef TRIPLEBIT_EXPERIMENTAL_NATURAL_MERGE_DEAD_PAIR
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
