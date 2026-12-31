@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+#include "query/root_seed_reuse_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -128,6 +131,10 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
                          const std::vector<std::vector<Triple>>* groups,
                          std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
                          Graph::DegreeCache* degrees = nullptr) {
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+    if(detail::root_seed_trace_phase==detail::RootSeedTracePhase::Seed) ++detail::root_seed_reuse_counters.seed_calls;
+    if(detail::root_seed_trace_phase==detail::RootSeedTracePhase::Root) ++detail::root_seed_reuse_counters.root_calls;
+#endif
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -150,6 +157,10 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
         } else {
             count = estimate(storage, values);
         }
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+        if(detail::root_seed_trace_phase==detail::RootSeedTracePhase::Seed) ++detail::root_seed_reuse_counters.seed_estimates;
+        if(detail::root_seed_trace_phase==detail::RootSeedTracePhase::Root) ++detail::root_seed_reuse_counters.root_estimates;
+#endif
         if (count == 0) return {patterns.size()};
         if (candidate.pattern == patterns.size() || count < best ||
             (count == best && bound > best_bound)) {
@@ -379,12 +390,29 @@ public:
 
     template<class Emit, class Guard = std::nullptr_t>
     bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+             std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr, bool root_trace = false) {
+#else
              std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr) {
+#endif
         if (stop.stop_requested()) return true;
         if (frames_.size() - first == 2 && !groups) {
             if (auto done = ordered_pair(emit, stop, first, guard, first_pattern)) return *done;
         }
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+        bool started;
+        {
+            detail::RootSeedTraceScope trace(root_trace ? detail::RootSeedTracePhase::Root : detail::RootSeedTracePhase::None);
+            started=start(frames_[first], groups, first_pattern);
+        }
+        if(root_trace && started) {
+            ++detail::root_seed_reuse_counters.root_started;
+            detail::root_seed_reuse_counters.first_pattern=frames_[first].pattern;
+        }
+        if(!started)return false;
+#else
         if (!start(frames_[first], groups, first_pattern)) return false;
+#endif
         auto depth = first;
         while (!stop.stop_requested()) {
             auto& frame = frames_[depth];
@@ -707,7 +735,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_EXPERIMENTAL_ROOT_SEED_REUSE) || defined(TRIPLEBIT_TEST_ROOT_SEED_REUSE)
+                   bool operator_details = false, bool natural_select_root = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -813,6 +845,9 @@ void execute_query(const Graph& storage, const Query& query,
             (!plan && (storage.on_disk() || workers < 2 || patterns.size() < 2))) {
             return Candidate{patterns.size()};
         }
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+        detail::RootSeedTraceScope trace(natural_select_root ? detail::RootSeedTracePhase::Seed : detail::RootSeedTracePhase::None);
+#endif
         return choose_pattern(storage, patterns, std::vector<bool>(patterns.size()),
                               std::vector<Id>(slots.size()), nullptr);
     }();
@@ -831,6 +866,15 @@ void execute_query(const Graph& storage, const Query& query,
     }
     detail::QueryWorkers reservation(explain_only ? 0 : selected_workers);
     const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+    if(natural_select_root) {
+        auto& t=detail::root_seed_reuse_counters;
+        t.intended=static_cast<unsigned>(strategy);t.actual=static_cast<unsigned>(runtime_strategy);
+        t.selected_workers=selected_workers;t.reserved_workers=reservation.size();t.patterns=patterns.size();
+        t.pair_present=pair.has_value();
+        if(seed.pattern!=patterns.size())t.seed_pattern=seed.pattern;
+    }
+#endif
     const auto object_hub = [&](const Pattern& pattern) {
         return hub && (!pattern[0].variable || pattern[0].slot != *hub);
     };
@@ -1010,7 +1054,37 @@ void execute_query(const Graph& storage, const Query& query,
             if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
         }
         auto work = clock.measure(patterns.size() == 1 ? Phase::Scan : Phase::Join);
+#if defined(TRIPLEBIT_EXPERIMENTAL_ROOT_SEED_REUSE) || defined(TRIPLEBIT_TEST_ROOT_SEED_REUSE)
+        // Only the already evaluated natural resident root may replace DynamicChoose
+        // at this existing serial operator boundary. Later frames still choose exactly.
+        // pair.first remains the authoritative costed root when present.
+        auto serial_first = pair ? std::optional{pair->first} : std::nullopt;
+        if (!serial_first && seed.pattern != patterns.size() &&
+            natural_select_root && workers > 1 && !storage.on_disk() &&
+            (runtime_strategy == Strategy::IndexedJoin || runtime_strategy == Strategy::SemiJoin) &&
+            !plan && !profile && !algorithm && !operator_details &&
+            query.form == Query::Form::Select && !query.distinct && !query.limit && !query.offset) {
+            // The seed lambda used identical all-unbound bindings and all-unchosen
+            // patterns. Resident JoinState has no disk estimate cache, and a
+            // completed reduction changes domains only, not graph or root bindings.
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+            ++detail::root_seed_reuse_counters.eligible;
+#endif
+#ifdef TRIPLEBIT_EXPERIMENTAL_ROOT_SEED_REUSE
+            serial_first = seed.pattern;
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+            ++detail::root_seed_reuse_counters.reused;
+#endif
+#endif
+        }
+#ifdef TRIPLEBIT_TEST_ROOT_SEED_REUSE
+        join.run(output, nullptr, cancellation, 0, serial_first, nullptr, natural_select_root);
+#else
+        join.run(output, nullptr, cancellation, 0, serial_first);
+#endif
+#else
         join.run(output, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt);
+#endif
         return;
     }
 
@@ -1160,8 +1234,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_EXPERIMENTAL_ROOT_SEED_REUSE) || defined(TRIPLEBIT_TEST_ROOT_SEED_REUSE)
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
