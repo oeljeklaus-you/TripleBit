@@ -300,6 +300,14 @@ def expected(mode):
             else:
                 rows.append(f'RESIDENT_MONOTONE_ADAPTIVE_BASE {label} {incoming} {n} 1 {old_reuse} {old_fallback} {probes} {n}')
             if label=='sparse':rows.append('RESIDENT_MONOTONE_ADAPTIVE_FULLSCAN 8192 OK')
+        for incoming in (0,1):
+            for swapped in (0,1):
+                for tie,disjoint in ((0,0),(1,0),(0,1)):
+                    n=0 if disjoint else 512
+                    if adaptive:
+                        rows.append(f'RESIDENT_MONOTONE_REVERSE {incoming} {swapped} {tie} {disjoint} {n} {1-tie} {0 if tie or disjoint else 512} {0 if tie or disjoint else 512} 0 0')
+                    else:
+                        rows.append(f'RESIDENT_MONOTONE_REVERSE_BASE {incoming} {swapped} {tie} {disjoint} {n} {0 if tie or disjoint else 512} {0 if tie else n}')
     return rows
 def lasttest_section(raw):
     starts=list(re.finditer(r'(?m)^(\d+)/(\d+) Testing: ([\w-]+)$',raw))

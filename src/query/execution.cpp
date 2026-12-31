@@ -573,6 +573,24 @@ private:
                              degrees_ ? &*degrees_ : nullptr);
 #endif
         if (index == patterns_.size()) return false;
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+        // For the already admitted natural anchored two-pattern shape,
+        // an unbound root chosen by the original selector is the target.
+        // Every subsequent anchor probe has both endpoints bound; monotone
+        // reuse cannot apply. Keep the selected root and ordinary cursors.
+        if (resident_monotone_ && !groups && !first && &frame == &frames_.front() &&
+            values[0] == 0 && values[2] == 0) {
+            resident_monotone_ = false;
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+            resident_reverse_seed_bypassed_ = true;
+            detail::resident_monotone_reverse_seed_bypass();
+#endif
+        }
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+        if (resident_reverse_seed_bypassed_ && !groups && &frame == &frames_.back())
+            detail::resident_monotone_reverse_seed_tail(values[0] != 0 && values[2] != 0);
+#endif
+#endif
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
 #if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
@@ -660,6 +678,9 @@ private:
 #if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
     bool resident_monotone_;
     Graph::Cursor::ResidentProbe resident_probe_;
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE) && defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+    bool resident_reverse_seed_bypassed_ = false;
+#endif
 #endif
 };
 

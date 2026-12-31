@@ -20,6 +20,11 @@ void resident_monotone_admit() noexcept { ++resident_monotone_counters.admission
 #ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
 void resident_monotone_single_seed_bypass() noexcept { ++resident_monotone_counters.single_seed_bypasses; }
 void resident_monotone_large_degree_bypass() noexcept { ++resident_monotone_counters.large_degree_bypasses; }
+void resident_monotone_reverse_seed_bypass() noexcept { ++resident_monotone_counters.reverse_seed_bypasses; }
+void resident_monotone_reverse_seed_tail(bool both_bound) noexcept {
+    ++resident_monotone_counters.reverse_seed_tails;
+    if (both_bound) ++resident_monotone_counters.reverse_seed_both_bound;
+}
 #endif
 #endif
 namespace {

@@ -42,7 +42,8 @@ void check_zero_admission(){
     const auto c=triplebit::detail::resident_monotone_counts();
     need(c.admissions==0&&c.reuses==0&&c.bounded_fallbacks==0&&c.scan.opens==0,"out-of-scope route unchanged");
 #ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
-    need(c.single_seed_bypasses==0&&c.large_degree_bypasses==0,"out-of-scope adaptive gate unchanged");
+    need(c.single_seed_bypasses==0&&c.large_degree_bypasses==0&&c.reverse_seed_bypasses==0&&
+         c.reverse_seed_tails==0&&c.reverse_seed_both_bound==0,"out-of-scope adaptive gate unchanged");
 #endif
 #endif
 }
@@ -235,7 +236,9 @@ void adaptive_natural(const char* label,unsigned g,unsigned anchor,unsigned p0,u
     const auto c=triplebit::detail::resident_monotone_counts();
 #ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
     const auto singleton_guard=probes==1?1u:0u;
-    need(c.single_seed_bypasses==singleton_guard&&c.large_degree_bypasses==multi,"actual exact structural bypass counters");
+    need(c.single_seed_bypasses==singleton_guard&&c.large_degree_bypasses==multi&&
+         c.reverse_seed_bypasses==0&&c.reverse_seed_tails==0&&c.reverse_seed_both_bound==0,
+         "actual exact structural bypass counters");
     need(c.admissions==(singleton_guard?0u:1u)&&c.scan.opens==(singleton_guard?0u:probes)&&c.scan.rows==(singleton_guard?0u:rows)&&
          c.bounded_fallbacks==0&&c.reuses==reuse,"actual adaptive exact target and adverse work");
     std::cout<<"RESIDENT_MONOTONE_ADAPTIVE "<<label<<' '<<incoming<<' '<<rows<<' '<<c.admissions<<' '<<c.single_seed_bypasses<<' '<<c.large_degree_bypasses<<' '<<c.reuses<<' '<<c.bounded_fallbacks<<' '<<c.scan.opens<<' '<<c.scan.rows<<'\n';
@@ -261,6 +264,81 @@ void adaptive_natural(const char* label,unsigned g,unsigned anchor,unsigned p0,u
         std::cout<<"RESIDENT_MONOTONE_ADAPTIVE_FULLSCAN 8192 OK\n";
     }
 }
+// Actual group-5 shape, transposition, syntactic reversal, tied seed, and
+// disjoint keys. Independent lexical bag; preserve ordinary natural order.
+void reverse_seed_natural(bool incoming,bool swapped,bool tie,bool disjoint){
+    const unsigned anchors=tie?512u:8192u;
+    std::ostringstream data;
+    for(unsigned k=1;k<=anchors;++k)
+        data<<v(incoming?k:0)<<' '<<p(0)<<' '<<v(incoming?0:k)<<" .\n";
+    Rows expected;
+    for(unsigned j=0;j<512;++j){
+        const unsigned key=disjoint?9000u+512u-j:512u-j, leaf=20000u+j;
+        data<<v(incoming?key:leaf)<<' '<<p(1)<<' '<<v(incoming?leaf:key)<<" .\n";
+        if(key<=anchors)expected.push_back({v(key),v(leaf)});
+    }
+    std::sort(expected.begin(),expected.end());
+    std::istringstream source(data.str());const auto db=Store::build(source);
+    need(db.size()==anchors+512,"fixed exact reverse-seed fixture");
+    const auto a=incoming?"?m "+p(0)+" "+v(0):v(0)+" "+p(0)+" ?m";
+    const auto b=incoming?"?m "+p(1)+" ?e":"?e "+p(1)+" ?m";
+    std::istringstream query("SELECT ?m ?e WHERE { "+(swapped?b+" . "+a:a+" . "+b)+" . }");
+    const auto q=triplebit::parse_query(query);
+    const unsigned ai=swapped?1u:0u, bi=1u-ai, root=tie?ai:bi, tail=1u-root;
+    const auto plan=db.explain(q);
+    const auto strategy=tie?triplebit::QueryPlan::Strategy::MergeJoin:triplebit::QueryPlan::Strategy::IndexedJoin;
+    need(plan.strategy==strategy&&plan.workers==1&&plan.patterns.size()==2&&
+         (tie?!plan.first_pattern:plan.first_pattern==root)&&!plan.estimated_join&&
+         plan.patterns[ai].estimated_rows==anchors&&plan.patterns[bi].estimated_rows==512,
+         "exact actual natural reverse/tied plan (tie is not an admitted indexed route)");
+    reset_counts();Rows ordinary;
+    const auto prof=db.profile(q,[&](const Store::Row& r){ordinary.emplace_back(r.begin(),r.end());});
+    auto bag=ordinary;std::sort(bag.begin(),bag.end());need(bag==expected,"independent reverse lexical bag");
+    need(prof.actual_strategy==plan.strategy&&prof.workers==1&&prof.output_rows==expected.size()&&
+         prof.patterns.size()==2,"ordinary reference actual route and rows");
+    // A disjoint key has exact zero degree. The unchanged candidate chooser
+    // returns its sentinel before the final cursor opens, independently of
+    // the reverse-root bypass. Only matched B rows reach the final cursor.
+    const unsigned actual_tail_opens=disjoint?0u:512u;
+    if(!tie)need(prof.patterns[root].probe.opens==1&&prof.patterns[root].probe.rows==512&&
+         prof.patterns[tail].probe.opens==actual_tail_opens&&prof.patterns[tail].probe.rows==expected.size(),
+         "ordinary reverse reference actual root and tail work");
+    check_zero_admission();
+    reset_counts();Rows actual;db.select(q,[&](const Store::Row& r){actual.emplace_back(r.begin(),r.end());});
+    need(actual==ordinary,"exact natural reverse order and multiplicity");
+    const auto c=triplebit::detail::resident_monotone_counts();
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE
+    need(c.admissions==(tie?0u:1u)&&c.single_seed_bypasses==0&&c.large_degree_bypasses==0&&
+         c.reverse_seed_bypasses==(tie?0u:1u)&&c.reverse_seed_tails==(tie?0u:actual_tail_opens)&&
+         c.reverse_seed_both_bound==(tie?0u:actual_tail_opens)&&c.scan.opens==0&&c.scan.rows==0&&
+         c.reuses==0&&c.bounded_fallbacks==0&&c.scan.decoded_bytes==0,
+         "exact reverse root bypass and all fully-bound tails; tie has no admission");
+    std::cout<<"RESIDENT_MONOTONE_REVERSE "<<incoming<<' '<<swapped<<' '<<tie<<' '<<disjoint<<' '
+             <<actual.size()<<' '<<c.reverse_seed_bypasses<<' '<<c.reverse_seed_tails<<' '
+             <<c.reverse_seed_both_bound<<' '<<c.scan.opens<<' '<<c.scan.rows<<'\n';
+#else
+    need(c.admissions==(tie?0u:1u)&&c.scan.opens==(tie?0u:actual_tail_opens)&&
+         c.scan.rows==(tie?0u:expected.size())&&c.reuses==0&&c.bounded_fallbacks==0,
+         "original diagnostic tail resets; tie has no admission and both-bound cannot reuse");
+    std::cout<<"RESIDENT_MONOTONE_REVERSE_BASE "<<incoming<<' '<<swapped<<' '<<tie<<' '<<disjoint<<' '
+             <<actual.size()<<' '<<c.scan.opens<<' '<<c.scan.rows<<'\n';
+#endif
+    need(c.scan.disk_reads==0&&c.scan.disk_hits==0,"exact resident only");
+    // Fresh executions cannot retain the disabled policy or diagnostics.
+    auto limited=q;limited.limit=1;reset_counts();actual.clear();
+    db.select(limited,[&](const Store::Row& r){actual.emplace_back(r.begin(),r.end());});
+    need(actual==(ordinary.empty()?Rows{}:Rows{ordinary.front()}),"exact limit fallback");check_zero_admission();
+    reset_counts();actual.clear();db.select_parallel(q,[&](const Store::Row& r){actual.emplace_back(r.begin(),r.end());},2);
+    std::sort(actual.begin(),actual.end());need(actual==expected,"exact requested-parallel fallback");check_zero_admission();
+    if(!ordinary.empty()){
+        reset_counts();std::stop_source stop;unsigned emitted=0;bool caught=false;
+        try{db.select_parallel(q,[&](const Store::Row&){++emitted;stop.request_stop();},1,stop.get_token());}
+        catch(const std::runtime_error& e){caught=std::string(e.what())=="query cancelled";}
+        need(caught&&emitted==1,"reverse callback cancellation unchanged");
+    }
+    reset_counts();actual.clear();db.select(q,[&](const Store::Row& r){actual.emplace_back(r.begin(),r.end());});
+    need(actual==ordinary,"fresh reverse query after fallback/cancellation");
+}
 #endif
 }
 int main(){
@@ -275,5 +353,10 @@ int main(){
     adaptive_natural("alternating",4,1,2,3,256,2176,128,0,4);
     adaptive_natural("alternating-os",4,1,2,3,256,2176,128,0,4,true);
     adaptive_natural("degree7-8",6,0,0,1,64,272,16,15,1);
+    for(bool incoming:{false,true})for(bool swapped:{false,true}){
+        reverse_seed_natural(incoming,swapped,false,false);
+        reverse_seed_natural(incoming,swapped,true,false);
+        reverse_seed_natural(incoming,swapped,false,true);
+    }
 #endif
 }
