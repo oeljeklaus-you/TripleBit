@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_WINNING_PAIR_ROUTE
+#include "winning_pair_route_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -101,18 +104,45 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const bool bo = b[2].slot == slot;
             const auto& left = *graph.statistics(a[1].constant);
             const auto& right = *graph.statistics(b[1].constant);
+#ifdef TRIPLEBIT_TEST_WINNING_PAIR_ROUTE
+            ++detail::winning_pair_route_counters.eligible;
+            ++detail::winning_pair_route_counters.joined_rows;
+#endif
             const auto rows = joined_rows(graph, left, ao, right, bo);
             const auto& le = ao ? left.objects : left.subjects;
             const auto& re = bo ? right.objects : right.subjects;
             const bool reverse = right.rows < left.rows;
             const long double seed = std::min(left.rows, right.rows);
+#ifdef TRIPLEBIT_EXPERIMENTAL_WINNING_PAIR_ROUTE
+            // Route choice is observable only for the accepted strict cost winner.
+            // Preserve all estimates, comparison order and first-on-tie semantics.
+            const auto cost = seed + rows;
+            if (!best || cost < best->cost) {
+#ifdef TRIPLEBIT_TEST_WINNING_PAIR_ROUTE
+                ++detail::winning_pair_route_counters.route_evaluations;
+                ++detail::winning_pair_route_counters.winners;
+#endif
+                const auto target_keys = reverse ? le.distinct : re.distinct;
+                const auto probes = seed * (1 + std::log2(1.0L + target_keys));
+                const auto merge = static_cast<long double>(left.rows) + right.rows;
+                const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
+                best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+            }
+#else
+#ifdef TRIPLEBIT_TEST_WINNING_PAIR_ROUTE
+            ++detail::winning_pair_route_counters.route_evaluations;
+#endif
             const auto target_keys = reverse ? le.distinct : re.distinct;
             const auto probes = seed * (1 + std::log2(1.0L + target_keys));
             const auto merge = static_cast<long double>(left.rows) + right.rows;
             const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
             const auto cost = seed + rows;
+#ifdef TRIPLEBIT_TEST_WINNING_PAIR_ROUTE
+            if (!best || cost < best->cost) ++detail::winning_pair_route_counters.winners;
+#endif
             if (!best || cost < best->cost)
                 best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+#endif
         }
     }
     return best;
