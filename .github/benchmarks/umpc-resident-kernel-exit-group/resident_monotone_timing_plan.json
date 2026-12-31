@@ -1,0 +1,244 @@
+{
+  "kind": "resident-monotone-natural-select-fixed-plan-v1",
+  "source": "f977b5cdef6a07ff51a4b010c777b2331a30b353",
+  "source_tree": "3710d36dfb8984e592cc1575bcaeb1d00eefb858",
+  "prior_focused_actual_run": 52893412688,
+  "prior_focused_raw_proof_sha256": "28aef06d27ac33dcc4c9ab885b7eb2f4624fbfe723cb80df5e8f990f3759f1b3",
+  "prior_inherited_stock_ci_run": 52893412656,
+  "scope": "Natural public Store::select, parse fresh text each invoke, exact lexical bag, no forced plan/no diagnostic hook; same fixture and callback both modes",
+  "groups": [
+    [
+      0,
+      1
+    ],
+    [
+      2
+    ],
+    [
+      3
+    ],
+    [
+      4
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      7
+    ]
+  ],
+  "labels": [
+    "skew-so",
+    "full-scan",
+    "skew-os",
+    "sparse",
+    "dense",
+    "boundary",
+    "alternating",
+    "reverse-seed"
+  ],
+  "targets": [
+    0,
+    2
+  ],
+  "controls": [
+    1,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "counts": [
+    4096,
+    512,
+    4096,
+    131072,
+    16384,
+    4096,
+    4096,
+    4096
+  ],
+  "warmupEach": 32,
+  "fixture_and_output_bounds": [
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        },
+        {
+          "base64": 3840,
+          "bits": 23040,
+          "log2_ratio_ceiling": 20,
+          "n": 512
+        }
+      ],
+      "fixture": 65536,
+      "group": 0,
+      "raw_upper": 60928,
+      "rows": [
+        [
+          0,
+          512,
+          "15112766274046035190"
+        ],
+        [
+          1,
+          8192,
+          "12692624241061958271"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 65536,
+      "group": 1,
+      "raw_upper": 53248,
+      "rows": [
+        [
+          2,
+          512,
+          "15112766274046035190"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 283992,
+          "bits": 1703936,
+          "log2_ratio_ceiling": 4,
+          "n": 131072
+        }
+      ],
+      "fixture": 65536,
+      "group": 2,
+      "raw_upper": 576176,
+      "rows": [
+        [
+          3,
+          1,
+          "14362938514245737717"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 68268,
+          "bits": 409600,
+          "log2_ratio_ceiling": 10,
+          "n": 16384
+        }
+      ],
+      "fixture": 65536,
+      "group": 3,
+      "raw_upper": 144728,
+      "rows": [
+        [
+          4,
+          256,
+          "18278750398440635605"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        },
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 19919,
+      "group": 4,
+      "raw_upper": 98304,
+      "rows": [
+        [
+          5,
+          1071,
+          "10515101833757372817"
+        ],
+        [
+          6,
+          2176,
+          "14494353697969312524"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 8704,
+      "group": 5,
+      "raw_upper": 53248,
+      "rows": [
+        [
+          7,
+          512,
+          "5928256101394898941"
+        ]
+      ]
+    }
+  ],
+  "clock_definitions": {
+    "API": "actual public SELECT including exact callback verification; parse excluded",
+    "WALL": "text input construction/parse + SELECT API + Query destruction + exact bag reset/finish",
+    "DIRECT": "direct fixed sample-loop interval enclosing all walls and timing vector pushes",
+    "WHOLE": "direct outer interval after fixture through preflight/warmup/all measured class loops, excludes receipt encoding and stdout; guard independently encloses all"
+  },
+  "scope_guards": {
+    "same_host_ABBA": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "whole_class_all_four_floor_ns": 100000000,
+    "target_qps_gain_pct": 10,
+    "target_p95_decrease_pct": 10,
+    "control_qps_max_loss_pct": 5,
+    "control_p95_max_increase_pct": 5,
+    "all_p50_p99_max_increase_pct": 5,
+    "paired_RSS_HWM_aggregate_max_increase_pct": 5,
+    "all_classes_required": true,
+    "no_ratios_short": true,
+    "no_cross_host_pooling": true,
+    "output_cap": 1048576,
+    "deadline_s": 180,
+    "cleanup_reserve_s": 5,
+    "aggregate_RSS": 1073741824,
+    "AS_soft": 268435456,
+    "AS_hard": 1073741824,
+    "single_arena": true,
+    "prospective_no_retime": true
+  },
+  "receipt": "lossless sorted marginal duration histogram positive delta/count Elias gamma; all calls exact n and sum, true nearest-rank p50/p95/p99; no chronology or cross-clock correlation claim; actual helper per-invocation nesting and independent sorted dominance",
+  "store_retained_at_owned_normal_exit": true,
+  "official_speed_claim": false,
+  "native": false
+}
