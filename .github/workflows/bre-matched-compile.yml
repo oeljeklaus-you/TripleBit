@@ -1,0 +1,111 @@
+name: BRE standalone current-main legacy codegen static compile-only audit
+on:
+  push:
+    branches: [validation/bre-matched-compile-20261231]
+permissions:
+  contents: read
+jobs:
+  compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bre-matched-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Exact current-main BRE parent and source pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 3c9eeea2bee78281d3c6889c9b72a94fcc88d07f"
+          test "$(git rev-parse HEAD^^{tree})" = 3ef2a71c90d5e17ad71f2a68649811e153edbcdb
+          test "$(git rev-parse HEAD:tests/bre_matched_compile_verify.py)" = 1375331887a83c530eb8d0c9b8b6e278d941dcd8
+          test "$(git rev-parse HEAD:tests/bre_legacy_classifier.py)" = 3b8891808fac6c4dd7425a7b0fd2987cb4a9f28e
+          out="$RUNNER_TEMP/bre-matched-evidence"
+          test ! -e "$out"
+          mkdir "$out"
+          cp tests/bre_legacy_classifier.py tests/bre_matched_compile_verify.py "$out/"
+          python3 -B tests/bre_matched_compile_verify.py source --out "$out"
+      - name: Same absolute path exact BRE-only nohook static compiler triple
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          out="$RUNNER_TEMP/bre-matched-evidence"
+          test -f "$out/source.json"
+          scratch="$(mktemp -d "$RUNNER_TEMP/bre-compile-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="/usr/bin/x86_64-linux-gnu-g++-13"
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test -x "$compiler" && test -x "$ar" && test -x "$ranlib" && test -x "$nm" && test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee "$out/tools.sha256"
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib' '2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784  /usr/bin/x86_64-linux-gnu-nm' 'b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9  /usr/bin/x86_64-linux-gnu-readelf') "$out/tools.sha256"
+          "$compiler" --version > "$out/compiler.version"
+          test "$(head -n1 "$out/compiler.version")" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          for mode in old off on; do
+            d="$out/$mode"
+            test ! -e "$src" && test ! -e "$build"
+            mkdir "$d" "$src"
+            if [[ "$mode" == old ]]; then
+              git archive c488ccf8c06819e51d739878225f368909c0ad56 | tar -xf - -C "$src"
+            else
+              git archive "$GITHUB_SHA" | tar -xf - -C "$src"
+            fi
+            flags=
+            if [[ "$mode" == on ]]; then flags=-DTRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE=1; fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+            cp "$build/compile_commands.json" "$d/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$d/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$d/"; fi
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            cp "$build/libtriplebit_core.a" "$d/"
+            python3 -B tests/bre_matched_compile_verify.py mode --mode "$mode" --src "$src" --build "$build" --out "$d" --compiler "$compiler" --ar "$ar" --ranlib "$ranlib"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B tests/bre_matched_compile_verify.py compare --out "$out"
+          cmp "$scratch/build-old/libtriplebit_core.a" "$scratch/build-off/libtriplebit_core.a"
+          sha256sum -c "$out/tools.sha256"
+          python3 -B - "$out" <<'PY_CAP'
+          from pathlib import Path
+          import sys
+          assert sum(p.stat().st_size for p in Path(sys.argv[1]).rglob('*') if p.is_file())+256<=28*1024**2
+          PY_CAP
+          printf '%s\n' 'BRE_STATIC_RAW_COMPLETE LEGACY_INLINE_HOLD NO_NATIVE' > "$out/exact.txt"
+      - name: Bound complete compiler evidence including failure
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/bre-matched-evidence"
+          test -d "$out"
+          python3 -B - "$out" <<'PY_BOUND'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          files=[p for p in root.rglob('*') if not p.is_dir()]
+          assert files and all(p.is_file() and not p.is_symlink() for p in files)
+          assert sum(p.stat().st_size for p in files)<=28*1024**2
+          PY_BOUND
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded.outcome == 'success'
+        with:
+          name: bre-matched-build-${{ github.sha }}
+          path: ${{ runner.temp }}/bre-matched-evidence/
+          if-no-files-found: error
+          retention-days: 14
