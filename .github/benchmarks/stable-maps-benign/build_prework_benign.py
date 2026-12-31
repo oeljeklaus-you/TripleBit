@@ -7,7 +7,7 @@ SOURCE_SHA='21aa98d3521bba7732500a254f6ecf4fe2da7a8621eb6b4e4f82607cb72c516e'
 PROTOCOL='b1-main-entry-grant-eof-v1'
 SCOPE='stable-maps-fd3-harmless-v1'
 FLAGS=['-O2','-std=c++20','-Wall','-Wextra','-Werror','-fno-lto']
-BRANCH='refs/heads/validation/stable-maps-benign-compile-only-20261231'
+BRANCH='refs/heads/validation/stable-maps-benign-compile-fortify-20261231'
 def need(x,m):
     if not x:raise ValueError(m)
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -24,10 +24,12 @@ def verify_static(elf,undefined):
     names=[]
     for line in undefined.splitlines():
         m=re.fullmatch(r'\s+[Uw]\s+([A-Za-z_][A-Za-z0-9_]*)(?:@[A-Za-z0-9_.]+)?\s*',line)
-        need(m is not None,'exact static undefined symbol grammar');names.append(m.group(1))
+        need(m is not None,'exact static undefined symbol grammar')
+        if m.group(1)=='__read_chk':need(re.fullmatch(r'\s+U\s+__read_chk@GLIBC_2\.4\s*',line) is not None,'exact observed fortified bounded read symbol/version')
+        names.append(m.group(1))
     required={'open','fcntl','lseek','read','write','nanosleep','_Exit','pthread_mutex_lock','pthread_mutex_unlock'}
     # No broad wildcard: fixed expected C/C++ runtime support names only.
-    allowed=required|{'__errno_location','__libc_start_main','__cxa_finalize','__cxa_begin_catch','__cxa_end_catch','__gmon_start__','__gxx_personality_v0','_Unwind_Resume','_ITM_deregisterTMCloneTable','_ITM_registerTMCloneTable','_ZSt20__throw_system_errori','__stack_chk_fail'}
+    allowed=required|{'__errno_location','__libc_start_main','__cxa_finalize','__cxa_begin_catch','__cxa_end_catch','__gmon_start__','__gxx_personality_v0','_Unwind_Resume','_ITM_deregisterTMCloneTable','_ITM_registerTMCloneTable','_ZSt20__throw_system_errori','__stack_chk_fail','__read_chk'}
     need(len(names)==len(set(names)) and required<=set(names)<=allowed,'exact stable read-only maps/native runtime symbol scope')
     return sorted(names)
 def main():
