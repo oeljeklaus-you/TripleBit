@@ -1,0 +1,50 @@
+name: Stage posting-run memo performance helper matched compiler only
+on:
+  push:
+    branches: [validation/stage-posting-run-memo-performance-compile-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: posting-run-memo-performance-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/stage-posting-run-memo-performance-compile-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact prior core and new helper direct compile/link only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          unset PYTHONOPTIMIZE
+          PARENT=d8f555c8e47afc1115bd20e38ee81e3cc7af5b8e
+          test "$(git show -s --format=%P HEAD)" = "$PARENT"
+          test "$(git rev-parse "$PARENT^{tree}")" = 856c47ddd15059a88191b392e3c3e11d45e0e149
+          test "$(git rev-parse '6d331738ceb86304323e2bbdea02f3054a862356^{tree}')" = 0dbb3d7fa8c972d3c61169436f8210c59a008f6b
+          git diff --check "$PARENT" HEAD
+          printf '%s  %s\n' 9b104dcf6e956836653ba4e9b27f53bdcb72841f446a1a4f49e9aefe83c08e8b .github/benchmarks/stage-posting-run-memo/compile_performance.py | sha256sum -c -
+          python3 -B .github/benchmarks/stage-posting-run-memo/compile_performance.py
+          (cd "$RUNNER_TEMP/posting-run-memo-static-matched" && sha256sum -c SHA256SUMS)
+      - name: Exact bounded static evidence gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 9b104dcf6e956836653ba4e9b27f53bdcb72841f446a1a4f49e9aefe83c08e8b .github/benchmarks/stage-posting-run-memo/compile_performance.py | sha256sum -c -
+          python3 -B .github/benchmarks/stage-posting-run-memo/compile_performance.py --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: stage-posting-run-memo-performance-static-${{ github.sha }}
+          path: ${{ runner.temp }}/posting-run-memo-static-matched
+          if-no-files-found: error
+          retention-days: 1
