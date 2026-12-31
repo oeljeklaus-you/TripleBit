@@ -1,0 +1,51 @@
+name: COUNT control scan focused correctness
+on:
+  push:
+    branches: [validation/count-control-legacy-scan-focused-correctness-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: count-control-scan-focus-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/count-control-legacy-scan-focused-correctness-v2-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = ba1c7d7fccf711f5288a2fb2e1644a5335de4ed7
+          test "$(git rev-parse HEAD^^{tree})" = 5cc1d1e24c87cb13bc996e84ad4dffdc13188724
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' b0401f20ed0f355ef631c7dd3942d3b5c8e8c7c98a2d20a61904726acc016784 .github/benchmarks/count-control-legacy-scan/focused_correctness.py | sha256sum -c -
+          printf '%s  %s\n' d2af737f38a5dfbcb8daffbaac91157acd74c0f910ea186fe56267c4a1b8fc6f .github/benchmarks/count-control-legacy-scan/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 2b6c3dc0ad250c5863e6f79f75b70231b479406f2fd220154f32a88cda4e062d .github/benchmarks/count-control-legacy-scan/receive.py | sha256sum -c -
+          printf '%s  %s\n' 95279f88c2479c25b9b11814ecbe4e9198b339b9b898d50c277663a06953b038 .github/benchmarks/count-control-legacy-scan/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/count-control-legacy-scan/focused_correctness.py --selftest
+          python3 -B .github/benchmarks/count-control-legacy-scan/focused_correctness.py
+          (cd "$RUNNER_TEMP/count-control-scan-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' b0401f20ed0f355ef631c7dd3942d3b5c8e8c7c98a2d20a61904726acc016784 .github/benchmarks/count-control-legacy-scan/focused_correctness.py | sha256sum -c -
+          python3 -B .github/benchmarks/count-control-legacy-scan/focused_correctness.py --artifact-gate "$RUNNER_TEMP/count-control-scan-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: count-control-scan-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/count-control-scan-correctness
+          if-no-files-found: error
+          retention-days: 1
