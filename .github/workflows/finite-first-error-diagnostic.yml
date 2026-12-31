@@ -1,0 +1,180 @@
+name: APC private finite SMF first-error diagnostic (nonperformance)
+on:
+  push:
+    branches: [validation/apc-pbp-finite-first-error-u-s-diagnostic-v4-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-apc-pbp-finite-stable-maps-custody-qualification-20261231
+  cancel-in-progress: false
+jobs:
+  stable-maps-benign:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apc-pbp-finite-first-error-u-s-diagnostic-v4-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default16]
+        group: [u-diagnostic]
+    env:
+      FINITE_STACK: ${{ matrix.stack }}
+      FINITE_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=3469d9b3f8724226a9ec7fee5d0ea26e4573420a
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 74b757743ea8b9e6db7de11ae7b7539ed6bf6804
+          CODE=.github/benchmarks/finite-custody-qualification
+          printf '%s  %s\n' 'c461b4aeb1b1588a5e2df6e5714fc9fa0ffdb9bc79d1bf2d155591324d39036c' "$CODE/finite-first-error-plan.json" | sha256sum --check
+          python3 -B -c 'import hashlib,json,pathlib,sys; r=pathlib.Path(sys.argv[1]); p=json.loads((r/"finite-first-error-plan.json").read_bytes()); assert all(hashlib.sha256((r/n).read_bytes()).hexdigest()==h for n,h in p["files"].items())' "$CODE"
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          printf '%s\n' 'A	.github/benchmarks/finite-custody-qualification/finite-first-error-plan.json' 'A	.github/benchmarks/finite-custody-qualification/finite_first_error.py' 'A	.github/benchmarks/finite-custody-qualification/finite_first_error_admission.py' 'A	.github/benchmarks/finite-custody-qualification/finite_first_error_arm.py' 'A	.github/benchmarks/finite-custody-qualification/finite_first_error_guard.py' 'A	.github/benchmarks/finite-custody-qualification/finite_first_error_outer.py' 'A	.github/benchmarks/finite-custody-qualification/finite_first_error_verify.py' 'A	.github/benchmarks/finite-custody-qualification/run_first_error.sh' 'A	.github/workflows/finite-first-error-diagnostic.yml' | LC_ALL=C sort | cmp - <(git diff --name-status --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort)
+          mapfile -t inherited < <(git ls-tree -r --name-only "$BASE" .github/workflows)
+          test "${#inherited[@]}" = 26
+          for path in "${inherited[@]}"; do cmp <(git show "$BASE:$path") "$path"; done
+          test -z "$(git status --porcelain)"
+          git diff --check "$BASE" "$GITHUB_SHA"
+      - name: Authenticate actual finite correctness, compiled pair, prior allocation HOLD and actual default16 scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$FINITE_STACK" =~ ^default16$ ]]
+          [[ "$FINITE_GROUP" == u-diagnostic ]]
+          META="$RUNNER_TEMP/finite-provider"
+          BENIGN_META="$RUNNER_TEMP/finite-benign-provider"
+          BENCH="$RUNNER_TEMP/finite-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/finite-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/finite-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/finite-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/finite-custody-qualification
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          (set -C; python3 -B "$CODE/smf_live_expiry.py" --stage batch > "$BENIGN_META/host-before-fetch.json")
+          chmod 0400 "$BENIGN_META/host-before-fetch.json"
+          fetch "$API/actions/runs/52881674591" "$META/correct-run.json"
+          fetch "$API/actions/runs/52881674591/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52905252976" "$META/build-run.json"
+          fetch "$API/actions/runs/52905252976/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/actions/runs/52905252976/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52905252914" "$META/stock-run.json"
+          fetch "$API/actions/runs/52905252914/jobs?per_page=100" "$META/stock-jobs.json"
+          fetch "$API/actions/runs/52905252914/artifacts?per_page=100" "$META/stock-artifacts.json"
+          fetch "$API/actions/runs/52897056247" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52897056247/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52897056247/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/actions/runs/52895378612" "$META/smf-build-run.json"
+          fetch "$API/actions/runs/52895378612/jobs?per_page=100" "$META/smf-build-jobs.json"
+          fetch "$API/actions/runs/52895378612/artifacts?per_page=100" "$META/smf-build-artifacts.json"
+          fetch "$API/git/commits/bc4b6d3a0606d7c90bbe057eaedce87bc3b0209e" "$META/source-commit.json"
+          fetch "$API/git/commits/c0ccb49cdc5c31fec78cb77274e38e466a14a48d" "$META/build-commit.json"
+          fetch "$API/git/commits/312bddefb7cb1e393770a1c1664952dc7c983b5f" "$META/kernel-commit.json"
+          fetch "$API/git/commits/34912333e02a265b7117ac435d5e81493a4db27a" "$META/smf-build-commit.json"
+          fetch "$API/actions/runs/52876115417" "$META/allocation-failure-run.json"
+          fetch "$API/actions/runs/52889002351" "$META/prior-runtime-failure-run.json"
+          fetch "$API/actions/runs/52892047004" "$META/fd-failure-run.json"
+          for n in run jobs artifacts commit; do cp "$META/smf-build-$n.json" "$BENIGN_META/$n.json"; done
+          python3 -B "$CODE/live_expiry.py" --stage batch >/dev/null
+          python3 -B "$CODE/smf_live_expiry.py" --stage batch >/dev/null
+          fetch "$API/actions/artifacts/18303919664/zip" "$ZIP_PAIR"
+          fetch "$API/actions/artifacts/18301064001/zip" "$ZIP_KERNEL"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          (set -C; python3 -B "$CODE/smf_live_expiry.py" --stage batch > "$BENIGN_META/host-before-zip.json")
+          chmod 0400 "$BENIGN_META/host-before-zip.json"
+          fetch "$API/actions/artifacts/18301048586/zip" "$ZIP_BENIGN"
+          unset GH_TOKEN
+          (set -C; python3 -B "$CODE/smf_prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json")
+          chmod 0400 "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/finite_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$FINITE_STACK" --group "$FINITE_GROUP" > "$BENCH/finite-provider-sha.txt")
+          chmod 0400 "$BENCH/finite-provider-sha.txt" "$BENCH/finite-provider.json" "$BENCH/finite-group.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+          (set -C; python3 -B "$CODE/smf_live_expiry.py" --stage batch > "$BENIGN_META/host-after-provider.json")
+          chmod 0400 "$BENIGN_META/host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-finite-write-protected:local --file .github/benchmarks/finite-custody-qualification/Dockerfile .github/benchmarks/finite-custody-qualification
+          IMAGE_ID="$(docker image inspect triplebit-finite-write-protected:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'FINITE_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job stable maps harmless gate then single fixed U-S first-error diagnostic; no comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/finite-custody-qualification/live_expiry.py --stage batch > "$RUNNER_TEMP/finite-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/finite-bounded/expiry-host-before-container.json"
+          (set -C; python3 -B .github/benchmarks/finite-custody-qualification/smf_live_expiry.py --stage batch > "$RUNNER_TEMP/finite-benign-provider/host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/finite-benign-provider/host-before-container.json"
+          (set -C; python3 -B -c 'import json,os; print(json.dumps({"uid":os.getuid(),"gid":os.getgid()},sort_keys=True))' > "$RUNNER_TEMP/finite-bounded/host-runner-identity.json")
+          chmod 0400 "$RUNNER_TEMP/finite-bounded/host-runner-identity.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --ulimit stack=16777216:-1 --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/finite-custody-qualification,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/finite-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$FINITE_IMAGE_ID" /bin/bash /bench-code/run_first_error.sh c461b4aeb1b1588a5e2df6e5714fc9fa0ffdb9bc79d1bf2d155591324d39036c
+          META="$RUNNER_TEMP/finite-benign-provider"
+          BENCH="$RUNNER_TEMP/finite-bounded"
+          CODE=.github/benchmarks/finite-custody-qualification
+          (set -C; python3 -B "$CODE/smf_live_expiry.py" --stage finish > "$META/host-final.json")
+          chmod 0400 "$META/host-final.json"
+          (set -C; python3 -B "$CODE/smf_verify_expiry_chain.py" --metadata "$META" --workspace "$BENCH" > "$META/utc-chain.json")
+          chmod 0400 "$META/utc-chain.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage finish > "$META/earliest-host-final.json")
+          chmod 0400 "$META/earliest-host-final.json"
+      - name: Preserve bounded first-error diagnostic and existing HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finite-SMF-first-error-diagnostic-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/finite-benign-provider/verification.json
+            ${{ runner.temp }}/finite-benign-provider/host-*.json
+            ${{ runner.temp }}/finite-benign-provider/utc-chain.json
+            ${{ runner.temp }}/finite-benign-provider/earliest-host-final.json
+            ${{ runner.temp }}/finite-bounded/host-runner-identity.json
+            ${{ runner.temp }}/finite-bounded/container-*.json
+            ${{ runner.temp }}/finite-bounded/expiry-*.json
+            ${{ runner.temp }}/finite-bounded/finite-provider-sha.txt
+            ${{ runner.temp }}/finite-bounded/finite-provider.json
+            ${{ runner.temp }}/finite-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/finite-bounded/finite-group.json
+            ${{ runner.temp }}/finite-bounded/prework-probe-proof/
+            ${{ runner.temp }}/finite-bounded/prework-probe-run1/
+            ${{ runner.temp }}/finite-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/finite-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/finite-bounded/finite-first-error-outer/
+            ${{ runner.temp }}/finite-bounded/finite-batch-proof/
+            ${{ runner.temp }}/finite-bounded/finite-batch-return.json
+            ${{ runner.temp }}/finite-bounded/finite-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
