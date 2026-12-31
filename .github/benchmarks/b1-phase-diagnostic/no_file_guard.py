@@ -195,7 +195,6 @@ def elf_info(binary):
     return info(b)
 
 def run_role(binary, pin, out, repo, verifier, phase, role):
-    raise RuntimeError('HARD HOLD: no B1 phase diagnostic native or ref authority')
     need(type(role) is int and ((phase=='W' and role in (0,1)) or (phase=='R' and role==1)),'exact diagnostic phase role, MCS0 S2=1')
     cap_witness(out)
     need(elf_info(binary)==pin,"exact prior matched compiler-artifact helper")

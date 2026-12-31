@@ -104,7 +104,7 @@ def static_binding(phase,raw,expected):
              q["commands"]==compiler_plan(phase,r,q["src"],q["build"]),"exact independently qualified role and uniform recipes")
         pin_shape(q["elf"],BINARY_CAP)
     return v
-def verify_packet(phase,files,expected_source,expected_static):
+def verify_packet(phase,files,expected_source,expected_static,projection,prior):
     """Pure receiver for a future bounded no-file actual qualification artifact."""
     rr=roles(phase);need(type(files) is dict and set(files)==expected_names(phase) and
         all(type(v) is bytes and (0 if n.endswith("/stderr") else 1)<=len(v)<=CAP for n,v in files.items()) and
@@ -112,12 +112,13 @@ def verify_packet(phase,files,expected_source,expected_static):
     need(files["SHA256SUMS"]=="".join(sha(v)+"  "+n+"\n" for n,v in sorted(files.items()) if n!="SHA256SUMS").encode(),"exact raw checksum closure")
     s=strict(files["source.json"])
     need(canon(s)==canon(expected_source) and type(s) is dict and set(s)=={"phase","roles","head","tree","parent","parent_tree","event","source_set_sha256","provider","native_authority","benchmark"} and
-         s["phase"]==phase and canon(s["roles"])==canon(list(rr)) and s["parent"]==PARENT and s["parent_tree"]==PARENT_TREE and
+         s["phase"]==phase and canon(s["roles"])==canon(list(rr)) and s["parent"]=="fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c" and s["parent_tree"]=="317fac15c990439f1d4ab1184be4d11361cecae7" and
          type(s["head"]) is type(s["tree"]) is str and all(re.fullmatch("[0-9a-f]{40}",s[k]) is not None and s[k]!="0"*40 for k in ("head","tree")) and s["native_authority"] is s["benchmark"] is False,"exact independently pinned source identity")
     p=s["provider"];need(type(p) is dict and set(p)=={"repository","run_id","run_attempt","job"} and p["repository"]=="oeljeklaus-you/TripleBit" and type(p["run_id"]) is type(p["run_attempt"]) is int and p["run_id"]>0 and p["run_attempt"]==1 and p["job"]=="focused","exact actual protected diagnostic provider")
     e=s["event"];need(type(e) is dict and set(e)=={"ref","before","after","created","deleted","forced","repository"} and
       canon(e)==canon({"ref":"refs/heads/"+BRANCH[phase],"before":"0"*40,"after":s["head"],"created":True,"deleted":False,"forced":False,"repository":"oeljeklaus-you/TripleBit"}),"exact source first-event projection")
-    st=static_binding(phase,files["static-binding.json"],expected_static);need(st["source_sha256"]==s["source_set_sha256"] and st["head"]==s["head"] and st["tree"]==s["tree"] and st["provider"]["run_id"]!=s["provider"]["run_id"],"exact independent static/source linkage")
+    st=static_binding(phase,files["static-binding.json"],expected_static);import runtime_projection as projection_gate
+    need(projection_gate.bind_source(phase,s,st,projection,prior) is True,"exact immutable compiler-to-runtime source projection, never substituted identities")
     need(canon(strict(files["cleanup.json"]))==canon({"static_pair_verified":True,"native_group_started":True,"process_group_absence_verified":True,"work_absent":True,"static_input_absent":True}),"exact cleanup")
     pids=[];summ=[]
     for r in rr:

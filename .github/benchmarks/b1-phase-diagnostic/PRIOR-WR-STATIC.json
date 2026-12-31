@@ -1,0 +1,2014 @@
+{
+  "phases": {
+    "W": {
+      "artifact": {
+        "bytes": 6435458,
+        "sha256": "29a53e9fd4558ad0f4855007a44387aacf1d9ff8acf476aecabef22d1e0b919c",
+        "id": 18364745170,
+        "expires_at": "2027-01-01T22:22:52Z"
+      },
+      "source": {
+        "event": {
+          "after": "fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c",
+          "before": "0000000000000000000000000000000000000000",
+          "created": true,
+          "deleted": false,
+          "forced": false,
+          "ref": "refs/heads/validation/b1-phase-W-compile-only-v3-20270101"
+        },
+        "head": "fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c",
+        "native": false,
+        "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+        "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+        "phase": "W",
+        "provider": {
+          "job": "compile",
+          "repository": "oeljeklaus-you/TripleBit",
+          "run_attempt": 1,
+          "run_id": 53047509083
+        },
+        "source_sha256": "36e7a00b5a28f4d9d9841fc358e2afb92d0d0754d311852c2e1af5f9d44124f3",
+        "timing": false,
+        "tree": "317fac15c990439f1d4ab1184be4d11361cecae7"
+      },
+      "binding": {
+        "phase": "W",
+        "source_sha256": "36e7a00b5a28f4d9d9841fc358e2afb92d0d0754d311852c2e1af5f9d44124f3",
+        "head": "fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c",
+        "tree": "317fac15c990439f1d4ab1184be4d11361cecae7",
+        "provider": {
+          "job": "compile",
+          "repository": "oeljeklaus-you/TripleBit",
+          "run_attempt": 1,
+          "run_id": 53047509083,
+          "artifact_id": 18364745170
+        },
+        "roles": {
+          "off": {
+            "role": 0,
+            "elf": {
+              "bytes": 2867560,
+              "sha256": "dca9e071dca878349e2193a35a33bd69bbf5fe583f400665586b08b989cbc0d0"
+            },
+            "src": "/home/runner/work/_temp/mandatory-s2-combination-work/source",
+            "build": "/home/runner/work/_temp/mandatory-s2-combination-work/build",
+            "commands": [
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/hybrid.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/text.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/vector.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/regex.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/digest.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/rdf_value.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/shacl.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/syntax.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/sparql_update.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/algebra.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/execution.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/explore.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/parallel/parallel_scan.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/parallel/query_workers.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/storage.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_changes.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_dictionary.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scan.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/dataset_backup.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/dataset_vacuum.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-ar",
+                "qc",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-ranlib",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/.github/benchmarks/b1-phase-diagnostic/qualify_w.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-O3",
+                "-DNDEBUG",
+                "-pthread",
+                "-pie",
+                "-Wl,-z,noexecstack",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a",
+                "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+                "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+              ]
+            ],
+            "static_receipt_sha256": "b39ce9cb5eb03a5176d8a53ff973203e8d90c01f735ef2c3c7fd4885fb37309d"
+          },
+          "on": {
+            "role": 1,
+            "elf": {
+              "bytes": 2880864,
+              "sha256": "713661bd4528573726faadf9b46a46d758a25788aac10440cb4dd1a217d899e0"
+            },
+            "src": "/home/runner/work/_temp/mandatory-s2-combination-work/source",
+            "build": "/home/runner/work/_temp/mandatory-s2-combination-work/build",
+            "commands": [
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/hybrid.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/text.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/vector.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/regex.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/digest.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/rdf_value.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/shacl.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/syntax.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/sparql_update.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/algebra.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/execution.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/explore.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/parallel/parallel_scan.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/parallel/query_workers.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/storage.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_changes.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_dictionary.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scan.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/dataset_backup.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/dataset_vacuum.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-ar",
+                "qc",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-ranlib",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/.github/benchmarks/b1-phase-diagnostic/qualify_w.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-O3",
+                "-DNDEBUG",
+                "-pthread",
+                "-pie",
+                "-Wl,-z,noexecstack",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a",
+                "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+                "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+              ]
+            ],
+            "static_receipt_sha256": "b520a88ec538a9f05cf3a42bcb8b4722b2a982c69b2797bbbadf0baf81f33575"
+          }
+        },
+        "compiler_only": true,
+        "native_authority": false
+      },
+      "members": {
+        "SHA256SUMS": {
+          "bytes": 5297,
+          "sha256": "be0c10d3b5524a3a24a40fc3c4cf568903e98808c186f4a544cddb41e5cb6de8"
+        },
+        "cleanup.json": {
+          "bytes": 69,
+          "sha256": "0b6149c416e2485f4bcfccac4b49038713cf3d1949770ed555ad5574334828dc"
+        },
+        "identity.json": {
+          "bytes": 33712,
+          "sha256": "45feacb695e236a078b49a355950eb395cbc8a22e07461377af9b3cf89a7f865"
+        },
+        "off/algebra.cpp.o.d": {
+          "bytes": 18117,
+          "sha256": "a4a4331d36bacc97777ef304826a0a5c8a3ed30cb2f921d86924b2cd02e1b6d6"
+        },
+        "off/compiler.log": {
+          "bytes": 18091,
+          "sha256": "546f8e957d2e6b554dd221d8e3fcad6deecb6eb253dabe3764efe4cf819b7f4b"
+        },
+        "off/dataset_backup.cpp.o.d": {
+          "bytes": 14930,
+          "sha256": "dcdfde269de9b831c481fd7d7a38c0237aaa689caad128b058729b9717d5aef5"
+        },
+        "off/dataset_vacuum.cpp.o.d": {
+          "bytes": 16177,
+          "sha256": "5a4b05b0972444a4438499b9a2b49cb1ff3af0a672b888320d722da2c8081a05"
+        },
+        "off/digest.cpp.o.d": {
+          "bytes": 12957,
+          "sha256": "e1ce0f15664493b6efd819e667a1ac65909e5b8900584c8def8107db73fdd5e4"
+        },
+        "off/elf-dynamic.txt": {
+          "bytes": 1827,
+          "sha256": "728afa8fca1d394e9a6bfe6380f9dec5ecafa9f3cbac2fe684c8cb1a3edb6cee"
+        },
+        "off/elf-headers.txt": {
+          "bytes": 3080,
+          "sha256": "a5d998cbbb153caa5536a3b5a2ff722ec12a7e8f9fabd04db989370b39d44bab"
+        },
+        "off/execution.cpp.o.d": {
+          "bytes": 17532,
+          "sha256": "28782a9132fdda0408304b507b434dfda378a19c777d2961f872253219ffbc2e"
+        },
+        "off/explore.cpp.o.d": {
+          "bytes": 14958,
+          "sha256": "a64efdfe4c50c3b4e548a20325d33c571d7c95b43747f362706efc3a623fba08"
+        },
+        "off/focused": {
+          "bytes": 2867560,
+          "sha256": "dca9e071dca878349e2193a35a33bd69bbf5fe583f400665586b08b989cbc0d0"
+        },
+        "off/focused.o": {
+          "bytes": 181496,
+          "sha256": "028165a908c2fe79ca13af5f356d697ec44229e71f48e8747a399e69e497595f"
+        },
+        "off/focused.o.d": {
+          "bytes": 14342,
+          "sha256": "2d23807bdfd20058b62108f2df5d49c7edbb70e49d6c0cc75fc92a0e7c855e4e"
+        },
+        "off/hybrid.cpp.o.d": {
+          "bytes": 14918,
+          "sha256": "708811b9e7ef3787e739064c19257383cb6b6ca9bf0016efb7ae71db48c687f0"
+        },
+        "off/libtriplebit_core.a": {
+          "bytes": 5389720,
+          "sha256": "50d864039b11c0043ea1545433fca9cc904265f559c488ee7128eb2383205909"
+        },
+        "off/parallel_scan.cpp.o.d": {
+          "bytes": 14802,
+          "sha256": "d981f6305a74b1770b7b2d52c7ce7b73a7a0deb84490ab6a11e770b07195feee"
+        },
+        "off/query_workers.cpp.o.d": {
+          "bytes": 14297,
+          "sha256": "17e8ddda8932f7176bf244b01d6e9507ef516800836e964e31e82cdd98dcff19"
+        },
+        "off/rdf_value.cpp.o.d": {
+          "bytes": 14016,
+          "sha256": "80b9399e235f54a12d53f5005d01096baf49539807af0385ec46974b4c7ff043"
+        },
+        "off/regex.cpp.o.d": {
+          "bytes": 11800,
+          "sha256": "f1c3c8bd49d1991b4b005c82b94a846c3ab8535d1652af01f690a175cccf1288"
+        },
+        "off/role.json": {
+          "bytes": 851711,
+          "sha256": "b39ce9cb5eb03a5176d8a53ff973203e8d90c01f735ef2c3c7fd4885fb37309d"
+        },
+        "off/scan.cpp.o.d": {
+          "bytes": 14745,
+          "sha256": "f6078d7c0f3e20e683525b303384f93047f9c5b7f80fe5f75c6d01a2fa4af38b"
+        },
+        "off/shacl.cpp.o.d": {
+          "bytes": 15329,
+          "sha256": "ceaa071c4972eac5d287a77fa05fa8caf8cfa90eb76cfc85fdbbf95afe6f4682"
+        },
+        "off/snapshot.cpp.o.d": {
+          "bytes": 20406,
+          "sha256": "67793445208acd95e3974507e82e7f65aa00356c43e8c99540077a166a9f1ae0"
+        },
+        "off/sparql_update.cpp.o.d": {
+          "bytes": 15702,
+          "sha256": "954f10c3b069b0153daa6e05208a1c0f7d7c256e84fd26a1c6f1b28cb9f4e71f"
+        },
+        "off/storage.cpp.o.d": {
+          "bytes": 16135,
+          "sha256": "9a08e0d52eba97512cbe6d502322c25600c3f24187c9a3053b15336d521a0e6a"
+        },
+        "off/syntax.cpp.o.d": {
+          "bytes": 14747,
+          "sha256": "2ca3bb0746ea1dd0eb512e53f2a8adc78fe86a34506fc1ce4fe8d735dd74d89d"
+        },
+        "off/text.cpp.o.d": {
+          "bytes": 16010,
+          "sha256": "9ee02505d0b8cda033c48f7a3bfd74e2c8934499ebf9081b443ceec382548338"
+        },
+        "off/vector.cpp.o.d": {
+          "bytes": 16290,
+          "sha256": "b0cd5aaa0cf29a789b553d45bd8efe16b788696db9d6a0ed288207df3b403422"
+        },
+        "off/wal_changes.cpp.o.d": {
+          "bytes": 14059,
+          "sha256": "9065129dd3f7f652ff299ccc0787a96c4cd40a369ccf13d2489add75bfacf20d"
+        },
+        "off/wal_dictionary.cpp.o.d": {
+          "bytes": 14399,
+          "sha256": "d9bf6e76a009de8850c6c1981e670d1dd5f5f00d26e901b5f8e0bf177d8a816b"
+        },
+        "on/algebra.cpp.o.d": {
+          "bytes": 18117,
+          "sha256": "a4a4331d36bacc97777ef304826a0a5c8a3ed30cb2f921d86924b2cd02e1b6d6"
+        },
+        "on/compiler.log": {
+          "bytes": 19191,
+          "sha256": "1cb76a767d8e65b952a2d74a6ac6902a18e589737c080f3dbd006edd08539f0b"
+        },
+        "on/dataset_backup.cpp.o.d": {
+          "bytes": 14930,
+          "sha256": "dcdfde269de9b831c481fd7d7a38c0237aaa689caad128b058729b9717d5aef5"
+        },
+        "on/dataset_vacuum.cpp.o.d": {
+          "bytes": 16177,
+          "sha256": "5a4b05b0972444a4438499b9a2b49cb1ff3af0a672b888320d722da2c8081a05"
+        },
+        "on/digest.cpp.o.d": {
+          "bytes": 12957,
+          "sha256": "e1ce0f15664493b6efd819e667a1ac65909e5b8900584c8def8107db73fdd5e4"
+        },
+        "on/elf-dynamic.txt": {
+          "bytes": 1827,
+          "sha256": "c0232884eb3dc0c743075ea08172bfede32acc3791a604d91a5ac39f68540642"
+        },
+        "on/elf-headers.txt": {
+          "bytes": 3080,
+          "sha256": "8ef8e85dfb1ecb295ee47866d29b4004c12acc4f7f98fa4203e4cf7f1d37dabc"
+        },
+        "on/execution.cpp.o.d": {
+          "bytes": 17532,
+          "sha256": "28782a9132fdda0408304b507b434dfda378a19c777d2961f872253219ffbc2e"
+        },
+        "on/explore.cpp.o.d": {
+          "bytes": 14958,
+          "sha256": "a64efdfe4c50c3b4e548a20325d33c571d7c95b43747f362706efc3a623fba08"
+        },
+        "on/focused": {
+          "bytes": 2880864,
+          "sha256": "713661bd4528573726faadf9b46a46d758a25788aac10440cb4dd1a217d899e0"
+        },
+        "on/focused.o": {
+          "bytes": 181496,
+          "sha256": "17fc1cd3cec15355b0d88e92f6819399e88516a3dcc89888b2dde0ac39171a1a"
+        },
+        "on/focused.o.d": {
+          "bytes": 14342,
+          "sha256": "2d23807bdfd20058b62108f2df5d49c7edbb70e49d6c0cc75fc92a0e7c855e4e"
+        },
+        "on/hybrid.cpp.o.d": {
+          "bytes": 14918,
+          "sha256": "708811b9e7ef3787e739064c19257383cb6b6ca9bf0016efb7ae71db48c687f0"
+        },
+        "on/libtriplebit_core.a": {
+          "bytes": 5413432,
+          "sha256": "ee225ae2f06fbea070901ecb8a89b4475784ab8bf6b6bf0e0d021604cf24a5f9"
+        },
+        "on/parallel_scan.cpp.o.d": {
+          "bytes": 14802,
+          "sha256": "d981f6305a74b1770b7b2d52c7ce7b73a7a0deb84490ab6a11e770b07195feee"
+        },
+        "on/query_workers.cpp.o.d": {
+          "bytes": 14297,
+          "sha256": "17e8ddda8932f7176bf244b01d6e9507ef516800836e964e31e82cdd98dcff19"
+        },
+        "on/rdf_value.cpp.o.d": {
+          "bytes": 14016,
+          "sha256": "80b9399e235f54a12d53f5005d01096baf49539807af0385ec46974b4c7ff043"
+        },
+        "on/regex.cpp.o.d": {
+          "bytes": 11800,
+          "sha256": "f1c3c8bd49d1991b4b005c82b94a846c3ab8535d1652af01f690a175cccf1288"
+        },
+        "on/role.json": {
+          "bytes": 852907,
+          "sha256": "b520a88ec538a9f05cf3a42bcb8b4722b2a982c69b2797bbbadf0baf81f33575"
+        },
+        "on/scan.cpp.o.d": {
+          "bytes": 14745,
+          "sha256": "f6078d7c0f3e20e683525b303384f93047f9c5b7f80fe5f75c6d01a2fa4af38b"
+        },
+        "on/shacl.cpp.o.d": {
+          "bytes": 15329,
+          "sha256": "ceaa071c4972eac5d287a77fa05fa8caf8cfa90eb76cfc85fdbbf95afe6f4682"
+        },
+        "on/snapshot.cpp.o.d": {
+          "bytes": 20406,
+          "sha256": "67793445208acd95e3974507e82e7f65aa00356c43e8c99540077a166a9f1ae0"
+        },
+        "on/sparql_update.cpp.o.d": {
+          "bytes": 15702,
+          "sha256": "954f10c3b069b0153daa6e05208a1c0f7d7c256e84fd26a1c6f1b28cb9f4e71f"
+        },
+        "on/storage.cpp.o.d": {
+          "bytes": 16135,
+          "sha256": "9a08e0d52eba97512cbe6d502322c25600c3f24187c9a3053b15336d521a0e6a"
+        },
+        "on/syntax.cpp.o.d": {
+          "bytes": 14747,
+          "sha256": "2ca3bb0746ea1dd0eb512e53f2a8adc78fe86a34506fc1ce4fe8d735dd74d89d"
+        },
+        "on/text.cpp.o.d": {
+          "bytes": 16010,
+          "sha256": "9ee02505d0b8cda033c48f7a3bfd74e2c8934499ebf9081b443ceec382548338"
+        },
+        "on/vector.cpp.o.d": {
+          "bytes": 16290,
+          "sha256": "b0cd5aaa0cf29a789b553d45bd8efe16b788696db9d6a0ed288207df3b403422"
+        },
+        "on/wal_changes.cpp.o.d": {
+          "bytes": 14059,
+          "sha256": "9065129dd3f7f652ff299ccc0787a96c4cd40a369ccf13d2489add75bfacf20d"
+        },
+        "on/wal_dictionary.cpp.o.d": {
+          "bytes": 14399,
+          "sha256": "d9bf6e76a009de8850c6c1981e670d1dd5f5f00d26e901b5f8e0bf177d8a816b"
+        },
+        "source.json": {
+          "bytes": 667,
+          "sha256": "f1a59363ec28726068667a9c5c8078b589bf7faa208a6f77e7b1627d1d68cdd1"
+        },
+        "summary.json": {
+          "bytes": 271,
+          "sha256": "faea46fe78a27be2b56658385f06dbcee72dce05a67c3fa1cfaeb920859951ee"
+        }
+      },
+      "raw_total": 19379634,
+      "ordinary_stock": {
+        "run_id": 53047509179,
+        "proof": {
+          "bytes": 44177,
+          "sha256": "c55c85f735292f0966b40d2527397e918defcf651199ad9206872b6010804a19"
+        }
+      }
+    },
+    "R": {
+      "artifact": {
+        "bytes": 3223572,
+        "sha256": "72349ab6bb6c3c051374e80abfeaa489947148a06769e7d1dc9c2f033cce5451",
+        "id": 18363462236,
+        "expires_at": "2027-01-01T22:21:53Z"
+      },
+      "source": {
+        "event": {
+          "after": "fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c",
+          "before": "0000000000000000000000000000000000000000",
+          "created": true,
+          "deleted": false,
+          "forced": false,
+          "ref": "refs/heads/validation/b1-phase-R-compile-only-v3-20270101"
+        },
+        "head": "fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c",
+        "native": false,
+        "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+        "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+        "phase": "R",
+        "provider": {
+          "job": "compile",
+          "repository": "oeljeklaus-you/TripleBit",
+          "run_attempt": 1,
+          "run_id": 53047513503
+        },
+        "source_sha256": "36e7a00b5a28f4d9d9841fc358e2afb92d0d0754d311852c2e1af5f9d44124f3",
+        "timing": false,
+        "tree": "317fac15c990439f1d4ab1184be4d11361cecae7"
+      },
+      "binding": {
+        "phase": "R",
+        "source_sha256": "36e7a00b5a28f4d9d9841fc358e2afb92d0d0754d311852c2e1af5f9d44124f3",
+        "head": "fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c",
+        "tree": "317fac15c990439f1d4ab1184be4d11361cecae7",
+        "provider": {
+          "job": "compile",
+          "repository": "oeljeklaus-you/TripleBit",
+          "run_attempt": 1,
+          "run_id": 53047513503,
+          "artifact_id": 18363462236
+        },
+        "roles": {
+          "on": {
+            "role": 1,
+            "elf": {
+              "bytes": 2877568,
+              "sha256": "359f1e2ff88ff2aca17d3f51f2889c480e0a76097df7c316e0c3ce6c2990a220"
+            },
+            "src": "/home/runner/work/_temp/mandatory-s2-combination-work/source",
+            "build": "/home/runner/work/_temp/mandatory-s2-combination-work/build",
+            "commands": [
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/hybrid.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/text.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/retrieval/vector.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/regex.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/digest.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/rdf_value.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/rdf/shacl.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/syntax.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/sparql_update.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/algebra.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/execution.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/explore.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/parallel/parallel_scan.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/parallel/query_workers.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/storage.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_changes.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_dictionary.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scan.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/dataset_backup.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/dataset_vacuum.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-ar",
+                "qc",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/hybrid.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/text.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/vector.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/regex.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/digest.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/rdf_value.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/shacl.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/syntax.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/sparql_update.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/algebra.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/execution.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/explore.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/parallel_scan.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/query_workers.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/storage.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_changes.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/wal_dictionary.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/scan.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/snapshot.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_backup.cpp.o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/dataset_vacuum.cpp.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-ranlib",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/include",
+                "-I/home/runner/work/_temp/mandatory-s2-combination-work/source/src",
+                "-DTRIPLEBIT_B1_PHASE_DIAGNOSTIC=1",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1",
+                "-DTRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK=0",
+                "-DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1",
+                "-O3",
+                "-DNDEBUG",
+                "-std=c++20",
+                "-pthread",
+                "-MD",
+                "-MF",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o.d",
+                "-c",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/source/.github/benchmarks/b1-phase-diagnostic/qualify_r.cpp",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o"
+              ],
+              [
+                "/usr/bin/x86_64-linux-gnu-g++-13",
+                "-O3",
+                "-DNDEBUG",
+                "-pthread",
+                "-pie",
+                "-Wl,-z,noexecstack",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused.o",
+                "-o",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/focused",
+                "/home/runner/work/_temp/mandatory-s2-combination-work/build/libtriplebit_core.a",
+                "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+                "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+              ]
+            ],
+            "static_receipt_sha256": "77ac0bacc4a4e0f0ff9e5d3760583b9530cc854aca9cd4d82d25acdd36f4a838"
+          }
+        },
+        "compiler_only": true,
+        "native_authority": false
+      },
+      "members": {
+        "SHA256SUMS": {
+          "bytes": 2792,
+          "sha256": "d2c35c42a9af97a175deec2948d0ae4243eaab3df49aa1cef437ae996db37f1a"
+        },
+        "cleanup.json": {
+          "bytes": 69,
+          "sha256": "0b6149c416e2485f4bcfccac4b49038713cf3d1949770ed555ad5574334828dc"
+        },
+        "identity.json": {
+          "bytes": 17473,
+          "sha256": "df5783a56f395e6ced740ca4701feab19dbec8095bb900d97b21549665c9c4eb"
+        },
+        "on/algebra.cpp.o.d": {
+          "bytes": 18117,
+          "sha256": "a4a4331d36bacc97777ef304826a0a5c8a3ed30cb2f921d86924b2cd02e1b6d6"
+        },
+        "on/compiler.log": {
+          "bytes": 19191,
+          "sha256": "19a770cb9d8d157a685b0b3667c8ef05c9d66f285fd472e12f999027407db934"
+        },
+        "on/dataset_backup.cpp.o.d": {
+          "bytes": 14930,
+          "sha256": "dcdfde269de9b831c481fd7d7a38c0237aaa689caad128b058729b9717d5aef5"
+        },
+        "on/dataset_vacuum.cpp.o.d": {
+          "bytes": 16177,
+          "sha256": "5a4b05b0972444a4438499b9a2b49cb1ff3af0a672b888320d722da2c8081a05"
+        },
+        "on/digest.cpp.o.d": {
+          "bytes": 12957,
+          "sha256": "e1ce0f15664493b6efd819e667a1ac65909e5b8900584c8def8107db73fdd5e4"
+        },
+        "on/elf-dynamic.txt": {
+          "bytes": 1827,
+          "sha256": "926c5eff28f4c5f0c819a650a9282ed015d2bdb17e62b64607ff22869064360b"
+        },
+        "on/elf-headers.txt": {
+          "bytes": 3080,
+          "sha256": "9d1cfeb0578206a208ae183acf245d7b00ecb32657afd68792676d1dcf9a6e50"
+        },
+        "on/execution.cpp.o.d": {
+          "bytes": 17532,
+          "sha256": "28782a9132fdda0408304b507b434dfda378a19c777d2961f872253219ffbc2e"
+        },
+        "on/explore.cpp.o.d": {
+          "bytes": 14958,
+          "sha256": "a64efdfe4c50c3b4e548a20325d33c571d7c95b43747f362706efc3a623fba08"
+        },
+        "on/focused": {
+          "bytes": 2877568,
+          "sha256": "359f1e2ff88ff2aca17d3f51f2889c480e0a76097df7c316e0c3ce6c2990a220"
+        },
+        "on/focused.o": {
+          "bytes": 176920,
+          "sha256": "e7f37415e3b4b30a089949d0bb8d92a5e3c5974399300d065ac14d1b2f98c1da"
+        },
+        "on/focused.o.d": {
+          "bytes": 14342,
+          "sha256": "9e047b0042cc4aebe58693a988fe5146f1d0987afc810936ae3beec9fabbebf7"
+        },
+        "on/hybrid.cpp.o.d": {
+          "bytes": 14918,
+          "sha256": "708811b9e7ef3787e739064c19257383cb6b6ca9bf0016efb7ae71db48c687f0"
+        },
+        "on/libtriplebit_core.a": {
+          "bytes": 5413432,
+          "sha256": "ee225ae2f06fbea070901ecb8a89b4475784ab8bf6b6bf0e0d021604cf24a5f9"
+        },
+        "on/parallel_scan.cpp.o.d": {
+          "bytes": 14802,
+          "sha256": "d981f6305a74b1770b7b2d52c7ce7b73a7a0deb84490ab6a11e770b07195feee"
+        },
+        "on/query_workers.cpp.o.d": {
+          "bytes": 14297,
+          "sha256": "17e8ddda8932f7176bf244b01d6e9507ef516800836e964e31e82cdd98dcff19"
+        },
+        "on/rdf_value.cpp.o.d": {
+          "bytes": 14016,
+          "sha256": "80b9399e235f54a12d53f5005d01096baf49539807af0385ec46974b4c7ff043"
+        },
+        "on/regex.cpp.o.d": {
+          "bytes": 11800,
+          "sha256": "f1c3c8bd49d1991b4b005c82b94a846c3ab8535d1652af01f690a175cccf1288"
+        },
+        "on/role.json": {
+          "bytes": 852907,
+          "sha256": "77ac0bacc4a4e0f0ff9e5d3760583b9530cc854aca9cd4d82d25acdd36f4a838"
+        },
+        "on/scan.cpp.o.d": {
+          "bytes": 14745,
+          "sha256": "f6078d7c0f3e20e683525b303384f93047f9c5b7f80fe5f75c6d01a2fa4af38b"
+        },
+        "on/shacl.cpp.o.d": {
+          "bytes": 15329,
+          "sha256": "ceaa071c4972eac5d287a77fa05fa8caf8cfa90eb76cfc85fdbbf95afe6f4682"
+        },
+        "on/snapshot.cpp.o.d": {
+          "bytes": 20406,
+          "sha256": "67793445208acd95e3974507e82e7f65aa00356c43e8c99540077a166a9f1ae0"
+        },
+        "on/sparql_update.cpp.o.d": {
+          "bytes": 15702,
+          "sha256": "954f10c3b069b0153daa6e05208a1c0f7d7c256e84fd26a1c6f1b28cb9f4e71f"
+        },
+        "on/storage.cpp.o.d": {
+          "bytes": 16135,
+          "sha256": "9a08e0d52eba97512cbe6d502322c25600c3f24187c9a3053b15336d521a0e6a"
+        },
+        "on/syntax.cpp.o.d": {
+          "bytes": 14747,
+          "sha256": "2ca3bb0746ea1dd0eb512e53f2a8adc78fe86a34506fc1ce4fe8d735dd74d89d"
+        },
+        "on/text.cpp.o.d": {
+          "bytes": 16010,
+          "sha256": "9ee02505d0b8cda033c48f7a3bfd74e2c8934499ebf9081b443ceec382548338"
+        },
+        "on/vector.cpp.o.d": {
+          "bytes": 16290,
+          "sha256": "b0cd5aaa0cf29a789b553d45bd8efe16b788696db9d6a0ed288207df3b403422"
+        },
+        "on/wal_changes.cpp.o.d": {
+          "bytes": 14059,
+          "sha256": "9065129dd3f7f652ff299ccc0787a96c4cd40a369ccf13d2489add75bfacf20d"
+        },
+        "on/wal_dictionary.cpp.o.d": {
+          "bytes": 14399,
+          "sha256": "d9bf6e76a009de8850c6c1981e670d1dd5f5f00d26e901b5f8e0bf177d8a816b"
+        },
+        "source.json": {
+          "bytes": 667,
+          "sha256": "f753f3fe7e88adab576aa654c7d020519e1a624685586ce61b5ab3c614a806ec"
+        },
+        "summary.json": {
+          "bytes": 271,
+          "sha256": "b8ccbd5e7a9111d33a2ad9b7951d47a39287792f674e07d6a4cc297964f3a20e"
+        }
+      },
+      "raw_total": 9702865,
+      "ordinary_stock": {
+        "run_id": 53047513451,
+        "proof": {
+          "bytes": 44177,
+          "sha256": "47525575efbe9f2fc12518aeced626b288a51668834f9168230593c515fe9616"
+        }
+      }
+    }
+  },
+  "stock": {
+    "W": {
+      "run_id": 53047509179,
+      "proof": {
+        "bytes": 44177,
+        "sha256": "c55c85f735292f0966b40d2527397e918defcf651199ad9206872b6010804a19"
+      }
+    },
+    "R": {
+      "run_id": 53047513451,
+      "proof": {
+        "bytes": 44177,
+        "sha256": "47525575efbe9f2fc12518aeced626b288a51668834f9168230593c515fe9616"
+      }
+    }
+  },
+  "live_provider": null,
+  "root_authority": null,
+  "native_authority": false,
+  "actual_acquisition": false,
+  "source_manifest": {
+    "bytes": 14261,
+    "sha256": "423c8cc00428710c4a5036865f4b6eb63867f5587e72fc8ff1fa5c4375d9251b"
+  },
+  "actual_raw_proofs": [
+    {
+      "bytes": 3498,
+      "sha256": "c57cb99fa2602bacafca6d771e96e63324219c8f066696f2c885751d7bb74d21"
+    },
+    {
+      "bytes": 2390,
+      "sha256": "5b34ee6bc915a2a658707f98c76c39902ef48b6d51377c5dd6de8925dfe18f41"
+    },
+    {
+      "bytes": 7157,
+      "sha256": "829448262032c65eadc27ca6fda64f734b7663adb81e363ba930742f2fa7071f"
+    }
+  ]
+}

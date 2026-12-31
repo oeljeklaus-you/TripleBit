@@ -1,0 +1,104 @@
+name: B1 phase route guarded diagnostic protected correctness only
+on:
+  push:
+    branches: [validation/b1-phase-W-route-diagnostic-20270101, validation/b1-phase-R-route-diagnostic-20270101]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: b1-phase-diagnostic-protected-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && (github.ref == 'refs/heads/validation/b1-phase-W-route-diagnostic-20270101' || github.ref == 'refs/heads/validation/b1-phase-R-route-diagnostic-20270101') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact strict first-created W or R and reviewed runtime source
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 077
+          test "$(git show -s --format=%P HEAD)" = fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c
+          test "$(git rev-parse HEAD^^{tree})" = 317fac15c990439f1d4ab1184be4d11361cecae7
+          git diff --check HEAD^ HEAD
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_JOB" = focused
+          test "$GITHUB_REPOSITORY" = oeljeklaus-you/TripleBit
+          test "$RUNNER_OS" = Linux
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$GITHUB_REF" in
+            refs/heads/validation/b1-phase-W-route-diagnostic-20270101) PHASE=W ;;
+            refs/heads/validation/b1-phase-R-route-diagnostic-20270101) PHASE=R ;;
+            *) exit 78 ;;
+          esac
+          export PHASE
+          CODE=.github/benchmarks/b1-phase-diagnostic
+          PYTHONPATH="$CODE" python3 -B -c 'import os,pathlib,controller as c,no_file_guard as g; event=c.strict(g.raw(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]),c.LOG)); c.event_projection(os.environ["PHASE"],event,os.environ["GITHUB_SHA"])'
+          PYTHONPATH="$CODE" python3 -B -c 'import runtime_controller as r; r.require_actual_authority()'
+
+      - name: Exact metadata preflight and one selected existing static ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 077
+          CODE=.github/benchmarks/b1-phase-diagnostic
+          PYTHONPATH="$CODE" python3 -B -c 'import runtime_controller as r; r.require_actual_authority()'
+          META="$RUNNER_TEMP/b1-phase-provider"
+          INPUT="$RUNNER_TEMP/b1-phase-input"
+          test ! -e "$META" && test ! -e "$INPUT" && test ! -e "$RUNNER_TEMP/b1-phase-work" && test ! -e "$RUNNER_TEMP/b1-phase-output"
+          mkdir -m 700 "$META"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            local url="$1" dest="$2" cap="$3"
+            test ! -e "$dest" && test ! -L "$dest"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize "$cap" "$url" -o "$dest"
+          }
+          for item in W_compile:53047509083 W_stock:53047509179 R_compile:53047513503 R_stock:53047513451; do
+            key="${item%%:*}"; id="${item##*:}"
+            fetch "$API/actions/runs/$id" "$META/$key-run.json" 2000000
+            fetch "$API/actions/runs/$id/jobs?per_page=100" "$META/$key-jobs.json" 2000000
+            fetch "$API/actions/runs/$id/artifacts?per_page=100" "$META/$key-artifacts.json" 2000000
+          done
+          fetch "$API/git/commits/fa7ebe8e9738bcb58ed6a86db18a8389a6c91e5c" "$META/static-commit.json" 2000000
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fetch "$API/actions/runs/$GITHUB_RUN_ID" "$META/current-run.json" 2000000
+          fetch "$API/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" "$META/current-jobs.json" 2000000
+          fetch "$API/git/commits/$GITHUB_SHA" "$META/current-commit.json" 2000000
+          python3 -B "$CODE/runtime_controller.py" preflight
+          case "$GITHUB_REF" in
+            refs/heads/validation/b1-phase-W-route-diagnostic-20270101) ART=18364745170 ;;
+            refs/heads/validation/b1-phase-R-route-diagnostic-20270101) ART=18363462236 ;;
+            *) exit 78 ;;
+          esac
+          mkdir -m 700 "$INPUT"
+          fetch "$API/actions/artifacts/$ART/zip" "$INPUT/selected.zip" 33554432
+          unset GH_TOKEN
+      - name: Exact one selected no-file diagnostic group
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 077
+          python3 -B .github/benchmarks/b1-phase-diagnostic/runtime_controller.py execute
+      - name: Exact bounded outer and original raw product packet
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: b1-phase-route-diagnostic-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/b1-phase-output/
+          if-no-files-found: error
+          retention-days: 7
