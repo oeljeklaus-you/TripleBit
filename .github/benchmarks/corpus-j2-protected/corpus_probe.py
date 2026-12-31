@@ -23,7 +23,7 @@ LAUNCH=PROOF/'launch-expiry.json'
 FINISH=PROOF/'finish-expiry.json'
 OLD_LAUNCH='7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20'
 OLD_OBSERVE='5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f'
-BRANCH='refs/heads/validation/corpus-uniprot-historical-version-protected-abba-20261231'
+BRANCH='refs/heads/validation/corpus-uniprot-initial-build-a-protected-abba-20261231'
 JOB='corpus-j2-protected-abba'
 def source_pins(digest):
     g.need(pathlib.Path(__file__).resolve(strict=True)==CODE/'corpus_probe.py' and os.statvfs(CODE).f_flag&os.ST_RDONLY and W.resolve(strict=True)==W and not W.is_symlink(),'exact readonly source and canonical workspace')
@@ -50,7 +50,7 @@ def provider_proof(digest):
     g.need(g.sha(z)=='5ae3e003d24c7019a8fc982a2fb4326c9133125eeceb9c5983732a4673519087' and z==g.read_regular(W/'provider-raw/renewed_build.zip',g.MIB),'exact renewed current harmless build ZIP')
     return x
 def inode(role):
-    g.need(type(role) is str and role in ('old','current'),'fixed admitted external role')
+    g.need(type(role) is str and role in ('control','candidate'),'fixed admitted external role')
     pin=pair.PINS['binaries'][role]
     fd=os.open(BINARY,os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW)
     try:
@@ -72,7 +72,7 @@ def transport_record(ci,digest):
     return r
 def envelope(x,source,prov,old,neg):
     coord=arm.read(W,x,source,prov,neg)
-    return {'kind':'fixed-uniprot-historical-capability-approval-v1','authorization_ref':'one-fixed-uniprot-historical-read-arm-v1','one_attempt':True,'scope':h.SCOPE,'explicit_root_review':True,'ci':x,'source_set_sha256':source,'provider_sha256':prov,'original_same_job_observed_sha256':old,'transport_receipt_sha256':neg,'binary':inode(coord['role']),'arm_coordinate':coord,'argv':[str(BINARY)],'protocol':h.PREWORK_PROTOCOL,'limits':normal.LIMITS,'allocator':'single-arena','negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':False,**expiry.chain(W)}
+    return {'kind':'fixed-uniprot-initial-build-a-capability-approval-v1','authorization_ref':'one-fixed-uniprot-initial-build-a-arm-v1','one_attempt':True,'scope':h.SCOPE,'explicit_root_review':True,'ci':x,'source_set_sha256':source,'provider_sha256':prov,'original_same_job_observed_sha256':old,'transport_receipt_sha256':neg,'binary':inode(coord['role']),'arm_coordinate':coord,'argv':[str(BINARY)],'protocol':h.PREWORK_PROTOCOL,'limits':normal.LIMITS,'allocator':'single-arena','negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':False,**expiry.chain(W)}
 class CorpusSpec:
     prework_protocol=h.PREWORK_PROTOCOL
     def __init__(self,x,approval_sha):

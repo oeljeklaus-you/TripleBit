@@ -1,0 +1,853 @@
+{
+  "status": "PASS_ACTUAL_RAW_MATCHED_COMPILER_ONLY",
+  "scope": "Exact role static compiler custody only; current inherited stock independently pending. No benchmark, data acquisition, product execution, remote mutation or merge. Raw dependency paths/repository digests verified against pinned actual Git inventory; system digest equality is producer-recorded (provider system files not independently accessible). Unchanged common helper object is independently byte-compared with both previously cached historical role objects. Both raw core archives are independently byte-compared with separately cached prior A ON/OFF archives.",
+  "provider": {
+    "run": 52971792045,
+    "attempt": 1,
+    "event": "push",
+    "conclusion": "success",
+    "head": "313c689e0adbcdd361a71d143a07e5136122c561",
+    "tree": "d8a88f8472073302efd9748b66c4834099cfa378",
+    "parent": "06c30343ebff27bcc0e8320adc81839478704846",
+    "branch": "validation/uniprot-initial-build-a-matched-compile-only-v2-20261231",
+    "created": "2026-12-31T13:19:01Z",
+    "updated": "2026-12-31T13:21:02Z",
+    "path": ".github/workflows/uniprot-initial-build-a-compile-only.yml",
+    "job": {
+      "id": 164009333740,
+      "run_id": 52971792045,
+      "workflow_name": "UniProt initial build A matched compiler only",
+      "head_branch": "validation/uniprot-initial-build-a-matched-compile-only-v2-20261231",
+      "run_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52971792045",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWBkSS88AAAAmL7fT7A",
+      "head_sha": "313c689e0adbcdd361a71d143a07e5136122c561",
+      "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/jobs/164009333740",
+      "html_url": "https://github.com/oeljeklaus-you/TripleBit/actions/runs/52971792045/job/164009333740",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-31T13:19:02Z",
+      "started_at": "2026-12-31T13:19:04Z",
+      "completed_at": "2026-12-31T13:21:01Z",
+      "name": "compile",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-31T13:19:04Z",
+          "completed_at": "2026-12-31T13:19:06Z"
+        },
+        {
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-31T13:19:06Z",
+          "completed_at": "2026-12-31T13:19:08Z"
+        },
+        {
+          "name": "Exact source and pure verifier; compile only",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-31T13:19:08Z",
+          "completed_at": "2026-12-31T13:20:58Z"
+        },
+        {
+          "name": "Bound any static evidence before upload",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-31T13:20:58Z",
+          "completed_at": "2026-12-31T13:20:58Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-31T13:20:58Z",
+          "completed_at": "2026-12-31T13:20:59Z"
+        },
+        {
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-31T13:20:59Z",
+          "completed_at": "2026-12-31T13:20:59Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-31T13:20:59Z",
+          "completed_at": "2026-12-31T13:20:59Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/check-runs/164009333740",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000008210,
+      "runner_name": "GitHub Actions 1000008210",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    "artifact": {
+      "id": 18332214810,
+      "node_id": "MDg6QXJ0aWZhY3QxODMzMjIxNDgxMA==",
+      "name": "uniprot-initial-build-a-compile-only-313c689e0adbcdd361a71d143a07e5136122c561",
+      "size_in_bytes": 6536377,
+      "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18332214810",
+      "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18332214810/zip",
+      "expired": false,
+      "digest": "sha256:f19e0bea3ef84ca24131527c205d02eb8e3c62716df7d11b8778c441e4a49f17",
+      "created_at": "2026-12-31T13:20:59Z",
+      "updated_at": "2026-12-31T13:20:59Z",
+      "expires_at": "2027-01-01T13:20:58Z",
+      "workflow_run": {
+        "id": 52971792045,
+        "repository_id": 1478038091,
+        "head_repository_id": 1478038091,
+        "head_branch": "validation/uniprot-initial-build-a-matched-compile-only-v2-20261231",
+        "head_sha": "313c689e0adbcdd361a71d143a07e5136122c561"
+      }
+    },
+    "raw_log": {
+      "size": 25745,
+      "sha256": "4e3334d163903afea5bffe0f1e271ce42d44bdc3cd6659557129bbba8a065eef",
+      "git_blob": "80d5d19d18c1f4902200ed58c99938ff12c2f183"
+    },
+    "raw_log_markers": [
+      "2026-12-31T13:19:08.7798534Z HEAD is now at 313c689 Compile exact UniProt initial build A matched roles with strict grammar V2",
+      "2026-12-31T13:19:08.8569529Z \u001b[36;1munset PYTHONOPTIMIZE\u001b[0m",
+      "2026-12-31T13:19:09.5940722Z .github/benchmarks/uniprot-initial-build-a/compile_versions.py: OK",
+      "2026-12-31T13:20:58.2376496Z UNIPROT_INITIAL_BUILD_A_MATCHED_COMPILE_ONLY 2x21/27; no native, data, timing",
+      "2026-12-31T13:20:58.2624425Z \u001b[36;1munset PYTHONOPTIMIZE\u001b[0m",
+      "2026-12-31T13:20:58.4405262Z With the provided path, there will be 72 files uploaded",
+      "2026-12-31T13:20:59.4051218Z Uploaded bytes 6536377",
+      "2026-12-31T13:20:59.4228349Z SHA256 digest of uploaded artifact zip is f19e0bea3ef84ca24131527c205d02eb8e3c62716df7d11b8778c441e4a49f17",
+      "2026-12-31T13:20:59.7573205Z Artifact uniprot-initial-build-a-compile-only-313c689e0adbcdd361a71d143a07e5136122c561.zip successfully finalized. Artifact ID 18332214810"
+    ]
+  },
+  "raw_zip": {
+    "bytes": 6536377,
+    "sha256": "f19e0bea3ef84ca24131527c205d02eb8e3c62716df7d11b8778c441e4a49f17",
+    "unique_crc_clean_members": 72,
+    "exact_checksum_rows": 71,
+    "exact_inventory": [
+      "SHA256SUMS",
+      "candidate/common.d",
+      "candidate/common.o",
+      "candidate/common.su",
+      "candidate/compile_commands.json",
+      "candidate/compiler.log",
+      "candidate/configure.log",
+      "candidate/dep-algebra.cpp.o.d",
+      "candidate/dep-dataset_backup.cpp.o.d",
+      "candidate/dep-dataset_vacuum.cpp.o.d",
+      "candidate/dep-digest.cpp.o.d",
+      "candidate/dep-execution.cpp.o.d",
+      "candidate/dep-explore.cpp.o.d",
+      "candidate/dep-hybrid.cpp.o.d",
+      "candidate/dep-parallel_scan.cpp.o.d",
+      "candidate/dep-query_workers.cpp.o.d",
+      "candidate/dep-rdf_value.cpp.o.d",
+      "candidate/dep-regex.cpp.o.d",
+      "candidate/dep-scan.cpp.o.d",
+      "candidate/dep-shacl.cpp.o.d",
+      "candidate/dep-snapshot.cpp.o.d",
+      "candidate/dep-sparql_update.cpp.o.d",
+      "candidate/dep-storage.cpp.o.d",
+      "candidate/dep-syntax.cpp.o.d",
+      "candidate/dep-text.cpp.o.d",
+      "candidate/dep-vector.cpp.o.d",
+      "candidate/dep-wal_changes.cpp.o.d",
+      "candidate/dep-wal_dictionary.cpp.o.d",
+      "candidate/elf-dynamic.txt",
+      "candidate/elf-headers.txt",
+      "candidate/helper-build.log",
+      "candidate/helper-nm.txt",
+      "candidate/libtriplebit_core.a",
+      "candidate/link.txt",
+      "candidate/section.json",
+      "candidate/uniprot-version-read",
+      "control/common.d",
+      "control/common.o",
+      "control/common.su",
+      "control/compile_commands.json",
+      "control/compiler.log",
+      "control/configure.log",
+      "control/dep-algebra.cpp.o.d",
+      "control/dep-dataset_backup.cpp.o.d",
+      "control/dep-dataset_vacuum.cpp.o.d",
+      "control/dep-digest.cpp.o.d",
+      "control/dep-execution.cpp.o.d",
+      "control/dep-explore.cpp.o.d",
+      "control/dep-hybrid.cpp.o.d",
+      "control/dep-parallel_scan.cpp.o.d",
+      "control/dep-query_workers.cpp.o.d",
+      "control/dep-rdf_value.cpp.o.d",
+      "control/dep-regex.cpp.o.d",
+      "control/dep-scan.cpp.o.d",
+      "control/dep-shacl.cpp.o.d",
+      "control/dep-snapshot.cpp.o.d",
+      "control/dep-sparql_update.cpp.o.d",
+      "control/dep-storage.cpp.o.d",
+      "control/dep-syntax.cpp.o.d",
+      "control/dep-text.cpp.o.d",
+      "control/dep-vector.cpp.o.d",
+      "control/dep-wal_changes.cpp.o.d",
+      "control/dep-wal_dictionary.cpp.o.d",
+      "control/elf-dynamic.txt",
+      "control/elf-headers.txt",
+      "control/helper-build.log",
+      "control/helper-nm.txt",
+      "control/libtriplebit_core.a",
+      "control/link.txt",
+      "control/section.json",
+      "control/uniprot-version-read",
+      "manifest.json"
+    ]
+  },
+  "prior_raw_anchors": {
+    "A_static": {
+      "artifact": 18327536939,
+      "sha256": "f9a7ffa596f1f462f7152435919fd42c275b072ffa8695b2dd2ef501f1383a46"
+    },
+    "historical_static": {
+      "run": 52949462140,
+      "sha256": "c8561564d519f1fd73bfc042dfd454b6ce2307537c052ac04c58122ac26007ea"
+    }
+  },
+  "source_gate_sha256": "b4f5245d30ef0abb9a359a9f306248dcc2814c51a4252928a5ca6e32c4d5eb93",
+  "raw_replay": {
+    "roles": {
+      "control": {
+        "binary": {
+          "bytes": 2859400,
+          "sha256": "8cf16556c1e5c0f958791cd642fc66a2b5b2b85b45b6edb4fb0d37691beeac67"
+        },
+        "archive": {
+          "bytes": 5383642,
+          "sha256": "1be39cf3440be7d9cfcde73fdf6e3b82d39da3ccc323f42832e1c83d9013252d"
+        },
+        "helper": {
+          "bytes": 147384,
+          "sha256": "cd51b1cbd5a806c44efe2aeb9fb7701cc7ee65514edcaf9d12547e904f469e16"
+        },
+        "deps": {
+          "src/retrieval/hybrid.cpp": [
+            343,
+            5,
+            338
+          ],
+          "src/retrieval/text.cpp": [
+            367,
+            5,
+            362
+          ],
+          "src/retrieval/vector.cpp": [
+            374,
+            5,
+            369
+          ],
+          "src/rdf/regex.cpp": [
+            268,
+            2,
+            266
+          ],
+          "src/rdf/digest.cpp": [
+            300,
+            2,
+            298
+          ],
+          "src/rdf/rdf_value.cpp": [
+            318,
+            3,
+            315
+          ],
+          "src/rdf/shacl.cpp": [
+            352,
+            4,
+            348
+          ],
+          "src/sparql/syntax.cpp": [
+            335,
+            9,
+            326
+          ],
+          "src/sparql/sparql_update.cpp": [
+            358,
+            6,
+            352
+          ],
+          "src/query/algebra.cpp": [
+            396,
+            23,
+            373
+          ],
+          "src/query/execution.cpp": [
+            388,
+            18,
+            370
+          ],
+          "src/query/explore.cpp": [
+            339,
+            10,
+            329
+          ],
+          "src/query/parallel/parallel_scan.cpp": [
+            335,
+            9,
+            326
+          ],
+          "src/query/parallel/query_workers.cpp": [
+            331,
+            3,
+            328
+          ],
+          "src/storage/storage.cpp": [
+            363,
+            11,
+            352
+          ],
+          "src/storage/wal_changes.cpp": [
+            323,
+            4,
+            319
+          ],
+          "src/storage/wal_dictionary.cpp": [
+            332,
+            4,
+            328
+          ],
+          "src/storage/scan.cpp": [
+            333,
+            10,
+            323
+          ],
+          "src/storage/snapshot.cpp": [
+            448,
+            26,
+            422
+          ],
+          "src/storage/dataset_backup.cpp": [
+            345,
+            4,
+            341
+          ],
+          "src/storage/dataset_vacuum.cpp": [
+            367,
+            9,
+            358
+          ]
+        },
+        "helper_deps": [
+          354,
+          1,
+          352
+        ],
+        "grammar": {
+          "directory": 1,
+          "blank": 2,
+          "invocation": 1,
+          "orchestration": 9,
+          "make-directory": 8,
+          "orchestration-progress": 2,
+          "progress": 23,
+          "driver": 21,
+          "diagnostic-warning": 7,
+          "diagnostic-source": 7,
+          "diagnostic-caret": 7,
+          "diagnostic-include": 6,
+          "ar": 1,
+          "ranlib": 1
+        },
+        "elf": {
+          "entry": 279072,
+          "program_headers": 14,
+          "stack_flags": 6,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "no_rpath": true,
+          "no_wx_load": true
+        },
+        "helper_sections": 18,
+        "helper_relocations": 20,
+        "helper_stack_frames": 47,
+        "helper_max_frame": 1696,
+        "symbols": 68
+      },
+      "candidate": {
+        "binary": {
+          "bytes": 2859400,
+          "sha256": "60d456475c08540841f94aebd0ad732d40df1631ba05b22f5b7c5c5d659ecaae"
+        },
+        "archive": {
+          "bytes": 5383602,
+          "sha256": "b15fc92acc38c4bd88598d447f530c2c9a4d0e92ecf1a93d7138db65d86f2bb1"
+        },
+        "helper": {
+          "bytes": 147384,
+          "sha256": "cd51b1cbd5a806c44efe2aeb9fb7701cc7ee65514edcaf9d12547e904f469e16"
+        },
+        "deps": {
+          "src/retrieval/hybrid.cpp": [
+            343,
+            5,
+            338
+          ],
+          "src/retrieval/text.cpp": [
+            367,
+            5,
+            362
+          ],
+          "src/retrieval/vector.cpp": [
+            374,
+            5,
+            369
+          ],
+          "src/rdf/regex.cpp": [
+            268,
+            2,
+            266
+          ],
+          "src/rdf/digest.cpp": [
+            300,
+            2,
+            298
+          ],
+          "src/rdf/rdf_value.cpp": [
+            318,
+            3,
+            315
+          ],
+          "src/rdf/shacl.cpp": [
+            352,
+            4,
+            348
+          ],
+          "src/sparql/syntax.cpp": [
+            335,
+            9,
+            326
+          ],
+          "src/sparql/sparql_update.cpp": [
+            358,
+            6,
+            352
+          ],
+          "src/query/algebra.cpp": [
+            396,
+            23,
+            373
+          ],
+          "src/query/execution.cpp": [
+            388,
+            18,
+            370
+          ],
+          "src/query/explore.cpp": [
+            339,
+            10,
+            329
+          ],
+          "src/query/parallel/parallel_scan.cpp": [
+            335,
+            9,
+            326
+          ],
+          "src/query/parallel/query_workers.cpp": [
+            331,
+            3,
+            328
+          ],
+          "src/storage/storage.cpp": [
+            363,
+            11,
+            352
+          ],
+          "src/storage/wal_changes.cpp": [
+            323,
+            4,
+            319
+          ],
+          "src/storage/wal_dictionary.cpp": [
+            332,
+            4,
+            328
+          ],
+          "src/storage/scan.cpp": [
+            333,
+            10,
+            323
+          ],
+          "src/storage/snapshot.cpp": [
+            448,
+            26,
+            422
+          ],
+          "src/storage/dataset_backup.cpp": [
+            345,
+            4,
+            341
+          ],
+          "src/storage/dataset_vacuum.cpp": [
+            367,
+            9,
+            358
+          ]
+        },
+        "helper_deps": [
+          354,
+          1,
+          352
+        ],
+        "grammar": {
+          "directory": 1,
+          "blank": 2,
+          "invocation": 1,
+          "orchestration": 9,
+          "make-directory": 8,
+          "orchestration-progress": 2,
+          "progress": 23,
+          "driver": 21,
+          "diagnostic-warning": 7,
+          "diagnostic-source": 7,
+          "diagnostic-caret": 7,
+          "diagnostic-include": 6,
+          "ar": 1,
+          "ranlib": 1
+        },
+        "elf": {
+          "entry": 279072,
+          "program_headers": 14,
+          "stack_flags": 6,
+          "interpreter": "/lib64/ld-linux-x86-64.so.2",
+          "needed": [
+            "libpcre2-8.so.0",
+            "libcrypto.so.3",
+            "libstdc++.so.6",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6"
+          ],
+          "no_rpath": true,
+          "no_wx_load": true
+        },
+        "helper_sections": 18,
+        "helper_relocations": 20,
+        "helper_stack_frames": 47,
+        "helper_max_frame": 1696,
+        "symbols": 68
+      }
+    },
+    "member_delta": "storage.cpp.o",
+    "manifest_sha256": "bdf4fb148f1a8c6428287a88e605bb0fc4f9dcbd7481e33054c6478e7f688d04",
+    "checksum_sha256": "ba6398488bb8d64369df53cf26a2e073db7f48fe8c6a4e8d8c17c2d61b5ddd8c",
+    "total_raw": 20497778,
+    "max_raw": 5383642,
+    "inventory": {
+      "SHA256SUMS": {
+        "bytes": 6644,
+        "sha256": "ba6398488bb8d64369df53cf26a2e073db7f48fe8c6a4e8d8c17c2d61b5ddd8c"
+      },
+      "candidate/common.d": {
+        "bytes": 15246,
+        "sha256": "248cd5ed50fd169194fb441ffcf369f70c281296b0d686bdb2b5506e130057b6"
+      },
+      "candidate/common.o": {
+        "bytes": 147384,
+        "sha256": "cd51b1cbd5a806c44efe2aeb9fb7701cc7ee65514edcaf9d12547e904f469e16"
+      },
+      "candidate/common.su": {
+        "bytes": 10566,
+        "sha256": "d65a49d0f62d4fc4510953edceb2236cfaec82b97c759ee18a31b9c83b29da4d"
+      },
+      "candidate/compile_commands.json": {
+        "bytes": 16966,
+        "sha256": "e1e1416b4ab94ed51b6b4816b8174e1cac607080b0ef54a9868d3181c1d5a895"
+      },
+      "candidate/compiler.log": {
+        "bytes": 19238,
+        "sha256": "0f320031904a9a3e53245658b65ef269ce3522d23c45c9b384fe5bf9efe13495"
+      },
+      "candidate/configure.log": {
+        "bytes": 650,
+        "sha256": "38e1c4641967a344da9abe4d5fc1ac628d44ee3ff9ab11a3af1dc97388591fca"
+      },
+      "candidate/dep-algebra.cpp.o.d": {
+        "bytes": 17982,
+        "sha256": "9ff801f4f404c66893584f24d559fb330ff9532752d3d560734b4b90ebc863ca"
+      },
+      "candidate/dep-dataset_backup.cpp.o.d": {
+        "bytes": 14892,
+        "sha256": "bcabd79c356a8f8605248f098eef3126b73d9990789621cd1bfaf7ac2b398058"
+      },
+      "candidate/dep-dataset_vacuum.cpp.o.d": {
+        "bytes": 16114,
+        "sha256": "3ae25fe0712bc6a734b22362b1d5c9dd618460b18932ad511445dffc26350c88"
+      },
+      "candidate/dep-digest.cpp.o.d": {
+        "bytes": 12925,
+        "sha256": "c8c83be8656a61e5ff2d61ea96ed34a03fbfb677ec6a75a3f790f027362acd3c"
+      },
+      "candidate/dep-execution.cpp.o.d": {
+        "bytes": 17422,
+        "sha256": "067da70b599efaa1fdf6a571acea1566ade375e1c81523740fc8ef288c76bd62"
+      },
+      "candidate/dep-explore.cpp.o.d": {
+        "bytes": 14888,
+        "sha256": "9e9051c661f812da9db8be8866d80038b4c45ab612dec53b5acaede3e9aebfba"
+      },
+      "candidate/dep-hybrid.cpp.o.d": {
+        "bytes": 14877,
+        "sha256": "25f3422cc198a9c0286a629dd02f66de970c696276d545ebdd3de82e3971238c"
+      },
+      "candidate/dep-parallel_scan.cpp.o.d": {
+        "bytes": 14746,
+        "sha256": "a919031e239b0a9b356e8403fccc6433c363df27c3c7387e5d8bd434b5780f3a"
+      },
+      "candidate/dep-query_workers.cpp.o.d": {
+        "bytes": 14271,
+        "sha256": "5c658d79b79b63aab88cffde499327aff972c2f04da7cb7bbd08a2ff3bf9b45a"
+      },
+      "candidate/dep-rdf_value.cpp.o.d": {
+        "bytes": 13979,
+        "sha256": "6e8cb77dfcce63be8d2a317b10d05d38f9bfd5eec8a051f117ef96dda9cd364f"
+      },
+      "candidate/dep-regex.cpp.o.d": {
+        "bytes": 11768,
+        "sha256": "e62938a18f5befa07c1b02dafe07dca690598dfb4d6885dd98b84ce99be48dbb"
+      },
+      "candidate/dep-scan.cpp.o.d": {
+        "bytes": 14677,
+        "sha256": "50353d38e6a46b24b37aa9c2555e5a6b72796c1a9fcf5bc4c8fa038852fe693f"
+      },
+      "candidate/dep-shacl.cpp.o.d": {
+        "bytes": 15287,
+        "sha256": "c9d6c1121d02dca383790b9aaa2b4e96a8f82f2e78442ee39b8c437125b38819"
+      },
+      "candidate/dep-snapshot.cpp.o.d": {
+        "bytes": 20158,
+        "sha256": "2ff434c2eadf84c32c348ef5932f858b61f9c3778d20b79c81ca359c3441e257"
+      },
+      "candidate/dep-sparql_update.cpp.o.d": {
+        "bytes": 15653,
+        "sha256": "151a29d7c1af888629d7cbb31b47ba38bf09cf76d1d5667a1144b09abd0e827e"
+      },
+      "candidate/dep-storage.cpp.o.d": {
+        "bytes": 16062,
+        "sha256": "e737f33236fd9542e43e9f820c737fb4d1294e91395d25466dac6c8d0b44b6de"
+      },
+      "candidate/dep-syntax.cpp.o.d": {
+        "bytes": 14683,
+        "sha256": "8fd96557a492a0b8368ba937af0c9edf961e0be34a256ea7966d6fe4ab58d4c4"
+      },
+      "candidate/dep-text.cpp.o.d": {
+        "bytes": 15969,
+        "sha256": "efb4a25b3cefcb26aa7c95f3dead46b03c5eb4c643feb9977bef35e6a7569c7e"
+      },
+      "candidate/dep-vector.cpp.o.d": {
+        "bytes": 16249,
+        "sha256": "6bb4975a0d9f6ccc17e3f9a94fa0e5690dd4ea19a4cc7a76a404f821c348baf8"
+      },
+      "candidate/dep-wal_changes.cpp.o.d": {
+        "bytes": 14021,
+        "sha256": "f59eb9433185882913f361c4806037812f42b8d2b0f6f1fc384ff90e72044b33"
+      },
+      "candidate/dep-wal_dictionary.cpp.o.d": {
+        "bytes": 14361,
+        "sha256": "bd808de196f3c963111f038ea3233a6d950174ffbb894fcc1a6e2265e705848e"
+      },
+      "candidate/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "0a52ae7eb9d225f93541532646a42c4fce1f973692149453305e9341f75a7c08"
+      },
+      "candidate/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "572663c4971970241871d57694095f76253f7142631b8f642f4a5468befff1ed"
+      },
+      "candidate/helper-build.log": {
+        "bytes": 825,
+        "sha256": "36d5799c61faa7fd67bbad869d424c2b6e07e6d75c1ab2fd6c20915f34b6edbe"
+      },
+      "candidate/helper-nm.txt": {
+        "bytes": 2989,
+        "sha256": "a96c6df3f17be3019787cf9c207b03e21a250fab2d20d4c11d62b5ea25747163"
+      },
+      "candidate/libtriplebit_core.a": {
+        "bytes": 5383602,
+        "sha256": "b15fc92acc38c4bd88598d447f530c2c9a4d0e92ecf1a93d7138db65d86f2bb1"
+      },
+      "candidate/link.txt": {
+        "bytes": 1311,
+        "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8"
+      },
+      "candidate/section.json": {
+        "bytes": 18129,
+        "sha256": "818c25fce591e2929ea5a6e4ed477ebda224b7e6d3f311115c6463c7c5a41d12"
+      },
+      "candidate/uniprot-version-read": {
+        "bytes": 2859400,
+        "sha256": "60d456475c08540841f94aebd0ad732d40df1631ba05b22f5b7c5c5d659ecaae"
+      },
+      "control/common.d": {
+        "bytes": 15246,
+        "sha256": "248cd5ed50fd169194fb441ffcf369f70c281296b0d686bdb2b5506e130057b6"
+      },
+      "control/common.o": {
+        "bytes": 147384,
+        "sha256": "cd51b1cbd5a806c44efe2aeb9fb7701cc7ee65514edcaf9d12547e904f469e16"
+      },
+      "control/common.su": {
+        "bytes": 10566,
+        "sha256": "d65a49d0f62d4fc4510953edceb2236cfaec82b97c759ee18a31b9c83b29da4d"
+      },
+      "control/compile_commands.json": {
+        "bytes": 16966,
+        "sha256": "6e6dca1ac49bd5b34816821465c1bf910a98183cfc04b3f96d4f144ac80621a8"
+      },
+      "control/compiler.log": {
+        "bytes": 19238,
+        "sha256": "460ef7131bcfa37f69836b7ea88183d217397f58b7c5461e54b33f9f3734f061"
+      },
+      "control/configure.log": {
+        "bytes": 650,
+        "sha256": "951e8cc2ec8e0e983f3414e6eb76246c12edd8736e6e2c824768bbb9ee34a266"
+      },
+      "control/dep-algebra.cpp.o.d": {
+        "bytes": 17982,
+        "sha256": "9ff801f4f404c66893584f24d559fb330ff9532752d3d560734b4b90ebc863ca"
+      },
+      "control/dep-dataset_backup.cpp.o.d": {
+        "bytes": 14892,
+        "sha256": "bcabd79c356a8f8605248f098eef3126b73d9990789621cd1bfaf7ac2b398058"
+      },
+      "control/dep-dataset_vacuum.cpp.o.d": {
+        "bytes": 16114,
+        "sha256": "3ae25fe0712bc6a734b22362b1d5c9dd618460b18932ad511445dffc26350c88"
+      },
+      "control/dep-digest.cpp.o.d": {
+        "bytes": 12925,
+        "sha256": "c8c83be8656a61e5ff2d61ea96ed34a03fbfb677ec6a75a3f790f027362acd3c"
+      },
+      "control/dep-execution.cpp.o.d": {
+        "bytes": 17422,
+        "sha256": "067da70b599efaa1fdf6a571acea1566ade375e1c81523740fc8ef288c76bd62"
+      },
+      "control/dep-explore.cpp.o.d": {
+        "bytes": 14888,
+        "sha256": "9e9051c661f812da9db8be8866d80038b4c45ab612dec53b5acaede3e9aebfba"
+      },
+      "control/dep-hybrid.cpp.o.d": {
+        "bytes": 14877,
+        "sha256": "25f3422cc198a9c0286a629dd02f66de970c696276d545ebdd3de82e3971238c"
+      },
+      "control/dep-parallel_scan.cpp.o.d": {
+        "bytes": 14746,
+        "sha256": "a919031e239b0a9b356e8403fccc6433c363df27c3c7387e5d8bd434b5780f3a"
+      },
+      "control/dep-query_workers.cpp.o.d": {
+        "bytes": 14271,
+        "sha256": "5c658d79b79b63aab88cffde499327aff972c2f04da7cb7bbd08a2ff3bf9b45a"
+      },
+      "control/dep-rdf_value.cpp.o.d": {
+        "bytes": 13979,
+        "sha256": "6e8cb77dfcce63be8d2a317b10d05d38f9bfd5eec8a051f117ef96dda9cd364f"
+      },
+      "control/dep-regex.cpp.o.d": {
+        "bytes": 11768,
+        "sha256": "e62938a18f5befa07c1b02dafe07dca690598dfb4d6885dd98b84ce99be48dbb"
+      },
+      "control/dep-scan.cpp.o.d": {
+        "bytes": 14677,
+        "sha256": "50353d38e6a46b24b37aa9c2555e5a6b72796c1a9fcf5bc4c8fa038852fe693f"
+      },
+      "control/dep-shacl.cpp.o.d": {
+        "bytes": 15287,
+        "sha256": "c9d6c1121d02dca383790b9aaa2b4e96a8f82f2e78442ee39b8c437125b38819"
+      },
+      "control/dep-snapshot.cpp.o.d": {
+        "bytes": 20158,
+        "sha256": "2ff434c2eadf84c32c348ef5932f858b61f9c3778d20b79c81ca359c3441e257"
+      },
+      "control/dep-sparql_update.cpp.o.d": {
+        "bytes": 15653,
+        "sha256": "151a29d7c1af888629d7cbb31b47ba38bf09cf76d1d5667a1144b09abd0e827e"
+      },
+      "control/dep-storage.cpp.o.d": {
+        "bytes": 16062,
+        "sha256": "e737f33236fd9542e43e9f820c737fb4d1294e91395d25466dac6c8d0b44b6de"
+      },
+      "control/dep-syntax.cpp.o.d": {
+        "bytes": 14683,
+        "sha256": "8fd96557a492a0b8368ba937af0c9edf961e0be34a256ea7966d6fe4ab58d4c4"
+      },
+      "control/dep-text.cpp.o.d": {
+        "bytes": 15969,
+        "sha256": "efb4a25b3cefcb26aa7c95f3dead46b03c5eb4c643feb9977bef35e6a7569c7e"
+      },
+      "control/dep-vector.cpp.o.d": {
+        "bytes": 16249,
+        "sha256": "6bb4975a0d9f6ccc17e3f9a94fa0e5690dd4ea19a4cc7a76a404f821c348baf8"
+      },
+      "control/dep-wal_changes.cpp.o.d": {
+        "bytes": 14021,
+        "sha256": "f59eb9433185882913f361c4806037812f42b8d2b0f6f1fc384ff90e72044b33"
+      },
+      "control/dep-wal_dictionary.cpp.o.d": {
+        "bytes": 14361,
+        "sha256": "bd808de196f3c963111f038ea3233a6d950174ffbb894fcc1a6e2265e705848e"
+      },
+      "control/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "0a52ae7eb9d225f93541532646a42c4fce1f973692149453305e9341f75a7c08"
+      },
+      "control/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "8b918fb04eb5a378629555109763ba7e1260f22a12b1971f4dfebaab8099768d"
+      },
+      "control/helper-build.log": {
+        "bytes": 825,
+        "sha256": "8fedd80669f89bba6e47ff4369dc3e01a712b5993598d5a2abd089fc54e7e20d"
+      },
+      "control/helper-nm.txt": {
+        "bytes": 2989,
+        "sha256": "a96c6df3f17be3019787cf9c207b03e21a250fab2d20d4c11d62b5ea25747163"
+      },
+      "control/libtriplebit_core.a": {
+        "bytes": 5383642,
+        "sha256": "1be39cf3440be7d9cfcde73fdf6e3b82d39da3ccc323f42832e1c83d9013252d"
+      },
+      "control/link.txt": {
+        "bytes": 1311,
+        "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8"
+      },
+      "control/section.json": {
+        "bytes": 18129,
+        "sha256": "818c25fce591e2929ea5a6e4ed477ebda224b7e6d3f311115c6463c7c5a41d12"
+      },
+      "control/uniprot-version-read": {
+        "bytes": 2859400,
+        "sha256": "8cf16556c1e5c0f958791cd642fc66a2b5b2b85b45b6edb4fb0d37691beeac67"
+      },
+      "manifest.json": {
+        "bytes": 2886702,
+        "sha256": "bdf4fb148f1a8c6428287a88e605bb0fc4f9dcbd7481e33054c6478e7f688d04"
+      }
+    }
+  }
+}
