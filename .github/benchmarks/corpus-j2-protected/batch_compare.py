@@ -1,9 +1,11 @@
 """Source-only J2 comparison scaffold. Inputs MUST come from future reviewed independent exact raw guard verifier.
-No provider fetch, native invocation, file access, or runtime admission. This pure comparator alone cannot qualify an arm."""
+No provider fetch, native invocation, file access, or runtime admission. Fixed historical external roles only; both child receipts are ordinary wire0."""
 from fractions import Fraction
 from math import ceil
 from hashlib import sha256
-ORDER=(0,1,1,0)
+import historical_role_identity as identity
+import historical_external_review as external
+ORDER=identity.ORDER
 CLASSES=(4,5)
 COUNTS={4:6990,5:23811}
 SAMPLES=64
@@ -23,18 +25,24 @@ def metric(x):
     adequate=s>=FLOOR and w>=FLOOR
     need(type(x['adequate']) is bool and x['adequate']==adequate,'exact floor disclosure')
     return {'api_ns':s,'wall_ns':w,'p50_ns':percentile(n,50),'p95_ns':percentile(n,95),'p99_ns':percentile(n,99),'adequate':adequate}
-def decision(arms,batch_elapsed_ns):
+def _decision_model(bound_arms,batch_elapsed_ns):
     """Strict numerical outcome after future independent raw verification; not a verifier itself."""
-    need(len(arms)==4 and exact_pos(batch_elapsed_ns,BATCH_NS),'exact full ABBA and aggregate deadline')
+    need(type(bound_arms) is list and len(bound_arms)==4 and exact_pos(batch_elapsed_ns,BATCH_NS),'exact full historical ABBA and aggregate deadline')
+    arms=[]
+    for i,bound in enumerate(bound_arms):
+        need(type(bound) is dict and set(bound)=={'coordinate','receipt'},'explicit separately verified coordinate plus unchanged raw receipt')
+        c=bound['coordinate'];role=ORDER[i];s=identity.SOURCE[role];p=identity.ACTUAL_STATIC_PINS;pin=p['binaries'][role]
+        need(type(c) is dict and c['kind']=='historical-version-arm-coordinate-v1' and type(c['index']) is int and c['index']==i and c['role']==role and type(c['wire_mode']) is int and c['wire_mode']==0 and c['source_commit']==s['commit'] and c['source_tree']==s['tree'] and c['binary_sha256']==pin['sha256'] and type(c['binary_bytes']) is int and c['binary_bytes']==pin['bytes'] and c['pair_artifact_id']==p['artifact_id'] and c['pair_artifact_sha256']==p['zip']['sha256'],'exact independently verified per-index external role/source/binary/artifact and ordinary wire0')
+        arms.append(bound['receipt'])
     for i,a in enumerate(arms):
         # Expected API receiver output plus explicit actual resource record from future independent guard.
-        need(a['mode']==ORDER[i] and a['actual_count']==128 and exact_pos(a['build_ns'],CAP_NS-1) and exact_pos(a['charged_peak_rss_bytes'],RSS_MAX),'exact mode/positive build and charged resource witness')
+        need(type(a['mode']) is int and a['mode']==0 and a['actual_count']==128 and exact_pos(a['build_ns'],CAP_NS-1) and exact_pos(a['charged_peak_rss_bytes'],RSS_MAX),'exact ordinary wire0/positive build and charged resource witness')
         need([x['id'] for x in a['classes']]==list(CLASSES),'exact ordered two classes')
         need(a['full_ordinal_correctness']['ordinal_total']==156897 and a['full_ordinal_correctness']['counts']==[91174,6990,8,6841,6990,23811,8569,592,11922,0],'full preclock ordinal verification scope (raw proof separate)')
-    need(all(arms[0]['classes'][i]['plan']==arms[3]['classes'][i]['plan'] and arms[1]['classes'][i]['plan']==arms[2]['classes'][i]['plan'] for i in range(2)),'same-mode actual full canonical plan reproducibility')
+    need(all(arms[0]['classes'][i]['plan']==arms[3]['classes'][i]['plan'] and arms[1]['classes'][i]['plan']==arms[2]['classes'][i]['plan'] for i in range(2)),'same-role actual full canonical plan reproducibility')
     pairs=((0,1),(3,2))
     # Peak charged RSS is arm-wide; compare each adjacent pair separately, no pooled per-class claim.
-    rss=[Fraction(arms[on]['charged_peak_rss_bytes'],arms[off]['charged_peak_rss_bytes']) for off,on in pairs]
+    rss=[Fraction(arms[current]['charged_peak_rss_bytes'],arms[old]['charged_peak_rss_bytes']) for old,current in pairs]
     rss_ok=all(v<=Fraction(105,100) for v in rss)
     report=[];all_controls=True
     for i,c in enumerate(CLASSES):
@@ -52,4 +60,11 @@ def decision(arms,batch_elapsed_ns):
         # No pool, no ratio for inadequate class; complete raw times remain required.
         all_controls &= ok
         report.append({'id':c,'role':'bound-star-control' if c==4 else 'eligible-path-target','all_four_adequate':adequate,'raw_metrics':raw,'pairs':details,'control_pass':ok,'target_pass':target})
-    return {'classes':report,'build_ns_individual':[a['build_ns'] for a in arms],'charged_peak_rss_bytes_individual':[a['charged_peak_rss_bytes'] for a in arms],'charged_rss_ratios':[[x.numerator,x.denominator] for x in rss],'rss_control_pass':rss_ok,'decision':'CANDIDATE_TARGET_ONLY' if all_controls and rss_ok and report[1]['target_pass'] else 'HOLD','no_cross_host_pool':True,'not_runtime_admission':True}
+    return {'classes':report,'build_ns_individual':[a['build_ns'] for a in arms],'charged_peak_rss_bytes_individual':[a['charged_peak_rss_bytes'] for a in arms],'charged_rss_ratios':[[x.numerator,x.denominator] for x in rss],'rss_control_pass':rss_ok,'decision':'HISTORICAL_READ_TARGET_ONLY' if all_controls and rss_ok and report[1]['target_pass'] else 'HOLD','wire_mode':0,'historical_version_delta_only':True,'no_cross_host_pool':True,'not_runtime_admission':True}
+
+def decision(arms,batch_elapsed_ns):
+    # Actual external first-ref source context and independent raw guard
+    # verification are mandatory; numeric result alone is not admission.
+    context=external.require_authenticated_review()
+    need(type(arms) is list and all(a['coordinate']['runtime_source_sha256']==context['sha256'] and a['coordinate']['ci']==context['record']['ci'] for a in arms),'exact same actual reviewed source context for independent comparison')
+    return _decision_model(arms,batch_elapsed_ns)

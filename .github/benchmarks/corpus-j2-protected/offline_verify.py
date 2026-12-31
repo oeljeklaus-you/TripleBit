@@ -14,13 +14,14 @@ import corpus_provider as provider
 import arm_authority as arm
 import pair_archive as pair
 import expiry_chain as expiry
+import historical_external_review as external
 
 def exact_outer_shape(r,ci):
     g.need(type(r) is dict and set(r)=={'kind','ci','positive','arm_coordinate','actual_returncode','launcher_elapsed_s','original_same_job_observed_sha256','provider_sha256','transport_receipt_sha256','prior_actual_prefork_refusals','negative_handshake_qualified','product_native_executed','real_corpus_database_qualified','fixed_real_corpus_db_scope','performance_claim','whole_workspace_bytes','approval_sha256','outer_launch_sha256','outer_return_sha256','child_finish_sha256','validated_sha256','expiry_outer_launch','expiry_outer_return','expiry_finish','expiry_chain','expiry_chain_sha256','expiry_file_sha256'} and r['kind']=='fixed-uniprot-j2-arm-observed-v1' and r['fixed_real_corpus_db_scope'] is True and r['ci']==ci and type(r['actual_returncode']) is int and r['actual_returncode']==0 and type(r['launcher_elapsed_s']) in (int,float) and math.isfinite(r['launcher_elapsed_s']) and 0<r['launcher_elapsed_s']<g.DEADLINE and type(r['prior_actual_prefork_refusals']) is int and r['prior_actual_prefork_refusals']==3 and r['negative_handshake_qualified'] is False and r['product_native_executed'] is True and r['real_corpus_database_qualified'] is True and r['performance_claim'] is False and type(r['whole_workspace_bytes']) is int and 0<=r['whole_workspace_bytes']<=g.SCRATCH_MAX,'exact outer normal return schema and bounds')
     g.need(all(g.shape(r[k]) for k in ('original_same_job_observed_sha256','provider_sha256','transport_receipt_sha256','approval_sha256','outer_launch_sha256','outer_return_sha256','child_finish_sha256','validated_sha256','expiry_chain_sha256')),'exact digest shape for all outer evidence')
     return True
 def required_receipts():
-    names={n for n,_ in expiry.PRE}|{expiry.FINAL[0],'fixed-arm-coordinate.json','renewed-input-provider.json','corpus-provider-sha.txt','corpus-provider.json','real-transport/transport-receipt.json','corpus-controller-normal-return.json','corpus-final-binding-sha.txt','prework-probe-observed.json','prework-observer-normal-return.json'}
+    names={n for n,_ in expiry.PRE}|{expiry.FINAL[0],'fixed-arm-coordinate.json','renewed-input-provider.json','corpus-provider-sha.txt','corpus-provider.json','real-transport/transport-receipt.json','corpus-controller-normal-return.json','corpus-final-binding-sha.txt','prework-probe-observed.json','prework-observer-normal-return.json',external.NAME}
     names|={'prework-probe-proof/'+n for n in ('approval.json','attempt-once.json')}
     names|={'prework-probe-run1/'+n for n in ('completion.json','gate-status.partial','native.stderr','native.stdout','probe-verification.json','terminal.json')}
     names|={'corpus-probe-proof/'+n for n in ('approval.json','attempt-once.json','launch-expiry.json','finish-expiry.json')}
@@ -31,10 +32,13 @@ def verify_files(files,ci,coord,provider_root):
     g.need(type(files) is dict and set(files)==required_receipts() and all(type(b) is bytes and len(b)<=g.MIB for b in files.values()),'exact bounded arm raw receipt inventory, no corpus or binary payload')
     def get(n):return files[n]
     def j(n):return g.unique_json(get(n))
+    context=external.require_authenticated_review()
+    g.need(get(external.NAME)==context['raw'] and ci==context['record']['ci'] and coord['runtime_source_sha256']==context['sha256'],'exact independently bound shared actual runtime source receipt')
     pr=j('corpus-admission/observed.json');g.need(exact_outer_shape(pr,ci) and get('corpus-admission/observed.json')==expiry.canonical(pr),'strict canonical actual outer result');g.need(get('corpus-controller-normal-return.json')==get('corpus-admission/observed.json') and pr['kind']=='fixed-uniprot-j2-arm-observed-v1' and pr['ci']==ci and pr['actual_returncode']==0 and pr['prior_actual_prefork_refusals']==3 and pr['negative_handshake_qualified'] is False and pr['product_native_executed'] is True and pr['real_corpus_database_qualified'] is True and pr['performance_claim'] is False,'actual controller normal return matches independent observed file; narrow scope only')
     # Original prior externally authenticated immutable raw witness plus same-job original actual.
     provider_raw=get('corpus-provider.json');g.need(g.sha(provider_raw)==pr['provider_sha256']==get('corpus-provider-sha.txt').decode().strip(),'exact actual same-job provider proof')
     proof=provider.verify_compact_proof(provider_raw)
+    g.need(proof['runtime_source_sha256']==context['sha256'],'exact provider binds actual runtime source')
     raw_files,pairfiles,renewed=provider.verify_artifacts(pathlib.Path(provider_root))
     g.need(renewed==proof['renewed'],'exact current renewed raw qualification independent reverified')
     g.need(g.sha(get('renewed-input-provider.json'))=='0cb18303d5a7a1eb27995a68885c6b67f4efa9e9a36fdb4a6eedf5b8271c2b15','exact actual renewed static provider receipt')
@@ -48,12 +52,13 @@ def verify_files(files,ci,coord,provider_root):
     g.need(nr==expiry.canonical(n) and g.sha(nr)==pr['transport_receipt_sha256'] and transport.validate(n,ci)==n,'exact actual host transport receipt with opaque data excluded from archive')
     a=get('corpus-probe-proof/approval.json');app=g.unique_json(a);ap=g.sha(a)
     c=g.unique_json(get('fixed-arm-coordinate.json'));g.need(get('fixed-arm-coordinate.json')==expiry.canonical(c) and c==coord==pr['arm_coordinate']==app['arm_coordinate'] and arm.verify(c,ci,app['source_set_sha256'],app['provider_sha256'],app['transport_receipt_sha256'])==c,'exact independently expected host coordinate, approval and external arm return')
-    mode=c['mode'];pin=pair.PINS['on' if mode else 'off']
+    g.need(type(c['wire_mode']) is int and c['wire_mode']==0,'exact ordinary raw receipt wire mode')
+    mode=0;pin=pair.PINS['binaries'][c['role']]
     g.need(a==expiry.canonical(app) and app['ci']==ci and app['fixed_real_corpus_db_scope'] is True and app['scope']==h.SCOPE and app['one_attempt'] is True and app['real_corpus_database_qualified'] is False and app['negative_handshake_qualified'] is False and app['provider_sha256']==pr['provider_sha256'] and app['original_same_job_observed_sha256']==pr['original_same_job_observed_sha256'] and app['transport_receipt_sha256']==pr['transport_receipt_sha256'] and app['binary']['sha256']==pin['sha256'] and app['binary']['size']==pin['bytes'] and pr['approval_sha256']==ap,'exact one positive synthetic approval')
-    g.need(type(app) is dict and set(app)=={'kind','authorization_ref','one_attempt','scope','explicit_root_review','ci','source_set_sha256','provider_sha256','original_same_job_observed_sha256','transport_receipt_sha256','binary','arm_coordinate','argv','protocol','limits','allocator','negative_handshake_qualified','real_corpus_database_qualified','fixed_real_corpus_db_scope','expiry_chain','expiry_chain_sha256','expiry_file_sha256'} and app['kind']=='fixed-uniprot-j2-capability-approval-v1','exact full canonical approval schema')
+    g.need(type(app) is dict and set(app)=={'kind','authorization_ref','one_attempt','scope','explicit_root_review','ci','source_set_sha256','provider_sha256','original_same_job_observed_sha256','transport_receipt_sha256','binary','arm_coordinate','argv','protocol','limits','allocator','negative_handshake_qualified','real_corpus_database_qualified','fixed_real_corpus_db_scope','expiry_chain','expiry_chain_sha256','expiry_file_sha256'} and app['kind']=='fixed-uniprot-historical-capability-approval-v1','exact full canonical approval schema')
     binary=app['binary'];g.need(type(binary) is dict and set(binary)=={'path','sha256','size','dev','ino','elf_interp'} and binary['path']=='/bench/fixed-db-input/uniprot-fixed-db' and binary['elf_interp']=='/lib64/ld-linux-x86-64.so.2' and type(binary['dev']) is int and binary['dev']>=0 and type(binary['ino']) is int and binary['ino']>0 and type(binary['size']) is int,'exact fixed helper path, pinned loader and actual inode identity')
     set_sha=g.sha(g.read_regular(provider.CODE/'reviewed-files.sha256',g.MIB))
-    g.need(app['source_set_sha256']==set_sha and app['authorization_ref']=='one-fixed-uniprot-j2-protected-arm-v1' and app['protocol']==h.PREWORK_PROTOCOL and app['explicit_root_review'] is True and app['limits']==normal.LIMITS and app['allocator']=='single-arena' and app['argv']==['/bench/fixed-db-input/uniprot-fixed-db'],'exact reviewed fixed new source set, caps and scope')
+    g.need(app['source_set_sha256']==set_sha and app['authorization_ref']=='one-fixed-uniprot-historical-read-arm-v1' and app['protocol']==h.PREWORK_PROTOCOL and app['explicit_root_review'] is True and app['limits']==normal.LIMITS and app['allocator']=='single-arena' and app['argv']==['/bench/fixed-db-input/uniprot-fixed-db'],'exact reviewed fixed new source set, caps and scope')
     computed=expiry.pure_chain(get);prior=expiry.bind_chain(app,computed)
     g.need(all(pr[k]==app[k] for k in computed),'actual result binds prelaunch expiry chain and canonical file hashes')
     records=computed['expiry_chain']

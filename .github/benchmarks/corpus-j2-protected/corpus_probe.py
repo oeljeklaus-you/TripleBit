@@ -9,6 +9,7 @@ import host_transport as transport
 import expiry_chain as expiry
 import arm_authority as arm
 import pair_archive as pair
+import historical_external_review as external
 CODE=pathlib.Path('/bench-db')
 W=pathlib.Path('/bench')
 BINARY=W/'fixed-db-input/uniprot-fixed-db'
@@ -22,7 +23,7 @@ LAUNCH=PROOF/'launch-expiry.json'
 FINISH=PROOF/'finish-expiry.json'
 OLD_LAUNCH='7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20'
 OLD_OBSERVE='5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f'
-BRANCH='refs/heads/validation/corpus-uniprot-j2-protected-abba-20261231'
+BRANCH='refs/heads/validation/corpus-uniprot-historical-version-protected-abba-20261231'
 JOB='corpus-j2-protected-abba'
 def source_pins(digest):
     g.need(pathlib.Path(__file__).resolve(strict=True)==CODE/'corpus_probe.py' and os.statvfs(CODE).f_flag&os.ST_RDONLY and W.resolve(strict=True)==W and not W.is_symlink(),'exact readonly source and canonical workspace')
@@ -37,23 +38,24 @@ def ci_context():
     x=normal.ci_context();g.need(x['job']==JOB and os.environ.get('GITHUB_REF')==BRANCH,'exact isolated first branch and job')
     return x
 def provider_proof(digest):
+    external.require_authenticated_review()
     raw=expiry.read_immutable(W/'corpus-provider.json',g.MIB,digest);x=provider.verify_compact_proof(raw)
     source=g.sha(g.read_regular(CODE/'reviewed-files.sha256',g.MIB))
     tr=expiry.read_immutable(W/transport.DIR/transport.RECEIPT,g.MIB)
     c=arm.read(W,ci_context(),source,digest,g.sha(tr))
-    provider.verify_arm_provider(W/'provider-raw',raw,c['mode'],BINARY)
-    g.need({n.name for n in (W/'fixed-db-input').iterdir()}=={'uniprot-fixed-db'},'one exact fixed mode product ELF only')
+    provider.verify_arm_provider(W/'provider-raw',raw,c['role'],BINARY)
+    g.need({n.name for n in (W/'fixed-db-input').iterdir()}=={'uniprot-fixed-db'},'one exact fixed external-role product ELF only')
     # Renewed same-arm harmless input uses exactly new artifact raw, not expired historical original.
     z=g.read_regular(W/'prework-benign-input/artifact.zip',g.MIB)
     g.need(g.sha(z)=='5ae3e003d24c7019a8fc982a2fb4326c9133125eeceb9c5983732a4673519087' and z==g.read_regular(W/'provider-raw/renewed_build.zip',g.MIB),'exact renewed current harmless build ZIP')
     return x
-def inode(mode):
-    g.need(type(mode) is int and mode in (0,1),'fixed admitted mode')
-    pin=pair.PINS['on' if mode else 'off']
+def inode(role):
+    g.need(type(role) is str and role in ('old','current'),'fixed admitted external role')
+    pin=pair.PINS['binaries'][role]
     fd=os.open(BINARY,os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW)
     try:
         digest,s=g.hash_fd(fd,16*g.MIB);interp=g.elf_interp(fd).rstrip(b'\0').decode('ascii')
-        g.need((digest,s.st_size)==(pin['sha256'],pin['bytes']) and stat.S_ISREG(s.st_mode) and s.st_mode&0o111 and not s.st_mode&(stat.S_ISUID|stat.S_ISGID) and interp=='/lib64/ld-linux-x86-64.so.2' and os.confstr('CS_GNU_LIBC_VERSION')=='glibc 2.41','exact reviewed mode ELF/inode/loader/libc')
+        g.need((digest,s.st_size)==(pin['sha256'],pin['bytes']) and stat.S_ISREG(s.st_mode) and s.st_mode&0o111 and not s.st_mode&(stat.S_ISUID|stat.S_ISGID) and interp=='/lib64/ld-linux-x86-64.so.2' and os.confstr('CS_GNU_LIBC_VERSION')=='glibc 2.41','exact reviewed external-role ELF/inode/loader/libc')
         return {'path':str(BINARY),'sha256':digest,'size':s.st_size,'dev':s.st_dev,'ino':s.st_ino,'elf_interp':interp}
     finally:os.close(fd)
 def old_positive(ci,digest):
@@ -70,11 +72,11 @@ def transport_record(ci,digest):
     return r
 def envelope(x,source,prov,old,neg):
     coord=arm.read(W,x,source,prov,neg)
-    return {'kind':'fixed-uniprot-j2-capability-approval-v1','authorization_ref':'one-fixed-uniprot-j2-protected-arm-v1','one_attempt':True,'scope':h.SCOPE,'explicit_root_review':True,'ci':x,'source_set_sha256':source,'provider_sha256':prov,'original_same_job_observed_sha256':old,'transport_receipt_sha256':neg,'binary':inode(coord['mode']),'arm_coordinate':coord,'argv':[str(BINARY)],'protocol':h.PREWORK_PROTOCOL,'limits':normal.LIMITS,'allocator':'single-arena','negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':False,**expiry.chain(W)}
+    return {'kind':'fixed-uniprot-historical-capability-approval-v1','authorization_ref':'one-fixed-uniprot-historical-read-arm-v1','one_attempt':True,'scope':h.SCOPE,'explicit_root_review':True,'ci':x,'source_set_sha256':source,'provider_sha256':prov,'original_same_job_observed_sha256':old,'transport_receipt_sha256':neg,'binary':inode(coord['role']),'arm_coordinate':coord,'argv':[str(BINARY)],'protocol':h.PREWORK_PROTOCOL,'limits':normal.LIMITS,'allocator':'single-arena','negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':False,**expiry.chain(W)}
 class CorpusSpec:
     prework_protocol=h.PREWORK_PROTOCOL
     def __init__(self,x,approval_sha):
-        self.x=x;self.approval_sha=approval_sha;self.scope=h.SCOPE;self.binary=BINARY;self.mode=x['arm_coordinate']['mode'];self.binary_sha=x['binary']['sha256'];self.binary_size=x['binary']['size'];self.argv=[str(BINARY)];self.allocator='single-arena'
+        self.x=x;self.approval_sha=approval_sha;self.scope=h.SCOPE;self.binary=BINARY;self.role=x['arm_coordinate']['role'];g.need(type(x['arm_coordinate']['wire_mode']) is int and x['arm_coordinate']['wire_mode']==0,'fixed ordinary wire0');self.mode=0;self.binary_sha=x['binary']['sha256'];self.binary_size=x['binary']['size'];self.argv=[str(BINARY)];self.allocator='single-arena'
         self.artifact_roots=(W/'fixed-db-input',W/'provider-raw',W/transport.DIR,PROOF,W/'prework-benign-input',W/'prework-probe-proof',W/'prework-probe-run1',ADM)
     def transport_record(self):return transport_record(self.x['ci'],self.x['transport_receipt_sha256'])
     def verify_runtime_approval(self):
@@ -87,7 +89,7 @@ class CorpusSpec:
         return self.verify_runtime_approval() and bool(provider_proof(self.x['provider_sha256'])) # exact prior product source plus current harmless; not exemption
     def verify_provenance(self):
         self.verify_runtime_approval();provider_proof(self.x['provider_sha256'])
-        g.need(inode(self.mode)==self.x['binary'],'same actual pinned fixed helper inode')
+        g.need(inode(self.role)==self.x['binary'],'same actual pinned fixed helper inode')
         return True
     def verify_receipts(self,stdout,stderr):return oracle.receipts(stdout,stderr,self.mode)
 def verify_child_expiry(x,approval_sha,attempt_raw,launch_raw,finish_expiry):
@@ -99,8 +101,8 @@ def verify_child_expiry(x,approval_sha,attempt_raw,launch_raw,finish_expiry):
 def verify_terminal(x,approval_sha,returned,elapsed,finish_expiry):
     t=g.read_regular(OUT/'terminal.json',g.MIB);marker=g.read_regular(OUT/'completion.json',4096)
     capt=[normal_capture(OUT/n) for n in ('native.stdout','native.stderr','gate-status.partial')]
-    d=h.validate_completion(returned,t,marker,*capt,elapsed,x['arm_coordinate']['mode'])
-    g.need(d['positive_exec']['actual_exe']==[x['binary']['dev'],x['binary']['ino']] and d['result']==oracle.receipts(*capt[:2],x['arm_coordinate']['mode']) and d['scope']==h.SCOPE and d['corpus_capability']['materialization']['host_receipt_sha256']==x['transport_receipt_sha256'],'exact actual approved inode and synthetic receipt')
+    d=h.validate_completion(returned,t,marker,*capt,elapsed,0)
+    g.need(d['positive_exec']['actual_exe']==[x['binary']['dev'],x['binary']['ino']] and d['result']==oracle.receipts(*capt[:2],0) and d['scope']==h.SCOPE and d['corpus_capability']['materialization']['host_receipt_sha256']==x['transport_receipt_sha256'],'exact actual approved inode and synthetic receipt')
     a=expiry.read_immutable(ATTEMPT,4096);l=expiry.read_immutable(LAUNCH,4096)
     aa,ll=verify_child_expiry(x,approval_sha,a,l,finish_expiry)
     return {'kind':'fixed-uniprot-j2-positive-verification-v1','final_event':'UNIPROT_J2_ARM_PASS','ci':x['ci'],'approval_sha256':approval_sha,'attempt_sha256':g.sha(a),'launch_sha256':g.sha(l),'expiry_chain_sha256':x['expiry_chain_sha256'],'expiry_child_admission':aa['expiry_admission'],'expiry_child_launch':ll['expiry_launch'],'expiry_child_finish':finish_expiry,'terminal_sha256':g.sha(t),'completion_candidate_sha256':g.sha(marker),'corpus_evidence_sha256':g.sha(g.canon(d['corpus_capability'])),'kernel_evidence_sha256':g.sha(g.canon([d[k] for k in ('ptrace_attach','ptrace_exit_stop','ptrace_continue','ptrace_actions')])),'actual_fd198_read_d_c_close_g_eof':True,'negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':True,'product_native_executed':True,'performance_claim':False,'arm_coordinate_sha256':g.sha(g.canon(x['arm_coordinate'])),'j2_timing_receipt_sha256':g.sha(g.canon(d['result']['j2_timing_receipt']))}
@@ -111,6 +113,7 @@ def normal_capture(path):
     import prework_probe
     return prework_probe.read_capture(path,g.OUTPUT_MAX)
 def main():
+    external.require_authenticated_review()
     p=argparse.ArgumentParser();p.add_argument('--approval-sha256',required=True);a=p.parse_args()
     start=time.monotonic();provider.all_live('arm')
     g.need(not ATTEMPT.exists() and not LAUNCH.exists() and not FINISH.exists() and not OUT.exists() and not LOCK.exists() and {n.name for n in PROOF.iterdir()}=={'approval.json'},'fresh consumed-once scope')

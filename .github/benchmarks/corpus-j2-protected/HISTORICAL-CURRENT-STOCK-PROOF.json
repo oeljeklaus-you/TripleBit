@@ -1,0 +1,1930 @@
+{
+  "kind": "Independent current historical V3 ordinary stock raw proof; no performance evidence",
+  "run": {
+    "id": 52949462019,
+    "name": "CI",
+    "status": "completed",
+    "conclusion": "success",
+    "run_number": 1132,
+    "jobs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52949462019/jobs",
+    "logs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52949462019/logs",
+    "workflow_id": 435844491
+  },
+  "head": "ee7b747a9b0c4475da9958efbc09d398f33475d9",
+  "added_only_files": [
+    {
+      "path": ".github/benchmarks/uniprot-historical-versions/COMMON-SOURCE-MANIFEST.json",
+      "hunk": "@@ -0,0 +1,469 @@",
+      "patch_sha256": "0f5c9170938ca7662827b76a97b78c1e3a349c7bce1a86624731850f63951c5f"
+    },
+    {
+      "path": ".github/benchmarks/uniprot-historical-versions/compile_versions.py",
+      "hunk": "@@ -0,0 +1,502 @@",
+      "patch_sha256": "ef175b9584c9b7b957a47e386b73732d71543d95a078d3c2eefdbfbe211127f5"
+    },
+    {
+      "path": ".github/benchmarks/uniprot-historical-versions/uniprot_static_section_witness.py",
+      "hunk": "@@ -0,0 +1,68 @@",
+      "patch_sha256": "636675551d70b64de488e2c8a0f1ffe6a4be8fcba736be12d1fff6b91fafd81a"
+    },
+    {
+      "path": ".github/benchmarks/uniprot-historical-versions/uniprot_version_read.cpp",
+      "hunk": "@@ -0,0 +1,539 @@",
+      "patch_sha256": "f5eb9c5ef4ce95dd4c83857880ed7c4945f14e6e7b6b426e0c39a55c09014055"
+    },
+    {
+      "path": ".github/workflows/uniprot-historical-versions-compile-only.yml",
+      "hunk": "@@ -0,0 +1,101 @@",
+      "patch_sha256": "f16c49518e131eda372854107a0e9384dfc5c8be25a156a3ec5ed8fecd082914"
+    }
+  ],
+  "artifacts": [],
+  "jobs": [
+    {
+      "id": 163935192481,
+      "name": "build (macos-latest)",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+          "success"
+        ],
+        [
+          "Run cmake --build build --parallel",
+          "success"
+        ],
+        [
+          "Run ctest --test-dir build --output-on-failure",
+          "success"
+        ],
+        [
+          "Check private pilot input preflight in normal and optimized Python",
+          "success"
+        ],
+        [
+          "Smoke-test managed maintenance resource probe",
+          "skipped"
+        ],
+        [
+          "Rehearse managed backup and restore with an installed CLI",
+          "success"
+        ],
+        [
+          "Run actions/setup-java@v4",
+          "skipped"
+        ],
+        [
+          "Exercise release dependency cache validation",
+          "skipped"
+        ],
+        [
+          "Restore pinned v0.13.0 Java runtime",
+          "skipped"
+        ],
+        [
+          "Prepare and verify pinned v0.13.0 Java runtime",
+          "skipped"
+        ],
+        [
+          "Save verified v0.13.0 Java runtime",
+          "skipped"
+        ],
+        [
+          "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+          "skipped"
+        ],
+        [
+          "Verify opt-in resident source install and disk-only restart",
+          "success"
+        ],
+        [
+          "Rehearse v0.4.0 upgrade into an opt-in resident install",
+          "success"
+        ],
+        [
+          "Verify the clean operator install from source",
+          "success"
+        ],
+        [
+          "Run python3 tests/lubm.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/http_service.py build/triplebit",
+          "success"
+        ],
+        [
+          "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+          "success"
+        ],
+        [
+          "Run python3 tests/recorded_write_races.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/managed_default_read_cache.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/python_shortest_path.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/dataset_cli.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_batch_verify.py",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_batch_receive.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_batch_build.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_source_record.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_replay_resume.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_catch_up.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_read_handoff.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/bounded_result_export.py build/triplebit",
+          "success"
+        ],
+        [
+          "Check version-pinned local bulk TSV export",
+          "skipped"
+        ],
+        [
+          "Verify the Python SDK version-pinned bulk TSV export",
+          "skipped"
+        ],
+        [
+          "Check managed RDF export formats and workspace",
+          "success"
+        ],
+        [
+          "Round-trip Turtle, N-Quads and TriG",
+          "success"
+        ],
+        [
+          "Exercise the installed graph workbench in Chrome",
+          "skipped"
+        ],
+        [
+          "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+          "success"
+        ],
+        [
+          "Run python3 tests/optimizer.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+          "success"
+        ],
+        [
+          "Compare concurrent query workers and bounded readers",
+          "success"
+        ],
+        [
+          "Check vector recall against exact cosine search",
+          "success"
+        ],
+        [
+          "Fetch pinned W3C SPARQL fixtures",
+          "success"
+        ],
+        [
+          "Check pinned W3C result formats through CLI and HTTP",
+          "success"
+        ],
+        [
+          "Check pinned W3C indirect Graph Store request sequences",
+          "success"
+        ],
+        [
+          "Check pinned W3C direct Graph Store request sequences",
+          "success"
+        ],
+        [
+          "Check pinned W3C SPARQL Protocol request sequences",
+          "success"
+        ],
+        [
+          "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+          "success"
+        ],
+        [
+          "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+          "success"
+        ],
+        [
+          "Verify real filesystem ENOSPC recovery in an isolated volume",
+          "skipped"
+        ],
+        [
+          "Verify late disk exhaustion after syncing transaction components",
+          "skipped"
+        ],
+        [
+          "Verify installed HTTP ENOSPC and receipt recovery",
+          "skipped"
+        ],
+        [
+          "Verify checkpoint overlapping reads and writes",
+          "skipped"
+        ],
+        [
+          "Verify bounded disk queries above the memory budget",
+          "skipped"
+        ],
+        [
+          "Run actions/setup-node@v4",
+          "success"
+        ],
+        [
+          "Compile the strict TypeScript SDK fixture",
+          "success"
+        ],
+        [
+          "Verify the Node.js reader against a real managed dataset",
+          "success"
+        ],
+        [
+          "Verify the unmodified RDF4J Java client",
+          "skipped"
+        ],
+        [
+          "Cache the pinned Apache Jena distribution",
+          "skipped"
+        ],
+        [
+          "Verify and unpack the pinned Apache Jena distribution",
+          "skipped"
+        ],
+        [
+          "Compare LUBM and RDF semantics with Jena TDB2",
+          "skipped"
+        ],
+        [
+          "Cache the exact pinned W3C SHACL fixture subset",
+          "skipped"
+        ],
+        [
+          "Check out pinned W3C SHACL fixture source on cache miss",
+          "skipped"
+        ],
+        [
+          "Prepare and verify all pinned SHACL fixtures",
+          "skipped"
+        ],
+        [
+          "Compare pinned W3C SHACL fixtures with Apache Jena",
+          "skipped"
+        ],
+        [
+          "Compare pinned W3C SHACL path reports with Apache Jena",
+          "skipped"
+        ],
+        [
+          "Compare managed CLI and HTTP formats with Jena TDB2",
+          "skipped"
+        ],
+        [
+          "Check skewed predicate binding fixture with Apache Jena",
+          "skipped"
+        ],
+        [
+          "Post Run actions/setup-node@v4",
+          "success"
+        ],
+        [
+          "Post Fetch pinned W3C SPARQL fixtures",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ]
+    },
+    {
+      "id": 163935192774,
+      "name": "build (ubuntu-latest)",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+          "success"
+        ],
+        [
+          "Run cmake --build build --parallel",
+          "success"
+        ],
+        [
+          "Run ctest --test-dir build --output-on-failure",
+          "success"
+        ],
+        [
+          "Check private pilot input preflight in normal and optimized Python",
+          "success"
+        ],
+        [
+          "Smoke-test managed maintenance resource probe",
+          "success"
+        ],
+        [
+          "Rehearse managed backup and restore with an installed CLI",
+          "success"
+        ],
+        [
+          "Run actions/setup-java@v4",
+          "success"
+        ],
+        [
+          "Exercise release dependency cache validation",
+          "success"
+        ],
+        [
+          "Restore pinned v0.13.0 Java runtime",
+          "success"
+        ],
+        [
+          "Prepare and verify pinned v0.13.0 Java runtime",
+          "success"
+        ],
+        [
+          "Save verified v0.13.0 Java runtime",
+          "skipped"
+        ],
+        [
+          "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+          "success"
+        ],
+        [
+          "Verify opt-in resident source install and disk-only restart",
+          "success"
+        ],
+        [
+          "Rehearse v0.4.0 upgrade into an opt-in resident install",
+          "success"
+        ],
+        [
+          "Verify the clean operator install from source",
+          "success"
+        ],
+        [
+          "Run python3 tests/lubm.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/http_service.py build/triplebit",
+          "success"
+        ],
+        [
+          "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+          "success"
+        ],
+        [
+          "Run python3 tests/recorded_write_races.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/managed_default_read_cache.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/python_shortest_path.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/dataset_cli.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_batch_verify.py",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_batch_receive.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_batch_build.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_source_record.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_replay_resume.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_catch_up.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/offline_read_handoff.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/bounded_result_export.py build/triplebit",
+          "success"
+        ],
+        [
+          "Check version-pinned local bulk TSV export",
+          "success"
+        ],
+        [
+          "Verify the Python SDK version-pinned bulk TSV export",
+          "success"
+        ],
+        [
+          "Check managed RDF export formats and workspace",
+          "success"
+        ],
+        [
+          "Round-trip Turtle, N-Quads and TriG",
+          "success"
+        ],
+        [
+          "Exercise the installed graph workbench in Chrome",
+          "success"
+        ],
+        [
+          "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+          "success"
+        ],
+        [
+          "Run python3 tests/optimizer.py build/triplebit",
+          "success"
+        ],
+        [
+          "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+          "success"
+        ],
+        [
+          "Compare concurrent query workers and bounded readers",
+          "success"
+        ],
+        [
+          "Check vector recall against exact cosine search",
+          "success"
+        ],
+        [
+          "Fetch pinned W3C SPARQL fixtures",
+          "success"
+        ],
+        [
+          "Check pinned W3C result formats through CLI and HTTP",
+          "success"
+        ],
+        [
+          "Check pinned W3C indirect Graph Store request sequences",
+          "success"
+        ],
+        [
+          "Check pinned W3C direct Graph Store request sequences",
+          "success"
+        ],
+        [
+          "Check pinned W3C SPARQL Protocol request sequences",
+          "success"
+        ],
+        [
+          "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+          "success"
+        ],
+        [
+          "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+          "success"
+        ],
+        [
+          "Verify real filesystem ENOSPC recovery in an isolated volume",
+          "success"
+        ],
+        [
+          "Verify late disk exhaustion after syncing transaction components",
+          "success"
+        ],
+        [
+          "Verify installed HTTP ENOSPC and receipt recovery",
+          "success"
+        ],
+        [
+          "Verify checkpoint overlapping reads and writes",
+          "success"
+        ],
+        [
+          "Verify bounded disk queries above the memory budget",
+          "success"
+        ],
+        [
+          "Run actions/setup-node@v4",
+          "success"
+        ],
+        [
+          "Compile the strict TypeScript SDK fixture",
+          "success"
+        ],
+        [
+          "Verify the Node.js reader against a real managed dataset",
+          "success"
+        ],
+        [
+          "Verify the unmodified RDF4J Java client",
+          "success"
+        ],
+        [
+          "Cache the pinned Apache Jena distribution",
+          "success"
+        ],
+        [
+          "Verify and unpack the pinned Apache Jena distribution",
+          "success"
+        ],
+        [
+          "Compare LUBM and RDF semantics with Jena TDB2",
+          "success"
+        ],
+        [
+          "Cache the exact pinned W3C SHACL fixture subset",
+          "success"
+        ],
+        [
+          "Check out pinned W3C SHACL fixture source on cache miss",
+          "skipped"
+        ],
+        [
+          "Prepare and verify all pinned SHACL fixtures",
+          "success"
+        ],
+        [
+          "Compare pinned W3C SHACL fixtures with Apache Jena",
+          "success"
+        ],
+        [
+          "Compare pinned W3C SHACL path reports with Apache Jena",
+          "success"
+        ],
+        [
+          "Compare managed CLI and HTTP formats with Jena TDB2",
+          "success"
+        ],
+        [
+          "Check skewed predicate binding fixture with Apache Jena",
+          "success"
+        ],
+        [
+          "Post Cache the exact pinned W3C SHACL fixture subset",
+          "success"
+        ],
+        [
+          "Post Cache the pinned Apache Jena distribution",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-node@v4",
+          "success"
+        ],
+        [
+          "Post Fetch pinned W3C SPARQL fixtures",
+          "success"
+        ],
+        [
+          "Post Run actions/setup-java@v4",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ]
+    },
+    {
+      "id": 163935192814,
+      "name": "sanitizer",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Run make test CXX=clang++ CXXFLAGS=\"-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer\"",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ]
+    },
+    {
+      "id": 163935192875,
+      "name": "container",
+      "conclusion": "success",
+      "steps": [
+        [
+          "Set up job",
+          "success"
+        ],
+        [
+          "Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Build a digest-pinned standalone image from this revision",
+          "success"
+        ],
+        [
+          "Verify the isolated single-node container and persistent volumes",
+          "success"
+        ],
+        [
+          "Rehearse a v0.4.0 release backup in a fresh Docker volume",
+          "success"
+        ],
+        [
+          "Post Run actions/checkout@v4",
+          "success"
+        ],
+        [
+          "Complete job",
+          "success"
+        ]
+      ]
+    },
+    {
+      "id": 163935194383,
+      "name": "release-artifacts",
+      "conclusion": "skipped",
+      "steps": []
+    },
+    {
+      "id": 163946806311,
+      "name": "publish-release",
+      "conclusion": "skipped",
+      "steps": []
+    }
+  ],
+  "raw": [
+    {
+      "id": 163935192774,
+      "chars": 1766787,
+      "sha256": "73d20a29e026d89fa1277b7830579b32cd12b22597407ca5294b850de100b3bc",
+      "checkout": [
+        "2026-12-31T10:38:10.3953974Z ee7b747a9b0c4475da9958efbc09d398f33475d9"
+      ],
+      "ctest": [
+        [
+          "1",
+          "74",
+          "1",
+          "worker_deadline",
+          "Passed",
+          "0.20"
+        ],
+        [
+          "2",
+          "74",
+          "2",
+          "memory_session_generations",
+          "Passed",
+          "0.00"
+        ],
+        [
+          "3",
+          "74",
+          "3",
+          "memory_generation_owner",
+          "Passed",
+          "0.01"
+        ],
+        [
+          "4",
+          "74",
+          "4",
+          "memory_session_protocol",
+          "Passed",
+          "0.16"
+        ],
+        [
+          "5",
+          "74",
+          "5",
+          "frozen_dictionary_generations",
+          "Passed",
+          "0.98"
+        ],
+        [
+          "6",
+          "74",
+          "6",
+          "receipt_policy",
+          "Passed",
+          "0.16"
+        ],
+        [
+          "7",
+          "74",
+          "7",
+          "receipt_page",
+          "Passed",
+          "0.14"
+        ],
+        [
+          "8",
+          "74",
+          "8",
+          "receipt_archive",
+          "Passed",
+          "1.49"
+        ],
+        [
+          "9",
+          "74",
+          "9",
+          "dataset_create_atomic",
+          "Passed",
+          "0.03"
+        ],
+        [
+          "10",
+          "74",
+          "10",
+          "receipt_rotation",
+          "Passed",
+          "7.77"
+        ],
+        [
+          "11",
+          "74",
+          "11",
+          "receipt_cold_vacuum",
+          "Passed",
+          "0.20"
+        ],
+        [
+          "12",
+          "74",
+          "12",
+          "managed_vacuum_prepare",
+          "Passed",
+          "0.03"
+        ],
+        [
+          "13",
+          "74",
+          "13",
+          "overlay_estimates",
+          "Passed",
+          "0.00"
+        ],
+        [
+          "14",
+          "74",
+          "14",
+          "checked_cursor_interior",
+          "Passed",
+          "0.41"
+        ],
+        [
+          "15",
+          "74",
+          "15",
+          "exact_pair_replay",
+          "Passed",
+          "0.09"
+        ],
+        [
+          "16",
+          "74",
+          "16",
+          "eager_factorized_star",
+          "Passed",
+          "0.23"
+        ],
+        [
+          "17",
+          "74",
+          "17",
+          "swar_decode_default",
+          "Passed",
+          "0.16"
+        ],
+        [
+          "18",
+          "74",
+          "18",
+          "swar_decode_scalar",
+          "Passed",
+          "0.15"
+        ],
+        [
+          "19",
+          "74",
+          "19",
+          "engine",
+          "Passed",
+          "66.64"
+        ],
+        [
+          "20",
+          "74",
+          "20",
+          "managed_recovery_rounds",
+          "Passed",
+          "2.38"
+        ],
+        [
+          "21",
+          "74",
+          "21",
+          "managed_contention",
+          "Passed",
+          "0.29"
+        ],
+        [
+          "22",
+          "74",
+          "22",
+          "managed_write_admission",
+          "Passed",
+          "0.41"
+        ],
+        [
+          "23",
+          "74",
+          "23",
+          "recorded_write_phases",
+          "Passed",
+          "0.03"
+        ],
+        [
+          "24",
+          "74",
+          "24",
+          "recorded_write_phases_paged",
+          "Passed",
+          "0.09"
+        ],
+        [
+          "25",
+          "74",
+          "25",
+          "recorded_write_phases_collision",
+          "Passed",
+          "0.09"
+        ],
+        [
+          "26",
+          "74",
+          "26",
+          "personalized_rank",
+          "Passed",
+          "0.04"
+        ],
+        [
+          "27",
+          "74",
+          "27",
+          "embedded_graph_write_admission",
+          "Passed",
+          "0.03"
+        ],
+        [
+          "28",
+          "74",
+          "28",
+          "lubm_scale_correctness",
+          "Passed",
+          "0.18"
+        ],
+        [
+          "29",
+          "74",
+          "29",
+          "recorded_storage_reserve",
+          "Passed",
+          "0.13"
+        ],
+        [
+          "30",
+          "74",
+          "30",
+          "receipt_identity_verify",
+          "Passed",
+          "0.74"
+        ],
+        [
+          "31",
+          "74",
+          "31",
+          "catalog_identity_verify",
+          "Passed",
+          "0.36"
+        ],
+        [
+          "32",
+          "74",
+          "32",
+          "blank_namespace_verify",
+          "Passed",
+          "0.43"
+        ],
+        [
+          "33",
+          "74",
+          "33",
+          "static_verify",
+          "Passed",
+          "13.40"
+        ],
+        [
+          "34",
+          "74",
+          "34",
+          "static_backup_verify",
+          "Passed",
+          "14.75"
+        ],
+        [
+          "35",
+          "74",
+          "35",
+          "static_copy_verify",
+          "Passed",
+          "0.33"
+        ],
+        [
+          "36",
+          "74",
+          "36",
+          "live_wal_verify",
+          "Passed",
+          "14.45"
+        ],
+        [
+          "37",
+          "74",
+          "37",
+          "checkpoint_buffered_wal",
+          "Passed",
+          "5.29"
+        ],
+        [
+          "38",
+          "74",
+          "38",
+          "checkpoint_spill_order",
+          "Passed",
+          "7.10"
+        ],
+        [
+          "39",
+          "74",
+          "39",
+          "vacuum_verify",
+          "Passed",
+          "16.36"
+        ],
+        [
+          "40",
+          "74",
+          "40",
+          "runtime_multibgp_reference",
+          "Passed",
+          "1.40"
+        ],
+        [
+          "41",
+          "74",
+          "41",
+          "personalized_rank_cli",
+          "Passed",
+          "0.11"
+        ],
+        [
+          "42",
+          "74",
+          "42",
+          "personalized_rank_http",
+          "Passed",
+          "7.28"
+        ],
+        [
+          "43",
+          "74",
+          "43",
+          "sum_error_semantics",
+          "Passed",
+          "0.21"
+        ],
+        [
+          "44",
+          "74",
+          "44",
+          "sum_error_http",
+          "Passed",
+          "0.32"
+        ],
+        [
+          "45",
+          "74",
+          "45",
+          "avg_error_semantics",
+          "Passed",
+          "0.21"
+        ],
+        [
+          "46",
+          "74",
+          "46",
+          "avg_error_http",
+          "Passed",
+          "0.37"
+        ],
+        [
+          "47",
+          "74",
+          "47",
+          "iri_percent_lexical",
+          "Passed",
+          "0.22"
+        ],
+        [
+          "48",
+          "74",
+          "48",
+          "sequence_zero_length_domain",
+          "Passed",
+          "0.62"
+        ],
+        [
+          "49",
+          "74",
+          "49",
+          "audit_rollover",
+          "Passed",
+          "1.10"
+        ],
+        [
+          "50",
+          "74",
+          "50",
+          "command_surface",
+          "Passed",
+          "3.69"
+        ],
+        [
+          "51",
+          "74",
+          "51",
+          "post_publish_fsync",
+          "Passed",
+          "0.49"
+        ],
+        [
+          "52",
+          "74",
+          "52",
+          "update_preview_limit",
+          "Passed",
+          "1.45"
+        ],
+        [
+          "53",
+          "74",
+          "53",
+          "guarded_recorded_limit",
+          "Passed",
+          "2.98"
+        ],
+        [
+          "54",
+          "74",
+          "54",
+          "guarded_write_process",
+          "Passed",
+          "5.47"
+        ],
+        [
+          "55",
+          "74",
+          "55",
+          "recorded_append_http",
+          "Passed",
+          "1.61"
+        ],
+        [
+          "56",
+          "74",
+          "56",
+          "recorded_append_sdk",
+          "Passed",
+          "1.25"
+        ],
+        [
+          "57",
+          "74",
+          "57",
+          "explain_sdk",
+          "Passed",
+          "1.16"
+        ],
+        [
+          "58",
+          "74",
+          "58",
+          "supply_chain_demo",
+          "Passed",
+          "0.19"
+        ],
+        [
+          "59",
+          "74",
+          "59",
+          "supply_chain_query_only",
+          "Passed",
+          "0.08"
+        ],
+        [
+          "60",
+          "74",
+          "60",
+          "disk_term_pages",
+          "Passed",
+          "0.38"
+        ],
+        [
+          "61",
+          "74",
+          "61",
+          "partial_group_counts",
+          "Passed",
+          "0.20"
+        ],
+        [
+          "62",
+          "74",
+          "62",
+          "managed_join_degree_cache",
+          "Passed",
+          "0.21"
+        ],
+        [
+          "63",
+          "74",
+          "63",
+          "managed_wal_selectivity",
+          "Passed",
+          "1.26"
+        ],
+        [
+          "64",
+          "74",
+          "64",
+          "local_recovery_report_json",
+          "Passed",
+          "7.28"
+        ],
+        [
+          "65",
+          "74",
+          "65",
+          "managed_http_transport_accounting",
+          "Passed",
+          "0.11"
+        ],
+        [
+          "66",
+          "74",
+          "66",
+          "managed_http_mixed_workload",
+          "Passed",
+          "0.35"
+        ],
+        [
+          "67",
+          "74",
+          "67",
+          "managed_http_fixed_load",
+          "Passed",
+          "3.32"
+        ],
+        [
+          "68",
+          "74",
+          "68",
+          "managed_http_maintenance_recovery",
+          "Passed",
+          "12.34"
+        ],
+        [
+          "69",
+          "74",
+          "69",
+          "managed_http_wal_matched_load",
+          "Passed",
+          "8.37"
+        ],
+        [
+          "70",
+          "74",
+          "70",
+          "memory_http_worker_test",
+          "Passed",
+          "1.41"
+        ],
+        [
+          "71",
+          "74",
+          "71",
+          "memory_version_switch_test",
+          "Passed",
+          "3.61"
+        ],
+        [
+          "72",
+          "74",
+          "72",
+          "memory_named_graph_test",
+          "Passed",
+          "1.24"
+        ],
+        [
+          "73",
+          "74",
+          "73",
+          "memory_predicate_subset_test",
+          "Passed",
+          "1.43"
+        ],
+        [
+          "74",
+          "74",
+          "74",
+          "memory_metrics_test",
+          "Passed",
+          "0.44"
+        ]
+      ],
+      "compiler": [
+        "2026-12-31T10:38:11.5830916Z -- The CXX compiler identification is GNU 15.2.0"
+      ],
+      "summary": [
+        "2026-12-31T10:44:48.3540625Z 100% tests passed out of 74",
+        "2026-12-31T10:44:48.3541117Z Total Test time (real) = 228.16 sec",
+        "2026-12-31T10:45:37.9685449Z Clean operator workflow passed: Linux x86_64 source=ee7b747a9b0c4475da9958efbc09d398f33475d9 wheel SHA256=4cbd1ea49cea86015d172eca65e3edddb4d198157735fc81d1084891451679ff"
+      ],
+      "san_commands": [],
+      "san_verified": [],
+      "container_verified": [],
+      "bad": []
+    },
+    {
+      "id": 163935192481,
+      "chars": 1483096,
+      "sha256": "39cbb644a0aa747ae40d9315345c5e6c2c673ea502f56585d545c78c4513cc2f",
+      "checkout": [
+        "2026-12-31T10:38:06.7732010Z ee7b747a9b0c4475da9958efbc09d398f33475d9"
+      ],
+      "ctest": [
+        [
+          "1",
+          "64",
+          "1",
+          "worker_deadline",
+          "Passed",
+          "1.11"
+        ],
+        [
+          "2",
+          "64",
+          "2",
+          "frozen_dictionary_generations",
+          "Passed",
+          "0.85"
+        ],
+        [
+          "3",
+          "64",
+          "3",
+          "receipt_policy",
+          "Passed",
+          "0.24"
+        ],
+        [
+          "4",
+          "64",
+          "4",
+          "receipt_page",
+          "Passed",
+          "0.11"
+        ],
+        [
+          "5",
+          "64",
+          "5",
+          "receipt_archive",
+          "Passed",
+          "1.31"
+        ],
+        [
+          "6",
+          "64",
+          "6",
+          "dataset_create_atomic",
+          "Passed",
+          "0.05"
+        ],
+        [
+          "7",
+          "64",
+          "7",
+          "receipt_rotation",
+          "Passed",
+          "12.05"
+        ],
+        [
+          "8",
+          "64",
+          "8",
+          "receipt_cold_vacuum",
+          "Passed",
+          "0.25"
+        ],
+        [
+          "9",
+          "64",
+          "9",
+          "managed_vacuum_prepare",
+          "Passed",
+          "0.03"
+        ],
+        [
+          "10",
+          "64",
+          "10",
+          "overlay_estimates",
+          "Passed",
+          "0.00"
+        ],
+        [
+          "11",
+          "64",
+          "11",
+          "checked_cursor_interior",
+          "Passed",
+          "0.40"
+        ],
+        [
+          "12",
+          "64",
+          "12",
+          "exact_pair_replay",
+          "Passed",
+          "0.15"
+        ],
+        [
+          "13",
+          "64",
+          "13",
+          "eager_factorized_star",
+          "Passed",
+          "0.23"
+        ],
+        [
+          "14",
+          "64",
+          "14",
+          "swar_decode_default",
+          "Passed",
+          "0.79"
+        ],
+        [
+          "15",
+          "64",
+          "15",
+          "swar_decode_scalar",
+          "Passed",
+          "0.68"
+        ],
+        [
+          "16",
+          "64",
+          "16",
+          "engine",
+          "Passed",
+          "77.42"
+        ],
+        [
+          "17",
+          "64",
+          "17",
+          "managed_recovery_rounds",
+          "Passed",
+          "2.88"
+        ],
+        [
+          "18",
+          "64",
+          "18",
+          "managed_contention",
+          "Passed",
+          "0.42"
+        ],
+        [
+          "19",
+          "64",
+          "19",
+          "managed_write_admission",
+          "Passed",
+          "0.59"
+        ],
+        [
+          "20",
+          "64",
+          "20",
+          "recorded_write_phases",
+          "Passed",
+          "0.05"
+        ],
+        [
+          "21",
+          "64",
+          "21",
+          "recorded_write_phases_paged",
+          "Passed",
+          "0.14"
+        ],
+        [
+          "22",
+          "64",
+          "22",
+          "recorded_write_phases_collision",
+          "Passed",
+          "0.13"
+        ],
+        [
+          "23",
+          "64",
+          "23",
+          "personalized_rank",
+          "Passed",
+          "0.05"
+        ],
+        [
+          "24",
+          "64",
+          "24",
+          "embedded_graph_write_admission",
+          "Passed",
+          "0.06"
+        ],
+        [
+          "25",
+          "64",
+          "25",
+          "lubm_scale_correctness",
+          "Passed",
+          "0.32"
+        ],
+        [
+          "26",
+          "64",
+          "26",
+          "recorded_storage_reserve",
+          "Passed",
+          "0.23"
+        ],
+        [
+          "27",
+          "64",
+          "27",
+          "receipt_identity_verify",
+          "Passed",
+          "1.39"
+        ],
+        [
+          "28",
+          "64",
+          "28",
+          "catalog_identity_verify",
+          "Passed",
+          "0.66"
+        ],
+        [
+          "29",
+          "64",
+          "29",
+          "blank_namespace_verify",
+          "Passed",
+          "0.73"
+        ],
+        [
+          "30",
+          "64",
+          "30",
+          "static_verify",
+          "Passed",
+          "15.67"
+        ],
+        [
+          "31",
+          "64",
+          "31",
+          "static_backup_verify",
+          "Passed",
+          "15.73"
+        ],
+        [
+          "32",
+          "64",
+          "32",
+          "static_copy_verify",
+          "Passed",
+          "0.45"
+        ],
+        [
+          "33",
+          "64",
+          "33",
+          "live_wal_verify",
+          "Passed",
+          "12.06"
+        ],
+        [
+          "34",
+          "64",
+          "34",
+          "checkpoint_buffered_wal",
+          "Passed",
+          "5.45"
+        ],
+        [
+          "35",
+          "64",
+          "35",
+          "checkpoint_spill_order",
+          "Passed",
+          "5.76"
+        ],
+        [
+          "36",
+          "64",
+          "36",
+          "vacuum_verify",
+          "Passed",
+          "14.62"
+        ],
+        [
+          "37",
+          "64",
+          "37",
+          "runtime_multibgp_reference",
+          "Passed",
+          "2.43"
+        ],
+        [
+          "38",
+          "64",
+          "38",
+          "personalized_rank_cli",
+          "Passed",
+          "0.18"
+        ],
+        [
+          "39",
+          "64",
+          "39",
+          "personalized_rank_http",
+          "Passed",
+          "39.15"
+        ],
+        [
+          "40",
+          "64",
+          "40",
+          "sum_error_semantics",
+          "Passed",
+          "0.35"
+        ],
+        [
+          "41",
+          "64",
+          "41",
+          "sum_error_http",
+          "Passed",
+          "0.45"
+        ],
+        [
+          "42",
+          "64",
+          "42",
+          "avg_error_semantics",
+          "Passed",
+          "0.30"
+        ],
+        [
+          "43",
+          "64",
+          "43",
+          "avg_error_http",
+          "Passed",
+          "0.53"
+        ],
+        [
+          "44",
+          "64",
+          "44",
+          "iri_percent_lexical",
+          "Passed",
+          "0.25"
+        ],
+        [
+          "45",
+          "64",
+          "45",
+          "sequence_zero_length_domain",
+          "Passed",
+          "1.12"
+        ],
+        [
+          "46",
+          "64",
+          "46",
+          "audit_rollover",
+          "Passed",
+          "1.67"
+        ],
+        [
+          "47",
+          "64",
+          "47",
+          "command_surface",
+          "Passed",
+          "5.74"
+        ],
+        [
+          "48",
+          "64",
+          "48",
+          "supply_chain_demo",
+          "Passed",
+          "0.33"
+        ],
+        [
+          "49",
+          "64",
+          "49",
+          "supply_chain_query_only",
+          "Passed",
+          "0.09"
+        ],
+        [
+          "50",
+          "64",
+          "50",
+          "disk_term_pages",
+          "Passed",
+          "0.35"
+        ],
+        [
+          "51",
+          "64",
+          "51",
+          "partial_group_counts",
+          "Passed",
+          "0.22"
+        ],
+        [
+          "52",
+          "64",
+          "52",
+          "managed_join_degree_cache",
+          "Passed",
+          "0.24"
+        ],
+        [
+          "53",
+          "64",
+          "53",
+          "managed_wal_selectivity",
+          "Passed",
+          "1.05"
+        ],
+        [
+          "54",
+          "64",
+          "54",
+          "local_recovery_report_json",
+          "Passed",
+          "9.23"
+        ],
+        [
+          "55",
+          "64",
+          "55",
+          "managed_http_transport_accounting",
+          "Passed",
+          "0.11"
+        ],
+        [
+          "56",
+          "64",
+          "56",
+          "managed_http_mixed_workload",
+          "Passed",
+          "0.42"
+        ],
+        [
+          "57",
+          "64",
+          "57",
+          "managed_http_fixed_load",
+          "Passed",
+          "3.65"
+        ],
+        [
+          "58",
+          "64",
+          "58",
+          "managed_http_maintenance_recovery",
+          "Passed",
+          "12.66"
+        ],
+        [
+          "59",
+          "64",
+          "59",
+          "managed_http_wal_matched_load",
+          "Passed",
+          "8.61"
+        ],
+        [
+          "60",
+          "64",
+          "60",
+          "memory_http_worker_test",
+          "Passed",
+          "2.20"
+        ],
+        [
+          "61",
+          "64",
+          "61",
+          "memory_version_switch_test",
+          "Passed",
+          "5.49"
+        ],
+        [
+          "62",
+          "64",
+          "62",
+          "memory_named_graph_test",
+          "Passed",
+          "2.49"
+        ],
+        [
+          "63",
+          "64",
+          "63",
+          "memory_predicate_subset_test",
+          "Passed",
+          "2.54"
+        ],
+        [
+          "64",
+          "64",
+          "64",
+          "memory_metrics_test",
+          "Passed",
+          "0.68"
+        ]
+      ],
+      "compiler": [
+        "2026-12-31T10:38:08.8213540Z -- The CXX compiler identification is AppleClang 21.0.0.21000101",
+        "2026-12-31T10:44:59.9250820Z -- The CXX compiler identification is AppleClang 21.0.0.21000101"
+      ],
+      "summary": [
+        "2026-12-31T10:44:44.3689440Z 100% tests passed out of 64",
+        "2026-12-31T10:44:44.3694420Z Total Test time (real) = 275.69 sec",
+        "2026-12-31T10:46:37.4596130Z Clean operator workflow passed: Darwin arm64 source=ee7b747a9b0c4475da9958efbc09d398f33475d9 wheel SHA256=6e1bbb8e1b50719e2eb5fcc82d4ace239ff70ce47f9696801983c233048989bf"
+      ],
+      "san_commands": [],
+      "san_verified": [],
+      "container_verified": [],
+      "bad": []
+    },
+    {
+      "id": 163935192814,
+      "chars": 54537,
+      "sha256": "40116fbb0e64be3a45651e56bcd2bfc10fa969bcaab891857545d3ad11cc87aa",
+      "checkout": [
+        "2026-12-31T10:38:05.9998883Z ee7b747a9b0c4475da9958efbc09d398f33475d9"
+      ],
+      "ctest": [],
+      "compiler": [],
+      "summary": [],
+      "san_commands": [
+        "2026-12-31T10:42:29.5254792Z build/triplebit_frozen_dictionary_test",
+        "2026-12-31T10:42:32.3806220Z build/triplebit_receipt_page_test",
+        "2026-12-31T10:42:32.5417234Z build/triplebit_vacuum_prepare",
+        "2026-12-31T10:42:32.6013498Z build/triplebit_tests",
+        "2026-12-31T10:43:57.3577764Z build/triplebit_recovery_rounds",
+        "2026-12-31T10:44:02.2512625Z build/triplebit_contention --smoke --phases",
+        "2026-12-31T10:44:02.7597659Z build/triplebit_contention --smoke --admission",
+        "2026-12-31T10:44:03.3487050Z build/triplebit_embedded_admission",
+        "2026-12-31T10:44:03.4017631Z build/triplebit_personalized_rank_test",
+        "2026-12-31T10:44:03.5132109Z build/triplebit_checked_cursor_interior_test",
+        "2026-12-31T10:44:04.3888077Z build/triplebit_exact_pair_replay_test",
+        "2026-12-31T10:44:04.5997416Z build/triplebit_eager_factorized_star_test",
+        "2026-12-31T10:44:05.1599254Z ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 build/triplebit_swar_decode_test",
+        "2026-12-31T10:44:06.5412844Z ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 build/triplebit_swar_decode_scalar_test",
+        "2026-12-31T10:44:07.8831345Z build/triplebit_memory_generation_test"
+      ],
+      "san_verified": [
+        "2026-12-31T10:43:57.2750012Z TripleBit engine tests passed",
+        "2026-12-31T10:44:02.2078167Z Repeated managed recovery: 3 rounds, 9 interruptions, whole dataset verified",
+        "2026-12-31T10:44:06.5333698Z PASS default-word cases=106368 accepted=45084 rejected=61284 SO=2051 OS=2051",
+        "2026-12-31T10:44:07.8749063Z PASS forced-scalar cases=106368 accepted=45084 rejected=61284 SO=2051 OS=2051",
+        "2026-12-31T10:44:07.9098795Z PASS volatile 2/4/8 readers, atomic old/new, serialized writer, bounds and lifetime"
+      ],
+      "container_verified": [],
+      "bad": []
+    },
+    {
+      "id": 163935192875,
+      "chars": 45016,
+      "sha256": "ffb9cac4cf88107b66abc835f1cf3937cc1941dcb22a593132c7fb4d0cd207cb",
+      "checkout": [
+        "2026-12-31T10:38:07.0940593Z ee7b747a9b0c4475da9958efbc09d398f33475d9"
+      ],
+      "ctest": [],
+      "compiler": [],
+      "summary": [],
+      "san_commands": [],
+      "san_verified": [],
+      "container_verified": [
+        "2026-12-31T10:39:17.6545721Z Container verified checkpoint, backup and restore against exact RDF",
+        "2026-12-31T10:39:17.6546128Z Container read-only restored path does not open the original live dataset",
+        "2026-12-31T10:39:23.3839056Z Prepared v0.4.0 release backup: default and named WAL plus an empty graph",
+        "2026-12-31T10:39:23.3839755Z Docker restored the verified v0.4.0 release backup into a fresh non-root volume",
+        "2026-12-31T10:39:23.3840207Z Docker replacement reopened the acknowledged write with exact RDF and unchanged backup",
+        "2026-12-31T10:39:23.3840661Z Docker rejected the truncated release backup without publishing a destination"
+      ],
+      "bad": []
+    }
+  ]
+}

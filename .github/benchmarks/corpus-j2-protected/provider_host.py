@@ -3,6 +3,8 @@ from pathlib import Path
 import os,sys,subprocess
 import live_authority as live,expiry_chain as expiry,recovery_guard as g,corpus_provider as provider
 def main():
+    import historical_external_review as external
+    external.require_authenticated_review()
     g.need(len(sys.argv)==1,'fixed host provider')
     base=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     work=base/'j2-protected-batch';meta=base/'j2-provider-meta';raw=base/'j2-provider-raw'

@@ -18,9 +18,11 @@ def validate(r,ci):
     expiry.ordered(expiry.epoch('batch',r['expiry_before']),[('batch',r['expiry_after'])]);return r
 def ci_context():
     ci={k:os.environ[v] for k,v in [('run_id','GITHUB_RUN_ID'),('run_attempt','GITHUB_RUN_ATTEMPT'),('head_sha','GITHUB_SHA'),('job','GITHUB_JOB')]}
-    g.need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REF')=='refs/heads/validation/corpus-uniprot-j2-protected-abba-20261231' and ci['run_attempt']=='1' and ci['job']=='corpus-j2-protected-abba' and g.shape(ci['head_sha'],40),'exact host first CI')
+    g.need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REF')=='refs/heads/validation/corpus-uniprot-historical-version-protected-abba-20261231' and ci['run_attempt']=='1' and ci['job']=='corpus-j2-protected-abba' and g.shape(ci['head_sha'],40),'exact host first CI')
     return ci
 def download(w):
+    import historical_external_review as external
+    external.require_authenticated_review()
     ci=ci_context();before=utc();start=time.monotonic_ns()
     root=w/DIR;g.need(not root.exists() and not root.is_symlink(),'fresh fixed opaque transport root');root.mkdir(mode=0o700)
     path=root/FILE;g.need(not path.exists() and not path.is_symlink(),'fresh fixed compressed file')
