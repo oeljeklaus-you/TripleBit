@@ -1,0 +1,81 @@
+name: RiverBench typed baseline compile only
+on:
+  push:
+    branches: [validation/riverbench-typed-baseline-compile-only-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: riverbench-typed-baseline-compile-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/riverbench-typed-baseline-compile-only-v2-20261231' && github.run_attempt == 1 && github.event.created == true && github.event.before == '0000000000000000000000000000000000000000' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TRIPLEBIT_CREATED: ${{ github.event.created }}
+      TRIPLEBIT_BEFORE: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: validation-source
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and pure verifier; compile only
+        shell: bash
+        working-directory: validation-source
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          unset PYTHONOPTIMIZE
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 1dddf23f3f42fd4852ed63e93473f2168e8b1d3a7c20c97c53ba80f1379d9648 .github/benchmarks/riverbench-typed-baseline-compile/typed_helper.cpp | sha256sum -c -
+          printf '%s  %s\n' d54616a3f424a9a103c8a2d30e6e3a536ddef3a825b3584efcca6309a42f8592 .github/benchmarks/riverbench-typed-baseline-compile/typed_reference.py | sha256sum -c -
+          printf '%s  %s\n' 0812be6c58a6627086e926f921205c0eb0677914f0b713edfbef0afce6cf884e .github/benchmarks/riverbench-typed-baseline-compile/fixed_transport.py | sha256sum -c -
+          printf '%s  %s\n' 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 .github/benchmarks/riverbench-typed-baseline-compile/uniprot_static_section_witness.py | sha256sum -c -
+          printf '%s  %s\n' b6f3f886a72b7ba00f1fe2e0b381d3ddac6b2643da5b5c80cdf23f9d18cd2fa6 .github/benchmarks/riverbench-typed-baseline-compile/SOURCE-GATE.json | sha256sum -c -
+          printf '%s  %s\n' deae1b9c343b68d72dcce22ae8678b34d3fd8db6fc6da781296904e25984cc12 .github/benchmarks/riverbench-typed-baseline-compile/compile_versions.py | sha256sum -c -
+          printf '%s  %s\n' f8b856aa917ebdcff11b61c56f6809093a0dc0eb9693361afea2c3606452108f .github/benchmarks/riverbench-typed-baseline-compile/PRIOR-STATIC-PROOF.json | sha256sum -c -
+          python3 -B .github/benchmarks/riverbench-typed-baseline-compile/compile_versions.py --selftest
+          python3 -B .github/benchmarks/riverbench-typed-baseline-compile/compile_versions.py
+          (cd "$RUNNER_TEMP/riverbench-typed-compile-only" && sha256sum -c SHA256SUMS)
+      - name: Verify exact static evidence inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          python3 -B - <<'PY_ARTIFACT_GATE'
+          import os,stat
+          from pathlib import Path
+          if not __debug__:raise SystemExit('optimized Python prohibited')
+          root=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'riverbench-typed-compile-only'
+          def need(ok,why):
+              if not ok:raise ValueError(why)
+          need(stat.S_ISDIR(root.lstat().st_mode),'ordinary root')
+          need({p.name for p in root.iterdir()}=={'current','manifest.json','SHA256SUMS'},'closed root')
+          role=root/'current'
+          need(stat.S_ISDIR(role.lstat().st_mode),'ordinary role directory')
+          logs={'configure.log','compiler.log','helper-build.log'}
+          base=logs|{'libtriplebit_core.a','riverbench-typed-read','common.o','common.d','common.su','compile_commands.json','link.txt','helper-nm.txt','elf-headers.txt','elf-dynamic.txt','section.json'}
+          core='hybrid text vector regex digest rdf_value shacl syntax sparql_update algebra execution explore parallel_scan query_workers storage wal_changes wal_dictionary scan snapshot dataset_backup dataset_vacuum'.split()
+          need({p.name for p in role.iterdir()}==base|{'dep-'+n+'.cpp.o.d' for n in core},'closed role')
+          files=[root/'manifest.json',root/'SHA256SUMS',*role.iterdir()]
+          need(len(files)==37,'exact 37 evidence leaves')
+          sizes=[]
+          for p in files:
+              st=p.lstat()
+              need(stat.S_ISREG(st.st_mode) and 0<st.st_size<=(2000000 if p.name in logs else 16*1024*1024),'bounded ordinary evidence')
+              sizes.append(st.st_size)
+          need(sum(sizes)<=32*1024*1024,'original total cap')
+          print('CLOSED_STATIC_EVIDENCE_ONLY',len(files),sum(sizes))
+          PY_ARTIFACT_GATE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ success() }}
+        with:
+          name: riverbench-typed-baseline-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/riverbench-typed-compile-only/
+          retention-days: 1
+          if-no-files-found: error

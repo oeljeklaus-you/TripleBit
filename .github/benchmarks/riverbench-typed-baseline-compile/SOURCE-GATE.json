@@ -1,0 +1,89 @@
+{
+  "kind": "riverbench-typed-baseline-compiler-only",
+  "current": {
+    "commit": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+    "leaves": 1491,
+    "dirs": 52,
+    "canonical_leaf_inventory_sha256": "083286e83e16b477b059d1a187cb924add5b6036a4d2ab696aab270591914ba3",
+    "pins": {
+      "src/retrieval/hybrid.cpp": "dc2591b0076dc4bfeb1ddf5f02c1bc7f91d6dcb4",
+      "src/retrieval/text.cpp": "34b268b06159d31f58dcb3ad2732987c8be308f0",
+      "src/retrieval/vector.cpp": "7e1bb8d662386fc3a3325d56e8d90b7164531a4d",
+      "src/rdf/regex.cpp": "4ed4de7173958134293a569368b454038c7373d7",
+      "src/rdf/digest.cpp": "2baf796aa3a7db5b5da1b935df3bd155fa638dca",
+      "src/rdf/rdf_value.cpp": "ac1b433bdd6ad177218cdc162ea92965baf5cdf9",
+      "src/rdf/shacl.cpp": "8a4e84668c4252a1508812aefa4116c8b84c6048",
+      "src/sparql/syntax.cpp": "66fe7b41a5b37af5ab64cdf0400614d85b6a1ab5",
+      "src/sparql/sparql_update.cpp": "26be0f97d3bad3974512c2dc3974b8e4bed7036d",
+      "src/query/algebra.cpp": "75e0698d0219202fc8224f30b7c150a4bb46d258",
+      "src/query/execution.cpp": "d76b593df4deebecb5caa67c85e2342be7d588b1",
+      "src/query/explore.cpp": "f33df2d7a73ebff68b009743b1a6c6f2c27380dc",
+      "src/query/parallel/parallel_scan.cpp": "760a6070300fecbb898dbed52646c3cd70d29987",
+      "src/query/parallel/query_workers.cpp": "56d2369a9ce54e18ec62fec0bba78693480fa251",
+      "src/storage/storage.cpp": "53b7a5ec5a3d52245b5b4560a3bad394d9118c8d",
+      "src/storage/wal_changes.cpp": "80deea400233c350f45c617a228412987761f365",
+      "src/storage/wal_dictionary.cpp": "f7c748a1d48f65f6151f829c5ff9c3900c8b5894",
+      "src/storage/scan.cpp": "57f1d8f80a81c98c6dbd8db47a265d57da942c16",
+      "src/storage/snapshot.cpp": "fc8329302a1c93db32e651ebcd4153dcadd6b75b",
+      "src/storage/dataset_backup.cpp": "f739ebfaef98c33e249b85b6fc85f662cdcbafc9",
+      "src/storage/dataset_vacuum.cpp": "b69c2cb964784e2c2e78f669857a75d1b35e31a6",
+      "include/triplebit.hpp": "9356be6b7a1e97e1f7d1a83572253cb3c1820241",
+      "src/storage/graph.hpp": "597cec6b4f2e830e7920150bee26806b444e2dd9",
+      "CMakeLists.txt": "34ee19e6802b36a2e9751f0716960ce46bd51ab9"
+    }
+  },
+  "helper": {
+    "sha256": "1dddf23f3f42fd4852ed63e93473f2168e8b1d3a7c20c97c53ba80f1379d9648",
+    "size": 22236
+  },
+  "source_packet": "24be13af6e3e698c886bd716dce0940d6f342b52101e6237d7a23b393183cdfc",
+  "source_dependencies": {
+    "typed_reference": "d54616a3f424a9a103c8a2d30e6e3a536ddef3a825b3584efcca6309a42f8592",
+    "fixed_transport": "0812be6c58a6627086e926f921205c0eb0677914f0b713edfbef0afce6cf884e",
+    "section_verifier": "68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7"
+  },
+  "stock_proof": {
+    "run": 52987414363,
+    "head": "adb65a8d3acb6b8df057fd979e1e0b9e8658e1ab",
+    "tree": "25504ee6df0c245b1814cb341e285468f3a75beb",
+    "sha256": "c255aaf2448566a8c12fefe44ed053e26b347c37fdc2591746a26b959d927c66",
+    "products_unchanged": true
+  },
+  "prior_compiler_source": {
+    "run": 52949462140,
+    "head": "ee7b747a9b0c4475da9958efbc09d398f33475d9",
+    "tree": "6f6f8f5063fa509316e21c94703f5c4870eff41b",
+    "script_sha256": "8ef960fe48aa7ee0d26cb0d1c580e19929a97a5f1462c55664265563cb5f927d"
+  },
+  "prior_same_source_raw_archive_identity": {
+    "bytes": 5379290,
+    "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+  },
+  "prior_same_source_raw_member_identity": {
+    "basis": "whole archive exact bytes and new reconstructed ordered raw members",
+    "core_objects": 21,
+    "configured": 27,
+    "individual_prior_member_array": null
+  },
+  "native": false,
+  "real_data": false,
+  "benchmark": false,
+  "remote_mutation": false,
+  "prior_compiler_actual_proof": {
+    "source_commit": "8ff8e3977d86a5f61d9ef497afe3f0be6e9bb286",
+    "path": ".github/benchmarks/corpus-j2-protected/HISTORICAL-VERSION-PAIR-STATIC-PROOF.json",
+    "blob": "3c438452355c347dedf15a9fdc82d64824232a0b",
+    "sha256": "f8b856aa917ebdcff11b61c56f6809093a0dc0eb9693361afea2c3606452108f",
+    "run": 52949462140,
+    "job": 163935192786,
+    "artifact": 18323158663,
+    "artifact_sha256": "sha256:c8561564d519f1fd73bfc042dfd454b6ce2307537c052ac04c58122ac26007ea",
+    "source": {
+      "canonical_leaf_inventory_sha256": "083286e83e16b477b059d1a187cb924add5b6036a4d2ab696aab270591914ba3",
+      "dirs": 52,
+      "leaves": 1491,
+      "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1"
+    }
+  }
+}

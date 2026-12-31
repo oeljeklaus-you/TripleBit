@@ -1,0 +1,263 @@
+{
+  "kind": "independent-actual-raw-compiler-review",
+  "status": "PASS_COMPILE_ONLY",
+  "run_id": 52949462140,
+  "job_id": 163935192786,
+  "head": "ee7b747a9b0c4475da9958efbc09d398f33475d9",
+  "tree": "6f6f8f5063fa509316e21c94703f5c4870eff41b",
+  "artifact": {
+    "id": 18323158663,
+    "name": "uniprot-historical-versions-compile-only-ee7b747a9b0c4475da9958efbc09d398f33475d9",
+    "size_in_bytes": 6414688,
+    "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18323158663",
+    "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18323158663/zip",
+    "expired": false,
+    "created_at": "2026-12-31T10:40:15Z",
+    "expires_at": "2027-01-01T10:40:13Z",
+    "updated_at": "2026-12-31T10:40:15Z",
+    "digest": "sha256:c8561564d519f1fd73bfc042dfd454b6ce2307537c052ac04c58122ac26007ea",
+    "workflow_run": {
+      "id": 52949462140,
+      "repository_id": 1478038091,
+      "head_repository_id": 1478038091,
+      "head_branch": "validation/uniprot-historical-versions-compile-only-v3-20261231",
+      "head_sha": "ee7b747a9b0c4475da9958efbc09d398f33475d9"
+    }
+  },
+  "provider": {
+    "id": 163935192786,
+    "name": "compile",
+    "status": "completed",
+    "conclusion": "success",
+    "run_id": 52949462140,
+    "logs_url": null,
+    "steps": [
+      {
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 1
+      },
+      {
+        "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 2
+      },
+      {
+        "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 3
+      },
+      {
+        "name": "Exact source and pure verifier; compile only",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 4
+      },
+      {
+        "name": "Bound any static evidence before upload",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 5
+      },
+      {
+        "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 6
+      },
+      {
+        "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 11
+      },
+      {
+        "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 12
+      },
+      {
+        "name": "Complete job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 13
+      }
+    ]
+  },
+  "raw_bytes": 20083289,
+  "crc_clean": true,
+  "unique_members": 72,
+  "payload_hashes": 71,
+  "repository_dependency_receipts": {
+    "old": 163,
+    "current": 173
+  },
+  "changed": [
+    "src/rdf/shacl.cpp",
+    "src/sparql/syntax.cpp",
+    "src/sparql/sparql_update.cpp",
+    "src/query/algebra.cpp",
+    "src/storage/storage.cpp",
+    "src/storage/wal_changes.cpp",
+    "src/storage/scan.cpp",
+    "src/storage/snapshot.cpp"
+  ],
+  "cxxfilt": {
+    "path": "/usr/bin/x86_64-linux-gnu-c++filt",
+    "sha256": "a881d969d41d61f2b79e0c206b03d8b3ab1b0293dbb31f845f278a02c745d34b",
+    "version": "GNU c++filt (GNU Binutils for Ubuntu) 2.42"
+  },
+  "libraries": {
+    "/usr/lib/x86_64-linux-gnu/libcrypto.so": {
+      "bytes": 5309400,
+      "sha256": "6866ed711dab8927e1bf82bf1cd30e828bdfc34f3cc1e83b1c9eb01ce6c37d9a"
+    },
+    "/usr/lib/x86_64-linux-gnu/libpcre2-8.so": {
+      "bytes": 625344,
+      "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+    }
+  },
+  "members": 72,
+  "old_current": {
+    "current": {
+      "archive": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "binary": {
+        "bytes": 2853360,
+        "sha256": "26abb6222f151f425ebf23eb897cd4a619de421b8c433cdc2becbfa071b3e10a"
+      },
+      "configured": 27,
+      "core_objects": 21,
+      "dependencies": 7315,
+      "elf": {
+        "entry": 278976,
+        "noexecstack": true,
+        "program_headers": 14,
+        "section_headers": 34
+      },
+      "exec_sections": 18,
+      "grammar": {
+        "ar": 1,
+        "blank": 2,
+        "diagnostic-caret": 7,
+        "diagnostic-include": 6,
+        "diagnostic-source": 7,
+        "diagnostic-warning": 7,
+        "directory": 1,
+        "driver": 21,
+        "invocation": 1,
+        "make-directory": 8,
+        "orchestration": 9,
+        "orchestration-progress": 2,
+        "progress": 23,
+        "ranlib": 1
+      },
+      "helper": {
+        "bytes": 147384,
+        "sha256": "cd51b1cbd5a806c44efe2aeb9fb7701cc7ee65514edcaf9d12547e904f469e16"
+      },
+      "helper_dep_count": 354,
+      "helper_symbols": 68,
+      "reloc_sections": 20,
+      "source": {
+        "canonical_leaf_inventory_sha256": "083286e83e16b477b059d1a187cb924add5b6036a4d2ab696aab270591914ba3",
+        "dirs": 52,
+        "leaves": 1491,
+        "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1"
+      },
+      "stack_frames": 47,
+      "stack_max": 1696,
+      "stack_sum": 8136
+    },
+    "old": {
+      "archive": {
+        "bytes": 5133970,
+        "sha256": "66f03aa8cdae37f812610206b7d3e28a85888e4371c21d5551e723ce83388e80"
+      },
+      "binary": {
+        "bytes": 2719440,
+        "sha256": "3aef3bf3d92e0457bf502db3988fc18b8dc146f796433b823f177e1110b3f0cf"
+      },
+      "configured": 27,
+      "core_objects": 21,
+      "dependencies": 7300,
+      "elf": {
+        "entry": 266368,
+        "noexecstack": true,
+        "program_headers": 14,
+        "section_headers": 34
+      },
+      "exec_sections": 18,
+      "grammar": {
+        "ar": 1,
+        "blank": 2,
+        "diagnostic-caret": 7,
+        "diagnostic-include": 6,
+        "diagnostic-source": 7,
+        "diagnostic-warning": 7,
+        "directory": 1,
+        "driver": 21,
+        "invocation": 1,
+        "make-directory": 8,
+        "orchestration": 9,
+        "orchestration-progress": 2,
+        "progress": 23,
+        "ranlib": 1
+      },
+      "helper": {
+        "bytes": 147384,
+        "sha256": "cd51b1cbd5a806c44efe2aeb9fb7701cc7ee65514edcaf9d12547e904f469e16"
+      },
+      "helper_dep_count": 354,
+      "helper_symbols": 68,
+      "reloc_sections": 20,
+      "source": {
+        "canonical_leaf_inventory_sha256": "91da32186d8bee970fd7ea6222ec7c6c68882dc8f97327e7cbcc4874613adc9b",
+        "dirs": 51,
+        "leaves": 1221,
+        "tree": "69bcd04f145dcfdce314ad38c4e72d7542dc3647"
+      },
+      "stack_frames": 47,
+      "stack_max": 1696,
+      "stack_sum": 8136
+    }
+  },
+  "tools": {
+    "/usr/bin/x86_64-linux-gnu-ar": {
+      "path": "/usr/bin/x86_64-linux-gnu-ar",
+      "sha256": "b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac",
+      "version": "GNU ar (GNU Binutils for Ubuntu) 2.42"
+    },
+    "/usr/bin/x86_64-linux-gnu-g++-13": {
+      "path": "/usr/bin/x86_64-linux-gnu-g++-13",
+      "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769",
+      "version": "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+    },
+    "/usr/bin/x86_64-linux-gnu-nm": {
+      "path": "/usr/bin/x86_64-linux-gnu-nm",
+      "sha256": "2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784",
+      "version": "GNU nm (GNU Binutils for Ubuntu) 2.42"
+    },
+    "/usr/bin/x86_64-linux-gnu-ranlib": {
+      "path": "/usr/bin/x86_64-linux-gnu-ranlib",
+      "sha256": "0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8",
+      "version": "GNU ranlib (GNU Binutils for Ubuntu) 2.42"
+    },
+    "/usr/bin/x86_64-linux-gnu-readelf": {
+      "path": "/usr/bin/x86_64-linux-gnu-readelf",
+      "sha256": "b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9",
+      "version": "GNU readelf (GNU Binutils for Ubuntu) 2.42"
+    }
+  },
+  "limitations": [
+    "Verified actual artifact raw static source/provenance and compile/link receipts only; not actual execution.",
+    "No native, real data, or timing performed here. No broad ABI, performance, or runtime authorization claim.",
+    "Current stock run 52949462019 remains a separate prerequisite, plus exact role adapter, live artifact authority, protected guard renewal and explicit approval. Original J2 HOLD unchanged."
+  ]
+}
