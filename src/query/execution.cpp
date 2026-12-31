@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS
+#include "query/unbound_predicate_counts_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -21,6 +24,25 @@
 #include <unordered_set>
 
 namespace triplebit {
+#ifdef TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS
+namespace detail {
+namespace { thread_local UnboundPredicateCounters upc_data; }
+void upc_reset() noexcept { upc_data = {}; }
+UnboundPredicateCounters upc_counts() noexcept { return upc_data; }
+void upc_admit() noexcept { ++upc_data.admissions; }
+void upc_observe(std::size_t i, std::uint64_t count, unsigned bound, bool hit) noexcept {
+    ++upc_data.visits;
+    if (bound == 1) {
+        if (hit) ++upc_data.hits; else ++upc_data.unbound_lookups;
+    } else ++upc_data.bound_lookups;
+    // Exact candidate sequence witness; counters are diagnostic only.
+    for (auto v : {std::uint64_t(i), count, std::uint64_t(bound)}) {
+        upc_data.sequence ^= v;
+        upc_data.sequence *= 1099511628211ULL;
+    }
+}
+}
+#endif
 namespace {
 
 using detail::Graph;
@@ -123,11 +145,25 @@ struct Candidate {
     Triple values{};
 };
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+// Local immutable resident count memo only. No read until its validity bit is set.
+struct UnboundPredicateCounts {
+    std::array<std::uint64_t, 32> rows;
+    std::uint32_t seen;
+    UnboundPredicateCounts() noexcept : seen(0) {}
+};
+template<bool Memo = false>
+#endif
 Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patterns,
                          const std::vector<bool>& chosen, const std::vector<Id>& bindings,
                          const std::vector<std::vector<Triple>>* groups,
                          std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+                         Graph::DegreeCache* degrees = nullptr,
+                         UnboundPredicateCounts* unbound_counts = nullptr) {
+#else
                          Graph::DegreeCache* degrees = nullptr) {
+#endif
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -141,6 +177,9 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             bound += values[j] != 0;
         }
         std::uint64_t count;
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+        [[maybe_unused]] bool memo_hit = false;
+#endif
         if (groups) {
             count = (*groups)[i].size();
         } else if (!base_predicate_rows.empty()) {
@@ -148,8 +187,34 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             if (!base) base = storage.disk_base_predicate_rows(values[1]);
             count = storage.estimate(values[0], values[1], values[2], base, degrees);
         } else {
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+            if constexpr (Memo) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS
+                // This instantiation is reachable only for eligible fixed
+                // predicates with two distinct variable endpoints. The
+                // existing bound count proves the endpoints are unbound.
+                if (bound == 1) {
+                    const auto bit = std::uint32_t{1} << i;
+                    memo_hit = (unbound_counts->seen & bit) != 0;
+                    if (memo_hit) count = unbound_counts->rows[i];
+                    else {
+                        count = estimate(storage, values);
+                        unbound_counts->rows[i] = count;
+                        unbound_counts->seen |= bit;
+                    }
+                } else count = estimate(storage, values);
+#else
+                (void)unbound_counts;
+                count = estimate(storage, values);
+#endif
+            } else count = estimate(storage, values);
+#else
             count = estimate(storage, values);
+#endif
         }
+#ifdef TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS
+        if constexpr (Memo) detail::upc_observe(i, count, bound, memo_hit);
+#endif
         if (count == 0) return {patterns.size()};
         if (candidate.pattern == patterns.size() || count < best ||
             (count == best && bound > best_bound)) {
@@ -341,9 +406,17 @@ class JoinState {
 public:
     JoinState(const Graph& storage, const std::vector<Pattern>& patterns,
               std::size_t slots, const Domains& domains, PatternStats* stats,
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+              QueryProfile::Scan* probe = nullptr, UnboundPredicateCounts* unbound_counts = nullptr)
+#else
               QueryProfile::Scan* probe = nullptr)
+#endif
         : bindings(slots), storage_(storage), patterns_(patterns), domains_(domains),
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+          stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()), unbound_counts_(unbound_counts) {
+#else
           stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()) {
+#endif
         // Fixed predicate counts belong to the pinned base snapshot, so the
         // planner can use the same count for every binding in this join.
         // Cache exact base degree lookups within this immutable join.
@@ -530,6 +603,11 @@ private:
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
         const auto [index, values] = first
             ? Candidate{*first, constants(patterns_[*first])}
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+            : unbound_counts_
+                ? choose_pattern<true>(storage_, patterns_, chosen_, bindings, groups,
+                                       base_predicate_rows_, degrees_ ? &*degrees_ : nullptr, unbound_counts_)
+#endif
             : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
                              degrees_ ? &*degrees_ : nullptr);
         if (index == patterns_.size()) return false;
@@ -582,6 +660,9 @@ private:
     std::vector<Frame> frames_;
     std::vector<std::optional<std::uint64_t>> base_predicate_rows_;
     std::optional<Graph::DegreeCache> degrees_;
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+    UnboundPredicateCounts* unbound_counts_;
+#endif
 };
 
 constexpr std::size_t join_seed_batch = 32;
@@ -707,7 +788,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+                   bool operator_details = false, bool natural_select_root = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -733,6 +818,12 @@ void execute_query(const Graph& storage, const Query& query,
         return lookups.get(key, reuse_constants, [&](std::string_view term) { return storage.lookup(term); });
     };
     bool missing_constant = false;
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+    bool upc_eligible = natural_select_root && workers == 1 && !plan && !profile &&
+        !algorithm && !operator_details && query.form == Query::Form::Select &&
+        !query.distinct && !query.limit && !query.offset && !storage.on_disk() &&
+        query.patterns.size() >= 8 && query.patterns.size() <= 32;
+#endif
     for (const auto& source : query.patterns) {
         check_cancelled(cancellation);
         Pattern pattern{};
@@ -748,6 +839,11 @@ void execute_query(const Graph& storage, const Query& query,
                 missing_constant = true;
             }
         }
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+        if (upc_eligible)
+            upc_eligible = pattern[0].variable && pattern[2].variable &&
+                pattern[0].slot != pattern[2].slot && !pattern[1].variable && pattern[1].constant != 0;
+#endif
         patterns.push_back(pattern);
     }
 
@@ -976,7 +1072,21 @@ void execute_query(const Graph& storage, const Query& query,
     }
 
     Domains domains;
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+    // Only the natural resident no-hub serial SemiJoin path benefits.
+    // Do not allocate or populate the memo for MergeJoin/skew-star/parallel/other paths.
+    std::optional<UnboundPredicateCounts> unbound_counts;
+    if (upc_eligible && runtime_strategy == Strategy::SemiJoin) {
+        unbound_counts.emplace();
+#ifdef TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS
+        detail::upc_admit();
+#endif
+    }
+    JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr,
+                   nullptr, unbound_counts ? &*unbound_counts : nullptr);
+#else
     JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr);
+#endif
     std::vector<Id> serial_ids(projection.size());
     const auto output = [&] {
         for (std::size_t i = 0; i < projection.size(); ++i) serial_ids[i] = join.bindings[projection[i]];
@@ -1160,8 +1270,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_EXPERIMENTAL_UNBOUND_PREDICATE_COUNTS) || defined(TRIPLEBIT_TEST_UNBOUND_PREDICATE_COUNTS)
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
