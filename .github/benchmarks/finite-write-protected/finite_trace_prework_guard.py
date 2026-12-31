@@ -17,7 +17,33 @@ class TraceDriver(prior.PreworkDriver):
         super().__init__(workspace,root,spec)
         self.trace_attach=None;self.trace_stop=None;self.trace_continue=None;self.trace_actions=[];self.cleaning=False
         self.ptrace=None;self.trace_cont_admitted=False
-        self.default_scope_before=None;self.default_scope_after=None;self.default_scope_records=[]
+        self.default_scope_before=None;self.default_scope_after=None;self.default_scope_records=[];self.diagnostic_wait_event=None
+    def diagnosis(self,stage,exc=None):
+        # Diagnostic only, write bounded already-observed facts BEFORE cleanup.
+        # No additional proc read, ptrace action, signal, or permission; no successful-work inference.
+        need(stage in ('prework','exit-stop','first-error') and time.monotonic()<self.state.end-1,'bounded diagnostic record before existing cleanup deadline')
+        need(self.spec.mode=='U-M-official' and self.root.name=='finite-arm-0','one exact diagnostic shape and policy')
+        error=None
+        if exc is not None:
+            text=repr(exc)
+            need(len(text)<=4096,'bounded primary exception text')
+            frames=[];tb=exc.__traceback__
+            while tb is not None:
+                need(len(frames)<32,'bounded primary traceback frames')
+                frames.append([pathlib.Path(tb.tb_frame.f_code.co_filename).name,tb.tb_lineno,tb.tb_frame.f_code.co_name]);tb=tb.tb_next
+            error={'type':type(exc).__name__,'repr':text,'oserror':os_error_detail(exc),'traceback_sites':frames}
+        evidence={'kind':'finite-first-failure-diagnostic-v1','stage':stage,'mode':self.spec.mode,'elapsed_s':time.monotonic()-self.state.start,
+                  'phase':self.state.phase,'work_granted':self.state.work_granted,'pid':self.pid,'pidfd':self.pidfd,'reaped':self.reaped,'exitcode':self.code,
+                  'preexec':self.ready_evidence,'exec':self.exec_evidence,'prework':self.positive_prework,'ptrace_attach':self.trace_attach,
+                  'ptrace_stop':self.trace_stop,'ptrace_continue':self.trace_continue,'ptrace_actions':self.trace_actions,'last_wait_event':self.diagnostic_wait_event,
+                  'scope_before':self.default_scope_before,'scope_records':self.default_scope_records,'quiet_cpu_samples':self.quiet_samples,
+                  'resource_so_far':{'peak_rss':self.state.peak,'workspace_min':self.state.min_work,'tmp_min':self.state.min_tmp,'scratch_peak':self.state.peak_scratch},
+                  'streams':self.stream_proof(),'eof':sorted(self.eof),'captured_stderr_hex':bytes(self.err).hex() if len(self.err)<=4096 else None,'captured_status_hex':bytes(self.status).hex() if len(self.status)<=4096 else None,'primary_error':error,'partial_only':True,'performance_claim':False}
+        raw=canon(evidence)+b'\n';need(len(raw)<=65536,'bounded diagnostic evidence')
+        path=self.root/('diagnostic-'+stage+'.json')
+        write_new(path,raw);path.chmod(0o400)
+        need(read_regular(path,65536)==raw,'immutable diagnostic evidence readback')
+        need(time.monotonic()<self.state.end,'unchanged existing deadline')
     def recover_exe_exit_race(self,exc,observed,cleanup):raise exc
     def recover_fd_directory_exit(self,exc,observed,cleanup,actual_exe,limits):raise exc
     def cleanup(self):
@@ -66,6 +92,7 @@ class TraceDriver(prior.PreworkDriver):
         if self.pid is None or self.reaped:return self.reaped
         p,s=os.waitpid(self.pid,os.WNOHANG|0x40000000)
         if p==0:return False
+        if not self.cleaning:self.diagnostic_wait_event={'pid':p,'raw_status':s,'elapsed_s':time.monotonic()-self.state.start}
         need(p==self.pid,'exact owned waitpid event')
         if os.WIFEXITED(s) or os.WIFSIGNALED(s):
             self.reaped=True;self.code=os.waitstatus_to_exitcode(s)
@@ -200,9 +227,11 @@ class TraceDriver(prior.PreworkDriver):
         need(work_w not in self.openfds,'closed sole prework writer, actual stdin EOF enabled')
         self.positive_prework={'protocol':PREWORK_PROTOCOL,'marker_sha256':sha(PREWORK_READY),'marker_bytes':len(PREWORK_READY),'marker_elapsed_s':marker_time,'exec_verified_elapsed_s':exec_time,'last_live_sample_elapsed_s':sample.now-self.state.start,'identity':dataclasses.asdict(observed),'positive_exec_sha256':sha(canon(self.exec_evidence)),'status_eof':True,'child_tasks':[pid],'remaining_child_descendants':[],'pidfd_number':self.pidfd,'pidfd_fdinfo':info.decode('ascii'),'pidfd_poll_events':[],'stdin_identity':read_pipe,'stdin_access_mode':flags&os.O_ACCMODE,'stdin_blocking':not bool(flags&os.O_NONBLOCK),'parent_writer_fd':work_w,'parent_writer_identity':write_pipe,'parent_writer_access_mode':writer_flags&os.O_ACCMODE,'parent_writer_blocking':not bool(writer_flags&os.O_NONBLOCK),'tracked_parent_pipe_fds':tracked_pipe_fds,'grant_hex':PREWORK_GRANT.hex(),'grant_written_bytes':write_count,'grant_elapsed_s':grant_time,'writer_closed':True,'writer_close_errno':errno.EBADF,'writer_close_elapsed_s':close_time}
         self.state.grant_prework(self.positive_prework,time.monotonic())
+        self.diagnosis('prework')
         while self.trace_stop is None:
             self.pump()
             if not self.poll_exit():self.sample()
+        self.diagnosis('exit-stop')
         self.finish_kernel_exit()
         self.default_scope_after=ds.supervisor()
         need(self.code==0,'native nonzero exit');again,st2=hash_fd(self.execfd,16*MIB);need(again==h and (st2.st_dev,st2.st_ino)==(st.st_dev,st.st_ino),'unchanged pinned executable after native')
@@ -237,7 +266,10 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
         need(stat.S_ISREG(os.fstat(lock).st_mode),'regular lock file');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         output.mkdir(mode=0o700);d=TraceDriver(workspace,output,spec);result=None;failure=None;failure_oserror=None;remaining=None
         try:result=d.execute()
-        except BaseException as e:failure=repr(e);failure_oserror=os_error_detail(e)
+        except BaseException as e:
+            failure=repr(e);failure_oserror=os_error_detail(e)
+            try:d.diagnosis('first-error',e)
+            except BaseException as diagnostic_error:failure+='; diagnostic record unavailable: '+repr(diagnostic_error)
         finally:
             try:remaining=d.cleanup()
             except BaseException as e:d.cleanup_errors.append(repr(e));d.cleanup_oserrors.extend([os_error_detail(e)] if isinstance(e,OSError) else [])

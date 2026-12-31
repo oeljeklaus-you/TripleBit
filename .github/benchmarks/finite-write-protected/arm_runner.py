@@ -6,7 +6,7 @@ import finite_admission as c
 import finite_adapter as a
 import live_expiry as live
 def execute(workspace,index,plan_sha,approval_sha,observed_sha,provider_sha):
-    w,proof=c.root_paths(workspace);seq=c.sequence(w);g.need(type(index) is int and 0<=index<len(seq),'exact group arm index')
+    w,proof=c.root_paths(workspace);seq=c.sequence(w);g.need(type(index) is int and index==0 and seq==['U-M-official','U-P-official','U-P-official','U-M-official'],'exact group arm index')
     mode=seq[index];spec=a.Adapter(mode,w,plan_sha,approval_sha,observed_sha,provider_sha)
     g.need(spec.verify_runtime_approval() is True and spec.verify_ordinary_ci() is True,'actual scoped admission')
     expected={'approval.json','batch-attempt.json'}|{f'arm-{j}-{s}.json' for j in range(index) for s in ('attempt','launch','finish','normal-return','observed')}

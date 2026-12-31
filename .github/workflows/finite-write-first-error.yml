@@ -1,0 +1,145 @@
+name: APC private finite first-error diagnostic only
+on:
+  push:
+    branches: [validation/apc-pbp-typed-owner-finite-write-first-error-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-apc-pbp-typed-owner-finite-write-first-error-20261231
+  cancel-in-progress: false
+jobs:
+  finite-write-protected:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apc-pbp-typed-owner-finite-write-first-error-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default16]
+        group: [u-pm]
+    env:
+      FINITE_STACK: ${{ matrix.stack }}
+      FINITE_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=b2cb049c1303ce3c983a26e372c6db2c8bc1cf45
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 5f67edc2cdc708a42c30bc3d906c59b328500732
+          CODE=.github/benchmarks/finite-write-protected
+          printf '%s  %s\n' 8815f24b8a14744f04c6eeed474b05fe0ddc52ef56176350f86083936a87f9f7 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' fb93ff6bdaf51340836780e78a06bc83bb417c0fdf1543e93634f2d2f5c240d6 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate actual finite correctness, compiled pair, prior allocation HOLD and actual default16 scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$FINITE_STACK" =~ ^default16$ ]]
+          [[ "$FINITE_GROUP" =~ ^u-pm$ ]]
+          META="$RUNNER_TEMP/finite-provider"
+          BENIGN_META="$RUNNER_TEMP/finite-benign-provider"
+          BENCH="$RUNNER_TEMP/finite-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/finite-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/finite-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/finite-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/finite-write-protected
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52881674591" "$META/correct-run.json"
+          fetch "$API/actions/runs/52881674591/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52883765589" "$META/build-run.json"
+          fetch "$API/actions/runs/52883765589/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/git/commits/bc4b6d3a0606d7c90bbe057eaedce87bc3b0209e" "$META/source-commit.json"
+          fetch "$API/git/commits/8fe63bd1cc58ae89c4ec509946fdd5d1fd0fb95f" "$META/build-commit.json"
+          fetch "$API/actions/runs/52883765589/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52876115417" "$META/allocation-failure.json"
+          pair_id=18295303727
+          python3 -B "$CODE/live_expiry.py" --stage batch >/dev/null
+          fetch "$API/actions/artifacts/$pair_id/zip" "$ZIP_PAIR"
+          fetch "$API/actions/runs/52883470375" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52883470375/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52883470375/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/a30caf61ef15fb8a60347f24b99ade0a9108ea71" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18296255932/zip" "$ZIP_BENIGN"
+          fetch "$API/actions/runs/52886278479" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52886278479/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52886278479/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/fe7690e0215c8c5b676151abfa831ba2ef5ca863" "$META/kernel-commit.json"
+          python3 -B "$CODE/live_expiry.py" --stage batch >/dev/null
+          fetch "$API/actions/artifacts/18297811125/zip" "$ZIP_KERNEL"
+          unset GH_TOKEN
+          (set -C; python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json")
+          chmod 0400 "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/finite_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$FINITE_STACK" --group "$FINITE_GROUP" > "$BENCH/finite-provider-sha.txt")
+          chmod 0400 "$BENCH/finite-provider-sha.txt" "$BENCH/finite-provider.json" "$BENCH/finite-group.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-finite-write-protected:local --file .github/benchmarks/finite-write-protected/Dockerfile .github/benchmarks/finite-write-protected
+          IMAGE_ID="$(docker image inspect triplebit-finite-write-protected:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'FINITE_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job default16 harmless gate then one U-M diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/finite-write-protected/live_expiry.py --stage batch > "$RUNNER_TEMP/finite-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/finite-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --ulimit stack=16777216:-1 --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/finite-write-protected,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/finite-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$FINITE_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact finite-write group receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finite-resident-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/finite-benign-provider/verification.json
+            ${{ runner.temp }}/finite-bounded/expiry-*.json
+            ${{ runner.temp }}/finite-bounded/finite-provider-sha.txt
+            ${{ runner.temp }}/finite-bounded/finite-provider.json
+            ${{ runner.temp }}/finite-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/finite-bounded/finite-group.json
+            ${{ runner.temp }}/finite-bounded/prework-probe-proof/
+            ${{ runner.temp }}/finite-bounded/prework-probe-run1/
+            ${{ runner.temp }}/finite-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/finite-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/finite-bounded/finite-batch-proof/
+            ${{ runner.temp }}/finite-bounded/finite-batch-return.json
+            ${{ runner.temp }}/finite-bounded/finite-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

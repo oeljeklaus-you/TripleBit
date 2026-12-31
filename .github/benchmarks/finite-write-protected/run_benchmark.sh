@@ -22,9 +22,9 @@ observed="$(sha256sum /bench/prework-observer-normal-return.json | awk '{print $
 [[ "$observed" =~ ^[0-9a-f]{64}$ ]]
 python3 -B -c 'import finite_admission as c,sys; c.seal_benign("/bench",sys.argv[1],sys.argv[2])' "$approval" "$observed"
 record_expiry batch /bench/expiry-after-probe.json
-(set -C; python3 -B /bench-code/paired_batch.py --workspace /bench --plan-sha256 76da6b22a92e741d8fd3462b8f551a3e1c3710f98fac91dc4ad31e03893e277b --prework-observed-sha256 "$observed" --provider-sha256 "$provider" > /bench/finite-batch-return.json)
+(set -C; python3 -B /bench-code/paired_batch.py --workspace /bench --plan-sha256 664e23c9283cac35fdd5fca550e099fd549f0b59ee353dacb777a53a2cfb2eb8 --prework-observed-sha256 "$observed" --provider-sha256 "$provider" > /bench/finite-batch-return.json)
 chmod 0400 /bench/finite-batch-return.json
 record_expiry finish /bench/expiry-batch-finish.json
-python3 -B -c 'import finite_admission as c,sys; assert c.verify_final_files("/bench",*sys.argv[1:]) is True' 76da6b22a92e741d8fd3462b8f551a3e1c3710f98fac91dc4ad31e03893e277b "$observed" "$provider"
+python3 -B -c 'import paired_batch as c,sys; assert c.verify_diagnostic_final("/bench",*sys.argv[1:]) is True' 664e23c9283cac35fdd5fca550e099fd549f0b59ee353dacb777a53a2cfb2eb8 "$observed" "$provider"
 cmp /bench/finite-batch-return.json /bench/finite-batch-proof/result.json
 cat /bench/finite-batch-return.json
