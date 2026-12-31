@@ -3,8 +3,8 @@ from pathlib import Path
 import argparse,hashlib,json,re,shlex,subprocess,xml.etree.ElementTree as ET
 TU_INVENTORY=[['src/retrieval/hybrid.cpp', 'CMakeFiles/triplebit_core.dir/src/retrieval/hybrid.cpp.o'], ['src/retrieval/text.cpp', 'CMakeFiles/triplebit_core.dir/src/retrieval/text.cpp.o'], ['src/retrieval/vector.cpp', 'CMakeFiles/triplebit_core.dir/src/retrieval/vector.cpp.o'], ['src/rdf/regex.cpp', 'CMakeFiles/triplebit_core.dir/src/rdf/regex.cpp.o'], ['src/rdf/digest.cpp', 'CMakeFiles/triplebit_core.dir/src/rdf/digest.cpp.o'], ['src/rdf/rdf_value.cpp', 'CMakeFiles/triplebit_core.dir/src/rdf/rdf_value.cpp.o'], ['src/rdf/shacl.cpp', 'CMakeFiles/triplebit_core.dir/src/rdf/shacl.cpp.o'], ['src/sparql/syntax.cpp', 'CMakeFiles/triplebit_core.dir/src/sparql/syntax.cpp.o'], ['src/sparql/sparql_update.cpp', 'CMakeFiles/triplebit_core.dir/src/sparql/sparql_update.cpp.o'], ['src/query/algebra.cpp', 'CMakeFiles/triplebit_core.dir/src/query/algebra.cpp.o'], ['src/query/execution.cpp', 'CMakeFiles/triplebit_core.dir/src/query/execution.cpp.o'], ['src/query/explore.cpp', 'CMakeFiles/triplebit_core.dir/src/query/explore.cpp.o'], ['src/query/parallel/parallel_scan.cpp', 'CMakeFiles/triplebit_core.dir/src/query/parallel/parallel_scan.cpp.o'], ['src/query/parallel/query_workers.cpp', 'CMakeFiles/triplebit_core.dir/src/query/parallel/query_workers.cpp.o'], ['src/storage/storage.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/storage.cpp.o'], ['src/storage/wal_changes.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/wal_changes.cpp.o'], ['src/storage/wal_dictionary.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/wal_dictionary.cpp.o'], ['src/storage/scan.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/scan.cpp.o'], ['src/storage/snapshot.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/snapshot.cpp.o'], ['src/storage/dataset_backup.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/dataset_backup.cpp.o'], ['src/storage/dataset_vacuum.cpp', 'CMakeFiles/triplebit_core.dir/src/storage/dataset_vacuum.cpp.o'], ['src/cli/main.cpp', 'CMakeFiles/triplebit.dir/src/cli/main.cpp.o'], ['experiments/memory/worker.cpp', 'CMakeFiles/memory_worker.dir/experiments/memory/worker.cpp.o'], ['experiments/memory/memory_adjacency.cpp', 'CMakeFiles/memory_worker.dir/experiments/memory/memory_adjacency.cpp.o'], ['tests/worker_deadline.cpp', 'CMakeFiles/triplebit_worker_deadline_test.dir/tests/worker_deadline.cpp.o'], ['tests/memory_session.cpp', 'CMakeFiles/triplebit_memory_session_test.dir/tests/memory_session.cpp.o'], ['tests/memory_generation.cpp', 'CMakeFiles/triplebit_memory_generation_test.dir/tests/memory_generation.cpp.o'], ['tests/tipf_reference.cpp', 'CMakeFiles/triplebit_tipf_reference_test.dir/tests/tipf_reference.cpp.o'], ['tests/frozen_dictionary.cpp', 'CMakeFiles/triplebit_frozen_dictionary_test.dir/tests/frozen_dictionary.cpp.o'], ['tests/receipt_policy.cpp', 'CMakeFiles/triplebit_receipt_policy_test.dir/tests/receipt_policy.cpp.o'], ['tests/receipt_page.cpp', 'CMakeFiles/triplebit_receipt_page_test.dir/tests/receipt_page.cpp.o'], ['tests/receipt_archive.cpp', 'CMakeFiles/triplebit_receipt_archive_test.dir/tests/receipt_archive.cpp.o'], ['tests/dataset_create_atomic.cpp', 'CMakeFiles/triplebit_dataset_create_atomic_test.dir/tests/dataset_create_atomic.cpp.o'], ['tests/receipt_rotation.cpp', 'CMakeFiles/triplebit_receipt_rotation_test.dir/tests/receipt_rotation.cpp.o'], ['tests/receipt_cold_vacuum.cpp', 'CMakeFiles/triplebit_receipt_cold_vacuum_test.dir/tests/receipt_cold_vacuum.cpp.o'], ['tests/benchmark_receipt_preflight.cpp', 'CMakeFiles/triplebit_receipt_preflight_bench.dir/tests/benchmark_receipt_preflight.cpp.o'], ['tests/benchmark_receipt_capacity.cpp', 'CMakeFiles/triplebit_receipt_capacity_bench.dir/tests/benchmark_receipt_capacity.cpp.o'], ['tests/benchmark_cold_receipts.cpp', 'CMakeFiles/triplebit_cold_receipt_bench.dir/tests/benchmark_cold_receipts.cpp.o'], ['tests/vacuum_prepare.cpp', 'CMakeFiles/triplebit_vacuum_prepare.dir/tests/vacuum_prepare.cpp.o'], ['tests/overlay_estimates.cpp', 'CMakeFiles/triplebit_overlay_estimates_test.dir/tests/overlay_estimates.cpp.o'], ['tests/checked_cursor_interior.cpp', 'CMakeFiles/triplebit_checked_cursor_interior_test.dir/tests/checked_cursor_interior.cpp.o'], ['tests/exact_pair_replay.cpp', 'CMakeFiles/triplebit_exact_pair_replay_test.dir/tests/exact_pair_replay.cpp.o'], ['tests/eager_factorized_star.cpp', 'CMakeFiles/triplebit_eager_factorized_star_test.dir/tests/eager_factorized_star.cpp.o'], ['tests/swar_decode.cpp', 'CMakeFiles/triplebit_swar_decode_test.dir/tests/swar_decode.cpp.o'], ['tests/swar_decode.cpp', 'CMakeFiles/triplebit_swar_decode_scalar_test.dir/tests/swar_decode.cpp.o'], ['src/storage/storage.cpp', 'CMakeFiles/triplebit_swar_decode_scalar_test.dir/src/storage/storage.cpp.o'], ['tests/engine.cpp', 'CMakeFiles/triplebit_tests.dir/tests/engine.cpp.o'], ['tests/managed_recovery_rounds.cpp', 'CMakeFiles/triplebit_recovery_rounds.dir/tests/managed_recovery_rounds.cpp.o'], ['tests/managed_backup_soak.cpp', 'CMakeFiles/triplebit_managed_backup_soak.dir/tests/managed_backup_soak.cpp.o'], ['tests/managed_wal_overlap_fault.cpp', 'CMakeFiles/triplebit_late_enospc.dir/tests/managed_wal_overlap_fault.cpp.o'], ['tests/p2_managed_contention.cpp', 'CMakeFiles/triplebit_contention.dir/tests/p2_managed_contention.cpp.o'], ['tests/p2_recorded_write_phases.cpp', 'CMakeFiles/triplebit_recorded_write_phases.dir/tests/p2_recorded_write_phases.cpp.o'], ['tests/personalized_rank.cpp', 'CMakeFiles/triplebit_personalized_rank_test.dir/tests/personalized_rank.cpp.o'], ['tests/embedded_graph_write_admission.cpp', 'CMakeFiles/triplebit_embedded_admission.dir/tests/embedded_graph_write_admission.cpp.o'], ['tests/lubm_scale.cpp', 'CMakeFiles/lubm_scale.dir/tests/lubm_scale.cpp.o'], ['tests/post_publish_fsync_fault.cpp', 'CMakeFiles/triplebit_post_publish_fsync_fault.dir/tests/post_publish_fsync_fault.cpp.o'], ['experiments/memory/probe.cpp', 'CMakeFiles/memory_probe.dir/experiments/memory/probe.cpp.o'], ['experiments/memory/memory_adjacency.cpp', 'CMakeFiles/memory_probe.dir/experiments/memory/memory_adjacency.cpp.o'], ['tests/benchmark.cpp', 'CMakeFiles/triplebit_bench.dir/tests/benchmark.cpp.o'], ['tests/parallel_matrix.cpp', 'CMakeFiles/triplebit_parallel_bench.dir/tests/parallel_matrix.cpp.o'], ['tests/benchmark_vectors.cpp', 'CMakeFiles/triplebit_vector_bench.dir/tests/benchmark_vectors.cpp.o'], ['tests/benchmark_retrieval.cpp', 'CMakeFiles/triplebit_retrieval_bench.dir/tests/benchmark_retrieval.cpp.o'], ['tests/benchmark_eager_metadata_counts.cpp', 'CMakeFiles/triplebit_eager_count_bench.dir/tests/benchmark_eager_metadata_counts.cpp.o']]
 TEST_INVENTORY=['worker_deadline', 'memory_session_generations', 'memory_generation_owner', 'memory_session_protocol', 'tipf_reference_exact', 'frozen_dictionary_generations', 'receipt_policy', 'receipt_page', 'receipt_archive', 'dataset_create_atomic', 'receipt_rotation', 'receipt_cold_vacuum', 'managed_vacuum_prepare', 'overlay_estimates', 'checked_cursor_interior', 'exact_pair_replay', 'eager_factorized_star', 'swar_decode_default', 'swar_decode_scalar', 'engine', 'managed_recovery_rounds', 'managed_contention', 'managed_write_admission', 'recorded_write_phases', 'recorded_write_phases_paged', 'recorded_write_phases_collision', 'personalized_rank', 'embedded_graph_write_admission', 'lubm_scale_correctness', 'recorded_storage_reserve', 'receipt_identity_verify', 'catalog_identity_verify', 'blank_namespace_verify', 'static_verify', 'static_backup_verify', 'static_copy_verify', 'live_wal_verify', 'checkpoint_buffered_wal', 'checkpoint_spill_order', 'vacuum_verify', 'runtime_multibgp_reference', 'personalized_rank_cli', 'personalized_rank_http', 'sum_error_semantics', 'sum_error_http', 'avg_error_semantics', 'avg_error_http', 'iri_percent_lexical', 'sequence_zero_length_domain', 'audit_rollover', 'command_surface', 'post_publish_fsync', 'update_preview_limit', 'guarded_recorded_limit', 'guarded_write_process', 'recorded_append_http', 'recorded_append_sdk', 'explain_sdk', 'supply_chain_demo', 'supply_chain_query_only', 'disk_term_pages', 'partial_group_counts', 'managed_join_degree_cache', 'managed_wal_selectivity', 'local_recovery_report_json', 'managed_http_transport_accounting', 'managed_http_mixed_workload', 'managed_http_fixed_load', 'managed_http_maintenance_recovery', 'managed_http_wal_matched_load', 'memory_http_worker_test', 'memory_version_switch_test', 'memory_named_graph_test', 'memory_predicate_subset_test', 'memory_metrics_test']
-BASE='35f8a2a2c8bf41b998d2e2ba388d20db09b773de'
-TREE='2be37dc9c609a9e700b3e346d993672c1b1b1218'
+BASE='e3f56fa004a1ce457e32d6a18e4f27f9ca7cae15'
+TREE='953b8f0b850319151788db2ee99f95c22982787b'
 CORE=[p for p,o in TU_INVENTORY if o.startswith('CMakeFiles/triplebit_core.dir/')]
 assert len(TU_INVENTORY)==63 and len(CORE)==21 and len(TEST_INVENTORY)==75
 TEST_TARGETS={'tipf_reference_exact':'triplebit_tipf_reference_test','frozen_dictionary_generations':'triplebit_frozen_dictionary_test','memory_session_generations':'triplebit_memory_session_test'}
@@ -20,9 +20,10 @@ CODEC='-DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE=1'
 VIEW='-DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE=1'
 RESIDENT='-DTRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE=1'
 TYPED_OWNER='-DTRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE=1'
-VIEW_MACRO=TYPED_OWNER[2:-2]
+BOUNDED='-DTRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION=1'
+VIEW_MACRO=BOUNDED[2:-2]
 ALLOCATOR_KNOBS=('MALLOC_ARENA_MAX','MALLOC_ARENA_TEST','MALLOC_MMAP_THRESHOLD_','MALLOC_MMAP_MAX_','MALLOC_TRIM_THRESHOLD_','MALLOC_TOP_PAD_','MALLOC_PERTURB_','MALLOC_CHECK_','GLIBC_TUNABLES')
-SCOPE="Stock memory_generation_owner: NOT_RETESTED; prior run 52814169675 remains HOLD. Prior APC BV1 scoped17, PBP primitive scoped20, phases2a/2b/2c scoped8 each actual PASS; private actual typed MemoryGenerationOwner finite two-patch same-graph burst only, no public Store/Owner/query route, sustained throughput, production publication/timing/aggregate RSS or hard owner physical quota; fixed BV1 input refusal NOT_EXERCISED independently. First typed Owner run 52872965776 OFF actual PASS, ON/SAN HOLD at inherited active-view alias fixture; new correction only those missing modes. Active-view correction run 52874418120 SAN actual private finite burst PASS, ON HOLD at masked peer barrier; Release-only first concrete cause diagnostic, not a performance or repeat qualification."
+SCOPE="Stock memory_generation_owner: NOT_RETESTED; prior run 52814169675 remains HOLD. Prior APC BV1 scoped17, PBP primitive scoped20, phases2a/2b/2c scoped8 each actual PASS; private actual typed MemoryGenerationOwner finite two-patch same-graph burst only, no public Store/Owner/query route, sustained throughput, production publication/timing/aggregate RSS or hard owner physical quota; fixed BV1 input refusal NOT_EXERCISED independently. First typed Owner run 52872965776 OFF actual PASS, ON/SAN HOLD at inherited active-view alias fixture; new correction only those missing modes. Active-view correction run 52874418120 SAN actual private finite burst PASS, ON HOLD at masked peer barrier; Release-only first concrete cause diagnostic, not a performance or repeat qualification. First-error diagnostic52876115417 confirmed writer-build std::bad_alloc under original Release AS cap, exact site unknown. New private fixed scratch admission ON/SAN correctness only; no allocation-failure cure or timing claim."
 PREPARED='TIPF_PREPARED exact identity, consumed request, post-parse cancellation/fault, serial payload; no owner'
 REFERENCE='TIPF_REFERENCE exact two orders, encoded payload, old RDF, rejection/fault controls; serial reference only'
 OTHER={'memory_session_generations':'PASS pinned immutable old/new/no-op/unsupported/cancelled generations and directional postings','frozen_dictionary_generations':'PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta, block pair and durable roundtrip'}
@@ -55,26 +56,19 @@ def source(pins):
  need(git('rev-parse','HEAD^^{tree}').decode().strip()==TREE,'exact parent tree')
  subprocess.run(['git','diff','--check','HEAD^','HEAD'],check=True)
  changed=set(git('diff','--name-only','--no-renames','HEAD^','HEAD').decode().splitlines())
- need(changed==set([".github/workflows/apc-pbp-typed-owner-first-error-diagnostic.yml",".github/workflows/ci.yml","tests/apc_resident_block_view_trial.hpp","tests/apc_typed_owner_verify.py"]),'exact first concrete diagnostic plus three validation paths')
+ need(changed==set([".github/workflows/apc-pbp-typed-owner-bounded-admission-focused.yml",".github/workflows/ci.yml","tests/apc_block_view_trial.hpp","tests/apc_resident_block_view_trial.hpp","tests/apc_typed_owner_verify.py"]),'exact two bounded admission source plus three validation paths')
  need(set(pins)==set([".github/workflows/ci.yml","CMakeLists.txt","include/triplebit.hpp","src/sparql/sparql_update.cpp","src/storage/apc_block_codec_reference.hpp","src/storage/apc_block_view_range.hpp","src/storage/apc_owner_reference.hpp","src/storage/graph.hpp","src/storage/memory_generation.hpp","src/storage/memory_session.hpp","src/storage/scan.cpp","src/storage/snapshot.cpp","src/storage/storage.cpp","tests/apc_block_codec_trial.hpp","tests/apc_block_view_trial.hpp","tests/apc_payload_pool_reference.hpp","tests/apc_payload_pool_trial.hpp","tests/apc_resident_block_view_trial.hpp","tests/tipf_reference.cpp"]) and all(re.fullmatch('[0-9a-f]{40}',h) for h in pins.values()),'exact complete source pin inventory')
  for p,h in pins.items():need(blob(Path(p).read_bytes())==h,'exact source blob '+p)
  old=git('show','HEAD^:.github/workflows/ci.yml')
- marker=b'validation/apc-pbp-typed-owner-active-view-fix-20261231]'
- need(old.count(marker)==1 and old.replace(marker,b'validation/apc-pbp-typed-owner-active-view-fix-20261231, validation/apc-pbp-typed-owner-first-error-diagnostic-20261231]',1)==Path('.github/workflows/ci.yml').read_bytes(),'exact stock CI exclusion only')
- name='tests/apc_resident_block_view_trial.hpp'
- prior=git('show','HEAD^:'+name)
- corrected=Path(name).read_bytes()
- for before,after in [["            std::array<std::exception_ptr,3> errors{};\n            const auto fail=[&](unsigned i){std::lock_guard lock(mu);errors[i]=std::current_exception();abort=true;cv.notify_all();};\n            const auto wait=[&](std::unique_lock<std::mutex>& lock,auto pred){\n                if(!cv.wait_for(lock,std::chrono::seconds(10),[&]{return abort||pred();})||abort)\n                    throw std::runtime_error(\"APC typed owner barrier aborted\");\n            };","            std::array<std::exception_ptr,3> errors{};\n            std::exception_ptr first_concrete;\n            unsigned first_actor=3;const char* first_stage=nullptr;\n            const auto fail=[&](unsigned i,const char* stage){\n                const auto error=std::current_exception();bool peer=false;\n                try{std::rethrow_exception(error);}catch(const std::runtime_error& e){\n                    peer=std::string_view(e.what())==\"APC typed owner peer aborted\";\n                }catch(...){}\n                std::lock_guard lock(mu);errors[i]=error;\n                if(!peer&&!first_concrete){first_concrete=error;first_actor=i;first_stage=stage;}\n                abort=true;cv.notify_all();\n            };\n            const auto wait=[&](std::unique_lock<std::mutex>& lock,auto pred){\n                if(!cv.wait_for(lock,std::chrono::seconds(10),[&]{return abort||pred();}))\n                    throw std::runtime_error(\"APC typed owner barrier timeout\");\n                if(abort)throw std::runtime_error(\"APC typed owner peer aborted\");\n            };"],["            std::jthread reader([&]{\n                try{","            std::jthread reader([&]{\n                const char* stage=\"reader-open\";\n                try{"],["                    {std::unique_lock lock(mu);held=true;cv.notify_all();wait(lock,[&]{return finish;});}\n                    while(cursor.next(row))","                    stage=\"reader-wait\";\n                    {std::unique_lock lock(mu);held=true;cv.notify_all();wait(lock,[&]{return finish;});}\n                    stage=\"reader-drain\";\n                    while(cursor.next(row))"],["                }catch(...){fail(2);}\n            });","                }catch(...){fail(2,stage);}\n            });"],["                    const auto worker=[&](unsigned i){\n                        try{","                    const auto worker=[&](unsigned i){\n                        const char* stage=\"writer-build\";\n                        try{"],["                            candidates[i]=owner_build(*owner,ticket,anchor,pool,{});\n                            {std::unique_lock lock(mu);ready[i]=true;cv.notify_all();wait(lock,[&]{return ready[0]&&ready[1]&&(i==winner||won);});}\n                            if(i==winner){","                            candidates[i]=owner_build(*owner,ticket,anchor,pool,{});\n                            stage=\"writer-wait\";\n                            {std::unique_lock lock(mu);ready[i]=true;cv.notify_all();wait(lock,[&]{return ready[0]&&ready[1]&&(i==winner||won);});}\n                            stage=\"writer-publish\";\n                            if(i==winner){"],["                                need(stale[i],\"APC typed stale before cancellation\");owner->bridge_retire(ticket);\n                            }\n                        }catch(...){fail(i);}","                                need(stale[i],\"APC typed stale before cancellation\");stage=\"writer-retire\";owner->bridge_retire(ticket);\n                            }\n                        }catch(...){fail(i,stage);}"],["                    for(unsigned i:{winner,loser})if(errors[i])std::rethrow_exception(errors[i]);","                    {std::exception_ptr error;{std::lock_guard lock(mu);error=first_concrete;}if(error)std::rethrow_exception(error);}\n                    for(unsigned i:{winner,loser})if(errors[i])std::rethrow_exception(errors[i]);"],["            }catch(...){\n                {std::lock_guard lock(mu);abort=true;cv.notify_all();}\n                if(reader.joinable())reader.join();throw;\n            }","            }catch(...){\n                const auto own=std::current_exception();\n                {std::lock_guard lock(mu);abort=true;cv.notify_all();}\n                if(reader.joinable())reader.join();\n                std::exception_ptr error;unsigned actor=3;const char* stage=nullptr;\n                {std::lock_guard lock(mu);error=first_concrete;actor=first_actor;stage=first_stage;}\n                if(error){\n                    std::cerr<<\"APC_TYPED_OWNER_FIRST_CONCRETE \"<<actor<<' '<<stage<<'\\n';\n                    std::rethrow_exception(error);\n                }\n                std::rethrow_exception(own);\n            }"]]:
-  before=before.encode();after=after.encode()
-  need(prior.count(before)==1,'exact diagnostic old source')
-  prior=prior.replace(before,after,1)
- need(prior==corrected,'exact fixture first-concrete diagnostic only')
- need(off_inverse(corrected)==git('show','HEAD^^^:'+name),'exact original phase2c lexical OFF inverse')
+ marker=b'validation/apc-pbp-typed-owner-first-error-diagnostic-20261231]'
+ need(old.count(marker)==1 and old.replace(marker,b'validation/apc-pbp-typed-owner-first-error-diagnostic-20261231, validation/apc-pbp-typed-owner-bounded-admission-focused-20261231]',1)==Path('.github/workflows/ci.yml').read_bytes(),'exact stock CI exclusion only')
+ for name in ["tests/apc_block_view_trial.hpp","tests/apc_resident_block_view_trial.hpp"]:
+  need(off_inverse(Path(name).read_bytes())==git('show','HEAD^:'+name),'exact lexical bounded-OFF inverse '+name)
 def selected(mode):return set(TEST_TARGETS)-({'memory_session_generations'} if mode=='san' else set())
 def defs(mode,compile,scalar=False):
  need(mode in ('off','on','san'),'exact codec mode')
  v=set(STACK)|{APC,OWNER,READ,Q3,BV,PBP,CODEC,VIEW,RESIDENT}
- if mode!='off':v.add(TYPED_OWNER)
+ if mode!='off':v|={TYPED_OWNER,BOUNDED}
  if compile:v|=TIPF
  if scalar:v.add('-DTRIPLEBIT_FORCE_SCALAR_ID_DECODE=1')
  return v
@@ -88,7 +82,7 @@ RANLIB='/usr/bin/x86_64-linux-gnu-ranlib'
 LIBS=['/usr/lib/x86_64-linux-gnu/libpcre2-8.so','/usr/lib/x86_64-linux-gnu/libcrypto.so']
 def feature_flags(mode):
  need(mode in ('off','on','san'),'exact mode')
- return ORDERED_STACK+[CODEC,VIEW,RESIDENT]+([TYPED_OWNER] if mode!='off' else [])
+ return ORDERED_STACK+[CODEC,VIEW,RESIDENT]+([TYPED_OWNER,BOUNDED] if mode!='off' else [])
 def compile_options(mode):
  return ['-fsanitize=address,undefined','-fno-omit-frame-pointer','-g'] if mode=='san' else ['-O3','-DNDEBUG']
 def expected_compile(source,obj,root,mode,compiler):
@@ -307,14 +301,19 @@ def outputs(mode,out):
   else:need(body.startswith(PREPARED+'\n') and '[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]' in body,'known CTest JUnit truncation, full LastTest separately required')
  actual=observed['tipf_reference_exact'];measurements=[];owner_rows=[];read_rows=[];q3_rows=[];bv_rows=[];pbp_rows=[];codec_rows=[];view_rows=[]
  resident_rows=[]
- typed_owner_rows=[]
+ typed_owner_rows=[];bounded_rows=[]
  if mode!='off':
-  need(len(actual)==20,'exact typed owner plus all inherited witnesses')
+  need(len(actual)==21,'exact typed owner plus all inherited witnesses')
   match=re.fullmatch(r'APC_TYPED_OWNER_REFERENCE ((?:[0-9]+ ){10}[0-9]+) private finite same-graph burst only; no public query or timing',actual[-2])
   need(match is not None,'exact private typed owner receipt syntax')
   vals=list(map(int,match[1].split()))
   need(vals==[2,2,4,4,2,14,40,8,10,34,10],'exact finite bursts/overlap/ACK/stale/retry/read/fixed/certificate/custody/refusal/cleanup')
   typed_owner_rows.append(vals);actual=actual[:-2]+actual[-1:]
+  match=re.fullmatch(r'APC_TYPED_OWNER_BOUNDED_PLAN_REFERENCE ((?:[0-9]+ ){10}[0-9]+) private bounded row scratch only; no timing or RSS',actual[-2])
+  need(match is not None,'exact bounded admission receipt syntax')
+  vals=list(map(int,match[1].split()))
+  need(vals==[3,15,1,1,2058,1029,2058,2058,0,2,32928],'exact legacy comparisons/reject/nearmax/retained/decoded/transpose/posting/compare/shift/change/static layout')
+  bounded_rows.append(vals);actual=actual[:-2]+actual[-1:]
  else:need(len(actual)==19 and not any(s.startswith('APC_TYPED_OWNER_REFERENCE') for s in actual),'exact typed owner OFF with prior resident view retained')
  need(len(actual)==19,'exact inherited resident view witness count')
  match=re.fullmatch(r'APC_RESIDENT_BLOCK_VIEW_REFERENCE ((?:[0-9]+ ){8}[0-9]+) private actual Graph consumers only; no Store owner or timing',actual[-2])
@@ -383,10 +382,10 @@ def outputs(mode,out):
     match=re.fullmatch(r'APC_OWNER_REFERENCE ((?:[0-9]+ ){12}[0-9]+) private two-caller reference only; no production or timing',line)
     need(match is not None and tuple(map(int,match[1].split()))==want,'exact actual private two-caller order/overlap/credits/refusals/reclamation')
     owner_rows.append(list(want))
- return measurements,owner_rows,read_rows,q3_rows,bv_rows,pbp_rows,codec_rows,view_rows,resident_rows,typed_owner_rows
+ return measurements,owner_rows,read_rows,q3_rows,bv_rows,pbp_rows,codec_rows,view_rows,resident_rows,typed_owner_rows,bounded_rows
 def receipt(mode,out):
  need((out/'scope.txt').read_text()==SCOPE+'\n','actual scope and previous owner HOLD')
- samples,owner_rows,read_rows,q3_rows,bv_rows,pbp_rows,codec_rows,view_rows,resident_rows,typed_owner_rows=outputs(mode,out)
+ samples,owner_rows,read_rows,q3_rows,bv_rows,pbp_rows,codec_rows,view_rows,resident_rows,typed_owner_rows,bounded_rows=outputs(mode,out)
  resource=(out/'resource.txt').read_text();rss=re.findall(r'^\s*Maximum resident set size \(kbytes\): (\d+)\s*$',resource,re.M);status_=re.findall(r'^\s*Exit status: (\d+)\s*$',resource,re.M)
  need(len(rss)==1 and int(rss[0])>0 and status_==['0'],'actual individual process high-water witness')
  limits=(out/'actual-process-limits.txt').read_text()
@@ -399,16 +398,83 @@ def receipt(mode,out):
  prefix='ctest --test-dir build ' if mode=='san' else 'prlimit --as=268435456:1073741824 -- ctest --test-dir build '
  pattern='^(tipf_reference_exact|frozen_dictionary_generations)$' if mode=='san' else '^(tipf_reference_exact|memory_session_generations|frozen_dictionary_generations)$'
  need(len(cmd)==1 and cmd[0].startswith(prefix) and cmd[0].endswith('--parallel 1 -R '+pattern),'actual native command resource and exact selection')
- (out/'receipt.json').write_text(json.dumps({'mode':mode,'exact_tests':sorted(selected(mode)),'inventory':75,'apc_serial_reference':samples,'private_owner_reference':owner_rows,'private_serial_read_reference':read_rows,'actual_private_thread_overlap':True,'private_q3_reference':q3_rows,'private_strict_version_bridge_reference':bv_rows,'private_raw_payload_pool_reference':pbp_rows,'private_block_view_reference':view_rows,'private_resident_block_view_reference':resident_rows,'private_typed_owner_reference':typed_owner_rows,'private_finite_same_graph_burst':bool(typed_owner_rows),'sustained_same_graph_throughput':False,'private_actual_graph_consumers':bool(resident_rows),'public_parallel_query':False,'private_block_codec_reference':codec_rows,'pool_codec_integrated':bool(codec_rows),'private_standalone_block_view':bool(view_rows),'public_store_view':False,'pool_actual_owner_integrated':bool(typed_owner_rows),'pool_actual_owner_production_integrated':False,'distinct_input_refusal':'NOT_EXERCISED_UNREACHABLE_FIXED_FIXTURE_BUDGET','hard_physical_quota':False,'actual_concurrent_reader':True,'production_concurrent_reader':False,'boundary_pass':True,'last_test_sha256':SHA((out/'last-test.log').read_bytes()),'observed_max_single_process_rss_kib':int(rss[0]),'physical_memory_measurement':False,'aggregate_rss':None,'timing':False,'production_concurrency':False,'production_owner_publication':False,'all_or_none_pair_rollback_claim':False,'stock_memory_generation_owner':'NOT_RETESTED_HOLD_PRIOR_52814169675','prior_reference_overall':'HOLD','protected_runtime_qualified':False,'full_test_suite':False},sort_keys=True)+'\n')
+ (out/'receipt.json').write_text(json.dumps({'mode':mode,'exact_tests':sorted(selected(mode)),'inventory':75,'apc_serial_reference':samples,'private_owner_reference':owner_rows,'private_serial_read_reference':read_rows,'actual_private_thread_overlap':True,'private_q3_reference':q3_rows,'private_strict_version_bridge_reference':bv_rows,'private_raw_payload_pool_reference':pbp_rows,'private_block_view_reference':view_rows,'private_resident_block_view_reference':resident_rows,'private_typed_owner_reference':typed_owner_rows,'private_bounded_admission_reference':bounded_rows,'bounded_row_scratch_bytes':bounded_rows[0][-1] if bounded_rows else None,'private_finite_same_graph_burst':bool(typed_owner_rows),'sustained_same_graph_throughput':False,'private_actual_graph_consumers':bool(resident_rows),'public_parallel_query':False,'private_block_codec_reference':codec_rows,'pool_codec_integrated':bool(codec_rows),'private_standalone_block_view':bool(view_rows),'public_store_view':False,'pool_actual_owner_integrated':bool(typed_owner_rows),'pool_actual_owner_production_integrated':False,'distinct_input_refusal':'NOT_EXERCISED_UNREACHABLE_FIXED_FIXTURE_BUDGET','hard_physical_quota':False,'actual_concurrent_reader':True,'production_concurrent_reader':False,'boundary_pass':True,'last_test_sha256':SHA((out/'last-test.log').read_bytes()),'observed_max_single_process_rss_kib':int(rss[0]),'physical_memory_measurement':False,'aggregate_rss':None,'timing':False,'production_concurrency':False,'production_owner_publication':False,'all_or_none_pair_rollback_claim':False,'stock_memory_generation_owner':'NOT_RETESTED_HOLD_PRIOR_52814169675','prior_reference_overall':'HOLD','protected_runtime_qualified':False,'full_test_suite':False},sort_keys=True)+'\n')
+def failure(mode,out):
+ need(mode in ('on','san'),'exact bounded failure mode')
+ status_raw=(out/'ctest-pipe-status.txt').read_bytes().decode('ascii')
+ status_match=re.fullmatch(r'(0|[1-9][0-9]{0,2})\n(0|[1-9][0-9]{0,2})\n',status_raw)
+ need(status_match is not None,'canonical two CTest/tee status lines')
+ status=list(map(int,status_match.groups()))
+ need(all(0<=q<=255 for q in status) and any(status),'actual nonzero CTest/tee status')
+ raw=(out/'last-test.log').read_bytes();ctest=(out/'ctest.txt').read_bytes()
+ log=raw.decode();ctest_log=ctest.decode();prefix='APC_TYPED_OWNER_FIRST_CONCRETE'
+ lines=log.splitlines();ctest_lines=ctest_log.splitlines()
+ markers=[line for line in lines if line.startswith(prefix)]
+ ctest_markers=[line for line in ctest_lines if line.startswith(prefix)]
+ need(len(markers)<=1 and markers==ctest_markers,'same unique concrete marker presence in LastTest and CTest')
+ reader={'reader-open','reader-wait','reader-drain'}
+ writer={'writer-build','writer-wait','writer-publish','writer-retire','writer-parse','writer-logical-lease',
+         'writer-admit-bounded','writer-pool-reserve','writer-encode','writer-seal','writer-physical-lease',
+         'writer-bind','writer-physical-root','writer-custody','writer-shell','writer-generation'}
+ primary=None
+ if markers:
+  need(status[0]!=0,'concrete failure requires failed CTest, not only failed tee')
+  match=re.fullmatch(r'APC_TYPED_OWNER_FIRST_CONCRETE ([012]) ([a-z-]+)',markers[0])
+  need(match is not None,'exact concrete actor/stage syntax')
+  actor=int(match[1]);stage=match[2]
+  need(stage in (reader if actor==2 else writer),'exact concrete actor/stage association')
+  header=re.compile(r'^(\d+)/(\d+) Testing: ([A-Za-z0-9_]+)\n\1/\2 Test: \3\n',re.M)
+  headers=list(header.finditer(log));tipf=[i for i,h in enumerate(headers) if h[3]=='tipf_reference_exact']
+  need(len(tipf)==1,'unique LastTest tipf section')
+  i=tipf[0];h=headers[i]
+  need(h[1]=='5' and h[2]=='75','exact LastTest tipf registry index')
+  section=log[h.end():headers[i+1].start() if i+1<len(headers) else len(log)]
+  start='Output:\n'+'-'*58+'\n'
+  need(section.count(start)==1,'exact failed tipf LastTest output marker')
+  body=section.split(start,1)[1]
+  end=re.compile(r'^<end of output>\nTest time =\s+\d+(?:\.\d+)? sec\n'+'-'*58+r'\nTest Failed\.\n"tipf_reference_exact" end time:',re.M)
+  ends=list(end.finditer(body));need(len(ends)==1,'exact failed tipf LastTest end boundary')
+  output=body[:ends[0].start()].splitlines()
+  indices=[j for j,line in enumerate(output) if line.startswith(prefix)]
+  need(len(indices)==1 and output[indices[0]]==markers[0] and indices[0]+1<len(output),'primary marker inside failed tipf output')
+  cause=output[indices[0]+1]
+  need(bool(cause) and cause==cause.strip() and not cause.startswith(('<',prefix)) and
+       cause not in ('APC typed owner peer aborted','APC typed owner barrier aborted'),'actual concrete cause, not dependent peer abort')
+  pair=markers[0]+'\n'+cause+'\n'
+  expected=selected(mode);summary=re.compile(r'^[ \t]*\d+% tests passed,',re.M)
+  result=re.compile(r'^[ \t]*(\d+)/(\d+) Test #5: tipf_reference_exact[ \t]+\.+\*\*\*Failed[ \t]+\d+(?:\.\d+)? sec\n',re.M)
+  hits=list(result.finditer(ctest_log));order=[name for name in TEST_INVENTORY if name in expected]
+  need(len(hits)==1 and int(hits[0][2])==len(expected) and int(hits[0][1])==order.index('tipf_reference_exact')+1,'unique actual failed CTest tipf result')
+  starts=list(re.finditer(r'^[ \t]*Start 5: tipf_reference_exact$',ctest_log,re.M))
+  need(len(starts)==1 and starts[0].end()<hits[0].start() and
+       re.search(r'^[ \t]*Start \d+:',ctest_log[starts[0].end():hits[0].start()],re.M) is None,'exact CTest tipf start before result')
+  tail=ctest_log[hits[0].end():]
+  boundaries=[q.start() for q in re.finditer(r'^[ \t]*Start \d+: [A-Za-z0-9_]+$',tail,re.M)]
+  boundaries += [q.start() for q in summary.finditer(tail)]
+  need(bool(boundaries) and tail[:min(boundaries)].count(pair)==1,'primary pair inside actual failed CTest output')
+  suite=ET.parse(out/'ctest.junit.xml').getroot();cases=suite.findall('testcase')
+  need(suite.tag=='testsuite' and suite.attrib.get('tests')==str(len(expected)) and
+       len(cases)==len(expected) and {q.attrib.get('name') for q in cases}==expected and
+       all(suite.attrib.get(k)=='0' for k in ('disabled','skipped')),'exact actual JUnit selected cases')
+  failed=[q for q in cases if q.find('failure') is not None]
+  need(suite.attrib.get('failures')==str(len(failed)) and bool(failed),'actual JUnit failure count')
+  jt=[q for q in failed if q.attrib.get('name')=='tipf_reference_exact']
+  need(len(jt)==1 and jt[0].attrib.get('status')=='fail' and jt[0].find('failure').attrib.get('message')=='Failed' and
+       (jt[0].findtext('system-out') or '').count(pair)==1,'primary pair inside actual failed tipf JUnit evidence')
+  primary={'actor':actor,'stage':stage,'cause':cause}
+ (out/'failure-diagnostic.json').write_text(json.dumps({'mode':mode,'status':'HOLD','ctest_pipe_status':status,
+   'primary':primary,'primary_observation':'ACTUAL_CONCRETE' if primary else 'NOT_EMITTED_UNCLASSIFIED',
+   'last_test_sha256':SHA(raw),'ctest_sha256':SHA(ctest),'native_success':False,'timing':False},sort_keys=True)+'\n')
 if __name__=='__main__':
  p=argparse.ArgumentParser();sub=p.add_subparsers(dest='action',required=True)
  q=sub.add_parser('source');q.add_argument('--pins',required=True)
- for action in ('abi','links','receipt'):
+ for action in ('abi','links','receipt','failure'):
   q=sub.add_parser(action);q.add_argument('mode',choices=('off','on','san'));q.add_argument('out',type=Path)
-  if action!='receipt':q.add_argument('compiler')
+  if action in ('abi','links'):q.add_argument('compiler')
   if action=='links':q.add_argument('ar');q.add_argument('ranlib')
  a=p.parse_args()
  if a.action=='source':source(json.loads(a.pins))
  elif a.action=='abi':abi(a.mode,a.compiler,a.out)
  elif a.action=='links':links(a.mode,a.compiler,a.ar,a.ranlib,a.out)
+ elif a.action=='failure':failure(a.mode,a.out)
  else:receipt(a.mode,a.out)

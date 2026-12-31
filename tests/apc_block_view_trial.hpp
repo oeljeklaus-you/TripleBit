@@ -118,6 +118,156 @@ struct ApcBlockViewTestAccess {
         auto root=std::make_shared<const Root>(Root{std::move(anchor),p,plan.so.index,plan.os.index,std::move(sv),std::move(ov)});
         check(stop);return root;
     }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+#error prior private typed owner required
+#endif
+    static constexpr std::size_t bounded_rows=1029;
+    using FixedRows=std::array<Pair,bounded_rows>;
+    struct BoundedScratch {FixedRows old_so{},old_os{},next_so{},next_os{};};
+    static_assert(sizeof(BoundedScratch)<=65536,"APC bounded patch row scratch ceiling");
+    struct BoundedChange {std::size_t index{},first{},count{};};
+    struct BoundedPlan {BoundedChange so,os;};
+    struct BoundedEvidence {
+        std::size_t decoded{},transpose_pairs{},posting_runs{},compared{},shifts{},changed{};
+    };
+    template<bool Instrument=false>
+    static void decode_fixed(const Graph::Direction& d,bool os,FixedRows& rows,std::stop_token stop,BoundedEvidence* evidence){
+        need(d.blocks.size()==2,"APC view exact two-block topology");
+        std::size_t count=0;
+        for(std::size_t block=0;block<d.blocks.size();++block){
+            const auto& b=d.blocks[block];std::size_t offset=0;
+            need(b.size==(block==0?1024u:5u)&&b.object_first==os&&b.restarts.size()==(b.size+7)/8&&!b.bytes.empty(),"APC view exact anchor partition/orientation/restarts");
+            const auto first=count;
+            for(std::size_t i=0;i<b.size;++i){
+                check(stop);need(count<rows.size(),"APC bounded exact row capacity");
+                if(i%8==0)need(b.restarts.at(i/8)==offset,"APC view anchor restart");
+                auto pair=b.decode(offset);
+                need(count==0||rows[count-1]<pair,"APC view exact anchor order");
+                rows[count++]=pair;
+                if constexpr(Instrument)++evidence->decoded;
+            }
+            need(rows[first].first==b.min_key&&rows[count-1].first==b.max_key&&offset==b.bytes.size(),"APC view anchor metadata");
+        }
+        need(count==rows.size(),"APC bounded exact complete direction");
+    }
+    static bool fixed_has(const FixedRows& rows,Pair x){return std::binary_search(rows.begin(),rows.end(),x);}
+    template<bool Instrument=false>
+    static void fixed_replace(FixedRows& rows,Pair old,Pair next,std::stop_token stop,BoundedEvidence* evidence){
+        check(stop);need(old.first==next.first&&old!=next,"APC bounded local same-key replacement");
+        const auto it=std::lower_bound(rows.begin(),rows.end(),old);
+        if(it==rows.end()||*it!=old||fixed_has(rows,next))throw std::invalid_argument("APC missing or duplicate cross-swap");
+        std::size_t i=static_cast<std::size_t>(it-rows.begin());
+        if(old<next){
+            while(i+1<rows.size()&&rows[i+1]<next){
+                check(stop);need(rows[i+1].first==old.first,"APC bounded local run forward");
+                rows[i]=rows[i+1];++i;if constexpr(Instrument)++evidence->shifts;
+            }
+        }else{
+            while(i&&next<rows[i-1]){
+                check(stop);need(rows[i-1].first==old.first,"APC bounded local run backward");
+                rows[i]=rows[i-1];--i;if constexpr(Instrument)++evidence->shifts;
+            }
+        }
+        check(stop);rows[i]=next;
+    }
+    template<bool Instrument=false>
+    static void fixed_degrees(const Graph& g,Id p,const FixedRows& old,const FixedRows& next,bool incoming,
+                              std::stop_token stop,BoundedEvidence* evidence){
+        std::size_t begin=0;
+        while(begin<old.size()){
+            check(stop);const auto key=old[begin].first;std::size_t end=begin+1;
+            while(end<old.size()&&old[end].first==key){check(stop);++end;}
+            for(std::size_t i=begin;i<end;++i){
+                check(stop);
+                need(next[i].first==key&&(i==0||next[i-1]<next[i]),"APC exact degree-preserving cross-swap");
+            }
+            const auto* entry=g.posting(incoming?g.incoming_:g.outgoing_,key);
+            need(entry&&entry->degree(p)==end-begin,"APC exact anchor per-predicate posting degree");
+            if constexpr(Instrument)++evidence->posting_runs;
+            begin=end;
+        }
+    }
+    template<bool Instrument=false>
+    static BoundedChange fixed_change(const Graph::Direction& d,const FixedRows& old,const FixedRows& next,
+                                      bool os,std::stop_token stop,BoundedEvidence* evidence){
+        std::optional<BoundedChange> result;std::size_t first=0;
+        for(std::size_t i=0;i<d.blocks.size();++i){
+            check(stop);const auto& b=d.blocks[i];
+            need(first<=next.size()&&b.size<=next.size()-first&&b.size,"APC view exact partition count");
+            const auto last=first+b.size;
+            need(b.object_first==os&&next[first].first==b.min_key&&next[last-1].first==b.max_key,"APC view unchanged header envelope");
+            bool changed=false;
+            for(std::size_t j=first;j<last;++j){check(stop);changed|=old[j]!=next[j];if constexpr(Instrument)++evidence->compared;}
+            if(changed){
+                if(result)throw std::invalid_argument("APC view more than one changed block per direction");
+                if((first&&!(next[first-1]<next[first]))||(last<next.size()&&!(next[last-1]<next[last])))
+                    throw std::invalid_argument("APC view split boundary");
+                result=BoundedChange{i,first,b.size};
+                if constexpr(Instrument)++evidence->changed;
+            }
+            first=last;
+        }
+        need(first==next.size(),"APC view complete partition");
+        if(!result)throw std::invalid_argument("APC view no changed block");
+        return *result;
+    }
+    template<bool Instrument=false>
+    static BoundedPlan admit_bounded(const Graph& g,Id p,Pair a,Pair b,BoundedScratch& rows,
+                                     std::stop_token stop={},BoundedEvidence* evidence=nullptr){
+        if constexpr(Instrument)need(evidence!=nullptr,"APC bounded evidence required");
+        check(stop);
+        if(!p||g.on_disk()||g.has_dataset_blanks()||g.apc_read_shell()||!g.canonical_terms_||
+           !g.statistics_.empty()||g.disk_changes_.size()||g.disk_insertions_||g.overlay_estimates_)
+            throw std::invalid_argument("APC private fixed eager anchor scope");
+        const auto it=g.buckets_.find(p);
+        if(it==g.buckets_.end()||it->second.size!=bounded_rows||a==b||!a.first||!a.second||!b.first||!b.second||
+           a.first==b.first||a.second==b.second)throw std::invalid_argument("APC exact cross-swap scope");
+        const auto& bucket=it->second;
+        decode_fixed<Instrument>(bucket.so,false,rows.old_so,stop,evidence);
+        decode_fixed<Instrument>(bucket.os,true,rows.old_os,stop,evidence);
+        // Both directions have exactly N distinct sorted rows. Membership
+        // of every reversed SO in OS proves the complete bijection.
+        for(auto x:rows.old_so){check(stop);need(fixed_has(rows.old_os,{x.second,x.first}),"APC old both directions exact");
+            if constexpr(Instrument)++evidence->transpose_pairs;}
+        const Pair c{a.first,b.second},d{b.first,a.second};
+        if(!fixed_has(rows.old_so,a)||!fixed_has(rows.old_so,b)||fixed_has(rows.old_so,c)||fixed_has(rows.old_so,d))
+            throw std::invalid_argument("APC missing or duplicate cross-swap");
+        rows.next_so=rows.old_so;rows.next_os=rows.old_os;
+        fixed_replace<Instrument>(rows.next_so,a,c,stop,evidence);
+        fixed_replace<Instrument>(rows.next_so,b,d,stop,evidence);
+        fixed_replace<Instrument>(rows.next_os,{a.second,a.first},{d.second,d.first},stop,evidence);
+        fixed_replace<Instrument>(rows.next_os,{b.second,b.first},{c.second,c.first},stop,evidence);
+        fixed_degrees<Instrument>(g,p,rows.old_so,rows.next_so,false,stop,evidence);
+        fixed_degrees<Instrument>(g,p,rows.old_os,rows.next_os,true,stop,evidence);
+        const BoundedPlan result{fixed_change<Instrument>(bucket.so,rows.old_so,rows.next_so,false,stop,evidence),
+                                 fixed_change<Instrument>(bucket.os,rows.old_os,rows.next_os,true,stop,evidence)};
+        check(stop);return result;
+    }
+    static std::shared_ptr<const Root> build_bounded(std::shared_ptr<const Graph> anchor,Id p,Pair a,Pair b,
+                       const std::shared_ptr<Pool>& pool,std::stop_token stop={},const char** stage=nullptr){
+        if(stage)*stage="writer-admit-bounded";
+        BoundedScratch scratch;const auto plan=admit_bounded(*anchor,p,a,b,scratch,stop);
+        // Local spans cannot escape this function; root holds only typed
+        // immutable payloads in the actual Pool lease, never scratch rows.
+        const auto so_rows=std::span<const Pair>(scratch.next_so).subspan(plan.so.first,plan.so.count);
+        const auto os_rows=std::span<const Pair>(scratch.next_os).subspan(plan.os.first,plan.os.count);
+        check(stop);if(stage)*stage="writer-pool-reserve";
+        auto ticket=pool->reserve();
+        if(stage)*stage="writer-encode";
+        auto so=ticket.build_codec(so_rows,false,stop);
+        auto os=ticket.build_codec(os_rows,true,stop);
+        check(stop);if(stage)*stage="writer-seal";ticket.seal();check(stop);
+        if(stage)*stage="writer-physical-lease";auto lease=ticket.publish();
+        if(stage)*stage="writer-bind";auto sv=Pool::bind_codec(lease,so),ov=Pool::bind_codec(lease,os);
+        need(sv->size()==so_rows.size()&&ov->size()==os_rows.size()&&!sv->object_first()&&ov->object_first(),"APC actual immutable typed orientation");
+        for(std::size_t i=0;i<so_rows.size();++i){check(stop);need(sv->at(i)==so_rows[i],"APC direct typed SO");}
+        for(std::size_t i=0;i<os_rows.size();++i){check(stop);need(ov->at(i)==os_rows[i],"APC direct typed OS");}
+        if(stage)*stage="writer-physical-root";
+        auto root=std::make_shared<const Root>(Root{std::move(anchor),p,plan.so.index,plan.os.index,std::move(sv),std::move(ov)});
+        check(stop);return root;
+    }
+#endif
     // This private descriptor delegates all decode/at/restart operations to
     // the owning typed block or unchanged actual vector block. No spans escape.
     struct Ref {
@@ -198,6 +348,98 @@ struct ApcBlockViewTestAccess {
             rows.emplace(term('s',i),"<urn:apc-view:p>",term('o',j));
         }return rows;
     }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+    static void bounded_plan_reference_trial(){
+        auto anchor=fixture();const auto p=anchor->lookup("<urn:apc-view:p>");
+        const auto id=[&](char c,unsigned i){const auto x=anchor->lookup(term(c,i));need(x,"APC bounded fixture ID");return x;};
+        const Pair a{id('s',8),id('o',8)},b{id('s',17),id('o',17)};
+        std::size_t admitted=0,rejected=0,nearmax=0,retained=0;
+        BoundedEvidence first_evidence{};
+        const auto compare=[&](const Graph& g,Id pred,Pair x,Pair y,bool should_admit,std::stop_token stop={},BoundedEvidence* witness=nullptr){
+            std::optional<Plan> old_plan;std::optional<BoundedPlan> new_plan;BoundedScratch scratch;
+            try{old_plan.emplace(admit(g,pred,x,y,stop));}catch(const std::invalid_argument&){}catch(const std::runtime_error&){}catch(const std::out_of_range&){}
+            BoundedEvidence evidence{};
+            try{new_plan.emplace(admit_bounded<true>(g,pred,x,y,scratch,stop,&evidence));}catch(const std::invalid_argument&){}catch(const std::runtime_error&){}catch(const std::out_of_range&){}
+            need(bool(old_plan)==should_admit&&bool(new_plan)==should_admit,"APC bounded exact legacy admission agreement");
+            if(should_admit){
+                const auto so=std::span<const Pair>(scratch.next_so).subspan(new_plan->so.first,new_plan->so.count);
+                const auto os=std::span<const Pair>(scratch.next_os).subspan(new_plan->os.first,new_plan->os.count);
+                need(new_plan->so.index==old_plan->so.index&&new_plan->os.index==old_plan->os.index&&
+                     std::ranges::equal(so,old_plan->so.rows)&&std::ranges::equal(os,old_plan->os.rows),
+                     "APC bounded exact legacy changed block indices and rows");
+                ++admitted;if(witness)*witness=evidence;
+            }else ++rejected;
+        };
+        compare(*anchor,p,a,b,true,{},&first_evidence);
+        const auto old_rows=decode_direction(anchor->buckets_.at(p).so,false,{});
+        compare(*anchor,p,old_rows[1027],old_rows[1028],true);
+        compare(*anchor,p,old_rows.front(),old_rows.back(),false);
+        compare(*anchor,0,a,b,false);compare(*anchor,std::numeric_limits<Id>::max(),a,b,false);
+        compare(*anchor,p,{0,a.second},b,false);compare(*anchor,p,a,{a.first,b.second},false);
+        {auto dup=fixture(true);const auto pred=dup->lookup("<urn:apc-view:p>");
+         compare(*dup,pred,{dup->lookup(term('s',8)),dup->lookup(term('o',8))},
+                 {dup->lookup(term('s',17)),dup->lookup(term('o',17))},false);}
+        {std::stop_source stop;stop.request_stop();compare(*anchor,p,a,b,false,stop.get_token());}
+        // A repeated key straddles the 1024 boundary; changing its last
+        // value and the next distinct key stays inside the five-row block.
+        {
+            std::ostringstream in;for(unsigned i=0;i<1029;++i)
+                in<<term('s',i<1025?0:i)<<" <urn:apc-view:repeat> "<<term('o',i)<<" .\n";
+            std::istringstream text(in.str());auto g=Graph::build(text);const auto pred=g.lookup("<urn:apc-view:repeat>");
+            auto rows=decode_direction(g.buckets_.at(pred).so,false,{});
+            need(rows[1023].first==rows[1024].first&&rows[1024].first!=rows[1025].first,"APC bounded exact repeated-key boundary fixture");
+            compare(g,pred,rows[1024],rows[1025],true);
+            compare(g,pred,rows[0],rows[1025],false);
+        }
+        // Deliberate synthetic corruption, never published. Both old/new
+        // reject the exact same malformed representation/metadata.
+        for(unsigned fault=0;fault<7;++fault){
+            Graph bad=*anchor;auto& bucket=bad.buckets_.at(p);auto& block=bucket.so.blocks[0];
+            switch(fault){
+            case 0:block.restarts[0]=std::numeric_limits<std::uint16_t>::max();break;
+            case 1:block.bytes.pop_back();break;
+            case 2:++block.min_key;break;
+            case 3:block.object_first=true;break;
+            case 4:--block.size;break;
+            case 5:bad.incoming_.erase(a.second);break;
+            case 6:bucket.os.blocks[0].bytes.pop_back();break;
+            }
+            compare(bad,p,a,b,false);
+        }
+        // Near-maximum Id arithmetic in a bounded local same-key run only;
+        // no claim the actual dictionary can materialize full max Id.
+        {
+            FixedRows rows{};const auto high=std::numeric_limits<Id>::max();
+            for(std::size_t i=0;i<rows.size();++i)rows[i]={1,static_cast<Id>(high-bounded_rows+1+i)};
+            PairRows reference(rows.begin(),rows.end());const Pair old{1,high-100},next{1,static_cast<Id>(high-bounded_rows)};
+            reference.erase(std::lower_bound(reference.begin(),reference.end(),old));
+            reference.insert(std::lower_bound(reference.begin(),reference.end(),next),next);
+            fixed_replace(rows,old,next,{},nullptr);
+            need(std::ranges::equal(rows,reference),"APC bounded near-max ID local exact order");++nearmax;
+        }
+        {
+            auto outcome=std::make_shared<Outcome>();auto pool=Pool::create(outcome);
+            auto legacy=build(anchor,p,a,b,pool);auto fixed=build_bounded(anchor,p,a,b,pool);
+            need(legacy->si==fixed->si&&legacy->oi==fixed->oi&&pool->snapshot().retained==2,"APC bounded actual retained exact pair");
+            for(bool os:{false,true}){
+                const auto& old=os?legacy->os:legacy->so;const auto& next=os?fixed->os:fixed->so;
+                need(old->size()==next->size(),"APC bounded actual retained typed row count");
+                for(std::size_t i=0;i<old->size();++i)need(old->at(i)==next->at(i),"APC bounded actual retained exact typed rows");
+            }
+            bool busy=false;try{(void)pool->reserve();}catch(const Busy&){busy=true;}need(busy,"APC bounded retained third slot Busy");
+            legacy.reset();fixed.reset();need(pool->snapshot().retained==0,"APC bounded physical cleanup");
+            pool.reset();need(outcome->unmap_ok==1&&outcome->unmap_error==0,"APC bounded retained pool unmap");
+            need(decode_direction(anchor->buckets_.at(p).so,false,{})==old_rows,"APC bounded untouched anchor exact");++retained;
+        }
+        need(admitted==3&&rejected==15&&nearmax==1&&retained==1&&first_evidence.decoded==2058&&
+             first_evidence.transpose_pairs==1029&&first_evidence.posting_runs==2058&&first_evidence.compared==2058&&
+             first_evidence.shifts==0&&first_evidence.changed==2,"APC bounded exact admission evidence");
+        std::cout<<"APC_TYPED_OWNER_BOUNDED_PLAN_REFERENCE "<<admitted<<' '<<rejected<<' '<<nearmax<<' '<<retained<<' '
+                 <<first_evidence.decoded<<' '<<first_evidence.transpose_pairs<<' '<<first_evidence.posting_runs<<' '
+                 <<first_evidence.compared<<' '<<first_evidence.shifts<<' '<<first_evidence.changed<<' '<<sizeof(BoundedScratch)
+                 <<" private bounded row scratch only; no timing or RSS\n";
+    }
+#endif
     static void exact_trial(){
         auto anchor=fixture();const auto p=anchor->lookup("<urn:apc-view:p>"),q=anchor->lookup("<urn:apc-view:q>");
         const auto id=[&](char c,unsigned i){const auto s=term(c,i);const auto x=anchor->lookup(s);need(x&&anchor->term(x)==s,"APC actual exact lexical ID");return x;};

@@ -362,7 +362,15 @@ struct ApcResidentBlockViewTestAccess {
     };
     static OwnerCandidate owner_build(TypedOwner& owner,const TypedOwner::BridgeTicket& ticket,
           const std::shared_ptr<const Graph>& anchor,const std::shared_ptr<Pool>& pool,
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+          const std::shared_ptr<const OwnerRoot>& previous,std::stop_token stop={},bool fail_after_physical=false,bool defer_ready=false,
+          const char** diagnostic_stage=nullptr){
+#else
           const std::shared_ptr<const OwnerRoot>& previous,std::stop_token stop={},bool fail_after_physical=false,bool defer_ready=false){
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+        if(diagnostic_stage)*diagnostic_stage="writer-parse";
+#endif
         const auto scope=owner_parse(ticket,stop);
         const auto& base=*ticket.base->store.graph_;
         need(ticket.base->typed_anchor==anchor.get()&&base.frozen_dictionary_==anchor->frozen_dictionary_&&
@@ -372,9 +380,17 @@ struct ApcResidentBlockViewTestAccess {
         if(previous)for(std::size_t i=0;i<previous->count;++i)
             need(previous->patches[i]->predicate!=scope.predicate,"APC owner retry unchanged predicate dependency");
         const auto a=Pair{scope.subject_a,scope.removed},b=Pair{scope.subject_b,scope.inserted};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+        if(diagnostic_stage)*diagnostic_stage="writer-logical-lease";
+#endif
         auto lease=std::make_shared<TypedOwner::BridgeLease>(owner.bridge_ledger_);
         owner.bridge_register(ticket,scope,lease,stop);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+        auto physical=Prior::build_bounded(anchor,scope.predicate,a,b,pool,stop,diagnostic_stage);
+        if(diagnostic_stage)*diagnostic_stage="writer-custody";
+#else
         auto physical=Prior::build(anchor,scope.predicate,a,b,pool,stop);
+#endif
         if(fail_after_physical)throw std::bad_alloc(); // exact private fault after sealed slot
         need(physical->anchor==anchor&&physical->predicate==scope.predicate&&physical->so&&physical->os,
              "APC typed exact physical custody source");
@@ -385,12 +401,21 @@ struct ApcResidentBlockViewTestAccess {
         OwnerRoot r{anchor,{},1};
         if(previous){need(previous->count==1,"APC owner exact finite second patch");r.patches=previous->patches;r.count=2;}
         r.patches[r.count-1]=std::move(patch);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+        auto root=std::make_shared<const OwnerRoot>(std::move(r));
+        if(diagnostic_stage)*diagnostic_stage="writer-shell";
+        auto graph=owner_shell(root);
+#else
         auto root=std::make_shared<const OwnerRoot>(std::move(r));auto graph=owner_shell(root);
+#endif
         need(graph->size()==base.size()&&owner_contains(*graph,{scope.subject_a,scope.predicate,scope.inserted})&&
              owner_contains(*graph,{scope.subject_b,scope.predicate,scope.removed})&&
              !owner_contains(*graph,{scope.subject_a,scope.predicate,scope.removed})&&
              !owner_contains(*graph,{scope.subject_b,scope.predicate,scope.inserted}),"APC owner sealed candidate exact private membership");
         auto next=ticket.base->version;++next.revision;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+        if(diagnostic_stage)*diagnostic_stage="writer-generation";
+#endif
         auto image=std::make_shared<const TypedOwner::Generation>(TypedOwner::Generation{Store(graph),next,anchor.get(),
             TypedOwner::Generation::TypedCertificate{ticket.base,scope.predicate,scope.subject_a,scope.subject_b,scope.removed,scope.inserted,root->count},root});
         Prior::check(stop);if(!defer_ready)owner.bridge_ready(ticket,image);
@@ -430,6 +455,9 @@ struct ApcResidentBlockViewTestAccess {
         return *TypedOwner::typed_pin_generation(pin).store.graph_;
     }
     static void typed_owner_trial(){
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+        Prior::bounded_plan_reference_trial();
+#endif
         std::size_t bursts=0,overlaps=0,acks=0,stales=0,retries=0,read_checks=0,fixed_checks=0,certificate_checks=0,custody_checks=0,refusals=0,cleanup=0;
         for(unsigned winner:{0u,1u}){
             auto anchor=owner_anchor();const std::array<std::string,2> requests{owner_request(0),owner_request(1)};
@@ -580,7 +608,11 @@ struct ApcResidentBlockViewTestAccess {
                         const char* stage="writer-build";
                         try{
                             ids[i]=std::this_thread::get_id();auto& ticket=*tickets[i];
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION
+                            candidates[i]=owner_build(*owner,ticket,anchor,pool,{}, {},false,false,&stage);
+#else
                             candidates[i]=owner_build(*owner,ticket,anchor,pool,{});
+#endif
                             stage="writer-wait";
                             {std::unique_lock lock(mu);ready[i]=true;cv.notify_all();wait(lock,[&]{return ready[0]&&ready[1]&&(i==winner||won);});}
                             stage="writer-publish";
