@@ -1,0 +1,479 @@
+{
+  "kind": "tiny DSDM both-ON same-job matched static artifact holdout-only selected roles",
+  "parent": "492118ad733236bc225fba80c1da0bf0402a8af5",
+  "parent_tree": "85ebdbd99129bd1587fc721da18d88d4dd5bc3e3",
+  "run": 53046215692,
+  "job": 164257400184,
+  "artifact": {
+    "id": 18363321946,
+    "bytes": 8955733,
+    "sha256": "e7816623dba6888e640c247a28a9b4b0fc6e0c53e37a64e683da3e50228148b9",
+    "created_utc": "2026-12-31T22:12:42Z",
+    "expires_utc": "2027-01-01T22:12:40Z",
+    "members": 71,
+    "raw_bytes": 25592565
+  },
+  "source": {
+    "event": {
+      "after": "492118ad733236bc225fba80c1da0bf0402a8af5",
+      "before": "0000000000000000000000000000000000000000",
+      "created": true,
+      "deleted": false,
+      "forced": false,
+      "ref": "refs/heads/validation/dsdm-tiny-on-on-matched-compile-20270101",
+      "repository": "oeljeklaus-you/TripleBit"
+    },
+    "gate_sha256": "5866070b37fb4119d3c455810249be70b865efb19baff4adb4b4e79f5c722c7d",
+    "head": "492118ad733236bc225fba80c1da0bf0402a8af5",
+    "macro": "TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE",
+    "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+    "paths": [
+      ".github/benchmarks/dsdm-clean-performance/EXPECTED-FIXTURES.json",
+      ".github/benchmarks/dsdm-clean-performance/EXPECTED-HOLDOUTS.json",
+      ".github/benchmarks/dsdm-clean-performance/HARD-GATE.json",
+      ".github/benchmarks/dsdm-clean-performance/PRIOR-STATIC-PINS.json",
+      ".github/benchmarks/dsdm-clean-performance/compile.py",
+      ".github/benchmarks/dsdm-clean-performance/fixture_oracle.py",
+      ".github/benchmarks/dsdm-clean-performance/holdout.cpp",
+      ".github/benchmarks/dsdm-clean-performance/holdout_oracle.py",
+      ".github/benchmarks/dsdm-clean-performance/performance.cpp",
+      ".github/benchmarks/dsdm-clean-performance/receive_performance.py",
+      ".github/benchmarks/dsdm-clean-performance/reviewed-files.sha256",
+      ".github/benchmarks/dsdm-clean-performance/reviewed-paths.txt",
+      ".github/workflows/dsdm-tiny-on-on-matched-compile.yml",
+      "src/storage/graph.hpp",
+      "src/storage/snapshot.cpp",
+      "src/storage/storage.cpp"
+    ],
+    "role_projections": {
+      "baseline": {
+        "digest": "b1e8dd4a85297a39af222dd89afc0da873142b7b7d64bde16530251b616bee5c",
+        "dirs": 54,
+        "leaves": 1504
+      },
+      "candidate": {
+        "digest": "51aa5829e1d75aa1daf8824f97cb2c5c5c09925e6c755a3160bcb05cf3941fcf",
+        "dirs": 54,
+        "leaves": 1504
+      }
+    },
+    "run_id": "53046215692",
+    "scope": "same-job A/B both DSDM ON compiler-only, no runtime",
+    "source_sha256": {
+      ".github/benchmarks/dsdm-clean-performance/EXPECTED-FIXTURES.json": "694c86138b23ef4d468f08dd9abaedb0a61c9683aa5f48c272564e2e0ccc64d7",
+      ".github/benchmarks/dsdm-clean-performance/EXPECTED-HOLDOUTS.json": "b372b387d8c3f49079c7c22bdd260031fcf90859bb88402705e43859ad66c043",
+      ".github/benchmarks/dsdm-clean-performance/HARD-GATE.json": "5866070b37fb4119d3c455810249be70b865efb19baff4adb4b4e79f5c722c7d",
+      ".github/benchmarks/dsdm-clean-performance/PRIOR-STATIC-PINS.json": "586d9af4a8d28efb16a4c10d5ffd725639c874bcd4d05314bfd722aefbebe8dc",
+      ".github/benchmarks/dsdm-clean-performance/compile.py": "020605728b8ea7503827aaf205a1f929d28797a50d6f016f037fda2730397134",
+      ".github/benchmarks/dsdm-clean-performance/fixture_oracle.py": "bca71ada74fabc992704902bc7f95c37c2c9a394d6f532c8b095cc910ff7d135",
+      ".github/benchmarks/dsdm-clean-performance/holdout.cpp": "52455eb90dd97ea8bac10050c20ae04cecf3f4c07c72c3f703fb5ca43a9de49f",
+      ".github/benchmarks/dsdm-clean-performance/holdout_oracle.py": "c6d4c61a447539f45e0be8899bb8d365c208af3798302ded8c23f26331da442c",
+      ".github/benchmarks/dsdm-clean-performance/performance.cpp": "5233d7d723137386ada835004ea1d848b27a22efa45ae138990cc9c80928a40a",
+      ".github/benchmarks/dsdm-clean-performance/receive_performance.py": "9f6658406a018255ebeaa42b414805f233d4a4afd608fb22cc25fc825b27af4e",
+      "src/storage/graph.hpp": "0640dca7555b4beaa72f3a9b01fca027c4709c71f07ed3167fbd67cc014ed750",
+      "src/storage/snapshot.cpp": "b781df09135f3dad753fc2df8f686c679817bd5c1dd805abeb8c1c9a8ccd702e",
+      "src/storage/storage.cpp": "e92b1c7a0bf1c6f54ab716a1aa476ca9f7095bee5f10afe41a7ab3b2be0cbf46"
+    },
+    "tree": "85ebdbd99129bd1587fc721da18d88d4dd5bc3e3"
+  },
+  "summary_sha256": "686d724e4206c701e0eacc1355ab424e1cfa8f1ef116e9dd5b0e529302d093f6",
+  "member_pins": {
+    "SHA256SUMS": {
+      "bytes": 6421,
+      "sha256": "eb59473d2aba2e3998c6e151d344566f0f1351c7765438b776f9e1bd2865fd8b"
+    },
+    "baseline/algebra.cpp.o.d": {
+      "bytes": 18285,
+      "sha256": "6ee27567ef1e02d1d342cdb8740d35c45a42bf2c63732d96099e2ddf0c89c367"
+    },
+    "baseline/compiler.log": {
+      "bytes": 18625,
+      "sha256": "d60174c4471116e6d813b4608c9b3c227c65b9aacdf21dee3fede68cd52e854e"
+    },
+    "baseline/dataset_backup.cpp.o.d": {
+      "bytes": 14965,
+      "sha256": "4d86a4e0f7ec47782ad869e5252ec3dc21fe9706910dd62f1762db1d85b709da"
+    },
+    "baseline/dataset_vacuum.cpp.o.d": {
+      "bytes": 16247,
+      "sha256": "5a37462a728e13645e61c6f2985f80515fbcc762ca7eac82369d3ec01eb88887"
+    },
+    "baseline/digest.cpp.o.d": {
+      "bytes": 12978,
+      "sha256": "75ca2aeab648b3ca9c692519aed7dcbc3c699a6726b9207bcebe2db5d09e8ca9"
+    },
+    "baseline/elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "12f8ecc0a28ea2b5c240b7bb3dec3f0f805798c51ef7c2291384eeffd7628a6e"
+    },
+    "baseline/elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "dafb0b5a36e878771cb876778499d6dca4cf6087bc98e4001177344481f03e33"
+    },
+    "baseline/execution.cpp.o.d": {
+      "bytes": 17665,
+      "sha256": "e9f64274f95ad58ee7ff3aced84533df6c4cebe4e2e21050e3555704dd464141"
+    },
+    "baseline/explore.cpp.o.d": {
+      "bytes": 15035,
+      "sha256": "df6f0ef3b9f62f506ebbdf65f66ed6ef2fb93c8cf62459a257325251f65efa5e"
+    },
+    "baseline/holdout": {
+      "bytes": 2855680,
+      "sha256": "a25bc3eec1e4bb52a1533626bd3f796229e5639638fe0c94eda956bfa3c240bb"
+    },
+    "baseline/holdout-elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "fc316e1006486e9e8111567e190549f2d50763331c2d31005dc8a775bd8ee54d"
+    },
+    "baseline/holdout-elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "3c36728ebee470ac52128bcd7a497986a2599967f20396a90bd020ec315ebffb"
+    },
+    "baseline/holdout.o": {
+      "bytes": 164920,
+      "sha256": "32a45b0d7138397d67b0159074451a4246993654f9f1eb9a960e52149dd4b418"
+    },
+    "baseline/holdout.o.d": {
+      "bytes": 15273,
+      "sha256": "a9e5bab64de9d9d4042f2ce5acc2fc6e2a870f1ef143f6136689581bc4d704a8"
+    },
+    "baseline/hybrid.cpp.o.d": {
+      "bytes": 14960,
+      "sha256": "51f6b3e567c79fb15996d168959a61fd5ebfdbc82a5bcd07580e1d78fb7e577a"
+    },
+    "baseline/libtriplebit_core.a": {
+      "bytes": 5386628,
+      "sha256": "0b10b18f984d5ded31b9208969009e302dd6c3b9c2003226b244b265da2c8470"
+    },
+    "baseline/parallel_scan.cpp.o.d": {
+      "bytes": 14872,
+      "sha256": "8ee994e37910397ef1439e89e01bf6d502b0e5f5a12a63d104f67cfa615a6314"
+    },
+    "baseline/performance": {
+      "bytes": 2852672,
+      "sha256": "c93d2f934ec0c7d2237a724957186c7df8d66d575cf411aa430c74aab38952aa"
+    },
+    "baseline/performance.o": {
+      "bytes": 173936,
+      "sha256": "ced6a16970324e406e97477260a8afac6b90b36c8c04f58fdf6fc788acc3d237"
+    },
+    "baseline/performance.o.d": {
+      "bytes": 15281,
+      "sha256": "ae6bbb60b437dbb562a47961f4b297303186f76e5ee9eafb9c63d2e4c579824d"
+    },
+    "baseline/query_workers.cpp.o.d": {
+      "bytes": 14325,
+      "sha256": "4b9db53c03721930f378dd7063c8b788bebf04c83f059557fdeb14048210a591"
+    },
+    "baseline/rdf_value.cpp.o.d": {
+      "bytes": 14044,
+      "sha256": "45ff069b0ded20f7f1a3297ea7cc242aab2c00ff76f6067e3539765e4925c313"
+    },
+    "baseline/regex.cpp.o.d": {
+      "bytes": 11821,
+      "sha256": "3c5a7306b84fd73c7e27dfff837b4e6c2d10caf7dd74005148d4a5415411702a"
+    },
+    "baseline/role.json": {
+      "bytes": 893728,
+      "sha256": "c775ffb95209f8242bd1db7dd89503a7b3af6a7ab0aa0e6918b98b3ec62eb7ad"
+    },
+    "baseline/scan.cpp.o.d": {
+      "bytes": 14822,
+      "sha256": "4b7929ab89e21840c24867b0c8d260aeb47309a539e98772684a40b4121dbb77"
+    },
+    "baseline/shacl.cpp.o.d": {
+      "bytes": 15364,
+      "sha256": "73b11298c543c43d912aa1d18a94509badcb2fa89166a4dc152ee7ba450237fb"
+    },
+    "baseline/snapshot.cpp.o.d": {
+      "bytes": 20495,
+      "sha256": "02243852b41fb5898e39a42cc87c238395d9fc6391e740f504401437988d094f"
+    },
+    "baseline/sparql_update.cpp.o.d": {
+      "bytes": 15751,
+      "sha256": "35f3e1bd8063ed81661bc7e5cee8e52e7156549bc193337475706ff1c28af5bb"
+    },
+    "baseline/storage.cpp.o.d": {
+      "bytes": 16219,
+      "sha256": "cc0cbc5ace6e155aed36f072363626f6c0a9a2dadd295c5cfdd6b13e7094c29e"
+    },
+    "baseline/syntax.cpp.o.d": {
+      "bytes": 14817,
+      "sha256": "0010771e61887a85058a66418c78693fcc8e1819a6942254612041bc4eaf9b42"
+    },
+    "baseline/text.cpp.o.d": {
+      "bytes": 16052,
+      "sha256": "812fad02714e6e04d3528ac6a0995cee9e11d2e819a17d1281fb7b5c69eabe3e"
+    },
+    "baseline/vector.cpp.o.d": {
+      "bytes": 16332,
+      "sha256": "55957e7a4b1d17c5bde803e83e86ff0af0f4fe5179aae1285923ad0a35c29b31"
+    },
+    "baseline/wal_changes.cpp.o.d": {
+      "bytes": 14094,
+      "sha256": "5cb7c83e3b74b2c2b469e56433d199c2dbfba9253f2a9b20c4c56d0793c113e0"
+    },
+    "baseline/wal_dictionary.cpp.o.d": {
+      "bytes": 14434,
+      "sha256": "e10de8d5775aaed12bfacaf00a526f87a593bc6661a9d14ed4f3a3cf0c5d1b9c"
+    },
+    "candidate/algebra.cpp.o.d": {
+      "bytes": 18285,
+      "sha256": "6ee27567ef1e02d1d342cdb8740d35c45a42bf2c63732d96099e2ddf0c89c367"
+    },
+    "candidate/compiler.log": {
+      "bytes": 18625,
+      "sha256": "d60174c4471116e6d813b4608c9b3c227c65b9aacdf21dee3fede68cd52e854e"
+    },
+    "candidate/dataset_backup.cpp.o.d": {
+      "bytes": 14965,
+      "sha256": "4d86a4e0f7ec47782ad869e5252ec3dc21fe9706910dd62f1762db1d85b709da"
+    },
+    "candidate/dataset_vacuum.cpp.o.d": {
+      "bytes": 16247,
+      "sha256": "5a37462a728e13645e61c6f2985f80515fbcc762ca7eac82369d3ec01eb88887"
+    },
+    "candidate/digest.cpp.o.d": {
+      "bytes": 12978,
+      "sha256": "75ca2aeab648b3ca9c692519aed7dcbc3c699a6726b9207bcebe2db5d09e8ca9"
+    },
+    "candidate/elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "45a846e59980524b32ec0cb009c347507da1bee17d206938519383b90672d18d"
+    },
+    "candidate/elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "62104724c18013e0f8a84844e1db280327ee62b98a40de996a5d80b368d0a3ae"
+    },
+    "candidate/execution.cpp.o.d": {
+      "bytes": 17665,
+      "sha256": "e9f64274f95ad58ee7ff3aced84533df6c4cebe4e2e21050e3555704dd464141"
+    },
+    "candidate/explore.cpp.o.d": {
+      "bytes": 15035,
+      "sha256": "df6f0ef3b9f62f506ebbdf65f66ed6ef2fb93c8cf62459a257325251f65efa5e"
+    },
+    "candidate/holdout": {
+      "bytes": 2855680,
+      "sha256": "cae3f488d847744bc57988b5e0e04e96237bd50d7271c4a9e769b7d7672f5a86"
+    },
+    "candidate/holdout-elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "ad2c5c708993d986d86930922a39f145bdeddfe398c5917bc01d319233a51601"
+    },
+    "candidate/holdout-elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "f7803a061aea03eee9a372ac00474a8f7fb70bcc8db5bcf529da0ad6d480a0d0"
+    },
+    "candidate/holdout.o": {
+      "bytes": 164920,
+      "sha256": "32a45b0d7138397d67b0159074451a4246993654f9f1eb9a960e52149dd4b418"
+    },
+    "candidate/holdout.o.d": {
+      "bytes": 15273,
+      "sha256": "a9e5bab64de9d9d4042f2ce5acc2fc6e2a870f1ef143f6136689581bc4d704a8"
+    },
+    "candidate/hybrid.cpp.o.d": {
+      "bytes": 14960,
+      "sha256": "51f6b3e567c79fb15996d168959a61fd5ebfdbc82a5bcd07580e1d78fb7e577a"
+    },
+    "candidate/libtriplebit_core.a": {
+      "bytes": 5387164,
+      "sha256": "b1dea50e588def1e5f9027db38554594ed5e8570cf4f54ebfcfe7ed66b7ac8f8"
+    },
+    "candidate/parallel_scan.cpp.o.d": {
+      "bytes": 14872,
+      "sha256": "8ee994e37910397ef1439e89e01bf6d502b0e5f5a12a63d104f67cfa615a6314"
+    },
+    "candidate/performance": {
+      "bytes": 2856768,
+      "sha256": "0b11bcc0cab18a024e473c2f716ad5de90275a87536c6404554f6b5016528c3e"
+    },
+    "candidate/performance.o": {
+      "bytes": 173936,
+      "sha256": "ced6a16970324e406e97477260a8afac6b90b36c8c04f58fdf6fc788acc3d237"
+    },
+    "candidate/performance.o.d": {
+      "bytes": 15281,
+      "sha256": "ae6bbb60b437dbb562a47961f4b297303186f76e5ee9eafb9c63d2e4c579824d"
+    },
+    "candidate/query_workers.cpp.o.d": {
+      "bytes": 14325,
+      "sha256": "4b9db53c03721930f378dd7063c8b788bebf04c83f059557fdeb14048210a591"
+    },
+    "candidate/rdf_value.cpp.o.d": {
+      "bytes": 14044,
+      "sha256": "45ff069b0ded20f7f1a3297ea7cc242aab2c00ff76f6067e3539765e4925c313"
+    },
+    "candidate/regex.cpp.o.d": {
+      "bytes": 11821,
+      "sha256": "3c5a7306b84fd73c7e27dfff837b4e6c2d10caf7dd74005148d4a5415411702a"
+    },
+    "candidate/role.json": {
+      "bytes": 893729,
+      "sha256": "3582764a2fba4f35663a76aba94c0fd7d761444fd68fb152c3d31f95f0d88c53"
+    },
+    "candidate/scan.cpp.o.d": {
+      "bytes": 14822,
+      "sha256": "4b7929ab89e21840c24867b0c8d260aeb47309a539e98772684a40b4121dbb77"
+    },
+    "candidate/shacl.cpp.o.d": {
+      "bytes": 15364,
+      "sha256": "73b11298c543c43d912aa1d18a94509badcb2fa89166a4dc152ee7ba450237fb"
+    },
+    "candidate/snapshot.cpp.o.d": {
+      "bytes": 20495,
+      "sha256": "02243852b41fb5898e39a42cc87c238395d9fc6391e740f504401437988d094f"
+    },
+    "candidate/sparql_update.cpp.o.d": {
+      "bytes": 15751,
+      "sha256": "35f3e1bd8063ed81661bc7e5cee8e52e7156549bc193337475706ff1c28af5bb"
+    },
+    "candidate/storage.cpp.o.d": {
+      "bytes": 16219,
+      "sha256": "cc0cbc5ace6e155aed36f072363626f6c0a9a2dadd295c5cfdd6b13e7094c29e"
+    },
+    "candidate/syntax.cpp.o.d": {
+      "bytes": 14817,
+      "sha256": "0010771e61887a85058a66418c78693fcc8e1819a6942254612041bc4eaf9b42"
+    },
+    "candidate/text.cpp.o.d": {
+      "bytes": 16052,
+      "sha256": "812fad02714e6e04d3528ac6a0995cee9e11d2e819a17d1281fb7b5c69eabe3e"
+    },
+    "candidate/vector.cpp.o.d": {
+      "bytes": 16332,
+      "sha256": "55957e7a4b1d17c5bde803e83e86ff0af0f4fe5179aae1285923ad0a35c29b31"
+    },
+    "candidate/wal_changes.cpp.o.d": {
+      "bytes": 14094,
+      "sha256": "5cb7c83e3b74b2c2b469e56433d199c2dbfba9253f2a9b20c4c56d0793c113e0"
+    },
+    "candidate/wal_dictionary.cpp.o.d": {
+      "bytes": 14434,
+      "sha256": "e10de8d5775aaed12bfacaf00a526f87a593bc6661a9d14ed4f3a3cf0c5d1b9c"
+    },
+    "source.json": {
+      "bytes": 3439,
+      "sha256": "dc05eb8cf65e0613728eee5b8d8f7de6e5041afd7a9d2cefb10894ae60bc533b"
+    },
+    "summary.json": {
+      "bytes": 157808,
+      "sha256": "66e10f533bf421ae41f55d73de29ed0a266ebb34939be038d9e32d1b75c65a99"
+    }
+  },
+  "roles": {
+    "baseline": {
+      "mode": 1,
+      "elf": {
+        "bytes": 2855680,
+        "sha256": "a25bc3eec1e4bb52a1533626bd3f796229e5639638fe0c94eda956bfa3c240bb"
+      },
+      "archive": {
+        "bytes": 5386628,
+        "sha256": "0b10b18f984d5ded31b9208969009e302dd6c3b9c2003226b244b265da2c8470"
+      },
+      "entry": {
+        "bytes": 164920,
+        "sha256": "32a45b0d7138397d67b0159074451a4246993654f9f1eb9a960e52149dd4b418"
+      },
+      "source_before": {
+        "digest": "b1e8dd4a85297a39af222dd89afc0da873142b7b7d64bde16530251b616bee5c",
+        "dirs": 54,
+        "leaves": 1504
+      },
+      "snapshot": {
+        "bytes": 1795664,
+        "sha256": "b2b92dd2f58bd5523d371fa34786a060a305a20ac84572aa5fbd92e41cf0b67f"
+      },
+      "holdout": {
+        "elf": {
+          "bytes": 2855680,
+          "sha256": "a25bc3eec1e4bb52a1533626bd3f796229e5639638fe0c94eda956bfa3c240bb"
+        },
+        "entry": {
+          "bytes": 164920,
+          "sha256": "32a45b0d7138397d67b0159074451a4246993654f9f1eb9a960e52149dd4b418"
+        }
+      },
+      "original": {
+        "elf": {
+          "bytes": 2852672,
+          "sha256": "c93d2f934ec0c7d2237a724957186c7df8d66d575cf411aa430c74aab38952aa"
+        },
+        "entry": {
+          "bytes": 173936,
+          "sha256": "ced6a16970324e406e97477260a8afac6b90b36c8c04f58fdf6fc788acc3d237"
+        }
+      }
+    },
+    "candidate": {
+      "mode": 1,
+      "elf": {
+        "bytes": 2855680,
+        "sha256": "cae3f488d847744bc57988b5e0e04e96237bd50d7271c4a9e769b7d7672f5a86"
+      },
+      "archive": {
+        "bytes": 5387164,
+        "sha256": "b1dea50e588def1e5f9027db38554594ed5e8570cf4f54ebfcfe7ed66b7ac8f8"
+      },
+      "entry": {
+        "bytes": 164920,
+        "sha256": "32a45b0d7138397d67b0159074451a4246993654f9f1eb9a960e52149dd4b418"
+      },
+      "source_before": {
+        "digest": "51aa5829e1d75aa1daf8824f97cb2c5c5c09925e6c755a3160bcb05cf3941fcf",
+        "dirs": 54,
+        "leaves": 1504
+      },
+      "snapshot": {
+        "bytes": 1796200,
+        "sha256": "3d942179e535b50b9adf475a8d691cd4c3a33a4fe5fd41f0548c0c5d48faffb5"
+      },
+      "holdout": {
+        "elf": {
+          "bytes": 2855680,
+          "sha256": "cae3f488d847744bc57988b5e0e04e96237bd50d7271c4a9e769b7d7672f5a86"
+        },
+        "entry": {
+          "bytes": 164920,
+          "sha256": "32a45b0d7138397d67b0159074451a4246993654f9f1eb9a960e52149dd4b418"
+        }
+      },
+      "original": {
+        "elf": {
+          "bytes": 2856768,
+          "sha256": "0b11bcc0cab18a024e473c2f716ad5de90275a87536c6404554f6b5016528c3e"
+        },
+        "entry": {
+          "bytes": 173936,
+          "sha256": "ced6a16970324e406e97477260a8afac6b90b36c8c04f58fdf6fc788acc3d237"
+        }
+      }
+    }
+  },
+  "independent_raw_proofs": [
+    {
+      "bytes": 28747,
+      "sha256": "990b3dd2a619281a2f6eaab56cfe3e992ab2cb734ac24c7918075b48e14969eb"
+    },
+    {
+      "bytes": 7646,
+      "sha256": "fb59b7e7fedb33e6319a952dd66ea167bdd4276ec65cd0b933a9f4ffa9f951c1"
+    }
+  ],
+  "current_inherited_stock": null,
+  "renewed_current_benign_authority": null,
+  "current_exact_provider_projection": null,
+  "runtime_authority": null,
+  "root_external": null,
+  "selected_helper": "holdout",
+  "wire_groups": [
+    "04",
+    "05",
+    "06",
+    "07"
+  ]
+}
