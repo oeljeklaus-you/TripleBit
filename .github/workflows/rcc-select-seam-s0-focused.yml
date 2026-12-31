@@ -1,0 +1,109 @@
+name: RCC S0 macro-free SELECT seam focused correctness
+on:
+  push:
+    branches: [validation/rcc-macro-free-select-seam-s0-focused-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: rcc-select-seam-s0-focused-v2
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rcc-macro-free-select-seam-s0-focused-v2-20261231' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed source scope and inherited workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/validation/rcc-macro-free-select-seam-s0-focused-v2-20261231
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 25e829aee460fa374227c2a78760802806fd4087
+          test "$(git rev-parse HEAD:Makefile)" = 2d25c72d95b1c00340b8bd5b78bf8425e4c1aa9f
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = ce0d5de0e4a61b7e0f230bb2b03e5d7a9475a631
+          test "$(git rev-parse HEAD:src/query/select_dispatch.cpp)" = 4b99537da2543cd523a0f42d26500ac3e0be3c3f
+          test "$(git rev-parse HEAD:src/query/select_dispatch.hpp)" = 43236ef005543898517fad83521d9bbe3b9d0d37
+          test "$(git rev-parse HEAD:tests/select_seam_focus/CMakeLists.txt)" = f7429babc62853983135fe361cf19b1a81fad379
+          test "$(git rev-parse HEAD:tests/select_seam_focus/focus.cpp)" = 23edbbbe8e0785e9ff6e952b15c2713c69412d25
+          test "$(git rev-parse HEAD:tests/select_seam_focus/compare.py)" = 6ecde4a6e78b85c33fefe308ddd95860e128a214
+          printf '%s\n' '.github/workflows/rcc-select-seam-s0-focused.yml' 'CMakeLists.txt' 'Makefile' 'src/query/execution.cpp' 'src/query/select_dispatch.cpp' 'src/query/select_dispatch.hpp' 'tests/select_seam_focus/CMakeLists.txt' 'tests/select_seam_focus/compare.py' 'tests/select_seam_focus/focus.cpp' | LC_ALL=C sort | cmp - <(git diff --name-only --no-renames HEAD^ HEAD | LC_ALL=C sort)
+          git diff --check HEAD^ HEAD
+          test -z "$(git status --porcelain)"
+          git ls-tree -r HEAD^ .github/workflows > "$RUNNER_TEMP/rcc-s0-old-workflows.txt"
+          git ls-tree -r HEAD .github/workflows | grep -v $'\t.github/workflows/rcc-select-seam-s0-focused.yml$' | cmp - "$RUNNER_TEMP/rcc-s0-old-workflows.txt"
+
+      - name: Independent CMake old and seam correctness only
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/rcc-s0-cmake.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -m 700 "$scratch/old-source" "$scratch/seam-source"
+          git archive HEAD^ | tar -x -C "$scratch/old-source"
+          git archive HEAD | tar -x -C "$scratch/seam-source"
+          test ! -e "$scratch/old-source/src/query/select_dispatch.cpp"
+          test -f "$scratch/seam-source/src/query/select_dispatch.cpp"
+          for role in old seam; do
+            cmake -S tests/select_seam_focus -B "$scratch/$role-build" -DCMAKE_BUILD_TYPE=Release -DTRIPLEBIT_FOCUS_SOURCE="$scratch/$role-source"
+            cmake --build "$scratch/$role-build" --target select_seam_focus --parallel 2
+          done
+          python3 -B tests/select_seam_focus/compare.py "$scratch"
+  make-stock:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rcc-macro-free-select-seam-s0-focused-v2-20261231' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed source scope and inherited workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/validation/rcc-macro-free-select-seam-s0-focused-v2-20261231
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 25e829aee460fa374227c2a78760802806fd4087
+          test "$(git rev-parse HEAD:Makefile)" = 2d25c72d95b1c00340b8bd5b78bf8425e4c1aa9f
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = ce0d5de0e4a61b7e0f230bb2b03e5d7a9475a631
+          test "$(git rev-parse HEAD:src/query/select_dispatch.cpp)" = 4b99537da2543cd523a0f42d26500ac3e0be3c3f
+          test "$(git rev-parse HEAD:src/query/select_dispatch.hpp)" = 43236ef005543898517fad83521d9bbe3b9d0d37
+          test "$(git rev-parse HEAD:tests/select_seam_focus/CMakeLists.txt)" = f7429babc62853983135fe361cf19b1a81fad379
+          test "$(git rev-parse HEAD:tests/select_seam_focus/focus.cpp)" = 23edbbbe8e0785e9ff6e952b15c2713c69412d25
+          test "$(git rev-parse HEAD:tests/select_seam_focus/compare.py)" = 6ecde4a6e78b85c33fefe308ddd95860e128a214
+          printf '%s\n' '.github/workflows/rcc-select-seam-s0-focused.yml' 'CMakeLists.txt' 'Makefile' 'src/query/execution.cpp' 'src/query/select_dispatch.cpp' 'src/query/select_dispatch.hpp' 'tests/select_seam_focus/CMakeLists.txt' 'tests/select_seam_focus/compare.py' 'tests/select_seam_focus/focus.cpp' | LC_ALL=C sort | cmp - <(git diff --name-only --no-renames HEAD^ HEAD | LC_ALL=C sort)
+          git diff --check HEAD^ HEAD
+          test -z "$(git status --porcelain)"
+          git ls-tree -r HEAD^ .github/workflows > "$RUNNER_TEMP/rcc-s0-old-workflows.txt"
+          git ls-tree -r HEAD .github/workflows | grep -v $'\t.github/workflows/rcc-select-seam-s0-focused.yml$' | cmp - "$RUNNER_TEMP/rcc-s0-old-workflows.txt"
+
+      - name: Verify actual ordinary Make build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/rcc-s0-make.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -m 700 "$scratch/source"
+          git archive HEAD | tar -x -C "$scratch/source"
+          make -C "$scratch/source" BUILD="$scratch/build" -j2 all
+          make -C "$scratch/source" BUILD="$scratch/build" -j2 test
+          echo S0_MAKE_STOCK_PASS_NO_RCC
