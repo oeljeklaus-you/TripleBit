@@ -46,8 +46,19 @@ struct ApcResidentBlockViewTestAccess {
         // BoundBlock and strong Lease. Root owns no alias, so no cycle.
         view.typed[0]={root->predicate,false,root->si,std::shared_ptr<const apc_block_codec::Payload>(root,root->so->payload_)};
         view.typed[1]={root->predicate,true,root->oi,std::shared_ptr<const apc_block_codec::Payload>(root,root->os->payload_)};
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+        need(view.typed_count==2,"APC exact one-predicate active alias count");
+        for(std::size_t i=0;i<view.typed.size();++i){
+            const auto& x=view.typed[i];
+            if(i<view.typed_count)
+                need(x.payload&&!x.payload.owner_before(view.root)&&!view.root.owner_before(x.payload),"APC exact alias root ownership");
+            else
+                need(!x.predicate&&!x.object_first&&!x.block&&!x.payload&&x.payload.use_count()==0,"APC exact inactive alias entry");
+        }
+#else
         for(const auto& x:view.typed)
             need(x.payload&&!x.payload.owner_before(view.root)&&!view.root.owner_before(x.payload),"APC exact alias root ownership");
+#endif
         const auto& bucket=root->anchor->buckets_.at(root->predicate);
         need(root->si<bucket.so.blocks.size()&&root->oi<bucket.os.blocks.size()&&
              graph->resident_typed_block(root->predicate,false,root->si,bucket.so.blocks[root->si])==root->so->payload_&&
