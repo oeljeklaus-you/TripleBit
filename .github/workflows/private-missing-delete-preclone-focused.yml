@@ -1,0 +1,57 @@
+name: MDNP private missing delete preclone focused correctness HARD source
+on:
+  push:
+    branches: [validation/private-missing-delete-preclone-focused-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: mdnp-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/private-missing-delete-preclone-focused-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 6edc1e5291ede1535e07c52b87a415ff1b2127ad35b514426e020ec726d967c4 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 2c07c6480e7068700246c038df62be9ffd718d813d0c92a504a2fcc43fcbd9aa .github/benchmarks/mdnp-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' aa25fe8112c09586a7bc3f964308c5651c1612b7ef7fcad44f929838104097cc .github/benchmarks/mdnp-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' a4ada8f1e17c85a314d622c146639322289317afa6b494c9f33dd9bde665152c .github/benchmarks/mdnp-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 1a6b725c53ac3b80e9286f4488bb0e80000bd1a5739282a2235d3d6fd566d4a8 .github/benchmarks/mdnp-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' cbe0aa98e8856fa7b4c2ef04747ad57094c28525c18ee607739266fa3997a2be .github/benchmarks/mdnp-focused/MDNP-FOCUS-ONLY.patch | sha256sum -c -
+          printf '%s  %s\n' c9f6112f5d85b701b7e49f32adba5bda171f130b497722a554a11e2a9365548e .github/benchmarks/mdnp-focused/pure_model.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-focused/focused.py --selftest
+          python3 -B .github/benchmarks/mdnp-focused/focused.py
+          (cd "$RUNNER_TEMP/mdnp-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 2c07c6480e7068700246c038df62be9ffd718d813d0c92a504a2fcc43fcbd9aa .github/benchmarks/mdnp-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 1a6b725c53ac3b80e9286f4488bb0e80000bd1a5739282a2235d3d6fd566d4a8 .github/benchmarks/mdnp-focused/receive.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-focused/focused.py --artifact-gate "$RUNNER_TEMP/mdnp-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mdnp-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/mdnp-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

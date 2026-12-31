@@ -1,0 +1,50 @@
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -8474,6 +8474,10 @@
+     // postings and statistics are derived state discarded on every change;
+     // a no-op returns the original Store. Copy all remaining graph fields.
+     const auto& base = *current.graph_;
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++    extern void mdnp_test_route(unsigned) noexcept;
++    extern bool mdnp_test_mismatch() noexcept;
++#endif
+ #if defined(TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE) && TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE == 1
+     // Exact private eager DATA DELETE absence proof. No Graph mutation,
+     // retained metadata, owner/version change, or graph-size heuristic.
+@@ -8523,6 +8527,9 @@
+                 predicate.state == IriState::Known &&
+                 base.buckets_.find(predicate.id) == base.buckets_.end();
+             if (valid && (missing || absent_bucket)) {
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++                mdnp_test_route(3);
++#endif
+                 check();
+                 std::size_t callbacks = 0;
+                 bool matched = true;
+@@ -8544,8 +8551,15 @@
+                         return std::uint64_t{0};
+                     }, detail::UpdateTargets::SingleGraph, workspace);
+                 check();
+-                if (matched && callbacks == 1 && !proof.deleted && !proof.inserted)
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++                if (mdnp_test_mismatch()) matched = false;
++#endif
++                if (matched && callbacks == 1 && !proof.deleted && !proof.inserted) {
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++                    mdnp_test_route(1);
++#endif
+                     return {current, proof};
++                }
+                 // No stage state has been modified; mismatch takes the exact
+                 // original private clone path below, never a partial update.
+             }
+@@ -8730,6 +8744,9 @@
+         return BlockFusion{*removed, *inserted, std::move(*so), std::move(*os)};
+     }();
+     unsigned fusion_calls = 0;
++#endif
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++    mdnp_test_route(2);
+ #endif
+     auto next = std::make_shared<detail::Graph>();
+     next->visible_blanks_ = base.visible_blanks_;
