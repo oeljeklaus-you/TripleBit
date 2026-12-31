@@ -1,0 +1,157 @@
+name: Complete fresh analyzed owner marker focused correctness
+on:
+  push:
+    branches: [validation/fresh-analyzed-marker-focused-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/fresh-analyzed-marker-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ['off', 'san', 'combo_off', 'combo_san']
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact unchanged planner and complete fresh owner marker source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/fresh-analyzed-marker-focused.yml include/triplebit.hpp src/storage/fresh_analyzed_owner.hpp src/storage/graph.hpp src/storage/storage.cpp tests/fresh_analyzed_marker_diagnostic.cpp tests/fresh_analyzed_marker_focused_verify.py tests/residual_overlap_calibration.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git ls-tree -r HEAD^ | wc -l | tr -d ' ')" = 1491
+          test "$(git ls-tree -r HEAD | wc -l | tr -d ' ')" = 1496
+          test "$(git rev-parse HEAD^:include/triplebit.hpp)" = 9356be6b7a1e97e1f7d1a83572253cb3c1820241
+          test "$(git rev-parse HEAD^:src/storage/graph.hpp)" = 597cec6b4f2e830e7920150bee26806b444e2dd9
+          test "$(git rev-parse HEAD^:src/storage/storage.cpp)" = 53b7a5ec5a3d52245b5b4560a3bad394d9118c8d
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = 152928e5464c2499a9990db07886691746b211c4
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 39da06bdff6c13ba880b81d18180640d67d9c736
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 04b30c144f15afa2ab7ccbd0bcd50bd1f1938d3f
+          test "$(git rev-parse HEAD:tests/residual_overlap_calibration.cpp)" = 043850ede46506ab7ac7d1df052cc257adf08a65
+          test "$(git rev-parse HEAD:src/storage/fresh_analyzed_owner.hpp)" = b1811b19dd6e52f88ad874eb79622bec1c69b883
+          test "$(git rev-parse HEAD:tests/fresh_analyzed_marker_diagnostic.cpp)" = 8510a156324249946b254803797a8681345d217c
+          test "$(git rev-parse HEAD:tests/fresh_analyzed_marker_focused_verify.py)" = 62e5982d8dc301cbce4d60568e34e771e2568b6f
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 34ee19e6802b36a2e9751f0716960ce46bd51ab9
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = d76b593df4deebecb5caa67c85e2342be7d588b1
+          for f in .github/workflows/fresh-analyzed-marker-focused.yml include/triplebit.hpp src/storage/fresh_analyzed_owner.hpp src/storage/graph.hpp src/storage/storage.cpp tests/fresh_analyzed_marker_diagnostic.cpp tests/fresh_analyzed_marker_focused_verify.py tests/residual_overlap_calibration.cpp; do
+            test "$(git ls-tree HEAD "$f" | cut -d' ' -f1)" = 100644
+          done
+          mapfile -t inherited < <(git ls-tree -r --name-only HEAD^ .github/workflows)
+          for f in "${inherited[@]}"; do cmp <(git show "HEAD^:$f") "$f"; done
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          git ls-tree -r HEAD .github/workflows/fresh-analyzed-marker-focused.yml include/triplebit.hpp src/storage/fresh_analyzed_owner.hpp src/storage/graph.hpp src/storage/storage.cpp tests/fresh_analyzed_marker_diagnostic.cpp tests/fresh_analyzed_marker_focused_verify.py tests/residual_overlap_calibration.cpp > evidence/source-leaves.txt
+          printf '%s\n' 'Unchanged c488 planner; genuine analyzed donor and unique complete fresh owner marker, test-only friend. 26 original baseline scenes, seven admission observations, 34 owner markers and exact cache controls. No planner integration, benchmark or timing claim.' > evidence/scope.txt
+      - name: Exact original core build, six stock test targets and direct marker helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|san|combo_off|combo_san)$ ]]
+          compiler="$(readlink -f /usr/bin/c++)"
+          flags=; linker=; typ=Release
+          helper_flags=(-O3 -DNDEBUG)
+          if [[ "$MODE" == san || "$MODE" == combo_san ]]; then
+            compiler=/usr/bin/clang++
+            flags='-fsanitize=address,undefined -fno-omit-frame-pointer'
+            linker=-fsanitize=address,undefined
+            typ=Debug
+            helper_flags=(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+          fi
+          if [[ "$MODE" == combo_off || "$MODE" == combo_san ]]; then
+            private_flags=(-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1)
+            flags="${flags:+$flags }${private_flags[*]}"
+            helper_flags+=("${private_flags[@]}")
+          fi
+          test -x "$compiler"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$resolved" > evidence/compiler.sha256
+          "$compiler" --version > evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          targets=(triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_overlay_estimates_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            cp "build/CMakeFiles/$target.dir/link.txt" "evidence/links/$target.txt"
+          done
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          helper=("$compiler" "${helper_flags[@]}" -std=c++20 "-I$PWD/include" "-I$PWD/src" "$PWD/tests/fresh_analyzed_marker_diagnostic.cpp" "$PWD/build/libtriplebit_core.a" /usr/lib/x86_64-linux-gnu/libpcre2-8.so /usr/lib/x86_64-linux-gnu/libcrypto.so -pthread -o "$PWD/build/fresh_analyzed_marker_diagnostic")
+          printf '%s\0' "${helper[@]}" > evidence/helper.argv
+          set +e
+          (set -x; "${helper[@]}") 2>&1 | tee evidence/helper-build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/helper-build-pipe-status.txt
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          sha256sum build/fresh_analyzed_marker_diagnostic build/libtriplebit_core.a > evidence/helper.sha256
+          sha256sum -c evidence/helper.sha256 > evidence/helper-build-sha-check.txt
+          LC_ALL=C readelf -W -h -l -d build/fresh_analyzed_marker_diagnostic > evidence/helper.elf
+          python3 -B tests/fresh_analyzed_marker_focused_verify.py "$MODE" "$compiler" evidence build
+      - name: Fixed exact natural correctness, not a timed benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$(head -n1 evidence/compiler.driver)"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san || "$MODE" == combo_san ]]; then caps=(); fi # ASan shadow mapping requires unbounded AS; separate correctness scope
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          for name in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$name ]]; then printf '%s=' "$name"; cat "/sys/fs/cgroup/$name"; else printf '%s=unavailable\n' "$name"; fi
+          done > evidence/observed-cgroup.txt
+          if [[ "$MODE" != san && "$MODE" != combo_san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt; fi
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^(checked_cursor_interior|exact_pair_replay|eager_factorized_star|overlay_estimates|swar_decode_default|swar_decode_scalar)$'
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/ctest-resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          cp build/Testing/Temporary/LastTest.log evidence/last-test.log
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          helper_run=("$PWD/build/fresh_analyzed_marker_diagnostic" "$PWD/evidence/marker-scratch")
+          test ! -e evidence/marker-scratch && test ! -L evidence/marker-scratch
+          printf '%s\0' "${helper_run[@]}" > evidence/helper-run.argv
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/helper-resource.txt "${caps[@]}" "${helper_run[@]}" > evidence/helper.stdout 2> evidence/helper.stderr
+          status="$?"
+          set -e
+          printf '%s\n' "$status" > evidence/helper-exit-status.txt
+          test "$status" = 0
+          test "$(wc -c < evidence/helper.stdout)" -le 1048576
+          test ! -s evidence/helper.stderr
+          test ! -e evidence/marker-scratch && test ! -L evidence/marker-scratch
+          printf 'ABSENT\n' > evidence/helper-scratch-status.txt
+          sha256sum -c evidence/helper.sha256 > evidence/helper-run-sha-check.txt
+          sha256sum -c evidence/compiler.sha256
+          python3 -B tests/fresh_analyzed_marker_focused_verify.py "$MODE" "$compiler" evidence receipt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: fresh-analyzed-marker-focused-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

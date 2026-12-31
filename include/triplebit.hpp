@@ -19,7 +19,7 @@
 
 namespace triplebit {
 
-namespace detail { class Graph; }
+namespace detail { class Graph; struct FreshAnalyzedMarkerDiagnostic; }
 
 using Id = std::uint32_t;
 using Pair = std::pair<Id, Id>;
@@ -273,6 +273,22 @@ public:
     Store();
 
     static Store build(std::istream& triples);
+    // Opt-in eager build with exact planner statistics on the new immutable graph.
+    // max_predicates is a positive logical record cap (not a process-memory cap);
+    // the stored statistics vector's capacity must also fit it. Ordinary build
+    // does not collect statistics. Cancellation is checked before/after the
+    // ordinary build and while collecting statistics; the initial build itself
+    // is not interruptible. No Store is returned on error; input may be consumed.
+    static Store build_analyzed(std::istream& triples, std::size_t max_predicates,
+                                std::stop_token stop = {});
+    // Explicit opt-in budgeted exact resident statistics. Both limits must be
+    // positive. Select up to max_predicates buckets with at least min_predicate_rows
+    // unique triples, largest bucket first and smallest internal predicate ID on ties.
+    // Unselected predicates have no statistics; their planner uses ordinary fallback.
+    // The cap bounds logical records and vector capacity, not process memory.
+    // Cancellation/input behavior is identical to build_analyzed.
+    static Store build_analyzed_budgeted(std::istream& triples, std::size_t max_predicates,
+                                         std::uint64_t min_predicate_rows, std::stop_token stop = {});
     static std::uint64_t build_snapshot(std::istream& triples, const std::filesystem::path& path,
                                         std::size_t memory_budget = 0);
     static Store open(const std::filesystem::path& path);
@@ -342,6 +358,7 @@ public:
     std::uint64_t size() const;
 
 private:
+    friend struct detail::FreshAnalyzedMarkerDiagnostic;
     friend class DiskReader;
     friend class Dataset;
     friend class experimental::MemoryAdjacency;

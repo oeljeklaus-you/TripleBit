@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "fresh_analyzed_owner.hpp"
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
@@ -14,6 +15,25 @@
 #include <stdexcept>
 
 namespace triplebit::detail {
+
+void FreshAnalyzedDelete::operator()(const Graph* graph) const noexcept {
+    delete graph;
+}
+
+std::shared_ptr<const Graph> make_complete_fresh_analyzed(
+    std::istream& triples, std::size_t max_predicates, std::stop_token stop) {
+    // The new-expression cleans its own storage if Graph construction throws.
+    // The shared_ptr constructor invokes this deleter if control allocation
+    // throws; no manual delete or second owner is constructed here.
+    const Graph* raw = new const Graph(Graph::build_analyzed(triples, max_predicates, stop));
+    return std::shared_ptr<const Graph>(raw, FreshAnalyzedDelete{raw});
+}
+
+bool is_complete_fresh_analyzed_owner(const std::shared_ptr<const Graph>& graph) noexcept {
+    if (!graph) return false;
+    const auto* mark = std::get_deleter<FreshAnalyzedDelete>(graph);
+    return mark && mark->owns(graph.get());
+}
 
 namespace {
 
@@ -196,6 +216,121 @@ Graph Graph::build(std::istream& triples) {
     auto groups = graph.read_triples(triples, Store::Edit::Insert);
     for (auto& [predicate, pairs] : groups) graph.add_bucket(predicate, std::move(pairs), {});
     graph.seal_indexes();
+    return graph;
+}
+
+Graph Graph::build_analyzed(std::istream& triples, std::size_t max_predicates, std::stop_token stop) {
+    if (max_predicates == 0) throw std::invalid_argument("resident statistics predicate limit must be positive");
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    auto graph = build(triples);
+    check();
+    // Collect only on a fresh, complete resident graph. The ordinary builder's
+    // input grouping has already been released, and no Store owns this graph.
+    const auto predicates = graph.buckets_.size();
+    if (predicates > max_predicates ||
+        predicates > std::vector<PredicateStats>{}.max_size())
+        throw std::length_error("resident statistics predicate limit exceeded");
+    auto statistics = graph.collect_statistics(stop);
+    if (statistics.capacity() > max_predicates)
+        throw std::length_error("resident statistics predicate capacity exceeded");
+    if (statistics.size() != predicates)
+        throw std::logic_error("resident statistics predicate count mismatch");
+    std::uint64_t total = 0;
+    auto bucket = graph.buckets_.begin();
+    for (const auto& entry : statistics) {
+        check();
+        if (bucket == graph.buckets_.end() || entry.predicate != bucket->first ||
+            entry.rows != bucket->second.size || entry.rows == 0 || entry.rows > graph.size() - total)
+            throw std::logic_error("resident statistics row count mismatch");
+        for (const auto* endpoint : {&entry.subjects, &entry.objects}) {
+            if (!endpoint->distinct || endpoint->distinct > entry.rows || !endpoint->mode ||
+                !endpoint->peak || endpoint->peak > entry.rows - endpoint->distinct + 1)
+                throw std::logic_error("resident statistics endpoint mismatch");
+        }
+        total += entry.rows;
+        ++bucket;
+    }
+    if (total != graph.size()) throw std::logic_error("resident statistics total mismatch");
+    check();
+    graph.statistics_ = std::move(statistics);
+    check();
+    return graph;
+}
+
+Graph Graph::build_analyzed_budgeted(std::istream& triples, std::size_t max_predicates,
+                                     std::uint64_t min_predicate_rows, std::stop_token stop) {
+    if (!max_predicates || !min_predicate_rows)
+        throw std::invalid_argument("resident statistics limits must be positive");
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    auto graph = build(triples);
+    check();
+    std::size_t eligible = 0;
+    for (const auto& [predicate, bucket] : graph.buckets_) {
+        check();
+        (void)predicate;
+        if (bucket.size >= min_predicate_rows) ++eligible;
+    }
+    const auto count = std::min(eligible, max_predicates);
+    std::vector<PredicateStats> statistics;
+    if (count > statistics.max_size())
+        throw std::length_error("resident statistics predicate limit exceeded");
+    statistics.reserve(count);
+    if (statistics.capacity() > max_predicates)
+        throw std::length_error("resident statistics predicate capacity exceeded");
+    const auto better = [](const PredicateStats& a, const PredicateStats& b) {
+        return a.rows != b.rows ? a.rows > b.rows : a.predicate < b.predicate;
+    };
+    for (const auto& [predicate, bucket] : graph.buckets_) {
+        check();
+        if (bucket.size < min_predicate_rows) continue;
+        const PredicateStats candidate{predicate, bucket.size, {}, {}};
+        if (statistics.size() < count) {
+            statistics.push_back(candidate);
+            if (eligible > count) std::push_heap(statistics.begin(), statistics.end(), better);
+        } else if (count && better(candidate, statistics.front())) {
+            std::pop_heap(statistics.begin(), statistics.end(), better);
+            statistics.back() = candidate;
+            std::push_heap(statistics.begin(), statistics.end(), better);
+        }
+    }
+    check();
+    if (statistics.size() != count)
+        throw std::logic_error("resident statistics selection count mismatch");
+    // Sort in place without extra allocation; comparator cannot throw except
+    // cancellation (the private graph/vector is discarded on any exception).
+    if (eligible > count)
+        std::sort(statistics.begin(), statistics.end(), [&](const PredicateStats& a, const PredicateStats& b) {
+            check();
+            return a.predicate < b.predicate;
+        });
+    Id previous = 0;
+    std::uint64_t total = 0;
+    for (auto& entry : statistics) {
+        check();
+        const auto bucket = graph.buckets_.find(entry.predicate);
+        if (entry.predicate <= previous || bucket == graph.buckets_.end() ||
+            entry.rows != bucket->second.size || entry.rows < min_predicate_rows ||
+            entry.rows > graph.size() - total)
+            throw std::logic_error("resident statistics selection invariant");
+        entry.subjects = summarize_statistics(bucket->second.so, stop);
+        entry.objects = summarize_statistics(bucket->second.os, stop);
+        for (const auto* endpoint : {&entry.subjects, &entry.objects}) {
+            if (!endpoint->distinct || endpoint->distinct > entry.rows || !endpoint->mode ||
+                !endpoint->peak || endpoint->peak > entry.rows - endpoint->distinct + 1)
+                throw std::logic_error("resident statistics endpoint mismatch");
+        }
+        total += entry.rows;
+        previous = entry.predicate;
+    }
+    check();
+    graph.statistics_ = std::move(statistics);
+    check();
     return graph;
 }
 
@@ -733,38 +868,39 @@ void Graph::seal_indexes() {
     }
 }
 
+Graph::EndpointStats Graph::summarize_statistics(const Direction& direction, std::stop_token stop) {
+    EndpointStats stats;
+    Id previous = 0, frequency = 0;
+    for (const auto& block : direction.blocks) {
+        observe_recovery_stage(RecoveryStage::DatasetStatisticsCollectBlock);
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+        std::size_t offset = 0;
+        for (std::size_t row = 0; row < block.size; ++row) {
+            const auto key = block.decode(offset).first;
+            if (key != previous) {
+                ++stats.distinct;
+                previous = key;
+                frequency = 0;
+            }
+            if (++frequency > stats.peak) {
+                stats.mode = key;
+                stats.peak = frequency;
+            }
+        }
+    }
+    return stats;
+}
+
 std::vector<Graph::PredicateStats> Graph::collect_statistics(std::stop_token stop) const {
     const auto check = [&] {
         if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     };
     check();
-    const auto summarize = [&](const Direction& direction) {
-        EndpointStats stats;
-        Id previous = 0, frequency = 0;
-        for (const auto& block : direction.blocks) {
-            observe_recovery_stage(RecoveryStage::DatasetStatisticsCollectBlock);
-            check();
-            std::size_t offset = 0;
-            for (std::size_t row = 0; row < block.size; ++row) {
-                const auto key = block.decode(offset).first;
-                if (key != previous) {
-                    ++stats.distinct;
-                    previous = key;
-                    frequency = 0;
-                }
-                if (++frequency > stats.peak) {
-                    stats.mode = key;
-                    stats.peak = frequency;
-                }
-            }
-        }
-        return stats;
-    };
     std::vector<PredicateStats> result;
     result.reserve(buckets_.size());
     for (const auto& [predicate, bucket] : buckets_) {
         check();
-        result.push_back({predicate, bucket.size, summarize(bucket.so), summarize(bucket.os)});
+        result.push_back({predicate, bucket.size, summarize_statistics(bucket.so, stop), summarize_statistics(bucket.os, stop)});
     }
     check();
     return result;
@@ -934,6 +1070,20 @@ Store::Store(std::shared_ptr<const detail::Graph> graph) : graph_(std::move(grap
 
 Store Store::build(std::istream& triples) {
     return Store(std::make_shared<detail::Graph>(detail::Graph::build(triples)));
+}
+
+Store Store::build_analyzed(std::istream& triples, std::size_t max_predicates, std::stop_token stop) {
+    auto graph = detail::make_complete_fresh_analyzed(triples, max_predicates, stop);
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    return Store(std::move(graph));
+}
+
+Store Store::build_analyzed_budgeted(std::istream& triples, std::size_t max_predicates,
+                                      std::uint64_t min_predicate_rows, std::stop_token stop) {
+    auto graph = std::make_shared<detail::Graph>(
+        detail::Graph::build_analyzed_budgeted(triples, max_predicates, min_predicate_rows, stop));
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    return Store(std::move(graph));
 }
 
 std::uint64_t Store::size() const {
