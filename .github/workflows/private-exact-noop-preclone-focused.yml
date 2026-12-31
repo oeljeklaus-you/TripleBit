@@ -1,0 +1,55 @@
+name: Private exact pre-clone no-op focused correctness
+on:
+  push:
+    branches: [validation/private-exact-noop-preclone-focused-v2-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: private-exact-noop-focus-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/private-exact-noop-preclone-focused-v2-20270101' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 1e4851fd5e4bb4733a05fa42819055c8a72151bce39d6358225c5e96779fb165 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' f87f6e09a375fd68a3e8296652816a56b653ab1e9c5843a5abf28cfd1619aded .github/benchmarks/private-exact-noop/focused.py | sha256sum -c -
+          printf '%s  %s\n' 81b0a64309d435c244d30afd795adbbf6c54384f153091b4508183f4d788c6b8 .github/benchmarks/private-exact-noop/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' bce4af4489f2634426a419dc3c779cdb252628896c82a738e96a0e7dae01ac42 .github/benchmarks/private-exact-noop/receive.py | sha256sum -c -
+          printf '%s  %s\n' 24e97f5394d716f82d9a4acd8be70a33d785c4e7245987170cb99400b06b941d .github/benchmarks/private-exact-noop/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/private-exact-noop/focused.py --selftest
+          python3 -B .github/benchmarks/private-exact-noop/focused.py
+          (cd "$RUNNER_TEMP/private-exact-noop-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' f87f6e09a375fd68a3e8296652816a56b653ab1e9c5843a5abf28cfd1619aded .github/benchmarks/private-exact-noop/focused.py | sha256sum -c -
+          printf '%s  %s\n' bce4af4489f2634426a419dc3c779cdb252628896c82a738e96a0e7dae01ac42 .github/benchmarks/private-exact-noop/receive.py | sha256sum -c -
+          python3 -B .github/benchmarks/private-exact-noop/focused.py --artifact-gate "$RUNNER_TEMP/private-exact-noop-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: private-exact-noop-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/private-exact-noop-correctness
+          if-no-files-found: error
+          retention-days: 1

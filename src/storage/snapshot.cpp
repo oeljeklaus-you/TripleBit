@@ -8474,6 +8474,110 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_EXACT_NOOP) && TRIPLEBIT_PRIVATE_MEMORY_EXACT_NOOP
+    // Private eager-stage experiment only. No graph owner, publisher, journal,
+    // version, or public API change. All proofs are against this immutable base.
+    if (base.canonical_terms_ && base.triple_count_ >= 4096 && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        const bool inserting = block.remove.empty() && block.insert.size() == 1;
+        const bool deleting = block.insert.empty() && block.remove.size() == 1;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent &&
+            (inserting || deleting)) {
+            const auto& pat = inserting ? block.insert.front() : block.remove.front();
+            const auto iri_id = [&](const Query::Term& term) -> Id {
+                const std::string_view text = term.text;
+                if (term.variable || text.size() < 3 || text.size() > 256 ||
+                    text.front() != '<' || text.back() != '>') return 0;
+                const auto body = text.substr(1, text.size() - 2);
+                if (detail::iri_scheme(body).empty() ||
+                    std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                        return ch <= 32 || ch >= 127 ||
+                            std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch)) !=
+                                std::string_view::npos;
+                    })) return 0;
+                // No escaped alias, novel term, or dictionary mutation.
+                const Id id = base.lookup(text);
+                return id && id < base.dictionary_view().size() && base.term(id) == text ? id : 0;
+            };
+            const Id predicate = iri_id(pat.predicate);
+            const auto no_change = [&]() {
+                if (!predicate) return false;
+                const auto it = base.buckets_.find(predicate);
+                // Initial conservative pilot: do not penalize tiny graphs or
+                // assume a benefit for large/split directories yet.
+                if (it == base.buckets_.end() || it->second.size < 4096 ||
+                    it->second.size > 65536) return false;
+                const Id subject = iri_id(pat.subject), object = iri_id(pat.object);
+                if (!subject || !object) return false;
+                const auto& blocks = it->second.so.blocks;
+                constexpr auto rows = detail::Graph::block_rows;
+                if (blocks.size() != (it->second.size + rows - 1) / rows) return false;
+                check();
+                // Exact immutable full header lower bound, not a learned
+                // estimate. Require neighboring fences to prove one block.
+                const auto first = std::lower_bound(blocks.begin(), blocks.end(), subject,
+                    [](const detail::Graph::Block& b, Id key) { return b.max_key < key; });
+                if (first == blocks.end() || first->min_key > subject ||
+                    (first != blocks.begin() && (first - 1)->max_key >= subject) ||
+                    (first + 1 != blocks.end() && (first + 1)->min_key <= subject))
+                    return false;
+                const auto index = static_cast<std::size_t>(first - blocks.begin());
+                const auto size = static_cast<std::size_t>(it->second.size);
+                constexpr auto interval = detail::Graph::Block::restart_interval;
+                if (first->size != std::min(rows, size - index * rows) ||
+                    first->object_first || first->size == 0 || first->min_key == 0 ||
+                    first->min_key > first->max_key || first->bytes.empty() ||
+                    first->restarts.size() != (first->size + interval - 1) / interval ||
+                    first->restarts.empty() || first->restarts.front() != 0 ||
+                    first->restarts.back() >= first->bytes.size() ||
+                    std::adjacent_find(first->restarts.begin(), first->restarts.end(),
+                                       std::greater_equal<>{}) != first->restarts.end())
+                    return false;
+                // The validated eager graph has globally sorted SO pairs.
+                // Exact restart decoding, O(log 1024) probes, no full copy.
+                const Pair wanted{subject, object};
+                std::size_t lo = 0, hi = first->size;
+                while (lo < hi) {
+                    const auto mid = lo + (hi - lo) / 2;
+                    if (first->at(mid) < wanted) lo = mid + 1;
+                    else hi = mid;
+                }
+                const bool present = lo < first->size && first->at(lo) == wanted;
+                check();
+                return inserting ? present : !present;
+            };
+            if (no_change()) {
+                // Do not bypass the existing template instantiation,
+                // generated-byte budget, or original N-Triples lexer.
+                // An unexpected callback/lexical mismatch cannot grant a
+                // no-op; replay the unchanged original path below instead.
+                std::size_t callbacks = 0;
+                bool matched = true;
+                const auto action = inserting ? Store::Edit::Insert : Store::Edit::Delete;
+                const auto proof = detail::apply_updates(operations, false,
+                    [&](const std::string&, const Query&, const auto&) {
+                        throw std::logic_error("unexpected memory update WHERE");
+                    },
+                    [&](const std::string& graph, std::istream& triples, Store::Edit actual) {
+                        check();
+                        ++callbacks;
+                        std::size_t count = 0;
+                        detail::parse_triples(triples, [&](const detail::LexicalTriple& row) {
+                            ++count;
+                            matched = matched && row[0] == pat.subject.text &&
+                                row[1] == pat.predicate.text && row[2] == pat.object.text;
+                        });
+                        matched = matched && graph.empty() && actual == action && count == 1;
+                        return std::uint64_t{0};
+                    }, detail::UpdateTargets::SingleGraph, workspace);
+                check();
+                if (matched && callbacks == 1 && !proof.deleted && !proof.inserted)
+                    return {current, proof};
+            }
+        }
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
