@@ -1,0 +1,57 @@
+name: DSDM dual16 ON-to-ON HARD matched compiler only
+on:
+  push:
+    branches: [validation/dsdm-dual16-on-on-matched-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: dsdm-dual16-on-on-matched-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/dsdm-dual16-on-on-matched-20270101' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed source and static ON-to-ON compiler pair only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          CODE=.github/benchmarks/dsdm-clean-performance
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          printf '%s  %s\n' 7c588d8fd0d8d2372b1458d0ff0b62d795fe58b375f53488105a4bf5baa814e3 "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' 2be2bf5ca90812c4622bf3383f41f7cdbf3faed5ec416368d9225c7779d3fe9d "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+          git diff --check "$BASE" HEAD
+          python3 -B "$CODE/compile.py"
+      - name: Closed exact matched static receipt gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          CODE=.github/benchmarks/dsdm-clean-performance
+          printf '%s  %s\n' 7c588d8fd0d8d2372b1458d0ff0b62d795fe58b375f53488105a4bf5baa814e3 "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' 2be2bf5ca90812c4622bf3383f41f7cdbf3faed5ec416368d9225c7779d3fe9d "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          python3 -B "$CODE/compile.py" --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ success() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: dsdm-dual16-on-on-matched-${{ github.sha }}
+          path: ${{ runner.temp }}/dual16-on-on-matched-evidence
+          if-no-files-found: error
+          retention-days: 1
