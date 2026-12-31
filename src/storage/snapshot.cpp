@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#if defined(TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC) && TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC == 1
+#include "dsdm_tiny_dispatch_diagnostic.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8749,7 +8752,35 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 return std::uint64_t{1};
             }
 #endif
+#if defined(TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC) && TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC == 1
+            const auto observed = [&](bool stage, const auto& invoke) {
+                const auto before = next->size();
+                const auto changed = invoke();
+                if (auto* trace = detail::dsdm_tiny_focused::active)
+                    trace->push({before, next->size(), changed, stage, action == Store::Edit::Insert});
+                return changed;
+            };
+#endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+            if (next->size() < 4096) {
+#if defined(TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC) && TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC == 1
+                return observed(false, [&] { return next->apply_changes(triples, action); });
+#else
+                return next->apply_changes(triples, action);
+#endif
+            }
+#if defined(TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC) && TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC == 1
+            return observed(true, [&] { return next->apply_stage_changes(triples, action); });
+#else
+            return next->apply_stage_changes(triples, action);
+#endif
+#else
+#if defined(TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC) && TRIPLEBIT_DSDM_TINY_DISPATCH_DIAGNOSTIC == 1
+            return observed(false, [&] { return next->apply_changes(triples, action); });
+#else
             return next->apply_changes(triples, action);
+#endif
+#endif
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION

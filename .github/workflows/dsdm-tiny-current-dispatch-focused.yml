@@ -1,0 +1,57 @@
+name: DSDM exact no-file-write focused correctness
+on:
+  push:
+    branches: [validation/dsdm-tiny-current-dispatch-focused-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: validation-dsdm-tiny-current-dispatch-focused-20270101
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/dsdm-tiny-current-dispatch-focused-20270101' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed first-created source and focused correctness only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          unset PYTHONOPTIMIZE
+          export LC_ALL=C.UTF-8
+          CODE=.github/benchmarks/dsdm-tiny-route
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          printf '%s  %s\n' 500625dc29c356b32c2ae586f60ea8140e95152f49ddd62e69d4175e31b48a93 "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' 218d04da779bcdce1c93b1474c06b5520e40439d40a46ffd0d84797bc5d5f458 "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+          git diff --check "$BASE" HEAD
+          python3 -B "$CODE/run.py"
+      - name: Closed actual 15-case/36-callback raw receipt artifact gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          CODE=.github/benchmarks/dsdm-tiny-route
+          printf '%s  %s\n' 500625dc29c356b32c2ae586f60ea8140e95152f49ddd62e69d4175e31b48a93 "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' 218d04da779bcdce1c93b1474c06b5520e40439d40a46ffd0d84797bc5d5f458 "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          python3 -B "$CODE/run.py" --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ success() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: dsdm-tiny-route-${{ github.sha }}
+          path: ${{ runner.temp }}/dsdm-tiny-route-evidence
+          if-no-files-found: error
+          retention-days: 1
