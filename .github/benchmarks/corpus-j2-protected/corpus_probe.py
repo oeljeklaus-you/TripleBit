@@ -1,8 +1,8 @@
 """Fixed synthetic capability launcher. No generic executable, data or runtime options."""
 import argparse,os,pathlib,stat,time,re
 import recovery_guard as g
-import corpus_guard as h
-import corpus_observer as oracle
+import count_corpus_guard as h
+import count_corpus_observer as oracle
 import corpus_provider as provider
 import benign_probe as normal
 import host_transport as transport
@@ -23,7 +23,7 @@ LAUNCH=PROOF/'launch-expiry.json'
 FINISH=PROOF/'finish-expiry.json'
 OLD_LAUNCH='7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20'
 OLD_OBSERVE='5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f'
-BRANCH='refs/heads/validation/corpus-uniprot-historical-version-protected-abba-20261231'
+BRANCH='refs/heads/validation/corpus-uniprot-historical-count-protected-abba-v5-20261231'
 JOB='corpus-j2-protected-abba'
 def source_pins(digest):
     g.need(pathlib.Path(__file__).resolve(strict=True)==CODE/'corpus_probe.py' and os.statvfs(CODE).f_flag&os.ST_RDONLY and W.resolve(strict=True)==W and not W.is_symlink(),'exact readonly source and canonical workspace')
@@ -72,7 +72,7 @@ def transport_record(ci,digest):
     return r
 def envelope(x,source,prov,old,neg):
     coord=arm.read(W,x,source,prov,neg)
-    return {'kind':'fixed-uniprot-historical-capability-approval-v1','authorization_ref':'one-fixed-uniprot-historical-read-arm-v1','one_attempt':True,'scope':h.SCOPE,'explicit_root_review':True,'ci':x,'source_set_sha256':source,'provider_sha256':prov,'original_same_job_observed_sha256':old,'transport_receipt_sha256':neg,'binary':inode(coord['role']),'arm_coordinate':coord,'argv':[str(BINARY)],'protocol':h.PREWORK_PROTOCOL,'limits':normal.LIMITS,'allocator':'single-arena','negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':False,**expiry.chain(W)}
+    return {'kind':'fixed-uniprot-historical-count-capability-approval-v1','authorization_ref':'one-fixed-uniprot-historical-count-arm-v1','one_attempt':True,'scope':h.SCOPE,'explicit_root_review':True,'ci':x,'source_set_sha256':source,'provider_sha256':prov,'original_same_job_observed_sha256':old,'transport_receipt_sha256':neg,'binary':inode(coord['role']),'arm_coordinate':coord,'argv':[str(BINARY)],'protocol':h.PREWORK_PROTOCOL,'limits':normal.LIMITS,'allocator':'single-arena','negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':False,**expiry.chain(W)}
 class CorpusSpec:
     prework_protocol=h.PREWORK_PROTOCOL
     def __init__(self,x,approval_sha):
@@ -91,7 +91,7 @@ class CorpusSpec:
         self.verify_runtime_approval();provider_proof(self.x['provider_sha256'])
         g.need(inode(self.role)==self.x['binary'],'same actual pinned fixed helper inode')
         return True
-    def verify_receipts(self,stdout,stderr):return oracle.receipts(stdout,stderr,self.mode)
+    def verify_receipts(self,stdout,stderr):return oracle.receipts(stdout,stderr,self.role)
 def verify_child_expiry(x,approval_sha,attempt_raw,launch_raw,finish_expiry):
     a=g.unique_json(attempt_raw);l=g.unique_json(launch_raw)
     g.need(attempt_raw==expiry.canonical(a) and launch_raw==expiry.canonical(l) and a=={'kind':'fixed-corpus-attempt-once-v2','approval_sha256':approval_sha,'ci':x['ci'],'expiry_admission':a['expiry_admission']} and l=={'kind':'fixed-corpus-launch-expiry-v2','attempt_sha256':g.sha(attempt_raw),'ci':x['ci'],'expiry_launch':l['expiry_launch']},'exact immutable consumed-once and pre-fork child expiry records')
@@ -101,11 +101,11 @@ def verify_child_expiry(x,approval_sha,attempt_raw,launch_raw,finish_expiry):
 def verify_terminal(x,approval_sha,returned,elapsed,finish_expiry):
     t=g.read_regular(OUT/'terminal.json',g.MIB);marker=g.read_regular(OUT/'completion.json',4096)
     capt=[normal_capture(OUT/n) for n in ('native.stdout','native.stderr','gate-status.partial')]
-    d=h.validate_completion(returned,t,marker,*capt,elapsed,0)
-    g.need(d['positive_exec']['actual_exe']==[x['binary']['dev'],x['binary']['ino']] and d['result']==oracle.receipts(*capt[:2],0) and d['scope']==h.SCOPE and d['corpus_capability']['materialization']['host_receipt_sha256']==x['transport_receipt_sha256'],'exact actual approved inode and synthetic receipt')
+    d=h.validate_completion(returned,t,marker,*capt,elapsed,x['arm_coordinate']['role'])
+    g.need(d['positive_exec']['actual_exe']==[x['binary']['dev'],x['binary']['ino']] and d['result']==oracle.receipts(*capt[:2],x['arm_coordinate']['role']) and d['scope']==h.SCOPE and d['corpus_capability']['materialization']['host_receipt_sha256']==x['transport_receipt_sha256'],'exact actual approved inode and synthetic receipt')
     a=expiry.read_immutable(ATTEMPT,4096);l=expiry.read_immutable(LAUNCH,4096)
     aa,ll=verify_child_expiry(x,approval_sha,a,l,finish_expiry)
-    return {'kind':'fixed-uniprot-j2-positive-verification-v1','final_event':'UNIPROT_J2_ARM_PASS','ci':x['ci'],'approval_sha256':approval_sha,'attempt_sha256':g.sha(a),'launch_sha256':g.sha(l),'expiry_chain_sha256':x['expiry_chain_sha256'],'expiry_child_admission':aa['expiry_admission'],'expiry_child_launch':ll['expiry_launch'],'expiry_child_finish':finish_expiry,'terminal_sha256':g.sha(t),'completion_candidate_sha256':g.sha(marker),'corpus_evidence_sha256':g.sha(g.canon(d['corpus_capability'])),'kernel_evidence_sha256':g.sha(g.canon([d[k] for k in ('ptrace_attach','ptrace_exit_stop','ptrace_continue','ptrace_actions')])),'actual_fd198_read_d_c_close_g_eof':True,'negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':True,'product_native_executed':True,'performance_claim':False,'arm_coordinate_sha256':g.sha(g.canon(x['arm_coordinate'])),'j2_timing_receipt_sha256':g.sha(g.canon(d['result']['j2_timing_receipt']))}
+    return {'kind':'fixed-uniprot-historical-count-positive-verification-v1','final_event':'UNIPROT_HISTORICAL_COUNT_ARM_PASS','ci':x['ci'],'approval_sha256':approval_sha,'attempt_sha256':g.sha(a),'launch_sha256':g.sha(l),'expiry_chain_sha256':x['expiry_chain_sha256'],'expiry_child_admission':aa['expiry_admission'],'expiry_child_launch':ll['expiry_launch'],'expiry_child_finish':finish_expiry,'terminal_sha256':g.sha(t),'completion_candidate_sha256':g.sha(marker),'corpus_evidence_sha256':g.sha(g.canon(d['corpus_capability'])),'kernel_evidence_sha256':g.sha(g.canon([d[k] for k in ('ptrace_attach','ptrace_exit_stop','ptrace_continue','ptrace_actions')])),'actual_fd198_read_d_c_close_g_eof':True,'negative_handshake_qualified':False,'fixed_real_corpus_db_scope':True,'real_corpus_database_qualified':True,'product_native_executed':True,'performance_claim':False,'arm_coordinate_sha256':g.sha(g.canon(x['arm_coordinate'])),'count_timing_receipt_sha256':g.sha(g.canon(d['result']['count_timing_receipt']))}
 def finish_record(x,approval_sha,verification_raw,finish_expiry):
     return {'kind':'fixed-corpus-finish-expiry-v2','approval_sha256':approval_sha,'attempt_sha256':g.sha(expiry.read_immutable(ATTEMPT,4096)),'launch_sha256':g.sha(expiry.read_immutable(LAUNCH,4096)),'ci':x['ci'],'verification_sha256':g.sha(verification_raw),'expiry_finish':finish_expiry}
 
