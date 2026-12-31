@@ -281,6 +281,20 @@ public:
     };
     bool next_batch(Batch& batch, std::size_t limit);
     bool next(Triple& triple);
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+    // Only one private query-owned final-frame target. No state persists in Graph.
+    struct ResidentProbe {
+        unsigned rows = 0;  // Saturates at two; only an exact drained singleton qualifies.
+        bool drained = false;
+        const void* disabled_block = nullptr;
+        void observe(bool found) noexcept {
+            if (found) { if (rows < 2) ++rows; }
+            else drained = true;
+        }
+    };
+    void reset_resident_monotone(const Graph& graph, Triple terms, ResidentProbe& probe,
+                                 QueryProfile::Scan* stats = nullptr);
+#endif
     // Ordered exact-key probes for one fixed predicate in an immutable
     // disk base. Caller resets with both endpoints unbound and selects the
     // desired S/O order. Each subsequent key must be strictly increasing;

@@ -1,6 +1,9 @@
 #include "disk.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+#include "resident_monotone_range_test.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -8,6 +11,13 @@
 #include <stdexcept>
 
 namespace triplebit::detail {
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+namespace { thread_local ResidentMonotoneCounters resident_monotone_counters; }
+void resident_monotone_reset_counters() noexcept { resident_monotone_counters = {}; }
+ResidentMonotoneCounters resident_monotone_counts() noexcept { return resident_monotone_counters; }
+QueryProfile::Scan* resident_monotone_scan() noexcept { return &resident_monotone_counters.scan; }
+void resident_monotone_admit() noexcept { ++resident_monotone_counters.admissions; }
+#endif
 namespace {
 
 template<class Predicate>
@@ -145,6 +155,91 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     }
 }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+void Graph::Cursor::reset_resident_monotone(const Graph& graph, Triple terms, ResidentProbe& probe,
+                                            QueryProfile::Scan* stats) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE
+    // Capture only old exact exhausted singleton state before the ordinary
+    // reset. The query-owned frame holds the same immutable Graph throughout.
+    const bool incoming = terms[0] == 0 && terms[2] != 0;
+    const auto key = incoming ? terms[2] : terms[0];
+    const bool compatible = graph_ == &graph && !graph.on_disk() &&
+        terms[1] != 0 && ((terms[0] == 0) != (terms[2] == 0)) &&
+        filter[1] == terms[1] && value_filter == 0 &&
+        ((filter[0] == 0) != (filter[2] == 0)) && reversed == incoming &&
+        probe.drained && probe.rows == 1 && direction && block_index > 0 &&
+        block_index == block_end && row == end &&
+        block_index <= direction->blocks.size() && key_filter < key &&
+        key - key_filter <= 16;
+    const auto* old_direction = compatible ? direction : nullptr;
+    const auto old_block_index = compatible ? block_index - 1 : 0;
+    const auto old_row = compatible ? row : 0;
+    const auto old_offset = compatible ? offset : 0;
+    const auto old_key = compatible ? key_filter : Id{0};
+    if (graph_ != &graph) probe.disabled_block = nullptr;
+#endif
+    probe.rows = 0;
+    probe.drained = false;
+    // Preserve original lookup/posting/unknown-predicate handling and opens.
+    reset(graph, terms, false, stats);
+#ifdef TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE
+    if (!old_direction || bucket == bucket_end ||
+        old_direction != &(incoming ? bucket->second.os : bucket->second.so))
+        return;
+    const auto& block = old_direction->blocks[old_block_index];
+    if (probe.disabled_block && probe.disabled_block != &block) probe.disabled_block = nullptr;
+    if (probe.disabled_block == &block || block.size < 128 ||
+        !(block.min_key < old_key && old_key < block.max_key &&
+          block.min_key < key && key < block.max_key) ||
+        old_row >= block.size || old_offset >= block.bytes.size())
+        return;
+    // Strictly interior keys cannot occur in adjacent sorted blocks. A
+    // drained singleton leaves the exact next-row byte position. Decode
+    // at most eight rows into local offsets; do not mutate the cursor or
+    // emit until an actual greater-key witness certifies the full range.
+    std::size_t i = old_row, pos = old_offset;
+    std::size_t first = old_row, first_offset = old_offset;
+    bool matched = false, certified = false;
+    for (unsigned work = 0; work < 8 && i < block.size; ++work) {
+        const auto before = pos;
+        const auto pair = block.decode(pos);
+        if (pair.first > key) {
+            if (!matched) { first = i; first_offset = before; }
+            certified = true;
+            break;
+        }
+        if (pair.first == key && !matched) {
+            first = i; first_offset = before; matched = true;
+        }
+        ++i;
+    }
+    if (stats_) stats_->decoded_bytes += pos - old_offset;
+    if (!certified) {
+        probe.disabled_block = &block;  // One failed speculation per current block.
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+        ++resident_monotone_counters.bounded_fallbacks;
+#endif
+        return; // Original initialized Cursor remains authoritative.
+    }
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+    ++resident_monotone_counters.reuses;
+#endif
+    // Consume the sole fixed bucket exactly as next_bucket() would have.
+    predicate = terms[1];
+    reversed = incoming;
+    key_filter = key;
+    value_filter = 0;
+    direction = old_direction;
+    block_index = block_end = old_block_index + 1;
+    bucket = bucket_end;
+    row = first;
+    end = i;
+    offset = first_offset;
+    if (stats_) ++stats_->chunks;
+#endif
+}
+
+#endif
 bool Graph::Cursor::next(Triple& triple) {
     const auto* disk = graph_->disk_.get();
     for (;;) {

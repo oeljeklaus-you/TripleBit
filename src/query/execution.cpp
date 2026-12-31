@@ -5,6 +5,9 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+#include "storage/resident_monotone_range_test.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -341,9 +344,18 @@ class JoinState {
 public:
     JoinState(const Graph& storage, const std::vector<Pattern>& patterns,
               std::size_t slots, const Domains& domains, PatternStats* stats,
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+              QueryProfile::Scan* probe = nullptr, bool resident_monotone = false)
+#else
               QueryProfile::Scan* probe = nullptr)
+#endif
         : bindings(slots), storage_(storage), patterns_(patterns), domains_(domains),
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+          stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()),
+          resident_monotone_(resident_monotone) {
+#else
           stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()) {
+#endif
         // Fixed predicate counts belong to the pinned base snapshot, so the
         // planner can use the same count for every binding in this join.
         // Cache exact base degree lookups within this immutable join.
@@ -535,6 +547,15 @@ private:
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+        if (resident_monotone_ && !groups && &frame == &frames_.back()) {
+            auto* scan = frame.stats ? &frame.stats->probe : probe_;
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+            if (!scan) scan = detail::resident_monotone_scan();
+#endif
+            frame.cursor.reset_resident_monotone(storage_, values, resident_probe_, scan);
+        } else
+#endif
         if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,
                                         degrees_ ? &*degrees_ : nullptr);
         else if (frame.stats) ++frame.stats->group_opens;
@@ -544,6 +565,13 @@ private:
     }
 
     bool next(Frame& frame, const Groups* groups, Triple& triple) {
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+        if (resident_monotone_ && !groups && &frame == &frames_.back()) {
+            const bool found = frame.cursor.next(triple);
+            resident_probe_.observe(found);
+            return found;
+        }
+#endif
         if (!groups) return frame.cursor.next(triple);
         const auto& rows = (*groups)[frame.pattern];
         if (frame.next_row == rows.size()) return false;
@@ -582,6 +610,10 @@ private:
     std::vector<Frame> frames_;
     std::vector<std::optional<std::uint64_t>> base_predicate_rows_;
     std::optional<Graph::DegreeCache> degrees_;
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+    bool resident_monotone_;
+    Graph::Cursor::ResidentProbe resident_probe_;
+#endif
 };
 
 constexpr std::size_t join_seed_batch = 32;
@@ -707,7 +739,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+                   bool operator_details = false, bool natural_select_root = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -976,7 +1012,33 @@ void execute_query(const Graph& storage, const Query& query,
     }
 
     Domains domains;
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+    // Target the measured natural anchored two-pattern indexed resident
+    // join only. Other join families and prepared/profile/nested execution
+    // retain their original cursor path.
+    bool resident_monotone = false;
+    if (natural_select_root && workers == 1 && !plan && !profile && !algorithm &&
+        query.form == Query::Form::Select && !query.distinct && !query.offset && !query.limit &&
+        !storage.on_disk() && runtime_strategy == Strategy::IndexedJoin && patterns.size() == 2) {
+        const auto anchor_target = [](const Pattern& a, const Pattern& b) {
+            if (a[0].variable == a[2].variable || !b[0].variable || !b[2].variable ||
+                b[0].slot == b[2].slot || a[1].variable || b[1].variable ||
+                !a[1].constant || !b[1].constant || a[1].constant == b[1].constant)
+                return false;
+            const auto slot = a[a[0].variable ? 0 : 2].slot;
+            return (slot == b[0].slot) != (slot == b[2].slot);
+        };
+        resident_monotone = anchor_target(patterns[0], patterns[1]) ||
+                            anchor_target(patterns[1], patterns[0]);
+    }
+#ifdef TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE
+    if (resident_monotone) detail::resident_monotone_admit();
+#endif
+    JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr,
+                   nullptr, resident_monotone);
+#else
     JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr);
+#endif
     std::vector<Id> serial_ids(projection.size());
     const auto output = [&] {
         for (std::size_t i = 0; i < projection.size(); ++i) serial_ids[i] = join.bindings[projection[i]];
@@ -1160,8 +1222,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE) || defined(TRIPLEBIT_TEST_RESIDENT_MONOTONE_RANGE)
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
