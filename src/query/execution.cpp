@@ -144,21 +144,11 @@ struct Candidate {
     Triple values{};
 };
 
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-// Filled by successful resident SemiJoin reduction before use. No validity branch.
-struct ReductionCounts { std::array<std::uint64_t, 32> rows; };
-struct NoReductionCounts {};
-template<class Counts = NoReductionCounts>
-#endif
 Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patterns,
                          const std::vector<bool>& chosen, const std::vector<Id>& bindings,
                          const std::vector<std::vector<Triple>>* groups,
                          std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-                         Graph::DegreeCache* degrees = nullptr, Counts counts = {}) {
-#else
                          Graph::DegreeCache* degrees = nullptr) {
-#endif
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -179,29 +169,63 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             if (!base) base = storage.disk_base_predicate_rows(values[1]);
             count = storage.estimate(values[0], values[1], values[2], base, degrees);
         } else {
+            count = estimate(storage, values);
+        }
+        if (count == 0) return {patterns.size()};
+        if (candidate.pattern == patterns.size() || count < best ||
+            (count == best && bound > best_bound)) {
+            candidate = {i, values};
+            best = count;
+            best_bound = bound;
+        }
+    }
+    return candidate;
+}
+
 #if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-            if constexpr (std::is_same_v<Counts, NoReductionCounts>) {
-                count = estimate(storage, values);
-            } else {
-                // Admission proves fixed known predicate, distinct variable endpoints.
-                // A completed reduction paid exactly the same {0,p,0} count.
+// Separate admitted-only operator; preserve the ordinary non-template chooser.
+struct ReductionCounts { std::array<std::uint64_t, 32> rows; };
+Candidate choose_pattern_carry(const Graph& storage, const std::vector<Pattern>& patterns,
+                         const std::vector<bool>& chosen, const std::vector<Id>& bindings,
+                         const ReductionCounts& counts,
+                         const std::vector<std::vector<Triple>>* groups,
+                         std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
+                         Graph::DegreeCache* degrees = nullptr) {
+    Candidate candidate{patterns.size()};
+    auto best = std::numeric_limits<std::uint64_t>::max();
+    unsigned best_bound = 0;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (chosen[i]) continue;
+        Triple values{};
+        unsigned bound = 0;
+        for (std::size_t j = 0; j < values.size(); ++j) {
+            const auto& operand = patterns[i][j];
+            values[j] = operand.variable ? bindings[operand.slot] : operand.constant;
+            bound += values[j] != 0;
+        }
+        std::uint64_t count;
+        if (groups) {
+            count = (*groups)[i].size();
+        } else if (!base_predicate_rows.empty()) {
+            auto& base = base_predicate_rows[i];
+            if (!base) base = storage.disk_base_predicate_rows(values[1]);
+            count = storage.estimate(values[0], values[1], values[2], base, degrees);
+        } else {
+            // The admitted resident fixed-predicate shape proves bound==1
+            // iff both endpoints are unbound. Every slot was paid by reduction.
 #ifdef TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY
-                count = bound == 1 ? counts->rows[i] : estimate(storage, values);
+            count = bound == 1 ? counts.rows[i] : estimate(storage, values);
 #else
-                count = estimate(storage, values);
-#endif
-            }
-#else
+            (void)counts;
             count = estimate(storage, values);
 #endif
         }
 #ifdef TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY
-        if constexpr (!std::is_same_v<Counts, NoReductionCounts>)
-            detail::rcc_observe(i, count, bound,
+        detail::rcc_observe(i, count, bound,
 #ifdef TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY
-                                bound == 1);
+                            bound == 1);
 #else
-                                false);
+                            false);
 #endif
 #endif
         if (count == 0) return {patterns.size()};
@@ -215,6 +239,7 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
     return candidate;
 }
 
+#endif
 bool same_variables(const Pattern& pattern, const Triple& triple) {
     for (std::size_t i = 0; i < pattern.size(); ++i) {
         if (!pattern[i].variable) continue;
@@ -298,18 +323,10 @@ std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {
     return std::nullopt;
 }
 
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-template<class Counts = NoReductionCounts>
-#endif
 bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     std::size_t slot_count, Domains& domains, QueryProfile* profile,
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-                    std::stop_token cancellation, Counts counts = {}) {
-    struct Incident {
-#else
                     std::stop_token cancellation) {
     struct Incident {
-#endif
         std::size_t pattern, endpoint;
         std::uint64_t estimate;
     };
@@ -317,13 +334,7 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
     for (std::size_t i = 0; i < patterns.size(); ++i) {
         const auto& pattern = patterns[i];
         const auto count = estimate(storage, constants(pattern));
-#ifdef TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY
-        if constexpr (!std::is_same_v<Counts, NoReductionCounts>) detail::rcc_reduce(i, count);
-#endif
         if (count == 0) return false;
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-        if constexpr (!std::is_same_v<Counts, NoReductionCounts>) counts->rows[i] = count;
-#endif
         for (std::size_t endpoint = 0; endpoint < pattern.size(); ++endpoint) {
             const auto& term = pattern[endpoint];
             if (!term.variable) continue;
@@ -402,6 +413,103 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
     return true;
 }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
+// Keep the ordinary reducer intact; only this successful sequence publishes paid counts.
+bool reduce_domains_carry(const Graph& storage, const std::vector<Pattern>& patterns,
+                    std::size_t slot_count, Domains& domains, QueryProfile* profile,
+                    std::stop_token cancellation, ReductionCounts& counts) {
+    struct Incident {
+        std::size_t pattern, endpoint;
+        std::uint64_t estimate;
+    };
+    std::vector<std::vector<Incident>> incidents(slot_count);
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        const auto& pattern = patterns[i];
+        const auto count = estimate(storage, constants(pattern));
+#ifdef TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY
+        detail::rcc_reduce(i, count);
+#endif
+        if (count == 0) return false;
+        counts.rows[i] = count;
+        for (std::size_t endpoint = 0; endpoint < pattern.size(); ++endpoint) {
+            const auto& term = pattern[endpoint];
+            if (!term.variable) continue;
+            auto& incident = incidents[term.slot];
+            if (incident.empty() || incident.back().pattern != i) {
+                incident.push_back({i, endpoint, count});
+            }
+        }
+    }
+    // Only initialize selective domains. The final join remains streaming,
+    // and a fixed budget bounds the extra work and memory of reduction.
+    std::vector<std::size_t> shared;
+    for (std::size_t slot = 0; slot < incidents.size(); ++slot) {
+        auto& incident = incidents[slot];
+        if (incident.size() < 2) continue;
+        std::stable_sort(incident.begin(), incident.end(), [](const auto& a, const auto& b) {
+            return a.estimate < b.estimate;
+        });
+        shared.push_back(slot);
+    }
+    std::stable_sort(shared.begin(), shared.end(), [&](auto a, auto b) {
+        return incidents[a].front().estimate < incidents[b].front().estimate;
+    });
+    std::uint64_t scan_budget = 4096;
+    std::uint64_t probe_budget = 8192;
+    const auto scan_values = [](const Pattern& pattern, std::size_t slot, Id value) {
+        Triple values{};
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            const auto& operand = pattern[i];
+            values[i] = operand.variable && operand.slot == slot ? value : operand.constant;
+        }
+        return values;
+    };
+    const auto matches_domains = [&](const Pattern& pattern, const Triple& triple, std::size_t current) {
+        if (!same_variables(pattern, triple)) return false;
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            const auto& operand = pattern[i];
+            if (!operand.variable || operand.slot == current) continue;
+            const auto domain = domains.find(operand.slot);
+            if (domain != domains.end() && !domain->second.contains(triple[i])) return false;
+        }
+        return true;
+    };
+    for (const auto slot : shared) {
+        check_cancelled(cancellation);
+        const auto& incident = incidents[slot];
+        const auto& seed = incident.front();
+        if (seed.estimate > scan_budget) break;
+        scan_budget -= seed.estimate;
+        const auto& pattern = patterns[seed.pattern];
+        auto& domain = domains[slot];
+        Graph::Cursor cursor;
+        cursor.reset(storage, scan_values(pattern, slot, 0), false,
+                     profile ? &profile->patterns[seed.pattern].reduction : nullptr);
+        Triple triple{};
+        while (cursor.next(triple)) {
+            check_cancelled(cancellation);
+            if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
+        }
+        for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
+            if (domain.size() > probe_budget) break;
+            probe_budget -= domain.size();
+            const auto& adjacent = patterns[edge->pattern];
+            std::erase_if(domain, [&](Id candidate) {
+                cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
+                             profile ? &profile->patterns[edge->pattern].reduction : nullptr);
+                while (cursor.next(triple)) {
+                    check_cancelled(cancellation);
+                    if (matches_domains(adjacent, triple, slot)) return false;
+                }
+                return true;
+            });
+        }
+        if (domain.empty()) return false;
+    }
+    return true;
+}
+
+#endif
 using Groups = std::vector<std::vector<Triple>>;
 using PatternStats = std::vector<QueryProfile::PatternProfile>;
 
@@ -445,24 +553,14 @@ public:
         return done;
     }
 
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-    template<class Emit, class Guard = std::nullptr_t, class Counts = NoReductionCounts>
-    bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
-             std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr, Counts counts = {}) {
-#else
     template<class Emit, class Guard = std::nullptr_t>
     bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
              std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr) {
-#endif
         if (stop.stop_requested()) return true;
         if (frames_.size() - first == 2 && !groups) {
             if (auto done = ordered_pair(emit, stop, first, guard, first_pattern)) return *done;
         }
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-        if (!start(frames_[first], groups, first_pattern, counts)) return false;
-#else
         if (!start(frames_[first], groups, first_pattern)) return false;
-#endif
         auto depth = first;
         while (!stop.stop_requested()) {
             auto& frame = frames_[depth];
@@ -488,16 +586,54 @@ public:
                         continue;
                     }
                 }
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-                if (start(frames_[depth + 1], groups, {}, counts)) ++depth;
-#else
                 if (start(frames_[depth + 1], groups)) ++depth;
-#endif
             }
         }
         return true;
     }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
+    // Separate policy entry; existing Frame, bind/clear, and cancellation order.
+    template<class Emit, class Guard = std::nullptr_t>
+    bool run_carry(Emit& emit, const ReductionCounts& counts, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
+             std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr) {
+        if (stop.stop_requested()) return true;
+        if (frames_.size() - first == 2 && !groups) {
+            if (auto done = ordered_pair(emit, stop, first, guard, first_pattern)) return *done;
+        }
+        if (!start_carry(frames_[first], counts, groups, first_pattern)) return false;
+        auto depth = first;
+        while (!stop.stop_requested()) {
+            auto& frame = frames_[depth];
+            clear(frame);
+            Triple triple{};
+            if (!next(frame, groups, triple)) {
+                chosen_[frame.pattern] = false;
+                if (depth == first) return false;
+                --depth;
+                continue;
+            }
+            if (!bind(frame, triple)) continue;
+            if constexpr (!std::is_same_v<Guard, std::nullptr_t>) {
+                if (!guard(bindings, std::span(frame.introduced).first(frame.introduced_count))) continue;
+            }
+            if (depth + 1 == frames_.size()) {
+                if (emit()) return true;
+            } else {
+                if (frame.stats) ++frame.stats->intermediate_rows;
+                if (depth + 3 == frames_.size() && !groups) {
+                    if (auto done = ordered_pair(emit, stop, depth + 1, guard)) {
+                        if (*done) return true;
+                        continue;
+                    }
+                }
+                if (start_carry(frames_[depth + 1], counts, groups)) ++depth;
+            }
+        }
+        return true;
+    }
+
+#endif
 private:
     struct Frame {
         Graph::Cursor cursor;
@@ -609,21 +745,11 @@ private:
         return stop.stop_requested();
     }
 
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-    template<class Counts = NoReductionCounts>
-    bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}, Counts counts = {}) {
-#else
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
-#endif
         const auto [index, values] = first
             ? Candidate{*first, constants(patterns_[*first])}
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-            : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
-                             degrees_ ? &*degrees_ : nullptr, counts);
-#else
             : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
                              degrees_ ? &*degrees_ : nullptr);
-#endif
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
@@ -635,6 +761,24 @@ private:
         return true;
     }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
+    bool start_carry(Frame& frame, const ReductionCounts& counts, const Groups* groups, std::optional<std::size_t> first = {}) {
+        const auto [index, values] = first
+            ? Candidate{*first, constants(patterns_[*first])}
+            : choose_pattern_carry(storage_, patterns_, chosen_, bindings, counts, groups, base_predicate_rows_,
+                             degrees_ ? &*degrees_ : nullptr);
+        if (index == patterns_.size()) return false;
+        frame.pattern = index;
+        frame.stats = stats_ ? &(*stats_)[index] : nullptr;
+        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,
+                                        degrees_ ? &*degrees_ : nullptr);
+        else if (frame.stats) ++frame.stats->group_opens;
+        frame.next_row = 0;
+        chosen_[index] = true;
+        return true;
+    }
+
+#endif
     bool next(Frame& frame, const Groups* groups, Triple& triple) {
         if (!groups) return frame.cursor.next(triple);
         const auto& rows = (*groups)[frame.pattern];
@@ -829,12 +973,6 @@ void execute_query(const Graph& storage, const Query& query,
         return lookups.get(key, reuse_constants, [&](std::string_view term) { return storage.lookup(term); });
     };
     bool missing_constant = false;
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-    bool carry_eligible = query.patterns.size() >= 8 && query.patterns.size() <= 32 &&
-        natural_select_root && workers == 1 && !plan && !profile && !algorithm &&
-        !operator_details && query.form == Query::Form::Select && !query.distinct &&
-        !query.limit && !query.offset && !storage.on_disk();
-#endif
     for (const auto& source : query.patterns) {
         check_cancelled(cancellation);
         Pattern pattern{};
@@ -850,11 +988,6 @@ void execute_query(const Graph& storage, const Query& query,
                 missing_constant = true;
             }
         }
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-        if (carry_eligible)
-            carry_eligible = pattern[0].variable && pattern[2].variable &&
-                pattern[0].slot != pattern[2].slot && !pattern[1].variable && pattern[1].constant != 0;
-#endif
         patterns.push_back(pattern);
     }
 
@@ -1112,25 +1245,33 @@ void execute_query(const Graph& storage, const Query& query,
         }
     };
     if (runtime_strategy != Strategy::MergeJoin) {
-#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
-        // Only the eligible natural resident no-hub SemiJoin can carry paid counts.
-        if (carry_eligible && runtime_strategy == Strategy::SemiJoin) {
-            ReductionCounts counts;
-#ifdef TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY
-            detail::rcc_admit();
-#endif
-            {
-                auto work = clock.measure(Phase::Reduction);
-                if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation, &counts)) return;
-            }
-            // Success proves every slot populated; false/throw never reaches this run.
-            auto work = clock.measure(Phase::Join);
-            join.run(output, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt,
-                     nullptr, static_cast<const ReductionCounts*>(&counts));
-            return;
-        }
-#endif
         if (runtime_strategy == Strategy::SemiJoin) {
+#if defined(TRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY) || defined(TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY)
+            // Decide this physical operator once, after the actual route. Ineligible
+            // normalizations never evaluate a per-pattern carry conditional.
+            if (patterns.size() >= 8 && patterns.size() <= 32 &&
+                natural_select_root && workers == 1 && !plan && !profile && !algorithm &&
+                !operator_details && query.form == Query::Form::Select && !query.distinct &&
+                !query.limit && !query.offset && !storage.on_disk() &&
+                std::all_of(patterns.begin(), patterns.end(), [](const Pattern& pattern) {
+                    return pattern[0].variable && pattern[2].variable &&
+                        pattern[0].slot != pattern[2].slot &&
+                        !pattern[1].variable && pattern[1].constant != 0;
+                })) {
+                ReductionCounts counts;
+#ifdef TRIPLEBIT_TEST_REDUCTION_COUNT_CARRY
+                detail::rcc_admit();
+#endif
+                {
+                    auto work = clock.measure(Phase::Reduction);
+                    if (!reduce_domains_carry(storage, patterns, slots.size(), domains, profile, cancellation, counts)) return;
+                }
+                // Success proves every slot populated. This is the sole carry caller.
+                auto work = clock.measure(Phase::Join);
+                join.run_carry(output, counts, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt);
+                return;
+            }
+#endif
             auto work = clock.measure(Phase::Reduction);
             if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
         }
