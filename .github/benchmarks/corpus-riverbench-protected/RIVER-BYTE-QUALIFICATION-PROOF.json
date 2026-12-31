@@ -1,0 +1,298 @@
+{
+  "kind": "ACTUAL_INDEPENDENT_RAW_BYTE_QUALIFICATION_PASS_ONLY",
+  "run": {
+    "id": 52987414240,
+    "head": "adb65a8d3acb6b8df057fd979e1e0b9e8658e1ab",
+    "attempt": 1,
+    "status": "completed",
+    "conclusion": "success",
+    "path": ".github/workflows/riverbench-digital-agenda-10k-byte-qualification.yml",
+    "branch": "validation/riverbench-digital-agenda-10k-byte-qualification-v4-20261231",
+    "event": "push"
+  },
+  "job": {
+    "id": 164061239801,
+    "run_id": 52987414240,
+    "workflow_name": "RiverBench Digital Agenda fixed byte qualification only",
+    "head_branch": "validation/riverbench-digital-agenda-10k-byte-qualification-v4-20261231",
+    "run_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52987414240",
+    "run_attempt": 1,
+    "node_id": "CR_kwDOWBkSS88AAAAmMs_Z-Q",
+    "head_sha": "adb65a8d3acb6b8df057fd979e1e0b9e8658e1ab",
+    "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/jobs/164061239801",
+    "html_url": "https://github.com/oeljeklaus-you/TripleBit/actions/runs/52987414240/job/164061239801",
+    "status": "completed",
+    "conclusion": "success",
+    "created_at": "2026-12-31T15:06:28Z",
+    "started_at": "2026-12-31T15:06:30Z",
+    "completed_at": "2026-12-31T15:06:41Z",
+    "name": "riverbench-byte-qualification",
+    "steps": [
+      {
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 1,
+        "started_at": "2026-12-31T15:06:30Z",
+        "completed_at": "2026-12-31T15:06:31Z"
+      },
+      {
+        "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 2,
+        "started_at": "2026-12-31T15:06:31Z",
+        "completed_at": "2026-12-31T15:06:32Z"
+      },
+      {
+        "name": "Verify fixed source and execute non-native byte qualification only",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 3,
+        "started_at": "2026-12-31T15:06:32Z",
+        "completed_at": "2026-12-31T15:06:38Z"
+      },
+      {
+        "name": "Upload closed metadata-only receipt",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 4,
+        "started_at": "2026-12-31T15:06:38Z",
+        "completed_at": "2026-12-31T15:06:39Z"
+      },
+      {
+        "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 8,
+        "started_at": "2026-12-31T15:06:39Z",
+        "completed_at": "2026-12-31T15:06:39Z"
+      },
+      {
+        "name": "Complete job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 9,
+        "started_at": "2026-12-31T15:06:39Z",
+        "completed_at": "2026-12-31T15:06:39Z"
+      }
+    ],
+    "check_run_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/check-runs/164061239801",
+    "labels": [
+      "ubuntu-24.04"
+    ],
+    "runner_id": 1000008271,
+    "runner_name": "GitHub Actions 1000008271",
+    "runner_group_id": 0,
+    "runner_group_name": "GitHub Actions"
+  },
+  "commit": {
+    "sha": "adb65a8d3acb6b8df057fd979e1e0b9e8658e1ab",
+    "parents": [
+      {
+        "sha": "c488ccf8c06819e51d739878225f368909c0ad56",
+        "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/git/commits/c488ccf8c06819e51d739878225f368909c0ad56",
+        "html_url": "https://github.com/oeljeklaus-you/TripleBit/commit/c488ccf8c06819e51d739878225f368909c0ad56"
+      }
+    ],
+    "tree": {
+      "sha": "25504ee6df0c245b1814cb341e285468f3a75beb",
+      "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/git/trees/25504ee6df0c245b1814cb341e285468f3a75beb"
+    }
+  },
+  "source_manifest_sha256": "15fb378f3554e2dc2c0080cd5bd48c68799932a03f97e5988bae3701e555241d",
+  "source_files": [
+    {
+      "bytes": 24613,
+      "git_blob": "8c16a33e0d202299f450c7ef79bb54d722db9d91",
+      "mode": "100644",
+      "path": ".github/benchmarks/riverbench-digital-agenda-10k/qualify_bytes.py",
+      "sha256": "a89ac8add54b47e642a40b7862f08d22b278599ab2b19357defe1919cc3f7248",
+      "status": "A",
+      "whitespace": {
+        "exit": 1,
+        "stderr": "",
+        "stdout": ""
+      }
+    },
+    {
+      "bytes": 3543,
+      "git_blob": "22629b2ab7de1e299fccc28e9a42a41c37f6d718",
+      "mode": "100644",
+      "path": ".github/workflows/riverbench-digital-agenda-10k-byte-qualification.yml",
+      "sha256": "6806dfc0dbe2202d9f8e9666336639c6aeb7dbf17b4fff99fbfcb3cfcb35b68f",
+      "status": "A",
+      "whitespace": {
+        "exit": 1,
+        "stderr": "",
+        "stdout": ""
+      }
+    }
+  ],
+  "tree_leaf_count": 1493,
+  "tree_truncated": false,
+  "provider_artifact": {
+    "id": 18338524374,
+    "node_id": "MDg6QXJ0aWZhY3QxODMzODUyNDM3NA==",
+    "name": "riverbench-digital-agenda-10k-byte-qualification-v4-52987414240",
+    "size_in_bytes": 1543,
+    "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18338524374",
+    "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18338524374/zip",
+    "expired": false,
+    "digest": "sha256:0e3f0520ab8b556d6bec245a6126834d3926fa74acea6b590503f5df21946f40",
+    "created_at": "2026-12-31T15:06:39Z",
+    "updated_at": "2026-12-31T15:06:39Z",
+    "expires_at": "2027-01-07T15:06:38Z",
+    "workflow_run": {
+      "id": 52987414240,
+      "repository_id": 1478038091,
+      "head_repository_id": 1478038091,
+      "head_branch": "validation/riverbench-digital-agenda-10k-byte-qualification-v4-20261231",
+      "head_sha": "adb65a8d3acb6b8df057fd979e1e0b9e8658e1ab"
+    }
+  },
+  "zip_receipt": {
+    "bytes": 1543,
+    "sha256": "0e3f0520ab8b556d6bec245a6126834d3926fa74acea6b590503f5df21946f40",
+    "crc": "PASS",
+    "members": [
+      {
+        "name": "qualification.json",
+        "size": 2828,
+        "sha256": "317e85f80c7666aea8ef04d49a8cc589bfd7c1a3af5c4935352f80fc7294c2c3"
+      }
+    ]
+  },
+  "raw_log": {
+    "sha256": "c3461e4700cf09885326b682121f77d6437601f4bf6a4d8938461a05eece7a7b",
+    "characters": 18396,
+    "actual_evidence": [
+      "2026-12-31T15:06:32.8974698Z Reviewed-parent actual-tree c488ccf8c06819e51d739878225f368909c0ad56 25504ee6df0c245b1814cb341e285468f3a75beb",
+      "2026-12-31T15:06:38.4197095Z RIVERBENCH_BYTE_QUALIFICATION_PENDING_EXIT",
+      "2026-12-31T15:06:38.4277787Z RIVERBENCH_BYTE_QUALIFICATION_ONLY_PASS",
+      "2026-12-31T15:06:39.0363231Z SHA256 digest of uploaded artifact zip is 0e3f0520ab8b556d6bec245a6126834d3926fa74acea6b590503f5df21946f40",
+      "2026-12-31T15:06:39.3838716Z Artifact riverbench-digital-agenda-10k-byte-qualification-v4-52987414240 has been successfully uploaded! Final size is 1543 bytes. Artifact ID is 18338524374"
+    ]
+  },
+  "receipt": {
+    "all_owned_memfds_closed": true,
+    "asset_id": 189165660,
+    "body_elapsed_ns": 5486888136,
+    "ci": {
+      "head_sha": "adb65a8d3acb6b8df057fd979e1e0b9e8658e1ab",
+      "job": "riverbench-byte-qualification",
+      "run_attempt": "1",
+      "run_id": "52987414240",
+      "source_parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "source_tree": "25504ee6df0c245b1814cb341e285468f3a75beb"
+    },
+    "corpus_payload_artifact": false,
+    "database_native_executed": false,
+    "dataset_version": "1.0.3",
+    "kind": "riverbench-digital-agenda-10k-nonnative-byte-qualification-v4",
+    "limits": {
+      "AS": {
+        "after": [
+          268435456,
+          1073741824
+        ],
+        "before": [
+          -1,
+          -1
+        ]
+      },
+      "CORE": {
+        "after": [
+          0,
+          0
+        ],
+        "before": [
+          0,
+          -1
+        ]
+      },
+      "FSIZE": {
+        "after": [
+          1048576,
+          1048576
+        ],
+        "before": [
+          -1,
+          -1
+        ]
+      }
+    },
+    "metadata_license": "CC-BY-4.0",
+    "native_guard_authority": false,
+    "oracle": {
+      "blank_or_language_or_rdfstar_admitted": false,
+      "datatype_occurrences": {
+        "http://www.w3.org/2001/XMLSchema#byte": 146,
+        "http://www.w3.org/2001/XMLSchema#decimal": 8492,
+        "http://www.w3.org/2001/XMLSchema#double": 21,
+        "http://www.w3.org/2001/XMLSchema#float": 13,
+        "http://www.w3.org/2001/XMLSchema#int": 824,
+        "http://www.w3.org/2001/XMLSchema#short": 2,
+        "http://www.w3.org/2001/XMLSchema#string": 2975
+      },
+      "distinct_objects": 8749,
+      "distinct_predicates": 10,
+      "distinct_sorted_canonical_graph_sha256": "b118486b0e7ead0132b70a2359787c435af6f51b8d80b9ab47dcf2845a8ad177",
+      "distinct_subjects": 10000,
+      "distinct_triples": 82424,
+      "duplicates": 0,
+      "gzip_eof_crc_isize": true,
+      "lines": 82424,
+      "max_line_bytes": 311,
+      "nonstatement_lines": 0,
+      "object_occurrences": {
+        "I": 69951,
+        "L": 12473
+      },
+      "ordered_canonical_statement_sha256": "5a62421d22142e6c6c23d029cffc6adf96740f05c000ec26e52fcf678ba2d7b9",
+      "parser_agreement_each_line": true,
+      "raw_bytes": 20343535,
+      "raw_sha256": "c59cdd427a869ad4708ed069214b75d6285ad39db976994626a1fab1f154aad7",
+      "second_raw_bytes": 20343535,
+      "second_raw_sha256": "c59cdd427a869ad4708ed069214b75d6285ad39db976994626a1fab1f154aad7",
+      "statements": 82424,
+      "typed_rdf_term_not_numeric_value": true
+    },
+    "performance_claim": false,
+    "process_hwm_bytes": 70844416,
+    "release_id": 172628019,
+    "repo_id": 636267741,
+    "scratch_raw_file": false,
+    "transport": {
+      "actual_sha256": "bdc094136837378c6ae106be57b0e324986f1373f45565e5e8e1bdef6776ce7f",
+      "initial_https": "github.com/RiverBench/dataset-digital-agenda-indicators/releases/download/v1.0.3/flat_10K.nt.gz",
+      "publisher_md5": "888d8e17eb951d7153479dd03224279c",
+      "publisher_sha1": "62a677f3c18cee1b54ad9add4ddf46512552fca1",
+      "read_only": true,
+      "readback_sha256": "bdc094136837378c6ae106be57b0e324986f1373f45565e5e8e1bdef6776ce7f",
+      "redirect_count": 1,
+      "redirect_host": "release-assets.githubusercontent.com",
+      "redirect_repo_id": 636267741,
+      "requests": 2,
+      "response": {
+        "content_disposition": true,
+        "content_encoding": "identity",
+        "content_length": 435531,
+        "transfer_encoding": null
+      },
+      "sealed_file": {
+        "st_dev": 1,
+        "st_gid": 1001,
+        "st_ino": 55,
+        "st_mode": 33024,
+        "st_nlink": 0,
+        "st_size": 435531,
+        "st_uid": 1001
+      },
+      "seals": 15,
+      "signed_url_recorded": false,
+      "size": 435531
+    }
+  },
+  "scope": "Actual byte qualification only. Raw corpus not persisted, no database native execution, no protected guard authority, no read/write or speed measurement. Independent verifier observed the exact metadata-only artifact and provider evidence, not a second download or independent native execution."
+}
