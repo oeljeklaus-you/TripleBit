@@ -1,0 +1,144 @@
+name: RCC S0 clean seam matched timing helper compiler pair
+on:
+  push:
+    branches: [validation/rcc-macro-free-select-seam-s0-timing-compile-20261231]
+permissions:
+  contents: read
+jobs:
+  compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rcc-macro-free-select-seam-s0-timing-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean S0 versus c488 and inherited workflow scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:tests/select_seam_timing_compile_verify.py)" = 8627747dbc66795d1cd5b31ece8fe388139fa423
+          out="$RUNNER_TEMP/rcc-s0-timing-compile-evidence"
+          test ! -e "$out"
+          mkdir -m 700 "$out"
+          python3 -B tests/select_seam_timing_compile_verify.py source --out "$out"
+          python3 -B tests/select_seam_timing_receipts.py > "$out/receipt-pure.json"
+          cp tests/select_seam_timing.cpp "$out/helper-input.cpp"
+          cp tests/select_seam_timing_plan.json "$out/plan.json"
+          cp tests/select_seam_timing_receipts.py "$out/receipt.py"
+      - name: Independent old and seam static core and helper compiler builds, no native execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          out="$RUNNER_TEMP/rcc-s0-timing-compile-evidence"
+          test -f "$out/source.json"
+          scratch="$(mktemp -d "$RUNNER_TEMP/rcc-s0-timing-compile.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          compiler=/usr/bin/x86_64-linux-gnu-g++-13
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test "$(command -v cmake)" = /usr/local/bin/cmake
+          test "$(command -v gmake)" = /usr/bin/gmake
+          test -x "$compiler" && test -x "$ar" && test -x "$ranlib" && test -x "$nm" && test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee "$out/tools.sha256"
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib' '2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784  /usr/bin/x86_64-linux-gnu-nm' 'b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9  /usr/bin/x86_64-linux-gnu-readelf') "$out/tools.sha256"
+          "$compiler" --version > "$out/compiler.version"
+          test "$(head -n1 "$out/compiler.version")" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          sha256sum /usr/local/bin/cmake /usr/bin/gmake > "$out/orchestrators.sha256"
+          diff -u <(printf '%s\n' 'c4b3b237dc7a013590db9e90f70fca2dfdedde09521e920d3339569ea364230a  /usr/local/bin/cmake' 'd78b8f1d099fbcfb6f2f49ab87223b9b68fb3956642f92d6ec6de812e8afa965  /usr/bin/gmake') "$out/orchestrators.sha256"
+          for mode in old seam; do
+            src="$scratch/$mode/source"
+            build="$scratch/$mode/build"
+            d="$out/$mode"
+            test ! -e "$src" && test ! -e "$build" && test ! -e "$d"
+            mkdir -p -m 700 "$src" "$d"
+            if [[ "$mode" == old ]]; then
+              git archive HEAD^ | tar -xf - -C "$src"
+            else
+              git archive HEAD | tar -xf - -C "$src"
+              rm -- "$src/.github/workflows/rcc-select-seam-s0-timing-compile.yml" "$src/tests/select_seam_timing_compile_verify.py" "$src/tests/select_seam_timing.cpp" "$src/tests/select_seam_timing_plan.json" "$src/tests/select_seam_timing_receipts.py"
+            fi
+            python3 -B tests/select_seam_timing_compile_verify.py pre --mode "$mode" --src "$src" --out "$out"
+            mkdir -m 700 "$scratch/$mode/helper"
+            cp "$out/helper-input.cpp" "$scratch/$mode/helper/select_seam_timing.cpp"
+            set +e
+            python3 -B - "$src" "$build" "$d" "$compiler" "$ar" "$ranlib" <<'PY_CONFIGURE' 2>&1 | tee "$d/configure.log"
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler,ar,ranlib=sys.argv[1:]
+          argv=['cmake','-S',src,'-B',build,'-G','Unix Makefiles','-DCMAKE_BUILD_TYPE=Release','-DBUILD_TESTING=OFF','-DBUILD_SHARED_LIBS=OFF','-DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF','-DCMAKE_EXPORT_COMPILE_COMMANDS=ON','-DCMAKE_CXX_COMPILER='+compiler,'-DCMAKE_AR='+ar,'-DCMAKE_RANLIB='+ranlib,'-DCMAKE_CXX_FLAGS=','-DCMAKE_EXE_LINKER_FLAGS=']
+          (Path(out)/'configure-argv.json').write_text(json.dumps(argv)+'\n')
+          print(shlex.join(argv),flush=True)
+          subprocess.run(argv,check=True)
+          PY_CONFIGURE
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/configure-pipestatus.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$d/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/build-pipestatus.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            set +e
+            python3 -B - "$src" "$build" "$d" "$compiler" <<'PY_HELPER' 2>&1 | tee "$d/helper-build.log"
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out=map(Path,sys.argv[1:4]);compiler=sys.argv[4]
+          helper_src=src.parent/'helper'/'select_seam_timing.cpp'
+          obj=build/'select_seam_timing.o';binary=build/'select_seam_timing'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-MMD','-MP','-MF',str(build/'select_seam_timing.d'),'-c',str(helper_src),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compiler/linker only. Never invoke the produced helper.
+          PY_HELPER
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/helper-build-pipestatus.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/select_seam_timing_compile_verify.py mode --mode "$mode" --src "$src" --build "$build" --out "$d"
+          done
+          python3 -B tests/select_seam_timing_compile_verify.py compare --out "$out"
+          sha256sum -c "$out/tools.sha256"
+          sha256sum -c "$out/orchestrators.sha256"
+          python3 -B - "$out" <<'PY_CAP'
+          from pathlib import Path
+          import sys
+          out=Path(sys.argv[1])
+          assert sum(p.stat().st_size for p in out.rglob('*') if p.is_file())+256<=28*1024**2
+          PY_CAP
+          printf '%s\n' 'S0_TIMING_HELPER_SCOPE_COMPLETE NO_NATIVE NO_TIMING OLD_EXECUTION_NOT_IDENTICAL' > "$out/exact.txt"
+      - name: Bound complete compiler evidence including failure
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rcc-s0-timing-compile-evidence"
+          test -d "$out"
+          python3 -B - "$out" <<'PY_BOUND'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1]);files=[p for p in root.rglob('*') if not p.is_dir()]
+          assert files and all(p.is_file() and not p.is_symlink() for p in files)
+          assert sum(p.stat().st_size for p in files)<=28*1024**2
+          PY_BOUND
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded.outcome == 'success'
+        with:
+          name: rcc-s0-timing-compiler-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/rcc-s0-timing-compile-evidence/
+          if-no-files-found: error
+          retention-days: 14
