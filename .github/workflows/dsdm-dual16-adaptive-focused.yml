@@ -1,0 +1,57 @@
+name: DSDM dual16 adaptive focused correctness HARD plan
+on:
+  push:
+    branches: [validation/dsdm-dual16-adaptive-focused-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: validation-dsdm-dual16-adaptive-focused-20270101
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/dsdm-dual16-adaptive-focused-20270101' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed first-created source and focused correctness only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          unset PYTHONOPTIMIZE
+          export LC_ALL=C.UTF-8
+          CODE=.github/benchmarks/dsdm-focused
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          printf '%s  %s\n' 10ee915a967b761dff15401702cdf322f33831c8b1272b4c09a5b2916228b074 "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' a8b84e4b94f3c3e3313c7ab51149b765070c3297cb6a99d011afef163aa54ec7 "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+          git diff --check "$BASE" HEAD
+          python3 -B "$CODE/run.py"
+      - name: Closed actual 44-case raw receipt artifact gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          CODE=.github/benchmarks/dsdm-focused
+          printf '%s  %s\n' 10ee915a967b761dff15401702cdf322f33831c8b1272b4c09a5b2916228b074 "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' a8b84e4b94f3c3e3313c7ab51149b765070c3297cb6a99d011afef163aa54ec7 "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          python3 -B "$CODE/run.py" --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ success() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: dsdm-dual16-focus44-${{ github.sha }}
+          path: ${{ runner.temp }}/dsdm-dual16-focus44-evidence
+          if-no-files-found: error
+          retention-days: 1

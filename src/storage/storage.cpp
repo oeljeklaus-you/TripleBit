@@ -2,6 +2,9 @@
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+#include "dsdm_focused_diagnostic.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -422,11 +425,159 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+// Existing SO merge stays authoritative. The old OS order is an invariant of
+// eager graph construction, verified eager snapshot loading, and each private
+// bucket publication. Merge only the exact effective changed pairs in OS order.
+std::optional<Graph::Bucket> Graph::stage_dual_direction_bucket(const Bucket& before,
+        std::vector<Pair>& existing, const std::vector<Pair>& merged,
+        const std::vector<Pair>& changes, Store::Edit edit) {
+    if (existing.size() != before.size || changes.empty() || changes.size() > 4 ||
+        before.size < 4096 || before.size > 65536 || merged.empty() ||
+        existing.size() == merged.size()) return std::nullopt;
+    // Conservative zero-storage selection only. Exact eager sorted block
+    // headers bound the number of distinct endpoint IDs in each direction.
+    // A span at most floor(N/16) is a sufficient compactness hint, not a
+    // correctness substitute. Reject scattered IDs and leave legacy intact.
+    const auto compact = [limit = before.size / 16](const Direction& direction) {
+        if (direction.blocks.empty()) return false;
+        const auto lo = std::uint64_t{direction.blocks.front().min_key};
+        const auto hi = std::uint64_t{direction.blocks.back().max_key};
+        return lo > 0 && hi >= lo && hi - lo < limit;
+    };
+    if (!compact(before.so) || !compact(before.os)) return std::nullopt;
+    const bool insertion = edit == Store::Edit::Insert;
+    if ((insertion && merged.size() < existing.size()) ||
+        (!insertion && merged.size() > existing.size())) return std::nullopt;
+    const auto delta_count = insertion ? merged.size() - existing.size()
+                                       : existing.size() - merged.size();
+    std::vector<Pair> delta;
+    delta.reserve(changes.size());
+    for (const auto& pair : changes) {
+        const bool present = std::binary_search(existing.begin(), existing.end(), pair);
+        if (present != insertion) delta.emplace_back(pair.second, pair.first);
+    }
+    if (delta.empty() || delta.size() != delta_count) return std::nullopt;
+    std::sort(delta.begin(), delta.end());
+    if (std::adjacent_find(delta.begin(), delta.end()) != delta.end()) return std::nullopt;
+
+    // The authoritative fallback needs only merged (not existing) from here.
+    // Release its old SO scratch before allocating the streamed OS result.
+    std::vector<Pair>{}.swap(existing);
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+    if (auto* witness = dsdm_focused::active) {
+        ++witness->scratch_released;
+        if (witness->fault == dsdm_focused::Fault::AfterScratchRelease) {
+            ++witness->injected_faults;
+            throw std::bad_alloc{};
+        }
+    }
+#endif
+    std::vector<Pair> objects;
+    objects.reserve(merged.size());
+    std::size_t position = 0, rows_seen = 0;
+    Pair previous{};
+    bool have_previous = false;
+    const auto& blocks = before.os.blocks;
+    if (blocks.size() != (before.size + block_rows - 1) / block_rows) return std::nullopt;
+    for (const auto& block : blocks) {
+        const auto expected = std::min<std::uint64_t>(block_rows, before.size - rows_seen);
+        if (!expected || block.size != expected || !block.object_first ||
+            block.restarts.size() != (expected + Block::restart_interval - 1) / Block::restart_interval)
+            return std::nullopt;
+        std::size_t offset = 0;
+        for (std::size_t row = 0; row < block.size; ++row) {
+            if (row % Block::restart_interval == 0 &&
+                block.restarts[row / Block::restart_interval] != offset) return std::nullopt;
+            Pair pair;
+            try { pair = block.decode(offset); }
+            catch (const std::runtime_error&) { return std::nullopt; }
+            if ((have_previous && !(previous < pair)) ||
+                (row == 0 && pair.first != block.min_key) ||
+                (row + 1 == block.size && pair.first != block.max_key)) return std::nullopt;
+            previous = pair;
+            have_previous = true;
+            ++rows_seen;
+            if (insertion) {
+                while (position < delta.size() && delta[position] < pair)
+                    objects.push_back(delta[position++]);
+                if (position < delta.size() && delta[position] == pair) return std::nullopt;
+            } else {
+                if (position < delta.size() && delta[position] < pair) return std::nullopt;
+                if (position < delta.size() && delta[position] == pair) {
+                    ++position;
+                    continue;
+                }
+            }
+            objects.push_back(pair);
+        }
+        if (offset != block.bytes.size()) return std::nullopt;
+    }
+    if (insertion) {
+        while (position < delta.size()) objects.push_back(delta[position++]);
+    }
+    if (rows_seen != before.size || position != delta.size() || objects.size() != merged.size())
+        return std::nullopt;
+
+    // Graph::encode remains the sole format implementation. Both complete
+    // orientations are made privately before the caller installs the bucket.
+    auto so = encode(merged, false);
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+    if (auto* witness = dsdm_focused::active) {
+        ++witness->so_encoded;
+        if (witness->fault == dsdm_focused::Fault::AfterSOEncode) {
+            ++witness->injected_faults;
+            throw std::bad_alloc{};
+        }
+    }
+#endif
+    auto os = encode(objects, true);
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+    if (auto* witness = dsdm_focused::active) ++witness->both_encoded;
+#endif
+    return Bucket{std::move(so), std::move(os), merged.size()};
+}
+
 std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+    return apply_changes_impl(triples, edit, journal, encode, false);
+}
+
+std::uint64_t Graph::apply_stage_changes(std::istream& triples, Store::Edit edit) {
+    return apply_changes_impl(triples, edit, nullptr, {}, true);
+}
+
+std::uint64_t Graph::apply_changes_impl(std::istream& triples, Store::Edit edit, std::ostream* journal,
+                                         const BlankEncoder& encode, bool private_stage) {
+#else
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+    const bool dual_stage = private_stage && journal == nullptr && !encode &&
+                            canonical_terms_ && !on_disk() && !has_dataset_blanks();
+    const auto old_slots = dual_stage ? dictionary_view().size() : 0;
+#endif
     const auto groups = read_triples(triples, edit, encode);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+    // Novel terms, multiple predicate groups and large batches stay on the
+    // original path. Parsing and term interning above are never duplicated.
+    const bool dual_existing = dual_stage && dictionary_view().size() == old_slots &&
+                               groups.size() == 1;
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+    if (auto* witness = dsdm_focused::active) {
+        ++witness->callbacks;
+        witness->private_callbacks += private_stage;
+        witness->journal_callbacks += journal != nullptr;
+        witness->gate_callbacks += dual_stage;
+        witness->empty_groups += groups.empty();
+        witness->novel_callbacks += dual_stage && dictionary_view().size() != old_slots;
+        witness->multiple_callbacks += dual_stage && groups.size() > 1;
+        witness->existing_callbacks += dual_existing;
+    }
+#endif
+#endif
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
         const auto current = buckets_.find(predicate);
@@ -454,7 +605,14 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
                                 std::back_inserter(merged));
             changed += existing.size() - merged.size();
         }
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1 && defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+        if (merged.size() == existing.size()) {
+            if (auto* witness = dsdm_focused::active) ++witness->noop_groups;
+            continue;
+        }
+#else
         if (merged.size() == existing.size()) continue;
+#endif
         if (journal) {
             for (const auto& [subject, object] : changes) {
                 const bool present = std::binary_search(existing.begin(), existing.end(), Pair{subject, object});
@@ -463,8 +621,108 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
                 }
             }
         }
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1 && defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+        // Compare only actual bytes/headers/restarts/learned index fields; no
+        // native query or timing is used to synthesize these route witnesses.
+        const auto equal_direction = [](const Direction& a, const Direction& b) {
+            if (a.blocks.size() != b.blocks.size() || a.index.size() != b.index.size()) return false;
+            for (std::size_t i = 0; i < a.blocks.size(); ++i) {
+                const auto& x = a.blocks[i];
+                const auto& y = b.blocks[i];
+                if (x.min_key != y.min_key || x.max_key != y.max_key || x.size != y.size ||
+                    x.object_first != y.object_first || x.bytes != y.bytes || x.restarts != y.restarts)
+                    return false;
+            }
+            const auto same_double = [](double x, double y) {
+                return std::bit_cast<std::uint64_t>(x) == std::bit_cast<std::uint64_t>(y);
+            };
+            for (std::size_t i = 0; i < a.index.size(); ++i) {
+                const auto& x = a.index[i];
+                const auto& y = b.index[i];
+                if (x.count != y.count) return false;
+                for (std::size_t j = 0; j < x.segments.size(); ++j) {
+                    const auto& u = x.segments[j];
+                    const auto& v = y.segments[j];
+                    if (u.last_key != v.last_key || u.first != v.first || u.end != v.end ||
+                        !same_double(u.origin, v.origin) || !same_double(u.slope, v.slope) ||
+                        !same_double(u.intercept, v.intercept) || !same_double(u.min_error, v.min_error) ||
+                        !same_double(u.max_error, v.max_error)) return false;
+                }
+            }
+            return true;
+        };
+        const auto equal_bucket = [&](const Bucket& a, const Bucket& b) {
+            return a.size == b.size && equal_direction(a.so, b.so) && equal_direction(a.os, b.os);
+        };
+        std::optional<Bucket> diagnostic_expected;
+#endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+        if (dual_existing && current != buckets_.end()) {
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+            auto* witness = dsdm_focused::active;
+            const Bucket* candidate_before = &current->second;
+            std::optional<Bucket> damaged;
+            if (witness) {
+                ++witness->attempts;
+                auto old_rows = existing;
+                if (!equal_bucket(*candidate_before, make_bucket(old_rows, {})))
+                    throw std::logic_error("DSDM actual old bucket bytes/index mismatch");
+                ++witness->old_exact;
+                auto expected_rows = merged;
+                diagnostic_expected = make_bucket(expected_rows, {});
+                // Corrupt only a private diagnostic copy. The SO-authoritative
+                // old bucket and the original fallback remain untouched.
+                if (witness->damage != dsdm_focused::Damage::None) {
+                    damaged = *candidate_before;
+                    auto& block = damaged->os.blocks.at(0);
+                    switch (witness->damage) {
+                        case dsdm_focused::Damage::Minimum: ++block.min_key; break;
+                        case dsdm_focused::Damage::Maximum: ++block.max_key; break;
+                        case dsdm_focused::Damage::Restart: block.restarts.at(0) = 1; break;
+                        case dsdm_focused::Damage::Role: block.object_first = false; break;
+                        case dsdm_focused::Damage::RowCount: ++block.size; break;
+                        case dsdm_focused::Damage::TrailingByte: block.bytes.push_back(0); break;
+                        case dsdm_focused::Damage::None: break;
+                    }
+                    candidate_before = &*damaged;
+                    ++witness->damaged_copies;
+                }
+            }
+            if (auto replacement = stage_dual_direction_bucket(*candidate_before, existing, merged, changes, edit)) {
+                if (witness) {
+                    if (!diagnostic_expected || !equal_bucket(*replacement, *diagnostic_expected))
+                        throw std::logic_error("DSDM actual new bucket bytes/index mismatch");
+                    ++witness->new_exact;
+                    ++witness->admitted;
+                }
+#else
+            if (auto replacement = stage_dual_direction_bucket(current->second, existing, merged, changes, edit)) {
+#endif
+                buckets_.insert_or_assign(predicate, std::move(*replacement));
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+                if (witness && witness->cancel_after_install) {
+                    ++witness->stop_requests;
+                    witness->cancel_after_install->request_stop();
+                }
+#endif
+                continue;
+            }
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1
+            if (witness) ++witness->declined;
+#endif
+        }
+#endif
         if (merged.empty()) buckets_.erase(current);
         else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+#if defined(TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC) && TRIPLEBIT_DSDM_FOCUSED_DIAGNOSTIC == 1 && defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+        if (diagnostic_expected) {
+            const auto installed = buckets_.find(predicate);
+            if (diagnostic_expected->size == 0 ? installed != buckets_.end() :
+                installed == buckets_.end() || !equal_bucket(installed->second, *diagnostic_expected))
+                throw std::logic_error("DSDM actual fallback bucket bytes/index mismatch");
+            ++dsdm_focused::active->fallback_exact;
+        }
+#endif
     }
     if (changed == 0) return 0;
     if (edit == Store::Edit::Insert) {
