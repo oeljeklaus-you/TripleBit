@@ -1,0 +1,55 @@
+name: Mandatory COUNT sink × B1 fixed S2 matched compiler only
+on:
+  push:
+    branches: [validation/mandatory-count-sink-b1-off-compile-only-20270101, validation/mandatory-count-sink-b1-on-compile-only-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: mandatory-count-b1-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  static:
+    # Only external-root-approved first-created exact refs are in scope.
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/validation/mandatory-count-sink-b1-off-compile-only-20270101' || github.ref == 'refs/heads/validation/mandatory-count-sink-b1-on-compile-only-20270101') && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact B1-fixed source and matched compiler only; no fixture execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 7789d64215bf0bc19a385d5b76f3ea46e24f3b01cb9df22ab93f7f4824c8384a .github/benchmarks/mandatory-count-sink-b1-combination/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 452b60054e62b55f63516fa79dde73ed501f10f01f354df659f24617ab3e5207 .github/benchmarks/mandatory-count-sink-b1-combination/receive.py | sha256sum -c -
+          printf '%s  %s\n' 738a06ecf08207c8db3b3e6e4645da0047c15acec02186f55bd79d3cb4168906 .github/benchmarks/mandatory-count-sink-b1-combination/EXPECTED.json | sha256sum -c -
+          printf '%s  %s\n' 2feff615e2c0ae1e4ba0dfa0fc3be958b6c62b2afa0b5e3622672cd822035306 .github/benchmarks/mandatory-count-sink-b1-combination/static_base.py | sha256sum -c -
+          printf '%s  %s\n' 08ff205666a18de2c2f8b4af1c7a49f3897c24519db98e22d620282405ed9519 .github/benchmarks/mandatory-count-sink-b1-combination/PRIOR-STATIC-PINS.json | sha256sum -c -
+          printf '%s  %s\n' dcf7f76d0cf651233a6bfb122c4012ddc6ce2230fc44f0b8ddd60fb0c955baa5 .github/benchmarks/mandatory-count-sink-b1-combination/static_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-b1-combination/static_pair.py
+          (cd "$RUNNER_TEMP/mandatory-b1-combination-static" && sha256sum -c SHA256SUMS)
+      - name: Repeat bounded static raw pair gate; no fixture execution
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' dcf7f76d0cf651233a6bfb122c4012ddc6ce2230fc44f0b8ddd60fb0c955baa5 .github/benchmarks/mandatory-count-sink-b1-combination/static_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-b1-combination/static_pair.py --artifact-gate "$RUNNER_TEMP/mandatory-b1-combination-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-b1-static-${{ github.ref_name == 'validation/mandatory-count-sink-b1-on-compile-only-20270101' && 'b1-on' || 'b1-off' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-b1-combination-static
+          if-no-files-found: error
+          retention-days: 1

@@ -1,0 +1,405 @@
+{
+  "kind": "B1-MCS hard source-only prerequisite hash projection",
+  "status": "STATIC_COMPILER_ONLY_PRIOR_HASH_PROJECTION_RUNTIME_DENIED",
+  "s2_actual_head": "1651cba2a0c2f8683bc9676a9a17e993f1884d52",
+  "s2_actual_tree": "4acbafbc10ec64f5083f72e4f374c0c8205ed8cc",
+  "s2_dual_raw_sha256": [
+    "7b842f24cd8e7bacd6c5466ab96ddb52b00fcc6d6b2fda069c5c3e95fc30d464",
+    "e54016b608dba9e409d3f671fd725dac830e36d6a1bba809e0f207a560d67717"
+  ],
+  "s2_actual_pairs": [
+    {
+      "s2": 0,
+      "run": 53028681630,
+      "job": 164199425062,
+      "artifact": 18355973064,
+      "branch": "validation/mandatory-count-sink-s2-off-combination-20270101",
+      "provider": "success",
+      "expires": "2027-01-01T19:56:28Z",
+      "zip_bytes": 6388150,
+      "zip_sha256": "8468bcc9dd6f99d37e12b77fa843d305b90b004fb20fe583ef14ef6f2c227e24",
+      "raw_members": 83,
+      "raw_bytes": 19202046
+    },
+    {
+      "s2": 1,
+      "run": 53028719221,
+      "job": 164199551177,
+      "artifact": 18356630582,
+      "branch": "validation/mandatory-count-sink-s2-on-combination-20270101",
+      "provider": "success",
+      "expires": "2027-01-01T19:55:58Z",
+      "zip_bytes": 6395333,
+      "zip_sha256": "b75aa8ab4be18fdfbd7913e3e03c4790dfce4a33fd9b6f17134aaeab8a83c507",
+      "raw_members": 83,
+      "raw_bytes": 19243295
+    }
+  ],
+  "s2_actual_counts": {
+    "count": 440,
+    "stages": 40,
+    "full_graph_bag_checks": 128
+  },
+  "s2_stock_runs": [
+    53028681422,
+    53028719215
+  ],
+  "s2_stock_proofs": [
+    {
+      "run": 53028681422,
+      "bytes": 43862,
+      "sha256": "da91870864189cea0d5c8e847d5d669f7bcbfe9db9b0dab067dda958c940ce29",
+      "head": "1651cba2a0c2f8683bc9676a9a17e993f1884d52",
+      "tree": "4acbafbc10ec64f5083f72e4f374c0c8205ed8cc",
+      "status": "PASS_STOCK_ACTUAL_ALL4_FIRST_ATTEMPT",
+      "artifact_count": 0
+    },
+    {
+      "run": 53028719215,
+      "bytes": 43861,
+      "sha256": "cfa75db83147dc128237b09ff8f283f928988e9a6fe98f81ab706d7b3ff8613a",
+      "head": "1651cba2a0c2f8683bc9676a9a17e993f1884d52",
+      "tree": "4acbafbc10ec64f5083f72e4f374c0c8205ed8cc",
+      "status": "PASS_STOCK_ACTUAL_ALL4_FIRST_ATTEMPT",
+      "artifact_count": 0
+    }
+  ],
+  "b1_hard_manifest_sha256": "d036c82f2632bc23dd7c74de28ce24cad531657080e575701fafc1370b702acf",
+  "b1_hard_dual_source_reviews_sha256": [
+    "2f1891491d69217590ced757187710935f6c4d3c4f1e58fd0a5f949961e74cf5",
+    "30a70b8fbcf02f94f389c52c908245c61facccde50f30c311fd821ee4366e750"
+  ],
+  "compiler": "future root first-created source review only",
+  "native": false,
+  "data": false,
+  "timing": false,
+  "performance_claim": false,
+  "b1_integration_manifest_sha256": "f444ba79553599b6e3fa9c973474fc753559a461d35faaa843e560eca7aa9029",
+  "b1_integration_dual_sha256": [
+    "8ae235818ace11245ef87e8b2c3a2bde62e47ab782ccc5319f209f77822605f2",
+    "b2794d4ac4324ebc7fe276e838d215f8de5ab194b761a4f3a11a45e039a7dc5b"
+  ],
+  "s2_on_prior_role_core": {
+    "off": {
+      "archive": {
+        "bytes": 5389514,
+        "sha256": "a4f5a8038136a6ded3597b56fb0cfbadab20feb5cec6b1ea35cdcfeeea788ccd"
+      },
+      "objects": {
+        "src/query/algebra.cpp": {
+          "bytes": 779872,
+          "sha256": "03d19f4cbe05b6adae47ab47908a2dea93b5cd6107fd9a8aea92015bfb3dffbb",
+          "dep_sha256": "a4a4331d36bacc97777ef304826a0a5c8a3ed30cb2f921d86924b2cd02e1b6d6",
+          "dependencies_sha256": "3135e88994c51a0c3d77f7dddd92f6ff652ae97fd6accb004ce3c8521494fdf7"
+        },
+        "src/query/execution.cpp": {
+          "bytes": 313256,
+          "sha256": "8cb1ff8074b21aa445ff8bfdd6bc585f30c6adbcb1f9c411a83f8e5d322a21ee",
+          "dep_sha256": "28782a9132fdda0408304b507b434dfda378a19c777d2961f872253219ffbc2e",
+          "dependencies_sha256": "a60f9f9f4a401b0a5111702070800612a5ec5a5831e469b3e635d711bdc3c354"
+        },
+        "src/query/explore.cpp": {
+          "bytes": 167672,
+          "sha256": "bc456da4cc3af8c528dae905003c2864864733738a26658ed788dd10d6baaf64",
+          "dep_sha256": "a64efdfe4c50c3b4e548a20325d33c571d7c95b43747f362706efc3a623fba08",
+          "dependencies_sha256": "364e9a8ec5905a43efa9e5c77b19a63e3ae560d68a82e6151bb830a83c701781"
+        },
+        "src/query/parallel/parallel_scan.cpp": {
+          "bytes": 52888,
+          "sha256": "1ea96746cffa0764f62df3e74c38d80ae169a587c022930c5119ea64918fb77e",
+          "dep_sha256": "d981f6305a74b1770b7b2d52c7ce7b73a7a0deb84490ab6a11e770b07195feee",
+          "dependencies_sha256": "a47db06c0bf9e53c7ce37e3468ea126b037e47ab07b37b361fd13e1391d89f70"
+        },
+        "src/query/parallel/query_workers.cpp": {
+          "bytes": 81208,
+          "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "dep_sha256": "17e8ddda8932f7176bf244b01d6e9507ef516800836e964e31e82cdd98dcff19",
+          "dependencies_sha256": "ac39717569ebd0749727dccc4caee0cf1849efafe42fe54de1cf40eab28c026a"
+        },
+        "src/rdf/digest.cpp": {
+          "bytes": 8136,
+          "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "dep_sha256": "e1ce0f15664493b6efd819e667a1ac65909e5b8900584c8def8107db73fdd5e4",
+          "dependencies_sha256": "bdba5930821f6e1fa919172820a9b9cd7a58af350230cdfeb57659f73c6fb03e"
+        },
+        "src/rdf/rdf_value.cpp": {
+          "bytes": 135768,
+          "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "dep_sha256": "80b9399e235f54a12d53f5005d01096baf49539807af0385ec46974b4c7ff043",
+          "dependencies_sha256": "3e6340f9961dec083e6ff63803d743fc7038deefabc2b88bdb3c330764023369"
+        },
+        "src/rdf/regex.cpp": {
+          "bytes": 23224,
+          "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "dep_sha256": "f1c3c8bd49d1991b4b005c82b94a846c3ab8535d1652af01f690a175cccf1288",
+          "dependencies_sha256": "5cbf01aa2c5aa86dab34dd515e6127a2ebf42a4f793a653f6bdc8e8be1003499"
+        },
+        "src/rdf/shacl.cpp": {
+          "bytes": 404328,
+          "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "dep_sha256": "ceaa071c4972eac5d287a77fa05fa8caf8cfa90eb76cfc85fdbbf95afe6f4682",
+          "dependencies_sha256": "6d9742773351ef3fe069de0f0b6d83a9937fe9770a83129ed4027d50abcc42cc"
+        },
+        "src/retrieval/hybrid.cpp": {
+          "bytes": 157928,
+          "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "dep_sha256": "708811b9e7ef3787e739064c19257383cb6b6ca9bf0016efb7ae71db48c687f0",
+          "dependencies_sha256": "b3da23cf0ba6f47332158adbed8865b6f4da3ebc1df47e9a84ba06dd82e2fc43"
+        },
+        "src/retrieval/text.cpp": {
+          "bytes": 183360,
+          "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "dep_sha256": "9ee02505d0b8cda033c48f7a3bfd74e2c8934499ebf9081b443ceec382548338",
+          "dependencies_sha256": "c3bf9f0b65cd7bedf0a5338d353fb1e9594b4731e800b16a8154a9d943992d49"
+        },
+        "src/retrieval/vector.cpp": {
+          "bytes": 181280,
+          "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "dep_sha256": "b0cd5aaa0cf29a789b553d45bd8efe16b788696db9d6a0ed288207df3b403422",
+          "dependencies_sha256": "dddea064ec6f45998dd09308681bfae6dba2b8448c3409de7cf694c8e615c649"
+        },
+        "src/sparql/sparql_update.cpp": {
+          "bytes": 78976,
+          "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "dep_sha256": "954f10c3b069b0153daa6e05208a1c0f7d7c256e84fd26a1c6f1b28cb9f4e71f",
+          "dependencies_sha256": "a9ff3b4dcb4b8366885f4b89394c5c0ed112162fb1b1eea404583a8ba2ecd10d"
+        },
+        "src/sparql/syntax.cpp": {
+          "bytes": 405680,
+          "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "dep_sha256": "2ca3bb0746ea1dd0eb512e53f2a8adc78fe86a34506fc1ce4fe8d735dd74d89d",
+          "dependencies_sha256": "a683b0aaad8734a69901b27913b4a3d4b2be3bf721c76eca641c5b64398fb80d"
+        },
+        "src/storage/dataset_backup.cpp": {
+          "bytes": 52792,
+          "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "dep_sha256": "dcdfde269de9b831c481fd7d7a38c0237aaa689caad128b058729b9717d5aef5",
+          "dependencies_sha256": "0b176c74205fea1dae85f0bd57111ba29a67530f91407120d90746d545d55630"
+        },
+        "src/storage/dataset_vacuum.cpp": {
+          "bytes": 77568,
+          "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "dep_sha256": "5a4b05b0972444a4438499b9a2b49cb1ff3af0a672b888320d722da2c8081a05",
+          "dependencies_sha256": "c8807c45ae76f38f7f7ea8f4b6a81bcc1e8905b0ce3f1018c77a28d488eb2b47"
+        },
+        "src/storage/scan.cpp": {
+          "bytes": 23704,
+          "sha256": "072ca50eeb65c3eec5b0ca35696b573fc54436e1eda82112fbc6239803ebc3b6",
+          "dep_sha256": "f6078d7c0f3e20e683525b303384f93047f9c5b7f80fe5f75c6d01a2fa4af38b",
+          "dependencies_sha256": "a473f87f3a9c20fa537da70d6cc743afda4de580e041f74e941dee342ab36168"
+        },
+        "src/storage/snapshot.cpp": {
+          "bytes": 1796976,
+          "sha256": "8e35684cf739ea13e2ebcdc38fc1d1ef3860fc76cc201d452ff544dd5d650323",
+          "dep_sha256": "4ed93f0846884c96016bafda7df4985adbd7b9c45fc10364c616e8a59aa048d2",
+          "dependencies_sha256": "4f15d64e8caf44d14b9a26ebe5320e3d842c606a38fd8bb90a3a139acbbc4ca7"
+        },
+        "src/storage/storage.cpp": {
+          "bytes": 160240,
+          "sha256": "a5cee63fb68f104b1df6e9c60f5a7d5b8e86586f63ed8dec7200c2166c59da00",
+          "dep_sha256": "9a08e0d52eba97512cbe6d502322c25600c3f24187c9a3053b15336d521a0e6a",
+          "dependencies_sha256": "a4b146766705f532402343b4130fd33d29296e8edf2a0234d4db409bafd37fbd"
+        },
+        "src/storage/wal_changes.cpp": {
+          "bytes": 61896,
+          "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "dep_sha256": "9065129dd3f7f652ff299ccc0787a96c4cd40a369ccf13d2489add75bfacf20d",
+          "dependencies_sha256": "3c1daa9acf9d6ca9d1dd4a2e3cd8b429b7bf42e2a3fd6db2bb32fc166d876823"
+        },
+        "src/storage/wal_dictionary.cpp": {
+          "bytes": 51256,
+          "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b",
+          "dep_sha256": "d9bf6e76a009de8850c6c1981e670d1dd5f5f00d26e901b5f8e0bf177d8a816b",
+          "dependencies_sha256": "d1e4b8842a6962df521887d9b0b80c6480821d57dcd3eb6a5dcb799f081c300c"
+        }
+      }
+    },
+    "on": {
+      "archive": {
+        "bytes": 5406538,
+        "sha256": "60150ba9abcfa5ed0bb5ab0abe3f73b1f2b5a28eb4764f87a7afcbd248b39a76"
+      },
+      "objects": {
+        "src/query/algebra.cpp": {
+          "bytes": 796680,
+          "sha256": "b97299019746e774e4ad8c9df487483d6107b6c4e97824ed1b0325d86319fc2e",
+          "dep_sha256": "a4a4331d36bacc97777ef304826a0a5c8a3ed30cb2f921d86924b2cd02e1b6d6",
+          "dependencies_sha256": "3135e88994c51a0c3d77f7dddd92f6ff652ae97fd6accb004ce3c8521494fdf7"
+        },
+        "src/query/execution.cpp": {
+          "bytes": 313256,
+          "sha256": "8cb1ff8074b21aa445ff8bfdd6bc585f30c6adbcb1f9c411a83f8e5d322a21ee",
+          "dep_sha256": "28782a9132fdda0408304b507b434dfda378a19c777d2961f872253219ffbc2e",
+          "dependencies_sha256": "a60f9f9f4a401b0a5111702070800612a5ec5a5831e469b3e635d711bdc3c354"
+        },
+        "src/query/explore.cpp": {
+          "bytes": 167672,
+          "sha256": "bc456da4cc3af8c528dae905003c2864864733738a26658ed788dd10d6baaf64",
+          "dep_sha256": "a64efdfe4c50c3b4e548a20325d33c571d7c95b43747f362706efc3a623fba08",
+          "dependencies_sha256": "364e9a8ec5905a43efa9e5c77b19a63e3ae560d68a82e6151bb830a83c701781"
+        },
+        "src/query/parallel/parallel_scan.cpp": {
+          "bytes": 52888,
+          "sha256": "1ea96746cffa0764f62df3e74c38d80ae169a587c022930c5119ea64918fb77e",
+          "dep_sha256": "d981f6305a74b1770b7b2d52c7ce7b73a7a0deb84490ab6a11e770b07195feee",
+          "dependencies_sha256": "a47db06c0bf9e53c7ce37e3468ea126b037e47ab07b37b361fd13e1391d89f70"
+        },
+        "src/query/parallel/query_workers.cpp": {
+          "bytes": 81208,
+          "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24",
+          "dep_sha256": "17e8ddda8932f7176bf244b01d6e9507ef516800836e964e31e82cdd98dcff19",
+          "dependencies_sha256": "ac39717569ebd0749727dccc4caee0cf1849efafe42fe54de1cf40eab28c026a"
+        },
+        "src/rdf/digest.cpp": {
+          "bytes": 8136,
+          "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5",
+          "dep_sha256": "e1ce0f15664493b6efd819e667a1ac65909e5b8900584c8def8107db73fdd5e4",
+          "dependencies_sha256": "bdba5930821f6e1fa919172820a9b9cd7a58af350230cdfeb57659f73c6fb03e"
+        },
+        "src/rdf/rdf_value.cpp": {
+          "bytes": 135768,
+          "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389",
+          "dep_sha256": "80b9399e235f54a12d53f5005d01096baf49539807af0385ec46974b4c7ff043",
+          "dependencies_sha256": "3e6340f9961dec083e6ff63803d743fc7038deefabc2b88bdb3c330764023369"
+        },
+        "src/rdf/regex.cpp": {
+          "bytes": 23224,
+          "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49",
+          "dep_sha256": "f1c3c8bd49d1991b4b005c82b94a846c3ab8535d1652af01f690a175cccf1288",
+          "dependencies_sha256": "5cbf01aa2c5aa86dab34dd515e6127a2ebf42a4f793a653f6bdc8e8be1003499"
+        },
+        "src/rdf/shacl.cpp": {
+          "bytes": 404328,
+          "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340",
+          "dep_sha256": "ceaa071c4972eac5d287a77fa05fa8caf8cfa90eb76cfc85fdbbf95afe6f4682",
+          "dependencies_sha256": "6d9742773351ef3fe069de0f0b6d83a9937fe9770a83129ed4027d50abcc42cc"
+        },
+        "src/retrieval/hybrid.cpp": {
+          "bytes": 157928,
+          "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f",
+          "dep_sha256": "708811b9e7ef3787e739064c19257383cb6b6ca9bf0016efb7ae71db48c687f0",
+          "dependencies_sha256": "b3da23cf0ba6f47332158adbed8865b6f4da3ebc1df47e9a84ba06dd82e2fc43"
+        },
+        "src/retrieval/text.cpp": {
+          "bytes": 183360,
+          "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54",
+          "dep_sha256": "9ee02505d0b8cda033c48f7a3bfd74e2c8934499ebf9081b443ceec382548338",
+          "dependencies_sha256": "c3bf9f0b65cd7bedf0a5338d353fb1e9594b4731e800b16a8154a9d943992d49"
+        },
+        "src/retrieval/vector.cpp": {
+          "bytes": 181280,
+          "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b",
+          "dep_sha256": "b0cd5aaa0cf29a789b553d45bd8efe16b788696db9d6a0ed288207df3b403422",
+          "dependencies_sha256": "dddea064ec6f45998dd09308681bfae6dba2b8448c3409de7cf694c8e615c649"
+        },
+        "src/sparql/sparql_update.cpp": {
+          "bytes": 78976,
+          "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1",
+          "dep_sha256": "954f10c3b069b0153daa6e05208a1c0f7d7c256e84fd26a1c6f1b28cb9f4e71f",
+          "dependencies_sha256": "a9ff3b4dcb4b8366885f4b89394c5c0ed112162fb1b1eea404583a8ba2ecd10d"
+        },
+        "src/sparql/syntax.cpp": {
+          "bytes": 405680,
+          "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab",
+          "dep_sha256": "2ca3bb0746ea1dd0eb512e53f2a8adc78fe86a34506fc1ce4fe8d735dd74d89d",
+          "dependencies_sha256": "a683b0aaad8734a69901b27913b4a3d4b2be3bf721c76eca641c5b64398fb80d"
+        },
+        "src/storage/dataset_backup.cpp": {
+          "bytes": 52792,
+          "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19",
+          "dep_sha256": "dcdfde269de9b831c481fd7d7a38c0237aaa689caad128b058729b9717d5aef5",
+          "dependencies_sha256": "0b176c74205fea1dae85f0bd57111ba29a67530f91407120d90746d545d55630"
+        },
+        "src/storage/dataset_vacuum.cpp": {
+          "bytes": 77568,
+          "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61",
+          "dep_sha256": "5a4b05b0972444a4438499b9a2b49cb1ff3af0a672b888320d722da2c8081a05",
+          "dependencies_sha256": "c8807c45ae76f38f7f7ea8f4b6a81bcc1e8905b0ce3f1018c77a28d488eb2b47"
+        },
+        "src/storage/scan.cpp": {
+          "bytes": 23704,
+          "sha256": "072ca50eeb65c3eec5b0ca35696b573fc54436e1eda82112fbc6239803ebc3b6",
+          "dep_sha256": "f6078d7c0f3e20e683525b303384f93047f9c5b7f80fe5f75c6d01a2fa4af38b",
+          "dependencies_sha256": "a473f87f3a9c20fa537da70d6cc743afda4de580e041f74e941dee342ab36168"
+        },
+        "src/storage/snapshot.cpp": {
+          "bytes": 1796976,
+          "sha256": "8e35684cf739ea13e2ebcdc38fc1d1ef3860fc76cc201d452ff544dd5d650323",
+          "dep_sha256": "4ed93f0846884c96016bafda7df4985adbd7b9c45fc10364c616e8a59aa048d2",
+          "dependencies_sha256": "4f15d64e8caf44d14b9a26ebe5320e3d842c606a38fd8bb90a3a139acbbc4ca7"
+        },
+        "src/storage/storage.cpp": {
+          "bytes": 160240,
+          "sha256": "a5cee63fb68f104b1df6e9c60f5a7d5b8e86586f63ed8dec7200c2166c59da00",
+          "dep_sha256": "9a08e0d52eba97512cbe6d502322c25600c3f24187c9a3053b15336d521a0e6a",
+          "dependencies_sha256": "a4b146766705f532402343b4130fd33d29296e8edf2a0234d4db409bafd37fbd"
+        },
+        "src/storage/wal_changes.cpp": {
+          "bytes": 61896,
+          "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878",
+          "dep_sha256": "9065129dd3f7f652ff299ccc0787a96c4cd40a369ccf13d2489add75bfacf20d",
+          "dependencies_sha256": "3c1daa9acf9d6ca9d1dd4a2e3cd8b429b7bf42e2a3fd6db2bb32fc166d876823"
+        },
+        "src/storage/wal_dictionary.cpp": {
+          "bytes": 51256,
+          "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b",
+          "dep_sha256": "d9bf6e76a009de8850c6c1981e670d1dd5f5f00d26e901b5f8e0bf177d8a816b",
+          "dependencies_sha256": "d1e4b8842a6962df521887d9b0b80c6480821d57dcd3eb6a5dcb799f081c300c"
+        }
+      }
+    }
+  },
+  "runtime_authority": false,
+  "s2_on_prior_core_diagnostics": {
+    "off": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/sparql_update.cpp:58:54: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n   58 |     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_;\n      |                                                      ^\n",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/algebra.cpp:6:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                                   ^\n",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/dataset_merge.hpp:4,\n                 from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/execution.cpp:2:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                                   ^\n",
+      "",
+      "",
+      "",
+      "",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_changes.cpp:2:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scratch_index_file.hpp:61:54: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n   61 |     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{std::tmpfile(), &std::fclose};\n      |                                                      ^\n",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_dictionary.cpp:2:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scratch_index_file.hpp:61:54: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n   61 |     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{std::tmpfile(), &std::fclose};\n      |                                                      ^\n",
+      "",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp:5:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                                   ^\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp:237:63: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  237 | using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                               ^\n",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "on": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "/home/runner/work/_temp/mandatory-s2-combination-work/source/src/sparql/sparql_update.cpp:58:54: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n   58 |     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_;\n      |                                                      ^\n",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/algebra.cpp:6:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                                   ^\n",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/dataset_merge.hpp:4,\n                 from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/query/execution.cpp:2:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                                   ^\n",
+      "",
+      "",
+      "",
+      "",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_changes.cpp:2:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scratch_index_file.hpp:61:54: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n   61 |     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{std::tmpfile(), &std::fclose};\n      |                                                      ^\n",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/wal_dictionary.cpp:2:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/scratch_index_file.hpp:61:54: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n   61 |     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{std::tmpfile(), &std::fclose};\n      |                                                      ^\n",
+      "",
+      "In file included from /home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp:5:\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/common/external_sort.hpp:127:67: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  127 |     using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                                   ^\n/home/runner/work/_temp/mandatory-s2-combination-work/source/src/storage/snapshot.cpp:237:63: warning: ignoring attributes on template argument ‘int (*)(FILE*)’ [-Wignored-attributes]\n  237 | using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;\n      |                                                               ^\n",
+      "",
+      "",
+      "",
+      ""
+    ]
+  }
+}
