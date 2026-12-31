@@ -1,7 +1,10 @@
+// NONLAUNCHABLE diagnostic-only source draft; no runtime permission.
 #include "triplebit.hpp"
 #include "storage/recovery_test.hpp"
 
 #include <chrono>
+#include <cerrno>
+#include <cstdio>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -24,6 +27,41 @@ namespace fs = std::filesystem;
 
 void require(bool condition, const char* reason) {
     if (!condition) throw std::runtime_error(reason);
+}
+
+// Diagnostic-only markers: one best-effort stderr write, no retry, no polling,
+// no altered wait flags or result, and errno preserved. Existing 120s CTest
+// timeout remains the sole deadline. A marker adds observational overhead;
+// this run must never replace the failed stock result or prove a flake.
+void diag_bytes(const char* bytes, std::size_t count) noexcept {
+    const int saved = errno;
+    const auto ignored = ::write(STDERR_FILENO, bytes, count);
+    (void)ignored;
+    errno = saved;
+}
+template<std::size_t N>
+void diag_phase(const char (&text)[N]) noexcept { diag_bytes(text, N - 1); }
+
+pid_t diag_waitpid(const char* label, pid_t child, int* status, int flags) noexcept {
+    const int before_errno = errno;
+    char buf[192];
+    int n = std::snprintf(buf, sizeof(buf), "ROT_DIAG WAIT_BEGIN %s child=%lld flags=%d\n",
+                          label, static_cast<long long>(child), flags);
+    if (n > 0 && static_cast<std::size_t>(n) < sizeof(buf)) diag_bytes(buf, static_cast<std::size_t>(n));
+    const auto start = std::chrono::steady_clock::now();
+    errno = before_errno;
+    const auto ret = ::waitpid(child, status, flags);
+    const int after_errno = errno;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - start).count();
+    n = std::snprintf(buf, sizeof(buf),
+        "ROT_DIAG WAIT_END %s child=%lld ret=%lld raw_status=%d errno=%d elapsed_ns=%lld\n",
+        label, static_cast<long long>(child), static_cast<long long>(ret),
+        ret > 0 && status ? *status : -1, ret < 0 ? after_errno : 0,
+        static_cast<long long>(elapsed));
+    if (n > 0 && static_cast<std::size_t>(n) < sizeof(buf)) diag_bytes(buf, static_cast<std::size_t>(n));
+    errno = after_errno;
+    return ret;
 }
 
 struct Scratch {
@@ -69,7 +107,18 @@ auto rotate(const fs::path& live, const Prepared& input) {
 }
 
 thread_local RecoveryStage target;
-void stop_at(RecoveryStage stage){ if(stage==target) ::raise(SIGSTOP); }
+void stop_at(RecoveryStage stage){
+    if(stage!=target) return;
+    // Child-side marker uses only static strings and write before unchanged SIGSTOP.
+    switch(stage){
+    case RecoveryStage::DatasetReceiptSegmentStaged: diag_phase("ROT_DIAG CHILD_BOUNDARY receipt-staged\n"); break;
+    case RecoveryStage::DatasetReceiptCompactionStaged: diag_phase("ROT_DIAG CHILD_BOUNDARY compaction-staged\n"); break;
+    case RecoveryStage::DatasetBeforePublish: diag_phase("ROT_DIAG CHILD_BOUNDARY before-publish\n"); break;
+    case RecoveryStage::DatasetPublished: diag_phase("ROT_DIAG CHILD_BOUNDARY published\n"); break;
+    default: diag_phase("ROT_DIAG CHILD_BOUNDARY other\n"); break;
+    }
+    ::raise(SIGSTOP);
+}
 
 void kill_on(const fs::path& live, const Prepared& input, RecoveryStage stage) {
     const auto child = ::fork();
@@ -77,13 +126,14 @@ void kill_on(const fs::path& live, const Prepared& input, RecoveryStage stage) {
     if (child == 0) {
         target = stage;
         detail::recovery_test_hook=stop_at;
+        diag_phase("ROT_DIAG CHILD_ENTER rotate\n");
         try { rotate(live,input); ::_exit(12); }
         catch (...) { ::_exit(13); }
     }
     int status = 0;
-    require(::waitpid(child,&status,WUNTRACED)==child && WIFSTOPPED(status),"child missed crash boundary");
+    require(diag_waitpid("kill.stop",child,&status,WUNTRACED)==child && WIFSTOPPED(status),"child missed crash boundary");
     require(::kill(child,SIGKILL)==0,"kill");
-    require(::waitpid(child,&status,0)==child && WIFSIGNALED(status) &&
+    require(diag_waitpid("kill.reap",child,&status,0)==child && WIFSIGNALED(status) &&
             WTERMSIG(status)==SIGKILL,"child was not killed");
 }
 
@@ -93,22 +143,25 @@ void race(const fs::path& live, const Prepared& input) {
     if (child==0) {
         target=RecoveryStage::DatasetReceiptSegmentStaged;
         detail::recovery_test_hook=stop_at;
+        diag_phase("ROT_DIAG CHILD_ENTER rotate\n");
         try { rotate(live,input); ::_exit(12); }
         catch(const StaleDatasetVersion&) { ::_exit(0); }
         catch(...) { ::_exit(13); }
     }
     int status=0;
-    require(::waitpid(child,&status,WUNTRACED)==child && WIFSTOPPED(status),"race boundary not witnessed");
+    require(diag_waitpid("race.stop",child,&status,WUNTRACED)==child && WIFSTOPPED(status),"race boundary not witnessed");
     try {
         std::istringstream insert("INSERT DATA { <urn:race> <urn:p> <urn:o> }");
+        diag_phase("ROT_DIAG race-parent-write-begin\n");
         auto tx=DatasetStore::begin(live); tx.apply_sparql(insert); tx.commit();
+        diag_phase("ROT_DIAG race-parent-write-end\n");
         const auto current=DatasetStore::write_receipt_usage(live);
         require(current.version!=input.version && current.used==1,"racing write not committed");
     } catch(...) {
-        ::kill(child,SIGKILL); ::waitpid(child,&status,0); throw;
+        ::kill(child,SIGKILL); diag_waitpid("race.cleanup",child,&status,0); throw;
     }
     require(::kill(child,SIGCONT)==0,"resume");
-    require(::waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0,"did not refuse stale rotation");
+    require(diag_waitpid("race.resume_reap",child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0,"did not refuse stale rotation");
     require(DatasetStore::write_receipt_segment_status(live).segment_ids.empty(),"stale rotation bound");
     require(exists(live,"ASK { <urn:race> <urn:p> <urn:o> }"),"racing write lost");
 }
@@ -120,6 +173,7 @@ void replaced_root(const fs::path& root, const fs::path& live, const Prepared& i
     if(child==0) {
         target=RecoveryStage::DatasetReceiptSegmentStaged;
         detail::recovery_test_hook=stop_at;
+        diag_phase("ROT_DIAG CHILD_ENTER rotate\n");
         try { rotate(live,input); ::_exit(12); }
         catch(const std::runtime_error& error) {
             ::_exit(std::string(error.what())=="receipt rotation directory was replaced" ? 0 : 13);
@@ -127,16 +181,18 @@ void replaced_root(const fs::path& root, const fs::path& live, const Prepared& i
         catch(...) { ::_exit(14); }
     }
     int answer=0;
-    require(::waitpid(child,&answer,WUNTRACED)==child && WIFSTOPPED(answer),"replacement boundary not witnessed");
+    require(diag_waitpid("replacement.stop",child,&answer,WUNTRACED)==child && WIFSTOPPED(answer),"replacement boundary not witnessed");
     try {
+        diag_phase("ROT_DIAG replacement-copy-begin\n");
         fs::rename(live,held);
         fs::copy(held,live,fs::copy_options::recursive);
+        diag_phase("ROT_DIAG replacement-copy-end\n");
         require(DatasetStore::committed_version(live)==input.version,"replacement fixture token mismatch");
     } catch(...) {
-        ::kill(child,SIGKILL); ::waitpid(child,&answer,0); throw;
+        ::kill(child,SIGKILL); diag_waitpid("replacement.cleanup",child,&answer,0); throw;
     }
     require(::kill(child,SIGCONT)==0,"resume replacement");
-    require(::waitpid(child,&answer,0)==child && WIFEXITED(answer) && WEXITSTATUS(answer)==0,
+    require(diag_waitpid("replacement.resume_reap",child,&answer,0)==child && WIFEXITED(answer) && WEXITSTATUS(answer)==0,
             "replacement directory not refused");
     for(const auto& path : {live,held}) {
         auto status=DatasetStore::write_receipt_segment_status(path);
@@ -276,6 +332,7 @@ void cancellation_at_publish_lock(const fs::path& root) {
 }
 
 void verify_limit(const fs::path& root) {
+    diag_phase("ROT_DIAG phase-limit-start\n");
     const auto live=root/"limit-live";
     DatasetStore::create(live,Dataset{Store{}});
     DatasetStore::enable_fenced_receipts(live,DatasetStore::committed_version(live));
@@ -283,6 +340,10 @@ void verify_limit(const fs::path& root) {
         std::ostringstream hex; hex<<std::hex<<std::setw(32)<<std::setfill('0')<<n; return hex.str();
     };
     for(unsigned n=1;n<=65;++n) {
+        if(n==1||n==16||n==32||n==48||n==64||n==65) {
+            char buf[80]; const int len=std::snprintf(buf,sizeof(buf),"ROT_DIAG limit-rotation-next=%u\n",n);
+            if(len>0 && static_cast<std::size_t>(len)<sizeof(buf)) diag_bytes(buf,static_cast<std::size_t>(len));
+        }
         const auto before=DatasetStore::committed_version(live);
         write(live,id(n),std::string(64,'a'),"INSERT DATA { <urn:limit> <urn:p> <urn:o> }",before);
         const auto input=prepare(root,live,"limit-"+std::to_string(n));
@@ -306,9 +367,11 @@ void verify_limit(const fs::path& root) {
             status.entries_per_segment_limit==4096 && status.usage.limit==1024,"capacity status");
     // A cold-segment ceiling is independent of active slots. New recorded
     // IDs are still writable until active quota fills; never silently evict.
+    diag_phase("ROT_DIAG limit-fill-active-start\n");
     for(unsigned n=66;n<=1088;++n)
         write(live,id(n),std::string(64,'a'),"INSERT DATA { <urn:limit> <urn:p> <urn:o> }",
               DatasetStore::committed_version(live));
+    diag_phase("ROT_DIAG limit-fill-active-end\n");
     status=DatasetStore::write_receipt_segment_status(live);
     require(status.segment_ids.size()==64 && status.usage.used==1024 && status.archived_receipts==64,
             "active and cold capacity counters");
@@ -355,6 +418,7 @@ void verify_limit(const fs::path& root) {
 }
 
 void compact_crashes(const fs::path& root) {
+    diag_phase("ROT_DIAG phase-compact-crashes-start\n");
     auto live=root/"compact-live";
     DatasetStore::create(live,Dataset{Store{}});
     DatasetStore::enable_fenced_receipts(live,DatasetStore::committed_version(live));
@@ -371,27 +435,28 @@ void compact_crashes(const fs::path& root) {
         if(child==0) {
             target=stage;
             detail::recovery_test_hook=stop_at;
+            diag_phase("ROT_DIAG CHILD_ENTER compaction\n");
             try { DatasetStore::compact_write_receipt_segments(live,original.usage.version); ::_exit(12); }
             catch(const StaleDatasetVersion&) { ::_exit(0); }
             catch(...) { ::_exit(13); }
         }
         int answer=0;
-        require(::waitpid(child,&answer,WUNTRACED)==child && WIFSTOPPED(answer),"compaction boundary not witnessed");
+        require(diag_waitpid("compact.stop",child,&answer,WUNTRACED)==child && WIFSTOPPED(answer),"compaction boundary not witnessed");
         return child;
     };
     auto child=launch(RecoveryStage::DatasetReceiptCompactionStaged);
     try {
         known.push_back(write(live,std::string(32,'e'),digest,text,original.usage.version));
-    } catch(...) { ::kill(child,SIGKILL);int code;::waitpid(child,&code,0);throw; }
+    } catch(...) { ::kill(child,SIGKILL);int code;diag_waitpid("compact.cleanup",child,&code,0);throw; }
     int answer=0;
-    require(::kill(child,SIGCONT)==0 && ::waitpid(child,&answer,0)==child &&
+    require(::kill(child,SIGCONT)==0 && diag_waitpid("compact.resume_reap",child,&answer,0)==child &&
             WIFEXITED(answer) && WEXITSTATUS(answer)==0,"compaction stale race");
     original=DatasetStore::write_receipt_segment_status(live);
     require(original.segment_ids.size()==2 && original.usage.used==2,"racing recorded write lost");
     for(auto stage : {RecoveryStage::DatasetReceiptCompactionStaged,RecoveryStage::DatasetBeforePublish,
                       RecoveryStage::DatasetPublished}) {
         child=launch(stage);
-        require(::kill(child,SIGKILL)==0 && ::waitpid(child,&answer,0)==child &&
+        require(::kill(child,SIGKILL)==0 && diag_waitpid("compact.kill_reap",child,&answer,0)==child &&
                 WIFSIGNALED(answer) && WTERMSIG(answer)==SIGKILL,"compaction crash");
         auto status=DatasetStore::write_receipt_segment_status(live);
         const bool after=stage==RecoveryStage::DatasetPublished;
@@ -423,8 +488,10 @@ void compact_crashes(const fs::path& root) {
 }
 
 int main() try {
+    diag_phase("ROT_DIAG phase-cancellation-start\n");
     Scratch scratch;
     cancellation_at_publish_lock(scratch.root);
+    diag_phase("ROT_DIAG phase-cancellation-end\n");
     auto live=scratch.root/"live";
     DatasetStore::create(live,Dataset{Store{}});
     const auto policy=DatasetStore::enable_fenced_receipts(live,DatasetStore::committed_version(live));
@@ -432,9 +499,13 @@ int main() try {
     const auto receipt=write(live,key,digest,query,policy.usage.version);
     require(receipt.changes.inserted==1,"initial receipt");
     auto first=prepare(scratch.root,live,"first");
+    diag_phase("ROT_DIAG phase-race-start\n");
     race(live,first);
+    diag_phase("ROT_DIAG phase-race-end\n");
     first=prepare(scratch.root,live,"race-retry");
+    diag_phase("ROT_DIAG phase-replacement-start\n");
     replaced_root(scratch.root,live,first);
+    diag_phase("ROT_DIAG phase-replacement-end\n");
     for(auto stage : {RecoveryStage::DatasetReceiptSegmentStaged,RecoveryStage::DatasetBeforePublish}) {
         kill_on(live,first,stage);
         auto status=DatasetStore::write_receipt_segment_status(live);
@@ -443,6 +514,7 @@ int main() try {
         require(DatasetStore::recorded_write(live,key)->digest==digest,"early kill lost receipt");
     }
     kill_on(live,first,RecoveryStage::DatasetPublished);
+    diag_phase("ROT_DIAG phase-crash-boundaries-end\n");
     auto published=DatasetStore::write_receipt_segment_status(live);
     require(published.segment_ids==std::vector<std::string>{first.segment_id} &&
             published.usage.used==0 && published.usage.version!=first.version,"late kill missing published catalog");
@@ -456,7 +528,9 @@ int main() try {
     try { write(live,key,std::string(64,'c'),query,published.usage.version); }
     catch(const std::invalid_argument&) { mismatch=true; }
     require(mismatch,"changed payload accepted");
+    diag_phase("ROT_DIAG phase-main-vacuum-start\n");
     DatasetStore::vacuum(live);
+    diag_phase("ROT_DIAG phase-main-vacuum-end\n");
     require(DatasetStore::write_receipt_segment_status(live).segment_ids==published.segment_ids,"vacuum lost archive");
     const auto next=write(live,std::string(32,'b'),std::string(64,'d'),
         "INSERT DATA { <urn:next> <urn:p> <urn:o> }",published.usage.version);
@@ -465,6 +539,7 @@ int main() try {
     require(rotated.rotated_receipts==1 && rotated.cold_segments==2 && rotated.usage.used==0,"second generation failed");
     require(DatasetStore::recorded_write(live,key)->committed_version==receipt.committed_version,"first generation lost");
     require(DatasetStore::recorded_write(live,std::string(32,'b'))->committed_version==next.committed_version,"second generation lost");
+    diag_phase("ROT_DIAG phase-main-backup-restore-start\n");
     auto portable=scratch.root/"portable", restored=scratch.root/"restored";
     DatasetStore::backup(live,portable);
     DatasetStore::restore(portable,restored);
@@ -482,8 +557,11 @@ int main() try {
     catch(const StaleDatasetVersion&) { refused=true; }
     require(refused && !DatasetStore::recorded_write(historical,std::string(32,'b')),"historical restoration admitted later request");
     std::cout<<"3 real SIGKILL boundaries, one witnessed concurrent write, replaced root refused, cold replay, two generations, portable and historical restore passed\n";
+    diag_phase("ROT_DIAG phase-main-backup-restore-end\n");
     verify_limit(scratch.root);
+    diag_phase("ROT_DIAG phase-limit-end\n");
     compact_crashes(scratch.root);
+    diag_phase("ROT_DIAG phase-compact-crashes-end\n");
     return 0;
 } catch(const std::exception& failure) {
     std::cerr<<failure.what()<<'\n';return 1;

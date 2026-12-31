@@ -1,0 +1,175 @@
+name: Receipt rotation macOS timeout diagnostic only
+on:
+  push:
+    branches: [validation/private-exact-noop-receipt-rotation-mac-diagnostic-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: receipt-rotation-mac-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/private-exact-noop-receipt-rotation-mac-diagnostic-20270101' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact first-created test-only diagnostic source
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 077
+          python3 -B - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+          def need(x,m):
+              if not x: raise ValueError(m)
+          def git(*args): return subprocess.check_output(["git",*args])
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def uniq(pairs):
+              d={}
+              for k,v in pairs:
+                  need(k not in d,"duplicate event key");d[k]=v
+              return d
+          parent="5de04b34e519ad1b5ce5772c38727c6cf981a68d"
+          parent_tree="1b9976e9f1ea102f0bd4d1176ba0b5e42f0fcebe"
+          branch="refs/heads/validation/private-exact-noop-receipt-rotation-mac-diagnostic-20270101"
+          test="tests/receipt_rotation.cpp"
+          workflow=".github/workflows/private-exact-noop-receipt-rotation-mac-diagnostic.yml"
+          head=git("rev-parse","HEAD").decode().strip()
+          tree=git("rev-parse","HEAD^{tree}").decode().strip()
+          need(re.fullmatch(r"[0-9a-f]{40}",head) and re.fullmatch(r"[0-9a-f]{40}",tree),"exact Git identity")
+          need(os.environ["GITHUB_REF"]==branch and os.environ["GITHUB_SHA"]==head and os.environ["GITHUB_RUN_ATTEMPT"]=="1" and os.environ["GITHUB_EVENT_NAME"]=="push" and os.environ["RUNNER_OS"]=="macOS","exact first-created macOS source")
+          e=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes(),object_pairs_hook=uniq)
+          event={"created":True,"deleted":False,"forced":False,"before":"0"*40,"after":head,"ref":branch}
+          need(all(type(e.get(k)) is type(v) and e[k]==v for k,v in event.items()),"exact first-created event")
+          need(git("show","-s","--format=%P",head).decode().strip()==parent and git("rev-parse",parent+"^{tree}").decode().strip()==parent_tree,"exact sole approved failed stock parent")
+          need(set(git("diff","--name-status",parent,head).decode().splitlines())=={"M\t"+test,"A\t"+workflow} and git("diff","--check",parent,head)==b"" and git("status","--porcelain")==b"","closed test/workflow-only change")
+          before=git("ls-tree","-r",parent,".github/workflows")
+          after=git("ls-tree","-r",head,".github/workflows")
+          need(before==b"".join(x+b"\n" for x in after.splitlines() if not x.endswith(b"\t"+workflow.encode())),"every inherited workflow unchanged")
+          need(sha(git("show",parent+":"+test))=="44f4fdfa031b3421c392c386e815bbef378d24f033fc8c1d64fea96305f0a9aa" and sha(pathlib.Path(test).read_bytes())=="59c2ab7ffa46511fd1f43c226e5c787d895319a6d9692086d5cd92cc2e9c8ab6" and git("rev-parse",head+":"+test).decode().strip()=="0a33015f7aa497e5f6cfcd5eeffbdf30d3915516","exact reviewed diagnostic test source")
+          for p,h in (("CMakeLists.txt","fca6522becbb487c1e1ea61102d03b3e972bd469c295b68dcff12654d98fa660"),(".github/workflows/ci.yml","8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4")):
+              need(sha(pathlib.Path(p).read_bytes())==sha(git("show",parent+":"+p))==h,"exact inherited configuration and stock workflow")
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"receipt-rotation-mac-diagnostic"
+          need(not out.exists() and not out.is_symlink(),"fresh evidence directory")
+          out.mkdir(mode=0o700)
+          record={"kind":"receipt-rotation-mac-diagnostic-source-v1","head":head,"tree":tree,"parent":parent,"parent_tree":parent_tree,"event":event,"test_sha256":"59c2ab7ffa46511fd1f43c226e5c787d895319a6d9692086d5cd92cc2e9c8ab6","prior_failed_stock_run":53021111593,"prior_failed_stock_job":164174335960,"prior_failed_stock_raw_proof_sha256":"faddde739577db2f66db54f85cd701c172fd33b63ba93a63045c515883e8b694","diagnostic_only":True,"substitutes_failed_stock":False,"performance_claim":False}
+          (out/"source.json").write_text(json.dumps(record,sort_keys=True,separators=(",",":"))+"\n")
+          PY
+      - name: Original Release configuration and exact test target
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel --target triplebit_receipt_rotation_test
+      - name: One verbose receipt_rotation diagnostic with original 120-second test property
+        id: diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          # Keep the native test's inherited umask and permissions unchanged.
+          out="$RUNNER_TEMP/receipt-rotation-mac-diagnostic"
+          test -d "$out"
+          test ! -L "$out"
+          ctest --test-dir build -R '^receipt_rotation$' --show-only=json-v1 > "$out/ctest-selection.json"
+          python3 -B - "$out/ctest-selection.json" <<'PY'
+          import json, pathlib, sys
+          def need(x,m):
+              if not x: raise ValueError(m)
+          x=json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          tests=x["tests"]
+          need(type(tests) is list and len(tests)==1 and tests[0]["name"]=="receipt_rotation","exact one selected test")
+          test=tests[0]
+          expected=str((pathlib.Path.cwd()/"build/triplebit_receipt_rotation_test").resolve())
+          need(test["command"]==[expected],"exact original test command, no arguments")
+          timeouts=[p["value"] for p in test["properties"] if p["name"]=="TIMEOUT"]
+          need(len(timeouts)==1 and type(timeouts[0]) in (int,float) and timeouts[0]==120,"original exact CTest timeout unchanged")
+          working=[p["value"] for p in test["properties"] if p["name"]=="WORKING_DIRECTORY"]
+          need(not working or working==[str((pathlib.Path.cwd()/"build").resolve())],"exact original working directory")
+          PY
+          set +e
+          ctest --test-dir build -R '^receipt_rotation$' --output-on-failure -V 2>&1 | tee "$out/ctest.verbose.log"
+          codes=("${PIPESTATUS[@]}")
+          set -e
+          test "${#codes[@]}" -eq 2
+          printf '%s\n' "${codes[0]}" > "$out/ctest-exit-status.txt"
+          printf '%s\n' "${codes[1]}" > "$out/tee-exit-status.txt"
+          test -f build/Testing/Temporary/LastTest.log
+          test ! -L build/Testing/Temporary/LastTest.log
+          cp build/Testing/Temporary/LastTest.log "$out/LastTest.log"
+          test "${codes[1]}" -eq 0
+          exit "${codes[0]}"
+      - name: Close raw diagnostic evidence without converting timeout to stock success
+        id: artifact_gate
+        if: ${{ always() && steps.diagnostic.outcome != 'skipped' }}
+        shell: bash
+        env:
+          DIAGNOSTIC_OUTCOME: ${{ steps.diagnostic.outcome }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 077
+          python3 -B - <<'PY'
+          import hashlib,json,os,pathlib,re,stat
+          def need(x,m):
+              if not x: raise ValueError(m)
+          def uniq(pairs):
+              d={}
+              for k,v in pairs:
+                  need(k not in d,"duplicate JSON key");d[k]=v
+              return d
+          out=pathlib.Path(os.environ["RUNNER_TEMP"])/"receipt-rotation-mac-diagnostic"
+          want={"source.json","ctest-selection.json","ctest.verbose.log","ctest-exit-status.txt","tee-exit-status.txt","LastTest.log"}
+          need(out.is_dir() and not out.is_symlink() and {p.name for p in out.iterdir()}==want,"exact closed diagnostic evidence directory")
+          def read_pin(p):
+              s=p.lstat();need(stat.S_ISREG(s.st_mode) and s.st_size>0,"nonempty regular evidence")
+              fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+              try:
+                  a=os.fstat(fd);need(stat.S_ISREG(a.st_mode) and (a.st_dev,a.st_ino,a.st_size)==(s.st_dev,s.st_ino,s.st_size),"exact evidence inode")
+                  digest=hashlib.sha256();size=0
+                  while True:
+                      b=os.read(fd,65536)
+                      if not b: break
+                      digest.update(b);size+=len(b)
+                  z=os.fstat(fd)
+                  need(size==a.st_size and (z.st_dev,z.st_ino,z.st_size,z.st_mtime_ns,z.st_ctime_ns)==(a.st_dev,a.st_ino,a.st_size,a.st_mtime_ns,a.st_ctime_ns),"exact stable full evidence bytes")
+                  return {"bytes":size,"sha256":digest.hexdigest()}
+              finally: os.close(fd)
+          pins={n:read_pin(out/n) for n in sorted(want)}
+          source=json.loads((out/"source.json").read_bytes(),object_pairs_hook=uniq)
+          need(source["head"]==os.environ["GITHUB_SHA"] and source["event"]["ref"]==os.environ["GITHUB_REF"] and source["parent"]=="5de04b34e519ad1b5ce5772c38727c6cf981a68d" and source["test_sha256"]=="59c2ab7ffa46511fd1f43c226e5c787d895319a6d9692086d5cd92cc2e9c8ab6" and source["diagnostic_only"] is True and source["substitutes_failed_stock"] is False and source["performance_claim"] is False,"exact diagnostic source, never replacement stock")
+          q=json.loads((out/"ctest-selection.json").read_bytes(),object_pairs_hook=uniq)
+          tests=q["tests"];need(len(tests)==1 and tests[0]["name"]=="receipt_rotation" and tests[0]["command"]==[str((pathlib.Path.cwd()/"build/triplebit_receipt_rotation_test").resolve())],"exact targeted CTest inventory")
+          timeout=[x["value"] for x in tests[0]["properties"] if x["name"]=="TIMEOUT"]
+          need(len(timeout)==1 and type(timeout[0]) in (int,float) and timeout[0]==120,"original test timeout unchanged")
+          def code(n):
+              raw=(out/n).read_bytes()
+              need(re.fullmatch(rb"(0|[1-9][0-9]{0,2})\n",raw) is not None and int(raw)<=255,"canonical raw exit code")
+              return int(raw)
+          c=code("ctest-exit-status.txt");t=code("tee-exit-status.txt")
+          need(t==0 and os.environ["DIAGNOSTIC_OUTCOME"]==("success" if c==0 else "failure"),"actual diagnostic step outcome matches preserved CTest exit")
+          # The raw CTest log remains authoritative; no diagnosis from exit code alone.
+          # Stream the observed log so no new test/resource/output cap is introduced.
+          target_started=False
+          with (out/"ctest.verbose.log").open("rb") as stream:
+              for line in stream:
+                  if re.search(rb"Start[ \t]+[0-9]+:[ \t]+receipt_rotation(?:[ \t\r\n]|$)",line): target_started=True
+          record={"kind":"receipt-rotation-mac-diagnostic-evidence-v1","head":source["head"],"test":"receipt_rotation","ctest_exit":c,"original_timeout_seconds":120,"diagnostic_outcome":os.environ["DIAGNOSTIC_OUTCOME"],"target_started_marker_observed":target_started,"diagnostic_only":True,"substitutes_failed_stock":False,"performance_claim":False,"prior_failed_stock_run":53021111593,"raw":pins}
+          (out/"diagnostic-result.json").write_text(json.dumps(record,sort_keys=True,separators=(",",":"))+"\n")
+          pins["diagnostic-result.json"]=read_pin(out/"diagnostic-result.json")
+          sums="".join(v["sha256"]+"  "+n+"\n" for n,v in sorted(pins.items()))
+          (out/"SHA256SUMS").write_text(sums)
+          need({p.name for p in out.iterdir()}==set(pins)|{"SHA256SUMS"} and all(read_pin(out/n)==v for n,v in pins.items()) and (out/"SHA256SUMS").read_text()==sums,"exact closed stable raw evidence and checksums")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: receipt-rotation-mac-diagnostic-${{ github.sha }}
+          path: ${{ runner.temp }}/receipt-rotation-mac-diagnostic
+          if-no-files-found: error
+          retention-days: 1
