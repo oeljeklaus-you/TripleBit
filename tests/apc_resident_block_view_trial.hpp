@@ -730,6 +730,9 @@ struct ApcResidentBlockViewTestAccess {
         std::cout<<"APC_TYPED_OWNER_REFERENCE "<<bursts<<' '<<overlaps<<' '<<acks<<' '<<stales<<' '<<retries<<' '<<read_checks<<' '<<fixed_checks<<' '<<certificate_checks<<' '<<custody_checks<<' '<<refusals<<' '<<cleanup
                  <<" private finite same-graph burst only; no public query or timing\n";
     }
+#ifdef TRIPLEBIT_PRIVATE_APC_FINITE_WRITE_TRIAL
+#include "apc_finite_write_trial.inc"
+#endif
 #endif
 };
 } // namespace triplebit::detail
