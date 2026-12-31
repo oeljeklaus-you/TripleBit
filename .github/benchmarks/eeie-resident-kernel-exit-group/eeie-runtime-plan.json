@@ -1,0 +1,190 @@
+{
+  "kind": "eeie-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-eeie-resident-kernel-exit-group-v1",
+  "scope": "Distinct genuine analyzed resident EEIE default-stack natural Explain and SELECT; no protected disk, previous disk and PRB performance HOLD; no default/merge claim",
+  "source": "f8db4a8b5ca287b6b0b38ec31d90f88a123ff47e",
+  "source_tree": "f8a126ffcc648cf3af938a5943a230708fb03a06",
+  "pair_commit": "2e14dcb2a8582eb70ad2901b8fd04c04a33538f9",
+  "pair_tree": "f55ae703f3e41114bc7c38288112922e3029f763",
+  "pair_pins_sha256": "628583237564dcd136a9a4c65b7ce9c66e6acefc8cf7ca855013fe773d245ce4",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "1": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "2": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "3": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "4": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "5": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "6": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "7": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "8": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "9": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "10": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "11": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "12": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "13": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 5,
+    "sampled_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "all_four_class_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "separate_explain_and_select": true,
+    "primary_metrics": "API QPS >=1.05 and sampled API P95 <=0.95 in both pairs",
+    "all_classes_max_regression": "API, call-wall and direct-class QPS >=0.95; API and call-wall sampled P50/P95/P99 <=1.05",
+    "guard_elapsed_wall_and_peak_aggregate_rss_max_ratio": 1.05,
+    "no_automatic_merge": true,
+    "old_disk_and_prb_performance_hold": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "resident_workload_receipt_blob": "c478f77473f4cedbe861a783f5715adc51c2995b",
+  "prior_full_correctness_run": 52859710302,
+  "prior_old_off_run": 52859710294,
+  "prior_static_pair_build_run": 52866251497,
+  "prior_resident_correctness_run": 52861013973,
+  "prior_locale_failed_run": 52865192072,
+  "workload_plan_sha256": "bdbc7d13b220096a30a1cfcba6dd9aedf03dabec1aacca4f6ed65cd59f484db8",
+  "old_disk_and_prb_performance_hold": true,
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "b17f93a7e6e4252edbdcfb67161bd537518e18f06f88ad052801009c83b1aef2",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "eeie-build-pins.json": "628583237564dcd136a9a4c65b7ce9c66e6acefc8cf7ca855013fe773d245ce4",
+    "eeie-resident-bench-plan.json": "bdbc7d13b220096a30a1cfcba6dd9aedf03dabec1aacca4f6ed65cd59f484db8",
+    "eeie_adapter.py": "401fa107a28eff9ff60e211cf486d963cbb54af8023f999f079ed0b90232b515",
+    "eeie_admission.py": "695fd9faea66dfa0e8a2d542f9928462a25bfc598a7f95eb5d8bef4cd593744f",
+    "eeie_kernel_exit_observer.py": "3f646d81a442aefdd3abd9f36218a7f0fb61c99c9d101e12b5bef4ff781cfe67",
+    "eeie_observe.py": "39154b2f7b01afac98d13133b49cfcfd05dab86ad4723ddd904ee739204405c7",
+    "eeie_provider.py": "8388781ff7153a8d66d3e884717379c31bcb8e713dd70cde0acb2a857849b17b",
+    "eeie_resident_bench_receipts.py": "7b647525551687dd932eb9654137896714c278fc32dbc94ab50246a4b4e604a1",
+    "eeie_scope.py": "6ebb8927b81061cfc410855b0a7a0067bfffafd5cb79ae4f97fc8dca81f7084d",
+    "eeie_trace_prework_guard.py": "b56a4a941a3a5748fd5153e216dcbc06e8a93410c18170d2092584ffeea675d3",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "70e5d3b33ba7c3565630991e2c4e2a83a53179dfe55accd2e399974f7c3ccdb6",
+    "prepare_approval.py": "780bf4fe7ac4b38f6126acd8e0a264afeb53d6bb3679f75191909cf2ede8463c",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb"
+  }
+}

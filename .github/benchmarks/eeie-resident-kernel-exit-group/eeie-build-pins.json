@@ -1,0 +1,150 @@
+{
+  "receipt_blob": "c478f77473f4cedbe861a783f5715adc51c2995b",
+  "receipt_sha256": "7b647525551687dd932eb9654137896714c278fc32dbc94ab50246a4b4e604a1",
+  "workload_plan_blob": "7f01cc200a48b59aea85c289b82576ed6e670c50",
+  "workload_plan_sha256": "bdbc7d13b220096a30a1cfcba6dd9aedf03dabec1aacca4f6ed65cd59f484db8",
+  "full_run": 52859710302,
+  "old_off_run": 52859710294,
+  "resident_run": 52861013973,
+  "build_run": 52866251497,
+  "prior_locale_failed_run": 52865192072,
+  "stacks": {
+    "default": {
+      "id": 18289535654,
+      "name": "eeie-resident-matched-pair-2e14dcb2a8582eb70ad2901b8fd04c04a33538f9",
+      "size": 5635907,
+      "digest": "sha256:d275bfd5a9d2a4bd93595b609f3795d3a17abd9bc3f63e3740d1abae6ffa5187",
+      "created_utc": "2026-12-30T23:59:27Z",
+      "expires_utc": "2027-01-06T23:59:26Z",
+      "total": 17048959,
+      "members": {
+        "off/SHA256SUMS": {
+          "size": 663,
+          "sha256": "8027ed353f715d19c5c4acb92af5d3bc62f7ddef53a111c9381bc945bfd10354",
+          "mode": 33188
+        },
+        "off/build.txt": {
+          "size": 18655,
+          "sha256": "ee7392c2791c3bdecaeff064e3803f6f09ac033d33cb8d4be6c12e40f79e6fa9",
+          "mode": 33188
+        },
+        "off/compile_commands.json": {
+          "size": 32998,
+          "sha256": "bb7a93a9ca3f354196980b2d8d676842ffbba0610c52b8cdfb78e0af17924f01",
+          "mode": 33188
+        },
+        "off/core-link.txt": {
+          "size": 1311,
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "mode": 33188
+        },
+        "off/helper-link.txt": {
+          "size": 330,
+          "sha256": "37bbc5d9cda400d522933ef4789482d91d80b842b915ed2747af7029244769f2",
+          "mode": 33188
+        },
+        "off/helper.o": {
+          "size": 159344,
+          "sha256": "efcb5ad6735cb3cccaed6325fabf9ae0091b60bacf1843e4d790b203a17828c7",
+          "mode": 33188
+        },
+        "off/libtriplebit_core.a": {
+          "size": 5400984,
+          "sha256": "7b66fd88730afb3e604fded043e88321e06c7017f66edff3f3db050e971971a3",
+          "mode": 33188
+        },
+        "off/manifest.json": {
+          "size": 30403,
+          "sha256": "e3fc5ff513f0c9728b8dc8af02cd8859b393a9b7aabe691ffb516179dbd5ab9e",
+          "mode": 33188
+        },
+        "off/triplebit_eeie_resident_bench": {
+          "size": 2863568,
+          "sha256": "90d8e35650e17e39ef4fec3e09b4a60feb824ea3b64e9cec277cd0d93dabe03a",
+          "mode": 33261
+        },
+        "off-build-pipe-status.txt": {
+          "size": 4,
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "mode": 33188
+        },
+        "on/SHA256SUMS": {
+          "size": 663,
+          "sha256": "4364c95789a3dbaa23cf2b86a596534a25d54ab97b2cabf9c6ddba3e79ba20d9",
+          "mode": 33188
+        },
+        "on/build.txt": {
+          "size": 19713,
+          "sha256": "98e13b1c303d5c6add52bbbf9827af264af791086e9622a7fd3ce5e1f2e2d847",
+          "mode": 33188
+        },
+        "on/compile_commands.json": {
+          "size": 35896,
+          "sha256": "d641f501ee57a2564d161eef1d956c774ff51143152d4eedb9c8d469e9583c3d",
+          "mode": 33188
+        },
+        "on/core-link.txt": {
+          "size": 1311,
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "mode": 33188
+        },
+        "on/helper-link.txt": {
+          "size": 376,
+          "sha256": "c96f6eaf7977b04aa3cf326a717bcefe9337f343fa490753ea7389a8c56aec7f",
+          "mode": 33188
+        },
+        "on/helper.o": {
+          "size": 159344,
+          "sha256": "efcb5ad6735cb3cccaed6325fabf9ae0091b60bacf1843e4d790b203a17828c7",
+          "mode": 33188
+        },
+        "on/libtriplebit_core.a": {
+          "size": 5403480,
+          "sha256": "1a84312e084d039e0e56dee9d1a8a113013fdc6f7e23ac21fd4c89dc1c07b1b3",
+          "mode": 33188
+        },
+        "on/manifest.json": {
+          "size": 30402,
+          "sha256": "607142421bacf479af36a8fa518214f35fdd3db85a951f06efb82724961777e6",
+          "mode": 33188
+        },
+        "on/triplebit_eeie_resident_bench": {
+          "size": 2867776,
+          "sha256": "3c21a3443cdc04b20dd341cb60a99f54aeb9735ab962ac7e5146e6d49d08581c",
+          "mode": 33261
+        },
+        "on-build-pipe-status.txt": {
+          "size": 4,
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "mode": 33188
+        },
+        "pair.json": {
+          "size": 2315,
+          "sha256": "49cfc80dc45a34a9aca19d91266161c6f9273b3b091f6bcaac98eb2812bf6ce1",
+          "mode": 33188
+        },
+        "plan.json": {
+          "size": 19305,
+          "sha256": "bdbc7d13b220096a30a1cfcba6dd9aedf03dabec1aacca4f6ed65cd59f484db8",
+          "mode": 33188
+        },
+        "state.txt": {
+          "size": 114,
+          "sha256": "5c6e51d444ed804ecb30ef0984cb7d011968a8222c3c1013b35c3bc36860d3ac",
+          "mode": 33188
+        }
+      },
+      "pair_manifest_sha256": "49cfc80dc45a34a9aca19d91266161c6f9273b3b091f6bcaac98eb2812bf6ce1",
+      "binaries": {
+        "OFF": {
+          "sha256": "90d8e35650e17e39ef4fec3e09b4a60feb824ea3b64e9cec277cd0d93dabe03a",
+          "size": 2863568
+        },
+        "ON": {
+          "sha256": "3c21a3443cdc04b20dd341cb60a99f54aeb9735ab962ac7e5146e6d49d08581c",
+          "size": 2867776
+        }
+      }
+    }
+  }
+}
