@@ -14,7 +14,7 @@ PREWORK_READY=b'TB_DB_CORPUS_READY_V1\n'
 DIGEST=b'TB_DB_CORPUS_DIGEST_COMPLETE_V1\n'
 CLOSED=b'TB_DB_CORPUS_CLOSED_V1\n'
 DONE=b'TB_RIVERBENCH_TYPED_CORRECTNESS_PASS_V1 count=82424\n'
-SCOPE='one fixed sealed RiverBench Digital Agenda 1.0.3 typed correctness arm, 20343535 bytes only; no network/write'
+SCOPE='one fixed sealed RiverBench Digital Agenda 1.0.3 typed historical timed arm, 20343535 bytes only; no network/write'
 MFD_FLAGS=0x000b # CLOEXEC|ALLOW_SEALING|NOEXEC_SEAL; Linux UAPI.
 SEALS=0x002f # F_SEAL_EXEC|WRITE|GROW|SHRINK|SEAL.
 PINS={'recovery_guard.py':'1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0','prework_guard.py':'614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d','trace_prework_guard.py':'d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb','kernel_exit_observer.py':'adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc'}
@@ -403,7 +403,7 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
     Caller must be a dedicated fresh process with actual external slot approval.
     `spec` is a reviewed exact adapter, never user-supplied arbitrary script.
     """
-    require_base_guard();need(type(spec.mode) is int and spec.mode==0 and type(spec.role) is str and spec.role=='riverbench-old' and getattr(spec,'prework_protocol',None)==PREWORK_PROTOCOL and spec.scope==SCOPE and spec.binary==pathlib.Path('/bench/fixed-db-input/riverbench-typed-read') and spec.argv==[str(spec.binary)],'exact fixed harmless-only kernel exit adapter')
+    require_base_guard();need(type(spec.mode) is int and spec.mode==0 and type(spec.role) is str and spec.role in ('riverbench-old','riverbench-current') and getattr(spec,'prework_protocol',None)==PREWORK_PROTOCOL and spec.scope==SCOPE and spec.binary==pathlib.Path('/bench/fixed-db-input/riverbench-typed-read') and spec.argv==[str(spec.binary)],'exact fixed harmless-only kernel exit adapter')
     workspace=pathlib.Path(workspace).resolve(strict=True);output=pathlib.Path(output)
     need(not output.exists() and not output.is_symlink() and output.parent.resolve(strict=True).is_relative_to(workspace),'fresh output under workspace')
     output=output.parent.resolve(strict=True)/output.name

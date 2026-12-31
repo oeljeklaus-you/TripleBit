@@ -1,0 +1,347 @@
+{
+  "kind": "riverbench-timed-matched-dual-static-identity-v1",
+  "run": 53023925772,
+  "head": "7906772558428e5e05ae5f3e0683eceba30cd911",
+  "tree": "80e3ee6dbd21bfd50705493b898e08a0295b964c",
+  "artifact": 18354377098,
+  "zip": {
+    "bytes": 6484768,
+    "sha256": "a4b7ecf3e23c070cf5592825129b17f48615788e9d8f1c7f7725d761dc56fa99"
+  },
+  "raw_total": 20250019,
+  "member_count": 72,
+  "members": {
+    "SHA256SUMS": {
+      "bytes": 6448,
+      "sha256": "1ca2ef29b2f80f4812b6b946ca2e47844431446fe09db8784e9e9e599fbbc501"
+    },
+    "current/common.o": {
+      "bytes": 182168,
+      "sha256": "ff9af612656303aa9cafb2bfa7b97973b2df6b90214247232912c24ee7304880"
+    },
+    "current/common.d": {
+      "bytes": 15238,
+      "sha256": "408f0d2d6b6088fd40e89bb4c36be9c42a18d25145be488cd53311cda52ef979"
+    },
+    "current/common.su": {
+      "bytes": 14805,
+      "sha256": "1e909478788d58f0a2bfe94207dfd908d207341b6285d6cd12e54f24194b681f"
+    },
+    "current/compile_commands.json": {
+      "bytes": 15697,
+      "sha256": "ad26634b82c09276bfc120a7be68d78d640f6d3c8b79466b52a78c84af2cea73"
+    },
+    "current/configure.log": {
+      "bytes": 650,
+      "sha256": "38e1c4641967a344da9abe4d5fc1ac628d44ee3ff9ab11a3af1dc97388591fca"
+    },
+    "current/compiler.log": {
+      "bytes": 18251,
+      "sha256": "01d4e42eac54784ef8e251499867e8948a63c8e2adf4cba0342ca46ef11ae567"
+    },
+    "current/dep-algebra.cpp.o.d": {
+      "bytes": 17982,
+      "sha256": "9ff801f4f404c66893584f24d559fb330ff9532752d3d560734b4b90ebc863ca"
+    },
+    "current/dep-dataset_backup.cpp.o.d": {
+      "bytes": 14892,
+      "sha256": "bcabd79c356a8f8605248f098eef3126b73d9990789621cd1bfaf7ac2b398058"
+    },
+    "current/dep-dataset_vacuum.cpp.o.d": {
+      "bytes": 16114,
+      "sha256": "3ae25fe0712bc6a734b22362b1d5c9dd618460b18932ad511445dffc26350c88"
+    },
+    "current/dep-digest.cpp.o.d": {
+      "bytes": 12925,
+      "sha256": "c8c83be8656a61e5ff2d61ea96ed34a03fbfb677ec6a75a3f790f027362acd3c"
+    },
+    "current/dep-execution.cpp.o.d": {
+      "bytes": 17422,
+      "sha256": "067da70b599efaa1fdf6a571acea1566ade375e1c81523740fc8ef288c76bd62"
+    },
+    "current/dep-explore.cpp.o.d": {
+      "bytes": 14888,
+      "sha256": "9e9051c661f812da9db8be8866d80038b4c45ab612dec53b5acaede3e9aebfba"
+    },
+    "current/dep-hybrid.cpp.o.d": {
+      "bytes": 14877,
+      "sha256": "25f3422cc198a9c0286a629dd02f66de970c696276d545ebdd3de82e3971238c"
+    },
+    "current/dep-parallel_scan.cpp.o.d": {
+      "bytes": 14746,
+      "sha256": "a919031e239b0a9b356e8403fccc6433c363df27c3c7387e5d8bd434b5780f3a"
+    },
+    "current/dep-query_workers.cpp.o.d": {
+      "bytes": 14271,
+      "sha256": "5c658d79b79b63aab88cffde499327aff972c2f04da7cb7bbd08a2ff3bf9b45a"
+    },
+    "current/dep-rdf_value.cpp.o.d": {
+      "bytes": 13979,
+      "sha256": "6e8cb77dfcce63be8d2a317b10d05d38f9bfd5eec8a051f117ef96dda9cd364f"
+    },
+    "current/dep-regex.cpp.o.d": {
+      "bytes": 11768,
+      "sha256": "e62938a18f5befa07c1b02dafe07dca690598dfb4d6885dd98b84ce99be48dbb"
+    },
+    "current/dep-scan.cpp.o.d": {
+      "bytes": 14677,
+      "sha256": "50353d38e6a46b24b37aa9c2555e5a6b72796c1a9fcf5bc4c8fa038852fe693f"
+    },
+    "current/dep-shacl.cpp.o.d": {
+      "bytes": 15287,
+      "sha256": "c9d6c1121d02dca383790b9aaa2b4e96a8f82f2e78442ee39b8c437125b38819"
+    },
+    "current/dep-snapshot.cpp.o.d": {
+      "bytes": 20158,
+      "sha256": "2ff434c2eadf84c32c348ef5932f858b61f9c3778d20b79c81ca359c3441e257"
+    },
+    "current/dep-sparql_update.cpp.o.d": {
+      "bytes": 15653,
+      "sha256": "151a29d7c1af888629d7cbb31b47ba38bf09cf76d1d5667a1144b09abd0e827e"
+    },
+    "current/dep-storage.cpp.o.d": {
+      "bytes": 16062,
+      "sha256": "e737f33236fd9542e43e9f820c737fb4d1294e91395d25466dac6c8d0b44b6de"
+    },
+    "current/dep-syntax.cpp.o.d": {
+      "bytes": 14683,
+      "sha256": "8fd96557a492a0b8368ba937af0c9edf961e0be34a256ea7966d6fe4ab58d4c4"
+    },
+    "current/dep-text.cpp.o.d": {
+      "bytes": 15969,
+      "sha256": "efb4a25b3cefcb26aa7c95f3dead46b03c5eb4c643feb9977bef35e6a7569c7e"
+    },
+    "current/dep-vector.cpp.o.d": {
+      "bytes": 16249,
+      "sha256": "6bb4975a0d9f6ccc17e3f9a94fa0e5690dd4ea19a4cc7a76a404f821c348baf8"
+    },
+    "current/dep-wal_changes.cpp.o.d": {
+      "bytes": 14021,
+      "sha256": "f59eb9433185882913f361c4806037812f42b8d2b0f6f1fc384ff90e72044b33"
+    },
+    "current/dep-wal_dictionary.cpp.o.d": {
+      "bytes": 14361,
+      "sha256": "bd808de196f3c963111f038ea3233a6d950174ffbb894fcc1a6e2265e705848e"
+    },
+    "current/elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "ec68ef1a9d808306dc5a764067d8148b9386765425dfcffcdb3f1f913f73785b"
+    },
+    "current/elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "bcbc4423a01c54a5292751fc59c79c27a2a89dc11a6447fc575386fd67692753"
+    },
+    "current/helper-build.log": {
+      "bytes": 777,
+      "sha256": "0d27b354a3efdf9f60a32e9e3671c982b6b0fdcbf49e778ecd9c96027db22213"
+    },
+    "current/helper-nm.txt": {
+      "bytes": 3061,
+      "sha256": "1ede11b7de5ea383abae7d580d8df37968d5a21b4dbac7b8d7f42ce77ca40b8a"
+    },
+    "current/libtriplebit_core.a": {
+      "bytes": 5379290,
+      "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+    },
+    "current/link.txt": {
+      "bytes": 1311,
+      "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8"
+    },
+    "current/riverbench-typed-timed-read": {
+      "bytes": 2887816,
+      "sha256": "26c05368423eab0cf65ebf2e174bfb0f6c72ce22187f214fff5584bf8ed1a605"
+    },
+    "current/section.json": {
+      "bytes": 19134,
+      "sha256": "8d2c0c7f0c74b1a5ce7e51b7a363c277d327a01e89364179587bd5d0e457c905"
+    },
+    "manifest.json": {
+      "bytes": 2891631,
+      "sha256": "24df0312f1eb48a41bd20179f914e561e67961b2e20c66f71bced6d9dc6501fd"
+    },
+    "old/common.d": {
+      "bytes": 15238,
+      "sha256": "408f0d2d6b6088fd40e89bb4c36be9c42a18d25145be488cd53311cda52ef979"
+    },
+    "old/common.o": {
+      "bytes": 182168,
+      "sha256": "ff9af612656303aa9cafb2bfa7b97973b2df6b90214247232912c24ee7304880"
+    },
+    "old/common.su": {
+      "bytes": 14805,
+      "sha256": "1e909478788d58f0a2bfe94207dfd908d207341b6285d6cd12e54f24194b681f"
+    },
+    "old/compile_commands.json": {
+      "bytes": 15697,
+      "sha256": "ad26634b82c09276bfc120a7be68d78d640f6d3c8b79466b52a78c84af2cea73"
+    },
+    "old/configure.log": {
+      "bytes": 650,
+      "sha256": "31c91ff8ec1d668e4fe3c3adf5caf36dc1d2799a488fbb9e6ea95d15dec8a9e4"
+    },
+    "old/compiler.log": {
+      "bytes": 18251,
+      "sha256": "0155e590e99eabc54fd3a392820bbed3366633641fbf1ce3d3b6e63093e8f537"
+    },
+    "old/dep-dataset_backup.cpp.o.d": {
+      "bytes": 14892,
+      "sha256": "bcabd79c356a8f8605248f098eef3126b73d9990789621cd1bfaf7ac2b398058"
+    },
+    "old/dep-algebra.cpp.o.d": {
+      "bytes": 17631,
+      "sha256": "3826da473589e438c3c2b7de5b3d22953048689928d5e00f33e0bea12ab7b684"
+    },
+    "old/dep-dataset_vacuum.cpp.o.d": {
+      "bytes": 16114,
+      "sha256": "3ae25fe0712bc6a734b22362b1d5c9dd618460b18932ad511445dffc26350c88"
+    },
+    "old/dep-digest.cpp.o.d": {
+      "bytes": 12925,
+      "sha256": "c8c83be8656a61e5ff2d61ea96ed34a03fbfb677ec6a75a3f790f027362acd3c"
+    },
+    "old/dep-execution.cpp.o.d": {
+      "bytes": 17422,
+      "sha256": "067da70b599efaa1fdf6a571acea1566ade375e1c81523740fc8ef288c76bd62"
+    },
+    "old/dep-explore.cpp.o.d": {
+      "bytes": 14888,
+      "sha256": "9e9051c661f812da9db8be8866d80038b4c45ab612dec53b5acaede3e9aebfba"
+    },
+    "old/dep-parallel_scan.cpp.o.d": {
+      "bytes": 14746,
+      "sha256": "a919031e239b0a9b356e8403fccc6433c363df27c3c7387e5d8bd434b5780f3a"
+    },
+    "old/dep-hybrid.cpp.o.d": {
+      "bytes": 14877,
+      "sha256": "25f3422cc198a9c0286a629dd02f66de970c696276d545ebdd3de82e3971238c"
+    },
+    "old/dep-query_workers.cpp.o.d": {
+      "bytes": 14271,
+      "sha256": "5c658d79b79b63aab88cffde499327aff972c2f04da7cb7bbd08a2ff3bf9b45a"
+    },
+    "old/dep-regex.cpp.o.d": {
+      "bytes": 11768,
+      "sha256": "e62938a18f5befa07c1b02dafe07dca690598dfb4d6885dd98b84ce99be48dbb"
+    },
+    "old/dep-rdf_value.cpp.o.d": {
+      "bytes": 13979,
+      "sha256": "6e8cb77dfcce63be8d2a317b10d05d38f9bfd5eec8a051f117ef96dda9cd364f"
+    },
+    "old/dep-scan.cpp.o.d": {
+      "bytes": 14677,
+      "sha256": "50353d38e6a46b24b37aa9c2555e5a6b72796c1a9fcf5bc4c8fa038852fe693f"
+    },
+    "old/dep-shacl.cpp.o.d": {
+      "bytes": 15287,
+      "sha256": "c9d6c1121d02dca383790b9aaa2b4e96a8f82f2e78442ee39b8c437125b38819"
+    },
+    "old/dep-snapshot.cpp.o.d": {
+      "bytes": 19879,
+      "sha256": "93c4ce50d029986a9b080a71929a76e07e20c088057a8a4638fba427d501371d"
+    },
+    "old/dep-sparql_update.cpp.o.d": {
+      "bytes": 15653,
+      "sha256": "151a29d7c1af888629d7cbb31b47ba38bf09cf76d1d5667a1144b09abd0e827e"
+    },
+    "old/dep-storage.cpp.o.d": {
+      "bytes": 15871,
+      "sha256": "8dafe668c3b3d805e4d1ad38d97e9f7ee39ebab05c644a8920c1bcab1d368a7a"
+    },
+    "old/dep-syntax.cpp.o.d": {
+      "bytes": 14412,
+      "sha256": "f1944cf9cf85e9802a4e0e5afbd3bd84d301a1bf90b2f8b92e1186112c825f56"
+    },
+    "old/dep-text.cpp.o.d": {
+      "bytes": 15969,
+      "sha256": "efb4a25b3cefcb26aa7c95f3dead46b03c5eb4c643feb9977bef35e6a7569c7e"
+    },
+    "old/dep-vector.cpp.o.d": {
+      "bytes": 16249,
+      "sha256": "6bb4975a0d9f6ccc17e3f9a94fa0e5690dd4ea19a4cc7a76a404f821c348baf8"
+    },
+    "old/dep-wal_changes.cpp.o.d": {
+      "bytes": 14021,
+      "sha256": "f59eb9433185882913f361c4806037812f42b8d2b0f6f1fc384ff90e72044b33"
+    },
+    "old/dep-wal_dictionary.cpp.o.d": {
+      "bytes": 14361,
+      "sha256": "bd808de196f3c963111f038ea3233a6d950174ffbb894fcc1a6e2265e705848e"
+    },
+    "old/elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "b8d1160bc579bbff1bf59c4f545b6e89f1e2c996190ee6dd2e7779617d50b2f7"
+    },
+    "old/elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "7161c9c01c6e944b484c42973d2914d39ccf440de7f3fea1851051d362a0bd90"
+    },
+    "old/helper-build.log": {
+      "bytes": 777,
+      "sha256": "0d27b354a3efdf9f60a32e9e3671c982b6b0fdcbf49e778ecd9c96027db22213"
+    },
+    "old/helper-nm.txt": {
+      "bytes": 3061,
+      "sha256": "1ede11b7de5ea383abae7d580d8df37968d5a21b4dbac7b8d7f42ce77ca40b8a"
+    },
+    "old/libtriplebit_core.a": {
+      "bytes": 5133970,
+      "sha256": "66f03aa8cdae37f812610206b7d3e28a85888e4371c21d5551e723ce83388e80"
+    },
+    "old/link.txt": {
+      "bytes": 1311,
+      "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8"
+    },
+    "old/riverbench-typed-timed-read": {
+      "bytes": 2757992,
+      "sha256": "8b5634d2b99bef81754ddb46101f33c7b04622ff6f896c2a962e72508a2d71cb"
+    },
+    "old/section.json": {
+      "bytes": 19134,
+      "sha256": "8d2c0c7f0c74b1a5ce7e51b7a363c277d327a01e89364179587bd5d0e457c905"
+    }
+  },
+  "roles": {
+    "old": {
+      "commit": "4b7f88dbe75af122e3491b1eb15a2daa6ca31e60",
+      "archive": {
+        "bytes": 5133970,
+        "sha256": "66f03aa8cdae37f812610206b7d3e28a85888e4371c21d5551e723ce83388e80"
+      },
+      "helper": {
+        "bytes": 182168,
+        "sha256": "ff9af612656303aa9cafb2bfa7b97973b2df6b90214247232912c24ee7304880"
+      },
+      "binary": {
+        "bytes": 2757992,
+        "sha256": "8b5634d2b99bef81754ddb46101f33c7b04622ff6f896c2a962e72508a2d71cb"
+      }
+    },
+    "current": {
+      "commit": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "archive": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "helper": {
+        "bytes": 182168,
+        "sha256": "ff9af612656303aa9cafb2bfa7b97973b2df6b90214247232912c24ee7304880"
+      },
+      "binary": {
+        "bytes": 2887816,
+        "sha256": "26c05368423eab0cf65ebf2e174bfb0f6c72ce22187f214fff5584bf8ed1a605"
+      }
+    }
+  },
+  "prior_proofs": [
+    {
+      "bytes": 5809,
+      "sha256": "2fd97e8abe215bc6bef80941573d57a95f757f63fcc13d0a629ba1ef856a2f7d"
+    },
+    {
+      "bytes": 36136,
+      "sha256": "aaf446ef14d3d10d41465effff0904d6db3d1a93786aa90a8235a2fc36be8a84"
+    }
+  ],
+  "compiler_head_stock": null,
+  "launch_enabled": false
+}

@@ -18,7 +18,7 @@ PAYLOAD_SIZE=20343535
 PAYLOAD_SHA='c59cdd427a869ad4708ed069214b75d6285ad39db976994626a1fab1f154aad7'
 SEALS=0x2f
 INPUT='198'
-SCOPE='one fixed sealed RiverBench Digital Agenda 1.0.3 typed correctness arm, 20343535 bytes only; no network/write'
+SCOPE='one fixed sealed RiverBench Digital Agenda 1.0.3 typed historical timed arm, 20343535 bytes only; no network/write'
 # Linux x86_64 kernel flags: Python os.O_LARGEFILE is 0 on LP64, but
 # F_GETFL and fdinfo may expose the kernel's actual O_LARGEFILE=0x8000.
 KERNEL_LARGEFILE=0x8000

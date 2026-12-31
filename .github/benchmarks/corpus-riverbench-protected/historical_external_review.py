@@ -4,18 +4,19 @@ The root approves exact child/tree/source set externally before first ref.
 This module binds actual CI/checkout and readonly source/arm context only.
 No caller-supplied runtime pins, generic workload, network or product launch.
 """
-import os,pathlib,re,stat,subprocess
+import os,pathlib,re,stat,subprocess,json
 import recovery_guard as g
-import river_old_static_identity as identity
-BRANCH='refs/heads/validation/corpus-riverbench-typed-historical-old-protected-correctness-20270101'
+import river_old_static_identity as historical_identity
+import river_timed_static_identity as timed_identity
+BRANCH='refs/heads/validation/corpus-riverbench-typed-historical-timed-protected-20270101'
 JOB='corpus-riverbench-protected-correctness'
 CODE=pathlib.Path(__file__).resolve(strict=True).parent
 ROOT=CODE.parents[2] if CODE!=pathlib.Path('/bench-db') else None
 NAME='riverbench-runtime-source.json'
-PARENT='4b4623b7c3f3a5335c88f83bcd053171b0e6fc85'
-PARENT_TREE='06b9d3cf97b4df1ced67fde7292b9721f89c561f'
-PROVIDER_SET_SHA='122ebc68a5402013d76e640c9aaced89d198367f241e1ccebc2c220b1e2f08bd'
-CURRENT_STOCK_SHA=identity.CURRENT_STOCK_PROOF['sha256']
+PARENT='819c77fa3094b2f69e70d172a73c1705d0f04db6'
+PARENT_TREE='b8ba791794f49a7fc3637c6c3da9a5de7b91fb9b'
+PROVIDER_SET_SHA='524b23dabaec128fd506983cb72f803512f9c936d521df8749287f4cee77c2cb'
+HISTORICAL_CURRENT_STOCK_SHA=historical_identity.CURRENT_STOCK_PROOF['sha256']
 STABLE_STOCK_SHA='dc29e534e9f85a3111f3da2cf6fa004fef19c0b5c91ae3e2c82baeafc2d1c75d'
 BYTE_PUBLIC_PROJECTION_SHA='8b1d1b89c0b8331b004406bc3c8ef169ec00d493584ea80dba80424a3619aa44'
 BYTE_ORIGINAL_INDEPENDENT_PROOF_SHA='48301148a28774ef002a79ca38476409b59cee65ba24da48686f24c0e8db1796' # external private proof digest metadata only
@@ -62,17 +63,38 @@ def first_created_event():
         g.need(len(data)==s.st_size and os.fstat(fd).st_size==s.st_size,'complete exact provider event bytes')
     finally:os.close(fd)
     x=g.unique_json(data)
-    g.need(type(x) is dict and x.get('created') is True and x.get('deleted') is False and x.get('before')=='0'*40 and x.get('ref')==BRANCH and x.get('after')==os.environ.get('GITHUB_SHA') and g.shape(x.get('after'),40),'exact first-created branch ref before/after')
+    g.need(type(x) is dict and x.get('created') is True and x.get('deleted') is False and x.get('forced') is False and x.get('before')=='0'*40 and x.get('ref')==BRANCH and x.get('after')==os.environ.get('GITHUB_SHA') and g.shape(x.get('after'),40),'exact first-created branch ref before/after')
     return True
+TIMED_GATE_SHA='eefae93bb0df1b64d360b49bddb4cccfed88adc597e39b58e11386a0adaff4fa'
+TIMED_STOCK_HASH_ONLY={'run': 53023925624, 'head': '7906772558428e5e05ae5f3e0683eceba30cd911', 'tree': '80e3ee6dbd21bfd50705493b898e08a0295b964c', 'proof_bytes': 44258, 'proof_sha256': 'd6fe8208b791eca43f45e7221452ba8e8e25e79f8df50b455e2507eb13650e7c', 'all_required_actual_success': True, 'release_skipped': True, 'artifact_count': 0, 'native_authority': False}
+TIMED_RUNTIME_STOCK_BINDING={'kind': 'same-head-timed-compiler-stock-independent-actual-hash-only-v1', 'stock_proof_sha256': 'd6fe8208b791eca43f45e7221452ba8e8e25e79f8df50b455e2507eb13650e7c', 'stock_proof_bytes': 44258, 'provider_set_sha256': '524b23dabaec128fd506983cb72f803512f9c936d521df8749287f4cee77c2cb', 'timed_stock_projection_sha256': '79d118f82d5bfd7a3d309ab9e130ead65afafc7da375b560b0db1bea9331e39c', 'timed_pair_projection_sha256': 'c9d831650859e2d08d5553259e48f76b4b271505e3e01d12988e7972bb56fa45', 'head': '7906772558428e5e05ae5f3e0683eceba30cd911', 'tree': '80e3ee6dbd21bfd50705493b898e08a0295b964c', 'stock_run': 53023925624, 'pair_run': 53023925772, 'required_job_ids': [164183638072, 164183638315, 164183638407, 164183638457], 'release_skip_job_ids': [164183640586, 164192191610], 'artifact_count': 0, 'actual_first_attempt': True, 'native_authority': False}
+HARD_V2_MANIFEST_SHA='1ef7acda4d6995505288f12b912bb13858f8fb29eb58b1c66dd3324c9467279b'
+HARD_V2_REVIEW_SHA=['cd5d0440ed6457eedd8512267dc9e2752f7356a1b08b93c198bce717a70001fd', '61a73fc72d05f83ce8ff24d56a5ac81567509b65063c6de27d53339dd848b609']
+def active_timed_projection(gate_bytes,static_bytes,provider_bytes):
+    # Exact source projection only. Root approves the exact reviewed child
+    # and first-created ref externally. No local approval is granted here.
+    g.need(type(gate_bytes) is type(provider_bytes) is bytes and g.sha(gate_bytes)==TIMED_GATE_SHA and g.sha(provider_bytes)==PROVIDER_SET_SHA,'exact immutable new timed gate and provider bytes')
+    x=g.unique_json(gate_bytes);p=timed_identity.pins(static_bytes);v=g.unique_json(provider_bytes)
+    fields=('run','head','tree','artifact','zip','roles','prior_proofs','raw_total','member_count')
+    g.need(x['timed_compiler']=={k:p[k] for k in fields} and x['timed_compiler_stock']==TIMED_STOCK_HASH_ONLY and (p['head'],p['tree'])==(TIMED_STOCK_HASH_ONLY['head'],TIMED_STOCK_HASH_ONLY['tree']),'new timed active pair and same-head stock projection')
+    g.need(x['kind']=='riverbench-historical-timed-protected-final-source-projection-v1' and x['launch_enabled'] is True and x['provider_pin_sha256']==PROVIDER_SET_SHA and x['runtime_stock_binding']==TIMED_RUNTIME_STOCK_BINDING and x['root_authorization'] is None and x['timed_executed'] is False and x['performance_claim'] is False and x['hard_draft_v2_manifest_sha256']==HARD_V2_MANIFEST_SHA and x['hard_draft_v2_review_sha256']==HARD_V2_REVIEW_SHA,'exact reviewed final source, prior source proof and external root boundary')
+    g.need(type(v) is dict and set(v)=={'renewed_build','renewed_kernel','pair','on_actual','off_actual','on_static','off_static','full_source','stable_stock','current_stock','river_byte_qualification','matched_compiler_stock','timed_compiler_stock','old_actual_correctness','old_correctness_stock'},'exact fifteen provider groups')
+    stock=v['timed_compiler_stock'];pair=v['pair'];binding=TIMED_RUNTIME_STOCK_BINDING
+    def compact_sha(y):return g.sha((json.dumps(y,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n').encode())
+    g.need(compact_sha(stock)==binding['timed_stock_projection_sha256'] and compact_sha(pair)==binding['timed_pair_projection_sha256'],'exact independent timed pair and stock provider projections')
+    for z,run in ((stock,binding['stock_run']),(pair,binding['pair_run'])):
+        r=z['run'];c=z['commit'];g.need(r['id']==run and type(r['run_attempt']) is int and r['run_attempt']==1 and r['event']=='push' and r['status']=='completed' and r['conclusion']=='success' and r['head_sha']==c['sha']==p['head'] and c['tree']==p['tree'] and c['parents']==['c488ccf8c06819e51d739878225f368909c0ad56'],'exact successful same timed compiler head and stock source, first attempt')
+    jobs=stock['jobs'];g.need(len(jobs)==6 and {j['id'] for j in jobs if j['conclusion']=='success'}==set(binding['required_job_ids']) and {j['id'] for j in jobs if j['conclusion']=='skipped'}==set(binding['release_skip_job_ids']) and stock['artifacts']==[] and all(not j['steps'] for j in jobs if j['conclusion']=='skipped'),'all four actual stock jobs, release skips and zero artifact')
+    a=pair['artifacts'];g.need(len(pair['jobs'])==1 and pair['jobs'][0]['id']==164183638468 and pair['jobs'][0]['conclusion']=='success' and len(a)==1 and a[0]['id']==p['artifact'] and a[0]['size_in_bytes']==p['zip']['bytes'] and a[0]['digest']=='sha256:'+p['zip']['sha256'] and a[0]['expired'] is False,'exact active matched static artifact only')
+    return {'timed_gate_sha256':TIMED_GATE_SHA,'timed_static_projection_sha256':timed_identity.PIN_SHA,'active_timed_compiler':x['timed_compiler'],'timed_compiler_stock':TIMED_STOCK_HASH_ONLY,'runtime_stock_binding':TIMED_RUNTIME_STOCK_BINDING,'provider_set_sha256':PROVIDER_SET_SHA}
+def timed_projection():
+    return active_timed_projection(g.read_regular(CODE/'RIVER-TIMED-RUNTIME-GATE.json',g.MIB,TIMED_GATE_SHA),g.read_regular(CODE/'RIVER-TIMED-STATIC-PINS.json',g.MIB,timed_identity.PIN_SHA),g.read_regular(CODE/'RIVER-HISTORICAL-PINS.json',g.MIB,PROVIDER_SET_SHA))
 def hard_gate():
-    # Exact reviewed public-safe proof projection; external root first-ref approval remains separate.
-    x=g.unique_json(g.read_regular(CODE/'RIVER-HISTORICAL-OLD-GATE.json',g.MIB))
-    fixed=g.unique_json("{\"kind\":\"riverbench-historical-typed-prior-projection-v1\",\"matched_compiler\":{\"run\":53013891675,\"job\":164150160635,\"head\":\"bdf403b590d47764883734807821f94635e1b77a\",\"tree\":\"19390ac5876090e15766b649c0071e8ead2038b1\",\"artifact\":18350311246,\"zip\":{\"bytes\":6500304,\"sha256\":\"01ac4d95a1de6b8f8c7c2b9d355a7129721e7cf02015bfdb6bca0d40da88efa9\"},\"proof_sha256\":[\"9dc6944f1377a75a0c28ea87a893d9caec1eaf0cce0d8f14895f0efa981eaf43\",\"752e5c856720d75f34041dd43490d2359205e5c71102e0ce42c75f82e4afa0a3\"],\"old\":{\"commit\":\"4b7f88dbe75af122e3491b1eb15a2daa6ca31e60\",\"archive\":{\"bytes\":5133970,\"sha256\":\"66f03aa8cdae37f812610206b7d3e28a85888e4371c21d5551e723ce83388e80\"},\"helper\":{\"bytes\":180216,\"sha256\":\"66286ee0421dfbbcef2f23aca13b93c223ea6a93ac50bf289c543d188630d53b\"},\"binary\":{\"bytes\":2762872,\"sha256\":\"c6e03a4d5b5eb12a4107d1a3b250dae4650e3bb7c0f887b053aeed903c5ddfd8\"}},\"current\":{\"commit\":\"c488ccf8c06819e51d739878225f368909c0ad56\",\"archive\":{\"bytes\":5379290,\"sha256\":\"e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde\"},\"helper\":{\"bytes\":180216,\"sha256\":\"66286ee0421dfbbcef2f23aca13b93c223ea6a93ac50bf289c543d188630d53b\"},\"binary\":{\"bytes\":2892696,\"sha256\":\"b5cc4e93b3af97821415947d76f20bd3a2a08d0d9e5801a747db27c2cc14586c\"}},\"native_executed\":false,\"real_data_used\":false,\"performance_claim\":false},\"current_actual_correctness\":{\"run\":53000979384,\"job\":164106807629,\"head\":\"4b4623b7c3f3a5335c88f83bcd053171b0e6fc85\",\"artifact\":18343689098,\"zip\":{\"bytes\":352806,\"sha256\":\"4df8455ad934ad03d8397c41a5bdecdb845db49b895deb3e0bde79dfe81d737f\"},\"proof_sha256\":[\"f899658d29617ff5ed01aaf4d33eef31df03eef701af6fccbc11154932cb1972\",\"25b243294cd8c964288b7583269f2adfae7b58ba34844cd2e62f04d04560f775\"],\"binary\":{\"bytes\":2892696,\"sha256\":\"b5cc4e93b3af97821415947d76f20bd3a2a08d0d9e5801a747db27c2cc14586c\"},\"graph\":82424,\"typed_bag_rows\":108021,\"reference_sha256\":\"6c84fa640f4ff9ac0ab524717f09b3a5896b0231e2d5079985d546980814fc0e\",\"performance_claim\":false},\"current_correctness_stock\":{\"run\":53000979212,\"proof_sha256\":\"759b3a5289b6e4e4a1f60c5cb52e572fe742856ea6560b9bfa1ab41dcc47d3e7\"},\"matched_compiler_stock\":{\"run\":53013891314,\"head\":\"bdf403b590d47764883734807821f94635e1b77a\",\"tree\":\"19390ac5876090e15766b649c0071e8ead2038b1\",\"proof_sha256\":\"6789178cbc362e705f5ba48840aa257d31b51a8bc3c9c300e5e78caab6e7d5f8\",\"all_required_actual_success\":true,\"release_skipped\":true,\"artifact_count\":0},\"provider_pin_sha256\":\"122ebc68a5402013d76e640c9aaced89d198367f241e1ccebc2c220b1e2f08bd\",\"root_authorization\":null,\"launch_enabled\":true,\"old_typed_correctness\":null,\"performance_claim\":false}")
-    g.need(type(x) is dict and g.canon(x)==g.canon(fixed),'exact prior proof hash, corpus and role projection')
-    g.need(x['launch_enabled'] is True and g.shape(x['provider_pin_sha256']) and PROVIDER_SET_SHA==x['provider_pin_sha256'],'exact matched stock and provider authority pins')
-    s=x['matched_compiler_stock']
-    g.need(type(s) is dict and set(s)=={'run','head','tree','proof_sha256','all_required_actual_success','release_skipped','artifact_count'} and s['run']==53013891314 and s['head']==identity.PINS['head'] and s['tree']==identity.PINS['tree'] and g.shape(s['proof_sha256']) and s['all_required_actual_success'] is True and s['release_skipped'] is True and type(s['artifact_count']) is int and s['artifact_count']==0,'exact matched compiler actual stock proof projection required')
-    return x
+    # Full exact gate for existing independently replayed provider verification.
+    # Root must independently approve and create the exact first ref; source
+    # gate and static proof alone do not grant runtime authority.
+    timed_projection()
+    return g.unique_json(g.read_regular(CODE/'RIVER-TIMED-RUNTIME-GATE.json',g.MIB,TIMED_GATE_SHA))
 def _host_identity():
     g.need(ROOT is not None and os.environ.get('GITHUB_EVENT_NAME')=='push','reviewed first push host only')
     first_created_event();hard_gate()
@@ -84,19 +106,23 @@ def _host_identity():
     g.need(want==actual and not git('diff','--check',PARENT,head),'exact reviewed changed path inventory')
     return ci,tree,g.sha(want)
 def _record(ci,tree,source,paths_sha):
-    return {'kind':'riverbench-typed-runtime-source-observed-v1','ci':ci,'branch':BRANCH,'head':ci['head_sha'],'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'source_set_sha256':source,'reviewed_paths_sha256':paths_sha,'active_static_proof_sha256':identity.PINS['matched_proofs'],'old_static_role':'riverbench-old','old_stock_and_current_correctness_projection_sha256':g.sha(g.read_regular(CODE/'RIVER-HISTORICAL-OLD-GATE.json',g.MIB)),'static_zip_sha256':identity.PINS['zip']['sha256'],'stable_stock_proof_sha256':STABLE_STOCK_SHA,'current_stock_proof_sha256':CURRENT_STOCK_SHA,'byte_qualification_public_projection_sha256':BYTE_PUBLIC_PROJECTION_SHA,'byte_qualification_original_independent_proof_sha256':BYTE_ORIGINAL_INDEPENDENT_PROOF_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA,'control_plane':'reviewed-first-ref-push; external-root-approval-required'}
+    active=timed_projection()
+    return {'kind':'riverbench-historical-timed-runtime-source-observed-v2','ci':ci,'branch':BRANCH,'head':ci['head_sha'],'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'source_set_sha256':source,'reviewed_paths_sha256':paths_sha,'active_timed_projection':active,'historical_correctness_gate_sha256':g.sha(g.read_regular(CODE/'RIVER-HISTORICAL-OLD-GATE.json',g.MIB)),'historical_stable_stock_proof_sha256':STABLE_STOCK_SHA,'historical_current_stock_proof_sha256':HISTORICAL_CURRENT_STOCK_SHA,'byte_qualification_public_projection_sha256':BYTE_PUBLIC_PROJECTION_SHA,'byte_qualification_original_independent_proof_sha256':BYTE_ORIGINAL_INDEPENDENT_PROOF_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA,'control_plane':'reviewed-first-ref-push; external-root-approval-required'}
 def prepare_host():
     import expiry_chain as expiry
     g.need(ROOT is not None,'host source context only')
     ci,tree,paths_sha=_host_identity()
     source=source_set(full=True)
     g.read_regular(CODE/'RIVER-HISTORICAL-PINS.json',g.MIB,PROVIDER_SET_SHA)
-    identity.check_prior(g.read_regular(CODE/'RIVER-CURRENT-RCC-RAW-PROOF.json',g.MIB,identity.PINS['proofs'][0]),g.read_regular(CODE/'RIVER-CURRENT-ORDINARY-RAW-PROOF.json',g.MIB,identity.PINS['proofs'][1]))
+    active=timed_projection()
+    # Prior correctness source/static proofs are historical prerequisites only.
+    historical_identity.check_prior(g.read_regular(CODE/'RIVER-CURRENT-RCC-RAW-PROOF.json',g.MIB,historical_identity.PINS['proofs'][0]),g.read_regular(CODE/'RIVER-CURRENT-ORDINARY-RAW-PROOF.json',g.MIB,historical_identity.PINS['proofs'][1]))
     g.read_regular(CODE/'HISTORICAL-STABLE-STOCK-PROOF.json',g.MIB,STABLE_STOCK_SHA)
-    identity.check_stock(g.read_regular(CODE/'CURRENT-STOCK-PROOF.json',g.MIB,CURRENT_STOCK_SHA))
+    historical_identity.check_stock(g.read_regular(CODE/'CURRENT-STOCK-PROOF.json',g.MIB,HISTORICAL_CURRENT_STOCK_SHA))
     g.read_regular(CODE/'RIVER-BYTE-QUALIFICATION-PROOF.json',g.MIB,BYTE_PUBLIC_PROJECTION_SHA)
     g.read_regular(CODE/'RENEWED-KERNEL-PROOF.json',g.MIB,RENEWED_SHA)
     record=_record(ci,tree,source,paths_sha)
+    g.need(record['active_timed_projection']==active,'exact new active timed projection before source receipt')
     expiry.write_immutable(path(),expiry.canonical(record))
     return require_authenticated_review()
 def verify_observed_context(raw,ci,source,paths_sha):
@@ -117,6 +143,7 @@ def require_authenticated_review():
     # Host context was issued only after exact Git/source pins and workflow
     # preflight. Root independently verifies actual provider head/tree against
     # externally approved candidate before first-ref and after run.
-    runtime={'head':x['head'],'tree':x['tree'],'source_set_sha256':source,'current_stock_proof_sha256':CURRENT_STOCK_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA}
-    g.need(all(g.shape(runtime[k]) for k in ('source_set_sha256','current_stock_proof_sha256','renewed_actual_proof_sha256','provider_set_sha256')) and g.shape(runtime['head'],40) and g.shape(runtime['tree'],40),'exact observed runtime identity only; root first-ref approval external')
+    active=timed_projection();g.need(x['active_timed_projection']==active,'exact active timed source context')
+    runtime={'head':x['head'],'tree':x['tree'],'source_set_sha256':source,'active_timed_projection':active,'timed_compiler_stock_proof_sha256':TIMED_STOCK_HASH_ONLY['proof_sha256'],'runtime_stock_binding':TIMED_RUNTIME_STOCK_BINDING,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA}
+    g.need(all(g.shape(runtime[k]) for k in ('source_set_sha256','timed_compiler_stock_proof_sha256','renewed_actual_proof_sha256','provider_set_sha256')) and g.shape(runtime['head'],40) and g.shape(runtime['tree'],40),'exact observed runtime identity only; root first-ref approval external')
     return {'record':x,'raw':raw,'sha256':g.sha(raw),'runtime':runtime}

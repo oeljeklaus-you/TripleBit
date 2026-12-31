@@ -3,10 +3,10 @@ Historical old original and nested raw are separate, never live launch permissio
 from pathlib import Path
 import json,hashlib,datetime,time
 SOURCE=Path(__file__).resolve().parent
-PINS_SHA='122ebc68a5402013d76e640c9aaced89d198367f241e1ccebc2c220b1e2f08bd'
-EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18350311246,18338524374})
+PINS_SHA='524b23dabaec128fd506983cb72f803512f9c936d521df8749287f4cee77c2cb'
+EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18338524374,18352771854,18354377098})
 EARLIEST_LIVE_ARTIFACT_ID=18292570543
-ACTIVE_ROLE_ARTIFACT_ID=18350311246
+ACTIVE_ROLE_ARTIFACT_ID=18354377098
 HEADROOM={'batch':900,'arm':185,'finish':0}
 def need(x,m):
     if not x:raise ValueError(m)
@@ -33,7 +33,7 @@ def verify_meta(raw):
 def compact():
     p=pins();out={k:{'run':v['run']['id'],'head':v['commit']['sha'],'tree':v['commit']['tree'],'jobs':[j['id'] for j in v['jobs']],'artifacts':[{k:x[k] for k in ('id','size_in_bytes','digest','created_at','expires_at')} for x in v['artifacts']]} for k,v in p.items()}
     need(type(EXPECTED_LIVE_ARTIFACT_IDS) is frozenset and {x['id'] for v in out.values() for x in v['artifacts']}==EXPECTED_LIVE_ARTIFACT_IDS,'exact separately reviewed complete live source/stock/role/renewal IDs')
-    need(len(p['pair']['artifacts'])==1 and p['pair']['artifacts'][0]['id']==ACTIVE_ROLE_ARTIFACT_ID,'exact new active River OLD matched static only')
+    need(len(p['pair']['artifacts'])==1 and p['pair']['artifacts'][0]['id']==ACTIVE_ROLE_ARTIFACT_ID,'exact active dual River timed matched static only')
     return out
 def epoch(s):return int(datetime.datetime.fromisoformat(s.removesuffix('Z')+'+00:00').timestamp())*1_000_000_000
 def evaluate(stage,now_ns):

@@ -1,8 +1,10 @@
-.github/benchmarks/corpus-riverbench-protected/RIVER-HISTORICAL-OLD-GATE.json
 .github/benchmarks/corpus-riverbench-protected/RIVER-HISTORICAL-PINS.json
+.github/benchmarks/corpus-riverbench-protected/RIVER-TIMED-RUNTIME-GATE.json
+.github/benchmarks/corpus-riverbench-protected/RIVER-TIMED-STATIC-PINS.json
 .github/benchmarks/corpus-riverbench-protected/arm_authority.py
 .github/benchmarks/corpus-riverbench-protected/batch_run.py
 .github/benchmarks/corpus-riverbench-protected/corpus_provider.py
+.github/benchmarks/corpus-riverbench-protected/historical_artifact_bound.py
 .github/benchmarks/corpus-riverbench-protected/historical_external_review.py
 .github/benchmarks/corpus-riverbench-protected/host_transport.py
 .github/benchmarks/corpus-riverbench-protected/live_authority.py
@@ -10,8 +12,11 @@
 .github/benchmarks/corpus-riverbench-protected/reviewed-files.sha256
 .github/benchmarks/corpus-riverbench-protected/reviewed-paths.txt
 .github/benchmarks/corpus-riverbench-protected/river_corpus_guard.py
+.github/benchmarks/corpus-riverbench-protected/river_corpus_observer.py
 .github/benchmarks/corpus-riverbench-protected/river_corpus_probe.py
 .github/benchmarks/corpus-riverbench-protected/river_offline_verify.py
-.github/benchmarks/corpus-riverbench-protected/river_old_static_identity.py
 .github/benchmarks/corpus-riverbench-protected/river_reference_binding.py
-.github/workflows/corpus-riverbench-typed-historical-old-protected-correctness.yml
+.github/benchmarks/corpus-riverbench-protected/river_timed_static_identity.py
+.github/benchmarks/corpus-riverbench-protected/timed_batch_receipt.py
+.github/benchmarks/corpus-riverbench-protected/timing_receipt.py
+.github/workflows/corpus-riverbench-typed-historical-timed-protected.yml

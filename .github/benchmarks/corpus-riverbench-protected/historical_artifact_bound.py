@@ -8,7 +8,7 @@ import historical_external_review as external
 def allowed():
     root={'corpus-provider.json','corpus-provider-sha.txt',external.NAME,'transport-receipt.json','opaque-owner.json','batch-intent.json','transport-cleanup.json','batch-observed.json'}|{n for n,_ in expiry.PRE[:12]}
     arm=offline.required_receipts()|{'container.stdout','container.stderr','container-return.json','independent-arm-verification.json'}
-    leaves=root|{'arm'+str(i)+'/'+n for i in range(1) for n in arm}
+    leaves=root|{'arm'+str(i)+'/'+n for i in range(4) for n in arm}
     dirs={p.as_posix() for n in leaves for p in pathlib.PurePosixPath(n).parents if p!=pathlib.PurePosixPath('.')}
     return leaves,dirs
 

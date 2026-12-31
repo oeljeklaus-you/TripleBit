@@ -59,10 +59,22 @@ def validate_host_transport(v,ci):
     # Absolute live expiry chain must be independently validated by original expiry module,
     # not supplied as a caller opinion. This function only checks local fields.
     return v
-def verify_native_stdout(stdout,stderr,bound):
+def verify_native_correctness_prefix(stdout,stderr,bound):
     validate_reference(bound)
     prefix=b"TB_DB_CORPUS_READY_V1\nTB_DB_CORPUS_DIGEST_COMPLETE_V1\nTB_DB_CORPUS_CLOSED_V1\n"
     require(type(stdout) is bytes and type(stderr) is bytes and stderr==b"" and len(stdout)<=1<<20 and stdout.startswith(prefix),"exact original prework marker prefix")
     require(ref.verify_wire(stdout[len(prefix):],bound["query_reference"]) is True,"exact typed ordinal receiver and terminal")
     return {"verified":True,"probe_only":False,"stdout_sha256":digest(stdout),"payload_sha256":codec.RAW_SHA,"payload_bytes":codec.RAW_SIZE,"product_native_executed":True,"typed_reference_sha256":digest(canonical(bound)),"classes":bound["query_reference"]["classes"],"logical_rows":ref.N,"performance_claim":False}
 # No main, OS operation, input acquisition or execution.
+
+def verify_native_stdout(stdout,stderr,bound):
+    import timing_receipt as timing
+    import timed_batch_receipt as batch
+    require(type(stdout) is bytes and len(stdout)==timing.OUT_BYTES and stderr==b"","exact complete timed raw stream")
+    prefix=verify_native_correctness_prefix(stdout[:timing.PREFIX_BYTES],stderr,bound)
+    # Original reference-bound typed checks are required on exact preflight
+    # prefix; independent timing receiver then validates every warmed/timed
+    # canonical typed ordinal digest and positive sample.
+    summary=batch.compact(stdout,stderr)
+    return {**prefix,"stdout_sha256":digest(stdout),"timed_receipt":summary,
+            "performance_claim":False}
