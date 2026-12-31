@@ -1,0 +1,57 @@
+name: ECPP exact S2-fixed protected correctness HARD source only
+on:
+  push:
+    branches: [validation/ecpp-focused-s2-off-20270101, validation/ecpp-focused-s2-on-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: ecpp-focused-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && (github.ref == 'refs/heads/validation/ecpp-focused-s2-off-20270101' || github.ref == 'refs/heads/validation/ecpp-focused-s2-on-20270101') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact S2-fixed pair source, matched compiler and no-file correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 7f4ec505061e02b34fd772046d15e3a5bdc3b4f0714378ca26cd11f8baf4e8d9 .github/benchmarks/ecpp-focused/focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 978a62679673ed41cfcd8cb4e5e713c7c7d8a6089af391348dd859fa1dd6a584 .github/benchmarks/ecpp-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' cb88132a5d87b618508e079e5267e05cfdf7ed34e46e48b04b30b7b0d329eb72 .github/benchmarks/ecpp-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' af8104c5730507cfc34097a42494f2cd986c43da02eb9b5723237bb2b8e9f937 .github/benchmarks/ecpp-focused/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/ecpp-focused/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' 95823ca67baa0df8763dbc2e9647e6dc4b246cd677624ed981eed8c92a92b9a5 src/storage/ecpp_diagnostic.hpp | sha256sum -c -
+          printf '%s  %s\n' 553d4e4e83b106a1e315007b839cb62d3be879a1ad6a101e1ea798d5d43177be src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 639af1b576d147b06d53ab312ae24fe065328f15c8ba4abc8e9489da4d8915d9 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' ba5d7eac728a75c4a2655cfc63af66dfaafa7be86f041acd723da7efa026fe04 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 5f7de537ee4c31fe718903a0c5c3ae354ff08bc7cc82c6714b4d8c0c9134ff82 .github/benchmarks/ecpp-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecpp-focused/focused.py
+          (cd "$RUNNER_TEMP/ecpp-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw same-job pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 5f7de537ee4c31fe718903a0c5c3ae354ff08bc7cc82c6714b4d8c0c9134ff82 .github/benchmarks/ecpp-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecpp-focused/focused.py --artifact-gate "$RUNNER_TEMP/ecpp-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: ecpp-focused-${{ github.ref_name == 'validation/ecpp-focused-s2-on-20270101' && 's2-on' || 's2-off' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ecpp-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

@@ -2,6 +2,9 @@
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+#include "ecpp_diagnostic.hpp"
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -422,7 +425,14 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode,
+                                  PostingDeltaWitness* witness) {
+    PostingDeltaWitness effective;
+    if (witness) *witness = {};
+#else
 std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -455,6 +465,17 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
             changed += existing.size() - merged.size();
         }
         if (merged.size() == existing.size()) continue;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+        // The original generated-row parser, sorted groups and actual set
+        // merge own the proof. Merely parsing a lexical pattern is insufficient.
+        if (witness && !journal && !encode && groups.size() == 1 && changes.size() == 1 &&
+            (edit == Store::Edit::Insert ?
+                (merged.size() > existing.size() && merged.size() - existing.size() == 1) :
+                (existing.size() > merged.size() && existing.size() - merged.size() == 1))) {
+            effective = {changes.front().first, predicate, changes.front().second, edit,
+                         triple_count_, 0, true};
+        }
+#endif
         if (journal) {
             for (const auto& [subject, object] : changes) {
                 const bool present = std::binary_search(existing.begin(), existing.end(), Pair{subject, object});
@@ -476,10 +497,25 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
         triple_count_ -= changed;
     }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+    if (witness && effective.valid && changed == 1) {
+        effective.after = triple_count_;
+        *witness = effective;
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+        if (ecpp_focused::active) ++ecpp_focused::active->witness;
+#endif
+    }
+#endif
     return changed;
 }
 
 void Graph::rebuild_postings() {
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (ecpp_focused::active) {
+        ++ecpp_focused::active->rebuild;
+        if (ecpp_focused::active->temp_live) ++ecpp_focused::active->temp_violation;
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     frozen_endpoints_.reset();
     incoming_overrides_.clear();
@@ -493,6 +529,9 @@ void Graph::rebuild_postings() {
                 std::size_t offset = 0;
                 for (std::size_t row = 0; row < block.size; ++row) {
                     const auto id = block.decode(offset).first;
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+                    if (ecpp_focused::active) ++ecpp_focused::active->rebuild_decodes;
+#endif
                     auto& posting = postings[id];
                     if (id != previous) posting.entries.emplace_back(predicate, 0);
                     ++posting.total;
@@ -507,6 +546,172 @@ void Graph::rebuild_postings() {
     seal_indexes();
 }
 
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+bool Graph::patch_single_postings(const Graph& base, const PostingDeltaWitness& witness, std::stop_token stop) {
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (ecpp_focused::active) ++ecpp_focused::active->patch_attempt;
+#endif
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    if (&base == this || !witness.valid || !canonical_terms_ || !base.canonical_terms_ ||
+        on_disk() || base.on_disk() || has_dataset_blanks() || base.has_dataset_blanks() ||
+        !outgoing_.empty() || !incoming_.empty() || witness.before != base.triple_count_ ||
+        witness.after != triple_count_ || dictionary_view().size() != base.dictionary_view().size())
+        return false;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    // This pilot owns only ordinary inline posting maps. Frozen roots
+    // retain their original separately qualified endpoint-swap route.
+    if (frozen_endpoints_ || base.frozen_endpoints_) return false;
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+    if (frozen_dictionary_ != base.frozen_dictionary_) return false;
+#endif
+    const auto inserting = witness.edit == Store::Edit::Insert;
+    if ((!inserting && witness.edit != Store::Edit::Delete) ||
+        (inserting ? (witness.after <= witness.before || witness.after - witness.before != 1)
+                   : (witness.before <= witness.after || witness.before - witness.after != 1)))
+        return false;
+    const auto term_slots = base.dictionary_view().size();
+    if (!witness.subject || !witness.predicate || !witness.object ||
+        witness.subject >= term_slots || witness.predicate >= term_slots || witness.object >= term_slots)
+        return false;
+
+    const auto replacement = [&](const Postings& index, Id endpoint, Posting& value) {
+        check();
+        const auto found = index.find(endpoint);
+        if (found == index.end()) {
+            if (!inserting) return false;
+        } else {
+            const auto& old = found->second;
+            constexpr auto max_id = std::uint64_t{std::numeric_limits<Id>::max()};
+            constexpr auto max_group = max_id / 7;
+            if (!old.total || old.total > witness.before || !old.size() ||
+                old.size() >= std::numeric_limits<std::size_t>::max() || old.size() > max_id)
+                return false;
+            // Check compressed ordinal and count alignment before invoking
+            // the existing WAH iterator. No unchecked arithmetic or cast.
+            if (old.bits.empty()) {
+                if (!old.counts.empty() || old.first_group != 0) return false;
+            } else {
+                if (!old.entries.empty() || old.counts.empty() || old.first_group > max_group)
+                    return false;
+                auto group = old.first_group;
+                std::size_t emitted = 0;
+                for (const unsigned code : old.bits) {
+                    check();
+                    if (group > max_group) return false;
+                    std::size_t add = 0;
+                    if (code < 0x80U) {
+                        if (!code || (group == max_group &&
+                            (code >> (static_cast<unsigned>(max_id % 7) + 1)) != 0))
+                            return false;
+                        add = std::popcount(code);
+                        ++group;
+                    } else {
+                        const std::uint64_t run = code & 0x3fU;
+                        if (!run || run > max_group + 1 - group) return false;
+                        if (code & 0x40U) {
+                            if (group + run == max_group + 1 && max_id % 7 != 6) return false;
+                            add = static_cast<std::size_t>(run * 7);
+                        }
+                        group += run;
+                    }
+                    if (add > old.counts.size() - emitted) return false;
+                    emitted += add;
+                }
+                if (emitted != old.counts.size()) return false;
+            }
+            value.entries.reserve(old.size() + 1);
+            Posting::Iterator it;
+            Id previous = 0;
+            std::uint64_t sum = 0;
+            for (std::size_t i = 0; i < old.size(); ++i) {
+                check();
+                const auto predicate = it.next(old);
+                const auto count = old.bits.empty() ? old.entries[i].second : old.counts[i];
+                if (!predicate || predicate <= previous || predicate >= term_slots || !count ||
+                    count > old.total - sum)
+                    return false;
+                previous = predicate;
+                sum += count;
+                value.entries.emplace_back(predicate, count);
+            }
+            if (it.next(old) || sum != old.total) return false;
+            value.total = sum;
+        }
+        auto& entries = value.entries;
+        const auto pos = std::lower_bound(entries.begin(), entries.end(), witness.predicate,
+            [](const auto& row, Id id) { return row.first < id; });
+        const auto present = pos != entries.end() && pos->first == witness.predicate;
+        if (inserting) {
+            if (value.total == std::numeric_limits<std::uint64_t>::max()) return false;
+            if (present) {
+                if (pos->second == std::numeric_limits<Id>::max()) return false;
+                ++pos->second;
+            } else {
+                entries.insert(pos, {witness.predicate, Id{1}});
+            }
+            ++value.total;
+        } else {
+            if (!present || !pos->second || !value.total) return false;
+            if (--pos->second == 0) entries.erase(pos);
+            --value.total;
+        }
+        if (value.total > witness.after || (value.total == 0) != entries.empty() ||
+            entries.size() > std::numeric_limits<std::size_t>::max() / sizeof(Id)) return false;
+        check();
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+        if (value.total && ecpp_focused::active) ++ecpp_focused::active->reseal;
+#endif
+        if (value.total) value.seal();
+        check();
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+        if (ecpp_focused::active) ++ecpp_focused::active->replacement;
+#endif
+        return true;
+    };
+
+    Posting out_value, in_value;
+    if (!replacement(base.outgoing_, witness.subject, out_value) ||
+        !replacement(base.incoming_, witness.object, in_value))
+        return false;
+    // Both exact replacements are complete before the private maps copy.
+    // No partial map assignment on a false return: temporary locals are
+    // destroyed before the caller falls back to the original rebuild.
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    ecpp_focused::TemporaryScope temporaries;
+#endif
+    auto outgoing = base.outgoing_;
+    check();
+    auto incoming = base.incoming_;
+    check();
+    const auto install = [](Postings& index, Id endpoint, Posting value) {
+        if (value.total) index.insert_or_assign(endpoint, std::move(value));
+        else index.erase(endpoint);
+    };
+    install(outgoing, witness.subject, std::move(out_value));
+    install(incoming, witness.object, std::move(in_value));
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (auto* t = ecpp_focused::active) {
+        if (t->fault == ecpp_focused::Fault::DeclineAfterCopy) {
+            ++t->post_copy_decline;
+            return false;
+        }
+        if (t->fault == ecpp_focused::Fault::CancelAfterCopy && t->cancel)
+            t->cancel->request_stop();
+    }
+#endif
+    check();
+    outgoing_.swap(outgoing);
+    incoming_.swap(incoming);
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (ecpp_focused::active) ++ecpp_focused::active->patch_applied;
+#endif
+    return true;
+}
+#endif
 void Graph::register_bucket(Id predicate, Bucket bucket) {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");

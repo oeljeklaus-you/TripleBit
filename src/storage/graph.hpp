@@ -181,9 +181,25 @@ private:
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+    // Stack-scoped receipt from the authoritative single effective row.
+    // Never retained in Graph and never supplied by an external caller.
+    struct PostingDeltaWitness {
+        Id subject = 0, predicate = 0, object = 0;
+        Store::Edit edit = Store::Edit::Delete;
+        std::uint64_t before = 0, after = 0;
+        bool valid = false;
+    };
+    std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
+                                const BlankEncoder& encode = {}, PostingDeltaWitness* witness = nullptr);
+#else
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
+#endif
     void rebuild_postings();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+    bool patch_single_postings(const Graph& base, const PostingDeltaWitness& witness, std::stop_token stop);
+#endif
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);

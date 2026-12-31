@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+#include "ecpp_diagnostic.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8474,6 +8477,72 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (auto* t = detail::ecpp_focused::active) {
+        t->old_identity = current.graph_.get();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+        t->base_frozen = static_cast<bool>(base.frozen_dictionary_);
+#endif
+    }
+#endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+    // Conservative fixed dense pilot; no additional retained statistics.
+    // The original generated-row mutation and exact receipt remain authoritative.
+    std::optional<detail::Triple> posting_expected;
+    Store::Edit posting_edit = Store::Edit::Delete;
+    detail::Graph::PostingDeltaWitness posting_witness;
+    std::size_t posting_calls = 0;
+#ifndef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    const auto posting_density = [&] {
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+        if (detail::ecpp_focused::active) ++detail::ecpp_focused::active->density_checked;
+#endif
+        constexpr auto max_id = std::uint64_t{std::numeric_limits<Id>::max()};
+        if (!base.buckets_.size() || base.buckets_.size() > max_id ||
+            base.outgoing_.size() > max_id || base.incoming_.size() > max_id) return false;
+        const auto p = static_cast<std::uint64_t>(base.buckets_.size());
+        const auto l = static_cast<std::uint64_t>(base.outgoing_.size()) + base.incoming_.size();
+        // Checked division avoids overflowing 8*(L+2)*(P+1).
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+        if (base.triple_count_ / 8 / (p + 1) >= l + 2 && detail::ecpp_focused::active)
+            ++detail::ecpp_focused::active->density_admitted;
+#endif
+        return base.triple_count_ / 8 / (p + 1) >= l + 2;
+    };
+    if (base.canonical_terms_ && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        const auto inserting = block.remove.empty() && block.insert.size() == 1;
+        const auto deleting = block.insert.empty() && block.remove.size() == 1;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent && (inserting || deleting) && posting_density()) {
+            const auto& pat = inserting ? block.insert.front() : block.remove.front();
+            const auto exact_id = [&](const Query::Term& term) -> Id {
+                const std::string_view text = term.text;
+                if (term.variable || text.size() < 3 || text.size() > 256 ||
+                    text.front() != '<' || text.back() != '>') return 0;
+                const auto body = text.substr(1, text.size() - 2);
+                if (detail::iri_scheme(body).empty() ||
+                    std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                        return ch <= 32 || ch >= 127 ||
+                            std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch)) !=
+                                std::string_view::npos;
+                    })) return 0;
+                const auto id = base.lookup(text);
+                return id && id < base.dictionary_view().size() && base.term(id) == text ? id : 0;
+            };
+            const detail::Triple ids{exact_id(pat.subject), exact_id(pat.predicate), exact_id(pat.object)};
+            if (ids[0] && ids[1] && ids[2]) {
+                check();
+                posting_expected = ids;
+                posting_edit = inserting ? Store::Edit::Insert : Store::Edit::Delete;
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+                if (detail::ecpp_focused::active) ++detail::ecpp_focused::active->candidate;
+#endif
+            }
+        }
+    }
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
@@ -8682,8 +8751,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             throw std::logic_error("unexpected memory update WHERE");
         },
         [&](const std::string&
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+            graph_name
+#else
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
             graph_name
+#endif
 #endif
             , std::istream& triples, Store::Edit action) {
             check();
@@ -8749,6 +8822,13 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 return std::uint64_t{1};
             }
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+            if (posting_expected) {
+                ++posting_calls;
+                if (posting_calls == 1 && graph_name.empty() && action == posting_edit)
+                    return next->apply_changes(triples, action, nullptr, {}, &posting_witness);
+            }
+#endif
             return next->apply_changes(triples, action);
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
@@ -8757,8 +8837,28 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                    next->triple_count_ != base.triple_count_))
         throw std::logic_error("B1 exact receipt invariant");
 #endif
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (!result.inserted && !result.deleted) {
+        if (auto* t = detail::ecpp_focused::active) {
+            ++t->noop;
+            t->new_identity = current.graph_.get();
+            t->next_frozen = t->base_frozen;
+        }
+    }
+#endif
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+    const auto posting_patched = posting_expected && posting_calls == 1 && posting_witness.valid &&
+        posting_witness.edit == posting_edit &&
+        posting_witness.subject == (*posting_expected)[0] &&
+        posting_witness.predicate == (*posting_expected)[1] &&
+        posting_witness.object == (*posting_expected)[2] &&
+        (posting_edit == Store::Edit::Insert ? result.inserted == 1 && result.deleted == 0
+                                            : result.inserted == 0 && result.deleted == 1) &&
+        next->patch_single_postings(base, posting_witness, stop);
+    if (!posting_patched) {
+#endif
     // Keep the existing hash capacity hint without copying posting nodes or
     // their encoded payload. The full rebuild below remains authoritative.
     const auto prepare = [](auto& scratch, const auto& previous) {
@@ -8781,6 +8881,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     prepare(next->incoming_, base.incoming_);
     next->rebuild_postings();
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_EXACT_CHANGED_POSTINGS
+    }
+#endif
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
     // Experimental fixed threshold (includes reserved ID 0), not an
@@ -8790,6 +8893,15 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
         next->freeze_inline_dictionary();
     check();
+#endif
+#ifdef TRIPLEBIT_ECPP_FOCUSED_DIAGNOSTIC
+    if (auto* t = detail::ecpp_focused::active) {
+        ++t->changed;
+        t->new_identity = next.get();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+        t->next_frozen = static_cast<bool>(next->frozen_dictionary_);
+#endif
+    }
 #endif
     return {Store(std::move(next)), result};
 }
