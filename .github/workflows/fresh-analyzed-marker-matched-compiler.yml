@@ -1,0 +1,140 @@
+name: Fresh analyzed owner marker matched compiler-only
+on:
+  push:
+    branches: [validation/fresh-analyzed-marker-matched-compiler-v2-20261231]
+permissions:
+  contents: read
+jobs:
+  matched:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/fresh-analyzed-marker-matched-compiler-v2-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ['off', 'combo_off']
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify complete parent and staged clean products
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:tests/fresh_analyzed_marker_matched_verify.py)" = 8e94359020e8d178811e7f1b134a6106efdd1ad4
+          mkdir evidence evidence/A evidence/B
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          git ls-tree -r HEAD^ > evidence/parent-inventory.txt
+          git ls-tree -r HEAD > evidence/candidate-inventory.txt
+          python3 -B - <<'PY'
+          import os,json
+          from pathlib import Path
+          keys='GITHUB_SHA GITHUB_RUN_ATTEMPT GITHUB_EVENT_NAME GITHUB_REF GITHUB_REPOSITORY GITHUB_JOB GITHUB_WORKFLOW_REF GITHUB_WORKFLOW_SHA RUNNER_OS RUNNER_ARCH MODE GITHUB_RUN_ID GITHUB_RUN_NUMBER GITHUB_WORKSPACE RUNNER_TEMP'.split()
+          Path('evidence/provider.json').write_text(json.dumps({k:os.environ[k] for k in keys},sort_keys=True)+'\n')
+          PY
+      - name: Matched same canonical path compilation, no compiled executable invocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          [[ "$MODE" =~ ^(off|combo_off)$ ]]
+          compiler=/usr/bin/x86_64-linux-gnu-g++-13
+          flags=()
+          if [[ "$MODE" == combo_off ]]; then
+            flags=(-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1)
+          fi
+          targets=(triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_overlay_estimates_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+          root="$GITHUB_WORKSPACE"
+          evidence="$root/evidence"
+          verifier="$root/tests/fresh_analyzed_marker_matched_verify.py"
+          stage="$RUNNER_TEMP/triplebit-marker-canonical"
+          test ! -e "$stage" && test ! -L "$stage"
+          toolchain() {
+            python3 -B - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          tools=['/usr/bin/nm','/usr/bin/readelf','/usr/bin/objdump','/usr/bin/ar','/usr/bin/ranlib','/usr/bin/x86_64-linux-gnu-g++-13','/usr/bin/x86_64-linux-gnu-ar','/usr/bin/x86_64-linux-gnu-ranlib','/usr/bin/ld','/usr/local/bin/cmake','/usr/bin/gmake']
+          print(json.dumps({t:{'resolved':str(Path(t).resolve(strict=True)),'sha256':hashlib.sha256(Path(t).read_bytes()).hexdigest(),'version':subprocess.check_output([t,'--version']).decode()} for t in tools},sort_keys=True))
+          PY
+          }
+          toolchain > "$evidence/toolchain.json"
+          for arm in A B; do
+            mkdir "$stage"
+            git -C "$root" archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$stage"
+            python3 -B "$verifier" prepare "$MODE" "$evidence" "$arm"
+            cd "$stage"
+            d="$evidence/$arm"
+            printf '%s\n' "${targets[@]}" > "$d/targets.txt"
+            cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=${flags[*]}" -DCMAKE_EXE_LINKER_FLAGS=
+            cp build/compile_commands.json "$d/"
+            set +e
+            cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee "$d/build.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/build-pipe-status.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            mkdir "$d/links"
+            for t in "${targets[@]}" triplebit_core; do
+              cp "build/CMakeFiles/$t.dir/link.txt" "$d/links/$t.txt"
+            done
+            helper=("$compiler" -O3 -DNDEBUG "${flags[@]}" -std=c++20 "-I$PWD/include" "-I$PWD/src" "$PWD/tests/residual_overlap_calibration.cpp" "$PWD/build/libtriplebit_core.a" /usr/lib/x86_64-linux-gnu/libpcre2-8.so /usr/lib/x86_64-linux-gnu/libcrypto.so -pthread -o "$PWD/build/residual_overlap_calibration")
+            printf '%s\0' "${helper[@]}" > "$d/helper.argv"
+            set +e
+            (set -x; "${helper[@]}") 2>&1 | tee "$d/helper-build.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/helper-build-pipe-status.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            sha256sum build/residual_overlap_calibration build/libtriplebit_core.a > "$d/helper.sha256"
+            sha256sum -c "$d/helper.sha256" > "$d/helper-build-sha-check.txt"
+            /usr/bin/readelf -W -h -l -d build/residual_overlap_calibration > "$d/helper.elf"
+            python3 -B "$verifier" build "$MODE" "$evidence" "$arm"
+            mapfile -t paths < <(python3 -B - "$verifier" <<'PY'
+          import runpy,sys
+          m=runpy.run_path(sys.argv[1])
+          print('\n'.join(m['SELECTED']+m['BINS']))
+          PY
+            )
+            test "${#paths[@]}" = 36
+            mkdir "$d/binary"
+            (cd build; sha256sum "${paths[@]}" > "$d/binary.sha256"; cp --parents "${paths[@]}" "$d/binary/")
+            (cd "$d/binary"; sha256sum -c "$d/binary.sha256" > "$d/binary-sha-check.txt")
+            /usr/bin/ar t build/libtriplebit_core.a > "$d/archive-members.txt"
+            for base in storage scalar; do
+              if [[ "$base" == storage ]]; then
+                obj=build/CMakeFiles/triplebit_core.dir/src/storage/storage.cpp.o
+              else
+                obj=build/CMakeFiles/triplebit_swar_decode_scalar_test.dir/src/storage/storage.cpp.o
+              fi
+              /usr/bin/nm -a -S --numeric-sort --no-demangle "$obj" > "$d/$base.nm"
+              /usr/bin/readelf -W -s -r -S "$obj" > "$d/$base.readelf"
+              /usr/bin/objdump -drw "$obj" > "$d/$base.objdump"
+            done
+            sha256sum -c "$d/helper.sha256" > "$d/helper-final-sha-check.txt"
+            cd "$root"
+            cmp <(toolchain) "$evidence/toolchain.json"
+            test "$stage" = "$RUNNER_TEMP/triplebit-marker-canonical" && test -d "$stage" && test ! -L "$stage"
+            rm -rf -- "$stage"
+          done
+          python3 -B "$verifier" receipt "$MODE" "$evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: fresh-analyzed-marker-matched-compiler-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
