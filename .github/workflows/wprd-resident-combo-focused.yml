@@ -1,0 +1,120 @@
+name: Genuine resident analyzed WPR focused correctness
+on:
+  push:
+    branches: [validation/wprd-resident-combo-focused-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wprd-resident-combo-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, offdiag, ondiag, san]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact genuine resident analyzed WPR source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA e6cb9f31b13130a8c6385a446368467b8e997c30"
+          test "$(git rev-parse HEAD^^{tree})" = 4d25ff15310cefd3798e5501fadd94372fb7c3aa
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/wprd-resident-combo-focused.yml CMakeLists.txt include/triplebit.hpp src/storage/graph.hpp src/storage/storage.cpp tests/wprd_resident_correctness.cpp tests/wprd_resident_focused_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 44cad476f43b7d7d32c2178bf28d0ce4a68c0783
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = e4b41cc442c6c1fcf1a9fe2d36f087c22d4bf212
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 4cc7b0951a767fb2bfb609881b10d78685be8199
+          test "$(git rev-parse HEAD:src/query/winning_pair_route_test.hpp)" = c46b2b0ded8fb4b9ceaa59afc03b2f4cb48889a1
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 39da06bdff6c13ba880b81d18180640d67d9c736
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 6d414290cb474d84ce6c06ff569458dc419b3788
+          test "$(git rev-parse HEAD:tests/winning_pair_route.cpp)" = acbba9c30243f68742d28a5a223094950650c9d8
+          test "$(git rev-parse HEAD:tests/wprd_resident_correctness.cpp)" = 7e6dd8017c3be3210dfb05c1ccb112d1b9a35547
+          test "$(git rev-parse HEAD:tests/wprd_resident_focused_verify.py)" = 2f37c49f5bcbaa1047786a7c3dcebd6c77ba365e
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          mapfile -t inherited < <(git ls-tree -r --name-only HEAD^ .github/workflows)
+          test "${#inherited[@]}" = 8
+          for path in "${inherited[@]}"; do cmp <(git show "HEAD^:$path") "$path"; done
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          printf '%s\n' 'Genuine in-memory analyzed donor both arms; same original WPR product. Natural one-worker and separate forced/parallel/cancel correctness only; no timing or performance claim.' > evidence/scope.txt
+      - name: Uniform flags and actual build witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|on|offdiag|ondiag|san)$ ]]
+          flags=; linker=; typ=Release
+          compiler="$(readlink -f /usr/bin/c++)"
+          if [[ "$MODE" == on || "$MODE" == ondiag || "$MODE" == san ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_WINNING_PAIR_ROUTE=1"; fi
+          if [[ "$MODE" == offdiag || "$MODE" == ondiag ]]; then flags="$flags -DTRIPLEBIT_TEST_WINNING_PAIR_ROUTE=1"; fi
+          if [[ "$MODE" == san ]]; then
+            compiler=/usr/bin/clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker=-fsanitize=address,undefined; typ=Debug
+          fi
+          test -x "$compiler"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$resolved" > evidence/compiler.sha256
+          "$compiler" --version > evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_WPRD_RESIDENT_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          targets=(triplebit_wprd_resident_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_overlay_estimates_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            p="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$p" ]]; then cp "$p" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/wprd_resident_focused_verify.py "$MODE" "$compiler" evidence build
+      - name: Fixed exact focused correctness, no timing benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$(head -n1 evidence/compiler.driver)"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then caps=(); fi # ASan shadow mapping requires unbounded AS; separate scope
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          for name in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$name ]]; then printf '%s=' "$name"; cat "/sys/fs/cgroup/$name"; else printf '%s=unavailable\n' "$name"; fi
+          done > evidence/observed-cgroup.txt
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt; fi
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^(wprd_resident_exact|checked_cursor_interior|exact_pair_replay|eager_factorized_star|overlay_estimates|swar_decode_default|swar_decode_scalar)$'
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/wprd_resident_focused_verify.py "$MODE" "$compiler" evidence receipt
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wprd-resident-combo-focused-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
