@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "query/select_trace.hpp"
 #include "recovery_test.hpp"
 #include "ordered_probe_test.hpp"
 
@@ -78,6 +79,9 @@ std::uint64_t Graph::ScanChunk::count_matches(const Match& equal, QueryProfile::
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
                           QueryProfile::Scan* stats, DegreeCache* degrees) {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::CursorScan);
+#endif
     auto previous_block = std::move(disk_block_);
     const auto same_graph = graph_ == &graph;
     const auto previous_index = same_graph ? cached_block_ : std::nullopt;
@@ -146,6 +150,9 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
 }
 
 bool Graph::Cursor::next(Triple& triple) {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::CursorScan);
+#endif
     const auto* disk = graph_->disk_.get();
     for (;;) {
         if (row < end) {
@@ -205,6 +212,9 @@ bool Graph::Cursor::next(Triple& triple) {
 }
 
 bool Graph::Cursor::next_batch(Batch& batch, std::size_t limit) {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::CursorScan);
+#endif
     batch.size = 0;
     Triple triple;
     limit = std::min(limit, Batch::capacity);

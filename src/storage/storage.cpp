@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "query/select_trace.hpp"
 #include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
@@ -771,6 +772,9 @@ std::vector<Graph::PredicateStats> Graph::collect_statistics(std::stop_token sto
 }
 
 const Graph::PredicateStats* Graph::statistics(Id predicate) const {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::StatsLookup);
+#endif
     const auto pos = std::lower_bound(statistics_.begin(), statistics_.end(), predicate,
         [](const PredicateStats& entry, Id value) { return entry.predicate < value; });
     return pos != statistics_.end() && pos->predicate == predicate ? &*pos : nullptr;
@@ -857,6 +861,9 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
                               std::optional<std::uint64_t> base_predicate_rows,
                               DegreeCache* degrees) const {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::Estimate);
+#endif
     if (disk_) {
         const auto degree = [&](bool incoming, Id endpoint) {
             return checked_disk_degree(incoming, endpoint, predicate, degrees);
