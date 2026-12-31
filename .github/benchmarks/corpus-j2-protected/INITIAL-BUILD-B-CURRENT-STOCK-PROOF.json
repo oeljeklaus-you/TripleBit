@@ -1,0 +1,556 @@
+{
+  "kind": "Independent actual inherited ordinary stock multi-attempt raw review",
+  "status": "PASS_STOCK_ONLY_MULTI_ATTEMPT",
+  "run_id": 52971221723,
+  "head": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+  "tree": "55622784e249e31297ad9bc9cb0237dfdd26c2b1",
+  "parent": "14f009acde023baf305037c68c917692078579de",
+  "branch": "validation/initial-build-restart-reserve-real-uniprot-compile-only-20261231",
+  "workflow_actual_blob": "400d60f38585b653ba43669643e69bf5716bd361",
+  "workflow_parent_actual_blob": "400d60f38585b653ba43669643e69bf5716bd361",
+  "workflow_sha256": "8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4",
+  "workflow_parent_sha256": "8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4",
+  "provider_attempts": [
+    {
+      "id": 52971221723,
+      "attempt": 1,
+      "event": "push",
+      "head": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "conclusion": "failure",
+      "created_at": "2026-12-31T13:14:59Z",
+      "run_started_at": "2026-12-31T13:14:59Z",
+      "updated_at": "2026-12-31T13:33:28Z"
+    },
+    {
+      "id": 52971221723,
+      "attempt": 2,
+      "event": "push",
+      "head": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "conclusion": "success",
+      "created_at": "2026-12-31T13:34:15Z",
+      "run_started_at": "2026-12-31T13:34:14Z",
+      "updated_at": "2026-12-31T14:04:17Z"
+    }
+  ],
+  "provider_jobs_attempt1": [
+    {
+      "id": 164007428722,
+      "name": "sanitizer",
+      "attempt": 1,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:05Z",
+      "completed_at": "2026-12-31T13:20:50Z",
+      "runner_id": 1000008204,
+      "runner_name": "GitHub Actions 1000008204",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "step_count": 5,
+      "step_status": {
+        "success": 5
+      },
+      "steps_sha256": "49e12f3056896e670a2e77ba946bf11d161741620fab9a27c34a58a0db6cc45f"
+    },
+    {
+      "id": 164007428936,
+      "name": "build (macos-latest)",
+      "attempt": 1,
+      "conclusion": "cancelled",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:00Z",
+      "completed_at": "2026-12-31T13:30:01Z",
+      "runner_id": 0,
+      "runner_name": "",
+      "labels": [
+        "macos-latest"
+      ],
+      "step_count": 0,
+      "step_status": {},
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "id": 164007429093,
+      "name": "container",
+      "attempt": 1,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:02Z",
+      "completed_at": "2026-12-31T13:16:46Z",
+      "runner_id": 1000008205,
+      "runner_name": "GitHub Actions 1000008205",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "step_count": 7,
+      "step_status": {
+        "success": 7
+      },
+      "steps_sha256": "e8a9f73d742e250bc09d3d6cc7c515373b4272f734732e27e1433bd0c17e4276"
+    },
+    {
+      "id": 164007429132,
+      "name": "build (ubuntu-latest)",
+      "attempt": 1,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:12Z",
+      "completed_at": "2026-12-31T13:33:27Z",
+      "runner_id": 1000008207,
+      "runner_name": "GitHub Actions 1000008207",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "step_count": 75,
+      "step_status": {
+        "success": 73,
+        "skipped": 2
+      },
+      "steps_sha256": "95e8d901a2eb6f81066b70d3e291bae2a8c0b090357f2e192f956fc957bcba6d"
+    },
+    {
+      "id": 164007431895,
+      "name": "release-artifacts",
+      "attempt": 1,
+      "conclusion": "skipped",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:00Z",
+      "completed_at": "2026-12-31T13:15:00Z",
+      "runner_id": null,
+      "runner_name": null,
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "step_count": 0,
+      "step_status": {},
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "id": 164016190076,
+      "name": "publish-release",
+      "attempt": 1,
+      "conclusion": "skipped",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:33:28Z",
+      "completed_at": "2026-12-31T13:33:28Z",
+      "runner_id": null,
+      "runner_name": null,
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "step_count": 0,
+      "step_status": {},
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  ],
+  "provider_jobs_attempt2": [
+    {
+      "id": 164016574083,
+      "name": "build (macos-latest)",
+      "attempt": 2,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:44:20Z",
+      "completed_at": "2026-12-31T14:04:16Z",
+      "runner_id": 1000008223,
+      "runner_name": "GitHub Actions 1000008223",
+      "labels": [
+        "macos-latest"
+      ],
+      "step_count": 72,
+      "step_status": {
+        "success": 46,
+        "skipped": 26
+      },
+      "steps_sha256": "6b4cffc194528341fee51567fdade629214bc1a77f595511fae02275b094720a"
+    },
+    {
+      "id": 164016575705,
+      "name": "sanitizer",
+      "attempt": 2,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:05Z",
+      "completed_at": "2026-12-31T13:20:50Z",
+      "runner_id": 1000008204,
+      "runner_name": "GitHub Actions 1000008204",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "step_count": 5,
+      "step_status": {
+        "success": 5
+      },
+      "steps_sha256": "49e12f3056896e670a2e77ba946bf11d161741620fab9a27c34a58a0db6cc45f"
+    },
+    {
+      "id": 164016576251,
+      "name": "release-artifacts",
+      "attempt": 2,
+      "conclusion": "skipped",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:34:16Z",
+      "completed_at": "2026-12-31T13:15:00Z",
+      "runner_id": null,
+      "runner_name": null,
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "step_count": 0,
+      "step_status": {},
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "id": 164016577430,
+      "name": "build (ubuntu-latest)",
+      "attempt": 2,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:12Z",
+      "completed_at": "2026-12-31T13:33:27Z",
+      "runner_id": 1000008207,
+      "runner_name": "GitHub Actions 1000008207",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "step_count": 75,
+      "step_status": {
+        "success": 73,
+        "skipped": 2
+      },
+      "steps_sha256": "95e8d901a2eb6f81066b70d3e291bae2a8c0b090357f2e192f956fc957bcba6d"
+    },
+    {
+      "id": 164016636444,
+      "name": "container",
+      "attempt": 2,
+      "conclusion": "success",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T13:15:02Z",
+      "completed_at": "2026-12-31T13:16:46Z",
+      "runner_id": 1000008205,
+      "runner_name": "GitHub Actions 1000008205",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "step_count": 7,
+      "step_status": {
+        "success": 7
+      },
+      "steps_sha256": "e8a9f73d742e250bc09d3d6cc7c515373b4272f734732e27e1433bd0c17e4276"
+    },
+    {
+      "id": 164030775377,
+      "name": "publish-release",
+      "attempt": 2,
+      "conclusion": "skipped",
+      "head_sha": "b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "run_id": 52971221723,
+      "started_at": "2026-12-31T14:04:16Z",
+      "completed_at": "2026-12-31T14:04:16Z",
+      "runner_id": null,
+      "runner_name": null,
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "step_count": 0,
+      "step_status": {},
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  ],
+  "attempt1_preserved_failure": "Original macOS job 164007428936 cancelled with zero steps; run attempt 1 concluded failure. No original macOS pass claimed.",
+  "carried_successes": [
+    {
+      "name": "sanitizer",
+      "original": 164007428722,
+      "mirror": 164016575705,
+      "same_steps": true,
+      "same_runner": true,
+      "same_labels": true,
+      "same_start_finish": true,
+      "completed_before_attempt2_start": true,
+      "classification": "carried original success; not fresh execution"
+    },
+    {
+      "name": "container",
+      "original": 164007429093,
+      "mirror": 164016636444,
+      "same_steps": true,
+      "same_runner": true,
+      "same_labels": true,
+      "same_start_finish": true,
+      "completed_before_attempt2_start": true,
+      "classification": "carried original success; not fresh execution"
+    },
+    {
+      "name": "build (ubuntu-latest)",
+      "original": 164007429132,
+      "mirror": 164016577430,
+      "same_steps": true,
+      "same_runner": true,
+      "same_labels": true,
+      "same_start_finish": true,
+      "completed_before_attempt2_start": true,
+      "classification": "carried original success; not fresh execution"
+    }
+  ],
+  "artifacts": {
+    "total_count": 0,
+    "artifacts": []
+  },
+  "jobs": [
+    {
+      "id": 164007428722,
+      "attempt": 1,
+      "log": {
+        "size": 54649,
+        "sha256": "9f0277d72e231f3a56326d6e9f9017c9fe198d53d5c31412d89a78e2ab924e70",
+        "git_blob": "8fd6d44bd0b83fe881668234913480a2d9974692"
+      },
+      "raw_checkout": "2026-12-31T13:15:06.9464559Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b76ff69154891eb63c16f3e949f3681ecc28d224:refs/remotes/origin/validation/initial-build-restart-reserve-real-uniprot-compile-only-20261231",
+      "raw_checkout_head": "2026-12-31T13:15:07.8705737Z b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "raw_error_lines": [],
+      "invocations": [
+        "2026-12-31T13:19:10.7112493Z build/triplebit_frozen_dictionary_test",
+        "2026-12-31T13:19:13.3232886Z build/triplebit_receipt_page_test",
+        "2026-12-31T13:19:13.4864309Z build/triplebit_vacuum_prepare",
+        "2026-12-31T13:19:13.5546287Z build/triplebit_tests",
+        "2026-12-31T13:20:38.4158174Z build/triplebit_recovery_rounds",
+        "2026-12-31T13:20:43.2608319Z build/triplebit_contention --smoke --phases",
+        "2026-12-31T13:20:43.7278386Z build/triplebit_contention --smoke --admission",
+        "2026-12-31T13:20:44.3014892Z build/triplebit_embedded_admission",
+        "2026-12-31T13:20:44.3487372Z build/triplebit_personalized_rank_test",
+        "2026-12-31T13:20:44.4491540Z build/triplebit_checked_cursor_interior_test",
+        "2026-12-31T13:20:45.2884011Z build/triplebit_exact_pair_replay_test",
+        "2026-12-31T13:20:45.4886682Z build/triplebit_eager_factorized_star_test",
+        "2026-12-31T13:20:46.0342325Z ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 build/triplebit_swar_decode_test",
+        "2026-12-31T13:20:47.4030590Z ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 build/triplebit_swar_decode_scalar_test",
+        "2026-12-31T13:20:48.7503467Z build/triplebit_memory_generation_test"
+      ],
+      "witnesses": [
+        "2026-12-31T13:19:13.2883850Z PASS frozen dictionary threshold, exact retained generations, novel fallback, blank, endpoint delta, block pair and durable roundtrip",
+        "2026-12-31T13:20:38.3229418Z TripleBit engine tests passed",
+        "2026-12-31T13:20:43.2209618Z Repeated managed recovery: 3 rounds, 9 interruptions, whole dataset verified",
+        "2026-12-31T13:20:44.3458624Z Embedded graph admission verified FIFO, caps, cancellation, conflict and exact RDF",
+        "2026-12-31T13:20:44.4433184Z Bounded personalized rank: dense oracle, exact eager/disk pin+WAL replay, scopes, caps, cancellation verified",
+        "2026-12-31T13:20:45.2729235Z Ordinary checked cursor: exact SO/OS, missing and boundary keys, repeated bag, CRC, cancellation, WAL and checkpoint passed",
+        "2026-12-31T13:20:45.4816805Z Exact pair replay: counters, repeated probes, WAL, CRC, cancellation and checkpoint passed",
+        "2026-12-31T13:20:46.0237485Z Eager factorized star COUNT regression passed",
+        "2026-12-31T13:20:47.3945499Z PASS default-word cases=106368 accepted=45084 rejected=61284 SO=2051 OS=2051",
+        "2026-12-31T13:20:48.7425426Z PASS forced-scalar cases=106368 accepted=45084 rejected=61284 SO=2051 OS=2051",
+        "2026-12-31T13:20:48.7767785Z PASS volatile 2/4/8 readers, atomic old/new, serialized writer, bounds and lifetime"
+      ],
+      "exact_prior_named_inventory": true
+    },
+    {
+      "id": 164007429093,
+      "attempt": 1,
+      "log": {
+        "size": 43801,
+        "sha256": "6831c3b840828d7ca9dfcf2db29e40bc7f5cc5f16cabf612ed67407394e0eed6",
+        "git_blob": "a24bb5d157078f1f46f41f05c3eabe53faa56a45"
+      },
+      "raw_checkout": "2026-12-31T13:15:04.0927087Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b76ff69154891eb63c16f3e949f3681ecc28d224:refs/remotes/origin/validation/initial-build-restart-reserve-real-uniprot-compile-only-20261231",
+      "raw_checkout_head": "2026-12-31T13:15:05.0586120Z b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "raw_error_lines": [],
+      "invocations": [],
+      "witnesses": [
+        "2026-12-31T13:16:35.8755240Z Container non-root user read the exact Unicode data notice",
+        "2026-12-31T13:16:35.8756059Z Container non-root user read exact project LICENSE and NOTICE",
+        "2026-12-31T13:16:35.8756922Z Container default loopback service is non-root and read-only",
+        "2026-12-31T13:16:35.8757519Z Container authorization gates writes and acknowledges durable data across replacement",
+        "2026-12-31T13:16:35.8758117Z Container verified checkpoint, backup and restore against exact RDF",
+        "2026-12-31T13:16:35.8758935Z Container read-only restored path does not open the original live dataset",
+        "2026-12-31T13:16:44.2389352Z Prepared v0.4.0 release backup: default and named WAL plus an empty graph",
+        "2026-12-31T13:16:44.2390097Z Docker restored the verified v0.4.0 release backup into a fresh non-root volume",
+        "2026-12-31T13:16:44.2390798Z Docker replacement reopened the acknowledged write with exact RDF and unchanged backup",
+        "2026-12-31T13:16:44.2391543Z Docker rejected the truncated release backup without publishing a destination"
+      ],
+      "exact_prior_named_inventory": true
+    },
+    {
+      "id": 164007429132,
+      "attempt": 1,
+      "log": {
+        "size": 1767098,
+        "sha256": "f8e0e93b8d75527adbad50752dd75f8b8f313060d01ebcff50e1016fc300672d",
+        "git_blob": "bcce259c3c5310e76b7aca389240c80b5d1e00d1"
+      },
+      "raw_checkout": "2026-12-31T13:15:15.7808158Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b76ff69154891eb63c16f3e949f3681ecc28d224:refs/remotes/origin/validation/initial-build-restart-reserve-real-uniprot-compile-only-20261231",
+      "raw_checkout_head": "2026-12-31T13:15:16.4889648Z b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "raw_error_lines": [],
+      "ctest_names": [
+        "worker_deadline",
+        "memory_session_generations",
+        "memory_generation_owner",
+        "memory_session_protocol",
+        "frozen_dictionary_generations",
+        "receipt_policy",
+        "receipt_page",
+        "receipt_archive",
+        "dataset_create_atomic",
+        "receipt_rotation",
+        "receipt_cold_vacuum",
+        "managed_vacuum_prepare",
+        "overlay_estimates",
+        "checked_cursor_interior",
+        "exact_pair_replay",
+        "eager_factorized_star",
+        "swar_decode_default",
+        "swar_decode_scalar",
+        "engine",
+        "managed_recovery_rounds",
+        "managed_contention",
+        "managed_write_admission",
+        "recorded_write_phases",
+        "recorded_write_phases_paged",
+        "recorded_write_phases_collision",
+        "personalized_rank",
+        "embedded_graph_write_admission",
+        "lubm_scale_correctness",
+        "recorded_storage_reserve",
+        "receipt_identity_verify",
+        "catalog_identity_verify",
+        "blank_namespace_verify",
+        "static_verify",
+        "static_backup_verify",
+        "static_copy_verify",
+        "live_wal_verify",
+        "checkpoint_buffered_wal",
+        "checkpoint_spill_order",
+        "vacuum_verify",
+        "runtime_multibgp_reference",
+        "personalized_rank_cli",
+        "personalized_rank_http",
+        "sum_error_semantics",
+        "sum_error_http",
+        "avg_error_semantics",
+        "avg_error_http",
+        "iri_percent_lexical",
+        "sequence_zero_length_domain",
+        "audit_rollover",
+        "command_surface",
+        "post_publish_fsync",
+        "update_preview_limit",
+        "guarded_recorded_limit",
+        "guarded_write_process",
+        "recorded_append_http",
+        "recorded_append_sdk",
+        "explain_sdk",
+        "supply_chain_demo",
+        "supply_chain_query_only",
+        "disk_term_pages",
+        "partial_group_counts",
+        "managed_join_degree_cache",
+        "managed_wal_selectivity",
+        "local_recovery_report_json",
+        "managed_http_transport_accounting",
+        "managed_http_mixed_workload",
+        "managed_http_fixed_load",
+        "managed_http_maintenance_recovery",
+        "managed_http_wal_matched_load",
+        "memory_http_worker_test",
+        "memory_version_switch_test",
+        "memory_named_graph_test",
+        "memory_predicate_subset_test",
+        "memory_metrics_test"
+      ],
+      "ctest_exact": true,
+      "ctest_all_passed_summary": "2026-12-31T13:19:40.2179352Z 100% tests passed out of 74",
+      "order_and_count_equal_prior_current_stock": true
+    },
+    {
+      "id": 164016574083,
+      "attempt": 2,
+      "log": {
+        "size": 1482256,
+        "sha256": "ae53df88a3c41fa0cb8757bf49cbabf1be0f98050f22840ebdb75834a08c3c7d",
+        "git_blob": "b7358c57ff396c943ec83bbf0a85b90b5adcd982"
+      },
+      "raw_checkout": "2026-12-31T13:44:24.1530200Z [command]/opt/homebrew/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b76ff69154891eb63c16f3e949f3681ecc28d224:refs/remotes/origin/validation/initial-build-restart-reserve-real-uniprot-compile-only-20261231",
+      "raw_checkout_head": "2026-12-31T13:44:25.6241640Z b76ff69154891eb63c16f3e949f3681ecc28d224",
+      "raw_error_lines": [],
+      "ctest_names": [
+        "worker_deadline",
+        "frozen_dictionary_generations",
+        "receipt_policy",
+        "receipt_page",
+        "receipt_archive",
+        "dataset_create_atomic",
+        "receipt_rotation",
+        "receipt_cold_vacuum",
+        "managed_vacuum_prepare",
+        "overlay_estimates",
+        "checked_cursor_interior",
+        "exact_pair_replay",
+        "eager_factorized_star",
+        "swar_decode_default",
+        "swar_decode_scalar",
+        "engine",
+        "managed_recovery_rounds",
+        "managed_contention",
+        "managed_write_admission",
+        "recorded_write_phases",
+        "recorded_write_phases_paged",
+        "recorded_write_phases_collision",
+        "personalized_rank",
+        "embedded_graph_write_admission",
+        "lubm_scale_correctness",
+        "recorded_storage_reserve",
+        "receipt_identity_verify",
+        "catalog_identity_verify",
+        "blank_namespace_verify",
+        "static_verify",
+        "static_backup_verify",
+        "static_copy_verify",
+        "live_wal_verify",
+        "checkpoint_buffered_wal",
+        "checkpoint_spill_order",
+        "vacuum_verify",
+        "runtime_multibgp_reference",
+        "personalized_rank_cli",
+        "personalized_rank_http",
+        "sum_error_semantics",
+        "sum_error_http",
+        "avg_error_semantics",
+        "avg_error_http",
+        "iri_percent_lexical",
+        "sequence_zero_length_domain",
+        "audit_rollover",
+        "command_surface",
+        "supply_chain_demo",
+        "supply_chain_query_only",
+        "disk_term_pages",
+        "partial_group_counts",
+        "managed_join_degree_cache",
+        "managed_wal_selectivity",
+        "local_recovery_report_json",
+        "managed_http_transport_accounting",
+        "managed_http_mixed_workload",
+        "managed_http_fixed_load",
+        "managed_http_maintenance_recovery",
+        "managed_http_wal_matched_load",
+        "memory_http_worker_test",
+        "memory_version_switch_test",
+        "memory_named_graph_test",
+        "memory_predicate_subset_test",
+        "memory_metrics_test"
+      ],
+      "ctest_exact": true,
+      "ctest_all_passed_summary": "2026-12-31T13:52:00.8414360Z 100% tests passed out of 64",
+      "order_and_count_equal_prior_current_stock": true
+    }
+  ],
+  "scope": "Stock-only multi-attempt coverage. Actual original Linux, sanitizer and container logs plus fresh attempt 2 macOS logs independently read, mirrored jobs not counted as reruns. No release/publish, no artifacts, no timing or runtime authority, no product merge or historical failure rewrite."
+}

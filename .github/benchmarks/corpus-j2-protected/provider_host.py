@@ -20,9 +20,18 @@ def main():
     pins=live.pins()
     for k,v in pins.items():
         rid=v['run']['id'];head=v['commit']['sha']
-        for name,url in [('run',f'/actions/runs/{rid}'),('jobs',f'/actions/runs/{rid}/jobs?per_page=100'),('artifacts',f'/actions/runs/{rid}/artifacts?per_page=100'),('commit',f'/git/commits/{head}')]:
+        runroot=f'/actions/runs/{rid}'
+        getroot=runroot
+        if k=='current_stock_original_attempt':
+            g.need(rid==52971221723,'exact matched stock original attempt only')
+            getroot=runroot+'/attempts/1'
+        fields=[('run',getroot),('jobs',getroot+'/jobs?per_page=100'),('artifacts',runroot+'/artifacts?per_page=100'),('commit',f'/git/commits/{head}')]
+        if k=='current_stock':
+            g.need(rid==52971221723,'exact matched latest stock attempt only')
+            fields += [('attempt2_run',runroot+'/attempts/2'),('attempt2_jobs',runroot+'/attempts/2/jobs?per_page=100')]
+        for name,url in fields:
             fetch(api+url,meta/(k+'-'+name+'.json'),g.MIB)
-    m={k:{n:g.unique_json(g.read_regular(meta/(k+'-'+n+'.json'),g.MIB)) for n in ('run','jobs','artifacts','commit')} for k in pins}
+    m={k:{n:g.unique_json(g.read_regular(meta/(k+'-'+n+'.json'),g.MIB)) for n in (('run','jobs','artifacts','commit','attempt2_run','attempt2_jobs') if k=='current_stock' else ('run','jobs','artifacts','commit'))} for k in pins}
     live.verify_meta(m);expiry.record(work,'expiry-host-before-zips.json')
     for k in ('renewed_build','renewed_kernel','pair','on_actual','off_actual','on_static','off_static'):
         v=pins[k]['artifacts'][0];expiry.record(work,'expiry-host-before-'+k.replace('_','-')+'-zip.json')
