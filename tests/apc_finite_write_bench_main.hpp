@@ -1,4 +1,6 @@
 #pragma once
+// Only the two dedicated finite timing executables use stable FD custody.
+#define TRIPLEBIT_PRIVATE_APC_FINITE_STABLE_MAPS_FD 1
 #include "storage/memory_session.hpp"
 #include "apc_resident_block_view_trial.hpp"
 #include <cerrno>
@@ -28,6 +30,7 @@ static bool apc_finite_prework() noexcept {
 }
 template<bool Diagnostic>
 int apc_finite_main(int argc,char** argv){
+    if(!triplebit::experimental::apc_pool_reference::stable_maps_open_before_ready())return 2;
     if(!apc_finite_prework())return 2;
     if(argc!=3||std::string_view(argv[1]).size()!=1||std::string_view(argv[2]).size()!=1)return 2;
     const auto mode=argv[1][0],shape=argv[2][0];

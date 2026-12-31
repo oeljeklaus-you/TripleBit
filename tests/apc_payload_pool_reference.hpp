@@ -52,6 +52,18 @@ struct Bound:std::runtime_error{using std::runtime_error::runtime_error;};
 inline constexpr std::size_t ticket_credit=10*1024*1024+2*16*1024;
 inline constexpr std::size_t total_cap=2*ticket_credit;
 static_assert(total_cap==21037056);
+#ifdef TRIPLEBIT_PRIVATE_APC_FINITE_STABLE_MAPS_FD
+#ifndef TRIPLEBIT_PRIVATE_APC_FINITE_WRITE_TRIAL
+#error stable maps custody is private finite executable only
+#endif
+// The dedicated executable opens exactly FD 3 before READY. No pool owns or
+// closes it. The process retains it until the independently observed exit stop.
+inline constexpr int stable_maps_fd=3;
+inline std::mutex stable_maps_read_mutex;
+inline bool stable_maps_open_before_ready() noexcept {
+    return ::open("/proc/self/maps",O_RDONLY|O_CLOEXEC)==stable_maps_fd;
+}
+#endif
 inline bool power2(std::size_t x){return x&&!(x&(x-1));}
 inline std::optional<std::size_t> checked_end(std::uintptr_t base,std::size_t page,std::size_t cursor,
     std::size_t n,std::size_t width,std::size_t align,std::size_t limit){
@@ -254,6 +266,23 @@ private:
         if(!bytes||bytes>std::numeric_limits<std::uintptr_t>::max()-begin)return false;
         const auto end=begin+bytes;
         std::array<char,1024*1024> data;
+#ifdef TRIPLEBIT_PRIVATE_APC_FINITE_STABLE_MAPS_FD
+        std::size_t used=0;bool eof=false;
+        try{
+            // Serialize only the shared open-file offset and bounded read.
+            // Parse our private stack buffer after releasing this lock.
+            std::lock_guard lock(stable_maps_read_mutex);
+            off_t seek_result;
+            do{seek_result=::lseek(stable_maps_fd,0,SEEK_SET);}while(seek_result<0&&errno==EINTR);
+            if(seek_result!=0)return false;
+            while(used<data.size()){
+                const auto n=::read(stable_maps_fd,data.data()+used,data.size()-used);
+                if(n<0){if(errno==EINTR)continue;break;}
+                if(!n){eof=true;break;}used+=static_cast<std::size_t>(n);
+            }
+        }catch(const std::system_error&){return false;}
+        if(!eof||!used||data[used-1]!='\n')return false;
+#else
         int fd=::open("/proc/self/maps",O_RDONLY|O_CLOEXEC);
         if(fd<0)return false;
         std::size_t used=0;bool eof=false;
@@ -264,6 +293,7 @@ private:
         }
         const auto close_result=::close(fd);
         if(!eof||close_result!=0||!used||data[used-1]!='\n')return false;
+#endif
         std::string_view raw(data.data(),used);std::uintptr_t cursor=begin,previous=0;bool first=true;
         while(!raw.empty()){
             const auto nl=raw.find('\n');if(nl==std::string_view::npos)return false;

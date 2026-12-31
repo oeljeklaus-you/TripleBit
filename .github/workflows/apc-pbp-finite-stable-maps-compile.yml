@@ -1,0 +1,126 @@
+name: APC private finite stable-maps custody compile-only
+on:
+  push:
+    branches: [validation/apc-pbp-finite-stable-maps-compile-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: apc-pbp-finite-stable-maps-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/apc-pbp-finite-stable-maps-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ["on"]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source-only child and prior owner HOLD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:tests/apc_finite_write_compile_verify.py)" = 84ab407ce77d846b034b0a5aaad5dcabd6001d1b
+          test "$(git rev-parse HEAD:tests/apc_finite_stable_maps_compile_verify.py)" = 1a017d12bd5fcb2f4590813fe896fcb866d27be0
+          python3 -B tests/apc_finite_stable_maps_compile_verify.py source
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          printf '%s\n' 'Private finite stable-maps FD3 accepted-write U/D/H timing binaries: compile/link/static proof only; no executable invocation. Original 52881674591 correctness and prior timeout/HOLD retained; harmless 52897056247 stable FD3 only. Same 128 bursts/arm, P concurrent preparation permitted, M matched serial, S ordinary sequential. Separate diagnostic binary; no performance or production claim.' > evidence/scope.txt
+      - name: Build exact old Release core and two stable descriptor helper targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          test "$(uname -m)" = x86_64
+          case "$MODE" in on|san) ;; *) exit 1;; esac
+          flags='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_OWNER_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_READ_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_CONCURRENT_READ_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_VERSION_BRIDGE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_PAYLOAD_POOL_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_CODEC_REFERENCE=1'
+          flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE=1"
+          flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE=1"
+          flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE=1 -DTRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_BOUNDED_ADMISSION=1 -DTRIPLEBIT_PRIVATE_APC_FINITE_WRITE_TRIAL=1"
+          compiler="$(readlink -f /usr/bin/c++)"; typ=Release; link=
+          if [[ "$MODE" == san ]]; then
+            compiler="$(command -v clang++)"
+            test "$(basename "$compiler")" = clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            typ=Debug; link=-fsanitize=address,undefined
+          fi
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          resolved="$(readlink -f "$compiler")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          printf '%s\n' "$compiler" "$resolved" "$ar" "$ranlib" > evidence/tools.driver
+          sha256sum "$compiler" "$resolved" "$ar" "$ranlib" | tee evidence/tools.sha256
+          "$compiler" --version > evidence/compiler.version
+          "$ar" --version > evidence/ar.version
+          "$ranlib" --version > evidence/ranlib.version
+          test "$(sha256sum "$compiler" | cut -d' ' -f1)" = "$(sha256sum "$resolved" | cut -d' ' -f1)"
+          set +e
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_TIPF_REFERENCE=ON -DTRIPLEBIT_BUILD_TIPF_PREPARED=ON -DTRIPLEBIT_BUILD_APC_FINITE_WRITE_TRIAL=ON -DTRIPLEBIT_BUILD_APC_FINITE_WRITE_TIMING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE="$typ" -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$link" 2>&1 | tee evidence/configure.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/configure-pipe-status.txt
+          if [[ -f build/compile_commands.json ]]; then cp build/compile_commands.json evidence/; fi
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_finite_write_compile_verify.py abi "$MODE" evidence "$compiler"
+          targets=(triplebit_apc_finite_write_official_bench triplebit_apc_finite_write_diagnostic_bench)
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            f="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$f" ]]; then cp "$f" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2
+          test "${statuses[0]}" = 0
+          test "${statuses[1]}" = 0
+          python3 -B tests/apc_finite_write_compile_verify.py links "$MODE" evidence "$compiler" "$ar" "$ranlib"
+          sha256sum -c evidence/tools.sha256
+      - name: Static ELF/archive proof only, never invoke either helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$MODE" = on
+          python3 -B tests/apc_finite_stable_maps_compile_verify.py static evidence
+          sha256sum -c evidence/tools.sha256
+      - name: Enforce bounded actual evidence even on HOLD
+        id: bounded-evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import pathlib
+          p=pathlib.Path('evidence')
+          assert p.is_dir()
+          files=[x for x in p.rglob('*') if x.is_file()]
+          assert files and all(not x.is_symlink() for x in files)
+          assert sum(x.stat().st_size for x in files)<=28*1024*1024
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded-evidence.outcome == 'success'
+        with:
+          name: apc-pbp-finite-stable-maps-compile-${{ matrix.mode }}-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
