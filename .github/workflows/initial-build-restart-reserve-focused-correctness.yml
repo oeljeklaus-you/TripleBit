@@ -1,0 +1,50 @@
+name: Initial build B exact synthetic correctness only
+on:
+  push:
+    branches: [validation/initial-build-restart-reserve-focused-correctness-v4-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: initial-build-B-focused-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/initial-build-restart-reserve-focused-correctness-v4-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact scope and pure receiver, then fixed synthetic correctness only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 62486b5f311ffa7949ca591b99b4095fc70bdf4e"
+          test "$(git rev-parse HEAD^^{tree})" = 4622426795171431539e53a7292857d82ec0465a
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' c250129c223e82ddfbbf6d85cc17b19850a076853bb5ec50218e4b577cad8f96 .github/benchmarks/initial-build-restart-reserve/focused_correctness.py | sha256sum -c -
+          printf '%s  %s\n' 6f1581b22aa75535c1f0376b4c72ad7924f9261b913c95cd186b3885c15df6bd .github/benchmarks/initial-build-restart-reserve/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1dfd29f19adb3ebb36be6bbe39b858fedf15d25eb28b7056c2578b16ae91cd8b .github/benchmarks/initial-build-restart-reserve/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 61768f724075ca664670f530c23ac444201a43c3667886353ddcc1aeb8fd58b7 .github/benchmarks/initial-build-restart-reserve/expected.txt | sha256sum -c -
+          python3 -B .github/benchmarks/initial-build-restart-reserve/focused_correctness.py --selftest
+          python3 -B .github/benchmarks/initial-build-restart-reserve/focused_correctness.py
+          (cd "$RUNNER_TEMP/initial-build-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded focused receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' c250129c223e82ddfbbf6d85cc17b19850a076853bb5ec50218e4b577cad8f96 .github/benchmarks/initial-build-restart-reserve/focused_correctness.py | sha256sum -c -
+          python3 -B .github/benchmarks/initial-build-restart-reserve/focused_correctness.py --artifact-gate "$RUNNER_TEMP/initial-build-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: initial-build-B-focused-correctness-${{ github.sha }}
+          path: ${{ runner.temp }}/initial-build-correctness
+          if-no-files-found: error
+          retention-days: 1
