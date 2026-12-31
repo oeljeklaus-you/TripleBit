@@ -1,0 +1,95 @@
+name: UniProt initial build A matched compiler only
+on:
+  push:
+    branches: [validation/uniprot-initial-build-a-matched-compile-only-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: uniprot-initial-build-a-compile-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/uniprot-initial-build-a-matched-compile-only-v2-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: validation-source
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and pure verifier; compile only
+        shell: bash
+        working-directory: validation-source
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = 06c30343ebff27bcc0e8320adc81839478704846
+          test "$(git rev-parse HEAD^^{tree})" = 10622b588a1fcb21209e9ca5b48cb7c61f9d03a9
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' b4f5245d30ef0abb9a359a9f306248dcc2814c51a4252928a5ca6e32c4d5eb93 .github/benchmarks/uniprot-initial-build-a/COMMON-SOURCE-MANIFEST.json | sha256sum -c -
+          printf '%s  %s\n' feecb6dd8e0f04efa244378e49d5f255079c39eb852a2d294aa12652dbf725cc .github/benchmarks/uniprot-initial-build-a/uniprot_version_read.cpp | sha256sum -c -
+          printf '%s  %s\n' 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 .github/benchmarks/uniprot-initial-build-a/uniprot_static_section_witness.py | sha256sum -c -
+          printf '%s  %s\n' 356d124874bc12baa9e4b5817bbddb57d40b239dbf473148c4cbae133bae5afb .github/benchmarks/uniprot-initial-build-a/compile_versions.py | sha256sum -c -
+          python3 -B .github/benchmarks/uniprot-initial-build-a/compile_versions.py --selftest
+          python3 -B .github/benchmarks/uniprot-initial-build-a/compile_versions.py
+          (cd "$RUNNER_TEMP/uniprot-version-compile-only" && sha256sum -c SHA256SUMS)
+      - name: Bound any static evidence before upload
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          python3 -B - <<'PY_ARTIFACT_GATE'
+          import os,stat
+          from pathlib import Path
+          CAP=16*1024*1024
+          TOTAL=32*1024*1024
+          LOG=2_000_000
+          ROLES={'control','candidate'}
+          ROOT_FILES={'manifest.json','SHA256SUMS'}
+          LOGS={'configure.log','compiler.log','helper-build.log'}
+          BASE_FILES=LOGS|{'libtriplebit_core.a','uniprot-version-read','common.o','common.d','common.su','compile_commands.json','link.txt','helper-nm.txt','elf-headers.txt','elf-dynamic.txt','section.json'}
+          CORE='hybrid text vector regex digest rdf_value shacl syntax sparql_update algebra execution explore parallel_scan query_workers storage wal_changes wal_dictionary scan snapshot dataset_backup dataset_vacuum'.split()
+          ROLE_FILES=BASE_FILES|{'dep-'+n+'.cpp.o.d' for n in CORE}
+          def require(ok,why):
+              if not ok:raise ValueError(why)
+          def bounded(records):
+              seen=set();size=0;count=0
+              for name,mode,n in records:
+                  require(name not in seen,'duplicate artifact path');seen.add(name)
+                  parts=name.split('/')
+                  if len(parts)==1 and name in ROLES:
+                      require(stat.S_ISDIR(mode),'ordinary role directory only')
+                      continue
+                  allowed=(len(parts)==1 and name in ROOT_FILES) or (len(parts)==2 and parts[0] in ROLES and parts[1] in ROLE_FILES)
+                  require(allowed and stat.S_ISREG(mode),'exact regular permitted artifact leaf, never link or special')
+                  require(0<n<=(LOG if parts[-1] in LOGS else CAP),'artifact member or log cap')
+                  size+=n;count+=1
+                  require(size<=TOTAL,'total artifact cap')
+              require(count>0,'nonempty bounded evidence')
+              return count,size
+          def inspect(root):
+              require(stat.S_ISDIR(root.lstat().st_mode),'ordinary artifact root, never symlink')
+              def records():
+                  for p in root.iterdir():
+                      a=p.lstat();yield p.name,a.st_mode,a.st_size
+                      if p.name in ROLES and stat.S_ISDIR(a.st_mode):
+                          for q in p.iterdir():
+                              b=q.lstat();yield p.name+'/'+q.name,b.st_mode,b.st_size
+              return bounded(records())
+          if __name__=='__main__':
+              root=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'uniprot-version-compile-only'
+              count,size=inspect(root)
+              print('BOUNDED_STATIC_EVIDENCE_ONLY',count,size)
+          PY_ARTIFACT_GATE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: uniprot-initial-build-a-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/uniprot-version-compile-only/
+          retention-days: 1
+          if-no-files-found: error
