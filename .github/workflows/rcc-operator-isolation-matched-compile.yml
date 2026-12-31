@@ -1,0 +1,136 @@
+name: RCC isolated operator legacy raw compiler-only audit
+on:
+  push:
+    branches: [validation/rcc-operator-isolation-matched-compile-20261231]
+permissions:
+  contents: read
+jobs:
+  compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/rcc-operator-isolation-matched-compile-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact current-main RCC and identical donor source pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 0dc6c0e1ae2f73d00473eba3fd64861cf906ab6f"
+          test "$(git rev-parse HEAD^^{tree})" = f69f2865f27e37d377c2af216001d95db63d321b
+          test "$(git rev-parse HEAD:tests/rcc_isolation_compile_verify.py)" = 53ae2d94e6c491d342459a07358105469967d079
+          test "$(git rev-parse HEAD:tests/rcc_isolation_legacy_classifier.py)" = 5f285c94f1a3644d733f646396480b5522a2f824
+          out="$RUNNER_TEMP/rcc-isolation-matched-evidence"
+          test ! -e "$out"
+          mkdir "$out"
+          python3 -B tests/rcc_isolation_compile_verify.py source --out "$out"
+      - name: Same absolute path exact RCC-only nohook static compiler triple
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          out="$RUNNER_TEMP/rcc-isolation-matched-evidence"
+          test -f "$out/source.json"
+          scratch="$(mktemp -d "$RUNNER_TEMP/rcc-timing-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="/usr/bin/x86_64-linux-gnu-g++-13"
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test -x "$compiler" && test -x "$ar" && test -x "$ranlib" && test -x "$nm" && test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee "$out/tools.sha256"
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib' '2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784  /usr/bin/x86_64-linux-gnu-nm' 'b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9  /usr/bin/x86_64-linux-gnu-readelf') "$out/tools.sha256"
+          "$compiler" --version > "$out/compiler.version"
+          test "$(head -n1 "$out/compiler.version")" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          for mode in old off on; do
+            d="$out/$mode"
+            test ! -e "$src" && test ! -e "$build"
+            mkdir "$d" "$src"
+            git archive "$GITHUB_SHA" | tar -xf - -C "$src"
+            if [[ "$mode" == old ]]; then
+              old=c488ccf8c06819e51d739878225f368909c0ad56
+              git show "$old:src/query/execution.cpp" > "$src/src/query/execution.cpp"
+              git show "$old:CMakeLists.txt" > "$src/CMakeLists.txt"
+            fi
+            test "$(sha256sum "$src/tests/upc_resident_timing.cpp" | cut -d' ' -f1)" = 5cc7904578b01169aaebda9217584498545a379334dafa620c0924dcab9b03bb
+            flags=
+            if [[ "$mode" == on ]]; then flags=-DTRIPLEBIT_EXPERIMENTAL_REDUCTION_COUNT_CARRY=1; fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+            cp "$build/compile_commands.json" "$d/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$d/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$d/"; fi
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            set +e
+            python3 - "$src" "$build" "$d" "$compiler" <<'PY_HELPER' 2>&1 | tee "$d/helper-build.log"
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler=sys.argv[1:];src,build,out=map(Path,(src,build,out))
+          obj=build/'upc_helper.o';binary=build/'upc_timing'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-MMD','-MP','-MF',str(build/'upc_helper.d'),'-c',str(src/'tests/upc_resident_timing.cpp'),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compiler and linker only; never invoke the produced executable.
+          PY_HELPER
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/helper-build-pipestatus.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            cp "$build/upc_helper.d" "$d/"
+            python3 -B tests/rcc_isolation_compile_verify.py mode --mode "$mode" --src "$src" --build "$build" --out "$d" --compiler "$compiler" --ar "$ar" --ranlib "$ranlib" --nm "$nm" --readelf "$readelf"
+            cp "$build/upc_timing" "$build/upc_helper.o" "$build/libtriplebit_core.a" "$d/"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B tests/rcc_isolation_compile_verify.py compare --out "$out"
+          cmp "$scratch/build-old/upc_helper.o" "$scratch/build-off/upc_helper.o"
+          cmp "$scratch/build-old/upc_timing" "$scratch/build-off/upc_timing"
+          cmp "$scratch/build-old/libtriplebit_core.a" "$scratch/build-off/libtriplebit_core.a"
+          cmp "$scratch/build-off/upc_helper.o" "$scratch/build-on/upc_helper.o"
+          sha256sum -c "$out/tools.sha256"
+          python3 -B tests/rcc_isolation_legacy_classifier.py --out "$out"
+          cp tests/upc_resident_plan.json tests/upc_resident_receipts.py tests/upc_resident_timing.cpp tests/rcc_isolation_legacy_classifier.py "$out/"
+          python3 -B - "$out" <<'PY_CAP'
+          from pathlib import Path
+          import sys
+          assert sum(p.stat().st_size for p in Path(sys.argv[1]).rglob('*') if p.is_file())+256<=28*1024**2
+          PY_CAP
+          printf '%s\n' 'RCC_ISOLATION_RAW_COMPILER_TRIPLET_COMPLETE LEGACY_INLINE_HOLD NO_NATIVE' > "$out/exact.txt"
+      - name: Bound complete compiler evidence including failure
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rcc-isolation-matched-evidence"
+          test -d "$out"
+          python3 -B - "$out" <<'PY_BOUND'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          files=[p for p in root.rglob('*') if not p.is_dir()]
+          assert files and all(p.is_file() and not p.is_symlink() for p in files)
+          assert sum(p.stat().st_size for p in files)<=28*1024**2
+          PY_BOUND
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded.outcome == 'success'
+        with:
+          name: rcc-isolation-matched-build-${{ github.sha }}
+          path: ${{ runner.temp }}/rcc-isolation-matched-evidence/
+          if-no-files-found: error
+          retention-days: 14
