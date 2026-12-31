@@ -149,6 +149,12 @@ bool Graph::Cursor::next(Triple& triple) {
     const auto* disk = graph_->disk_.get();
     for (;;) {
         if (row < end) {
+#ifdef TRIPLEBIT_PRIVATE_COUNT_CONTROL_LEGACY_SCAN_DECODE
+            const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
+            const auto start = offset;
+            const auto [key, value] = block.decode(offset);
+            if (stats_) stats_->decoded_bytes += offset - start;
+#else
             // range() admits a both-bound row only after block.at(row)
             // has decoded and verified this exact pair. Its restart prefix
             // and pair need not be decoded again merely to emit the same IDs.
@@ -160,6 +166,7 @@ bool Graph::Cursor::next(Triple& triple) {
                 if (stats_) stats_->decoded_bytes += offset - start;
             }
             const auto [key, value] = pair;
+#endif
             ++row;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
             if (disk && disk_overlay_possible_) {
@@ -188,9 +195,13 @@ bool Graph::Cursor::next(Triple& triple) {
             ++block_index;
             if (stats_) ++stats_->chunks;
             range(block);
+#ifdef TRIPLEBIT_PRIVATE_COUNT_CONTROL_LEGACY_SCAN_DECODE
+            if (row < end) {
+#else
             // The exact both-bound range has already verified its only row;
             // every other range still needs its original sequential offset.
             if (row < end && (key_filter == 0 || value_filter == 0)) {
+#endif
                 const auto start = block.restarts[row / Block::restart_interval];
                 offset = start;
                 for (std::size_t i = 0; i < row % Block::restart_interval; ++i) {
