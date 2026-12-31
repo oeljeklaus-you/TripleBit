@@ -1,0 +1,359 @@
+{
+  "kind": "resident-monotone-adaptive-natural-select-two-comparison-plan-v2",
+  "source": "8be7c81546ebf53636064b66ba7d98a6b15875e8",
+  "source_tree": "6d661d0478cd08155b1a1d638cc20d972e328726",
+  "prior_focused_actual_run": 52906096596,
+  "prior_focused_raw_proof_sha256": "8f95233d73226f37a8fab0941dc084bfdfaa11509d361db1c818e37943b7957b",
+  "prior_inherited_stock_ci_run": 52906096624,
+  "scope": "Same-source noninstrumented static triplet, later two independent same-host ABBA comparisons only after review, no pool. Original 6 groups 8 query classes fixed, one distinct degree7/8 control group.",
+  "groups": [
+    [
+      0,
+      1
+    ],
+    [
+      2
+    ],
+    [
+      3
+    ],
+    [
+      4
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      7
+    ],
+    [
+      8
+    ]
+  ],
+  "labels": [
+    "skew-so",
+    "full-scan",
+    "skew-os",
+    "sparse",
+    "dense",
+    "boundary",
+    "alternating",
+    "reverse-seed",
+    "degree7-8"
+  ],
+  "targets": [
+    0,
+    2
+  ],
+  "controls": [
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "counts": [
+    4096,
+    512,
+    4096,
+    131072,
+    16384,
+    4096,
+    4096,
+    4096,
+    4096
+  ],
+  "warmupEach": 32,
+  "fixture_and_output_bounds": [
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        },
+        {
+          "base64": 3840,
+          "bits": 23040,
+          "log2_ratio_ceiling": 20,
+          "n": 512
+        }
+      ],
+      "fixture": 65536,
+      "group": 0,
+      "raw_upper": 60928,
+      "rows": [
+        [
+          0,
+          512,
+          "15112766274046035190"
+        ],
+        [
+          1,
+          8192,
+          "12692624241061958271"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 65536,
+      "group": 1,
+      "raw_upper": 53248,
+      "rows": [
+        [
+          2,
+          512,
+          "15112766274046035190"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 283992,
+          "bits": 1703936,
+          "log2_ratio_ceiling": 4,
+          "n": 131072
+        }
+      ],
+      "fixture": 65536,
+      "group": 2,
+      "raw_upper": 576176,
+      "rows": [
+        [
+          3,
+          1,
+          "14362938514245737717"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 68268,
+          "bits": 409600,
+          "log2_ratio_ceiling": 10,
+          "n": 16384
+        }
+      ],
+      "fixture": 65536,
+      "group": 3,
+      "raw_upper": 144728,
+      "rows": [
+        [
+          4,
+          256,
+          "18278750398440635605"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        },
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 19919,
+      "group": 4,
+      "raw_upper": 98304,
+      "rows": [
+        [
+          5,
+          1071,
+          "10515101833757372817"
+        ],
+        [
+          6,
+          2176,
+          "14494353697969312524"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 8704,
+      "group": 5,
+      "raw_upper": 53248,
+      "rows": [
+        [
+          7,
+          512,
+          "5928256101394898941"
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        {
+          "base64": 22528,
+          "bits": 135168,
+          "log2_ratio_ceiling": 14,
+          "n": 4096
+        }
+      ],
+      "fixture": 8528,
+      "group": 6,
+      "raw_upper": 53248,
+      "rows": [
+        [
+          8,
+          272,
+          "17386441470841411758"
+        ]
+      ]
+    }
+  ],
+  "clock_definitions": {
+    "API": "actual public SELECT including exact callback verification; parse excluded",
+    "WALL": "text input construction/parse + SELECT API + Query destruction + exact bag reset/finish",
+    "DIRECT": "direct fixed sample-loop interval enclosing all walls and timing vector pushes",
+    "WHOLE": "direct outer interval after fixture through preflight/warmup/all measured class loops, excludes receipt encoding and stdout; guard independently encloses all"
+  },
+  "scope_guards": {
+    "same_host_ABBA": {
+      "end-to-end": [
+        "off",
+        "adaptive",
+        "adaptive",
+        "off"
+      ],
+      "incremental": [
+        "range",
+        "adaptive",
+        "adaptive",
+        "range"
+      ]
+    },
+    "whole_class_all_four_floor_ns": 100000000,
+    "target_qps_gain_pct": 10,
+    "target_p95_decrease_pct": 10,
+    "control_qps_max_loss_pct": 5,
+    "control_p95_max_increase_pct": 5,
+    "all_p50_p99_max_increase_pct": 5,
+    "paired_RSS_HWM_aggregate_max_increase_pct": 5,
+    "all_classes_required": true,
+    "no_ratios_short": true,
+    "no_cross_host_pooling": true,
+    "output_cap": 1048576,
+    "deadline_s": 180,
+    "cleanup_reserve_s": 5,
+    "aggregate_RSS": 1073741824,
+    "AS_soft": 268435456,
+    "AS_hard": 1073741824,
+    "single_arena": true,
+    "prospective_no_retime": true,
+    "comparison_targets": {
+      "end-to-end": [
+        0,
+        2
+      ],
+      "incremental": []
+    },
+    "comparison_controls": {
+      "end-to-end": [
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "incremental": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    }
+  },
+  "receipt": "lossless sorted marginal duration histogram positive delta/count Elias gamma; all calls exact n and sum, true nearest-rank p50/p95/p99; no chronology or cross-clock correlation claim; actual helper per-invocation nesting and independent sorted dominance",
+  "store_retained_at_owned_normal_exit": true,
+  "official_speed_claim": false,
+  "native": false,
+  "prior_stock_pending": false,
+  "prior_protected_hold_run": 52903383610,
+  "prior_protected_hold_metrics_sha256": "9ddcc1bd5a97c8321e7b18a808fb81157ffb0cc370e91217fcd154c586c4fef8",
+  "flags": {
+    "off": [],
+    "range": [
+      "TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE=1"
+    ],
+    "adaptive": [
+      "TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_RANGE=1",
+      "TRIPLEBIT_EXPERIMENTAL_RESIDENT_MONOTONE_ADAPTIVE=1"
+    ]
+  },
+  "static_expected_core_deltas": {
+    "off__range": [
+      "src/query/execution.cpp",
+      "src/storage/scan.cpp"
+    ],
+    "range__adaptive": [
+      "src/query/execution.cpp"
+    ],
+    "off__adaptive": [
+      "src/query/execution.cpp",
+      "src/storage/scan.cpp"
+    ]
+  },
+  "original_static_actual_uncompressed_bytes": {
+    "off": 8802650,
+    "range_original_on": 8811758,
+    "shared": 27469,
+    "total": 17641877
+  },
+  "triplet_estimate_bytes": [
+    26444527,
+    26453635
+  ],
+  "actual_compile_transport_cap_bytes": 29360128,
+  "prior_actual_unchanged_target_logical": true,
+  "incremental_speed_target": false,
+  "source_only_draft": true,
+  "actual_native": false,
+  "prior_stock_actual_raw_proof_sha256": "0ab5cb0299ef8b68c3299b21327b3532675a24a3d20871f17368d1e8fdccbcf6",
+  "prior_stock_actual_named_linux": 74,
+  "prior_stock_actual_named_mac": 64,
+  "prior_stock_actual_sanitizer_make_commands": 15,
+  "prior_stock_actual_release_skipped": [
+    163792155585,
+    163802103496
+  ],
+  "prior_stock_actual_artifact_count": 0,
+  "previous_draft_sha256": "4c80f94b5a0e62117b37198b222db2655087f59937429d810855bad0557706c1",
+  "source_plan_draft_sha256": "a1b107a8350372d165817a70c7e96e1ca05a87bfd81490b54f94ac5e1559f167"
+}
