@@ -1,0 +1,154 @@
+{
+  "kind": "mdp-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-mdp-resident-kernel-exit-group-v1",
+  "scope": "Distinct current-main MDP default-stack natural resident SELECT with identical genuine analyzed fixture constructor; prior EEIE/disk/PRB HOLD; no default/merge claim",
+  "source": "d527bf5b30c02766990fa202d0475f2af0d39ef5",
+  "source_tree": "7ece5df649c67b27b310ce33e03c614c5208f557",
+  "pair_commit": "d61b63677813aa4d9125b1912feb3bb1c60236fd",
+  "pair_tree": "9cd8ee8b535c1050e141eaeca1c91f4010e0c66f",
+  "pair_pins_sha256": "e7936741b65759acadb938e0fdea3a243ce76b911d0e1249651784e1199de82a",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "1": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "2": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "3": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "4": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "5": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "6": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ],
+    "7": [
+      "OFF",
+      "ON",
+      "ON",
+      "OFF"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 10,
+    "sampled_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "all_four_class_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "primary_metrics": "API QPS >=1.10 and sampled API P95 <=0.90 in both pairs",
+    "all_classes_max_regression": "API, call-wall and direct-class QPS >=0.95; API and call-wall sampled P50/P95/P99 <=1.05",
+    "guard_elapsed_wall_and_peak_aggregate_rss_max_ratio": 1.05,
+    "no_automatic_merge": true,
+    "natural_total_select_only": true,
+    "old_eeie_disk_and_prb_performance_hold": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "resident_workload_receipt_blob": "d97d3b34aa1469528133efc6dab149cd1f528478",
+  "prior_full_correctness_run": 52877439467,
+  "prior_old_off_run": 52877439475,
+  "prior_static_pair_build_run": 52879892365,
+  "workload_plan_sha256": "cf5ca505dd65978e0b19dbb135ddac895316e47637ae81d7181abb702b2e081a",
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "57264cf7f9d8b1e67fa8a17e04ee1876d4800ba5d70315929114c02865137e4d",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "mdp-build-pins.json": "e7936741b65759acadb938e0fdea3a243ce76b911d0e1249651784e1199de82a",
+    "mdp-resident-bench-plan.json": "cf5ca505dd65978e0b19dbb135ddac895316e47637ae81d7181abb702b2e081a",
+    "mdp_adapter.py": "589a1a1ad3139350ead99a65e92f09ab34269e69b85cc0386ab9746befaa70fa",
+    "mdp_admission.py": "a12df620244392596e3a240b89c2dec237bf85453248313c0c91bf0df896aad7",
+    "mdp_kernel_exit_observer.py": "9535559b32e8f01d33bb053e3208233aab2bdf3d919edca255da805d29b86236",
+    "mdp_observe.py": "7953d963fb8469bfcf00f18cc34cefdb5b241a0844563a55ca40128e6934eb57",
+    "mdp_provider.py": "6a1a59571c69f3f3250d75415c22ddd291d27753bec8acf03a347625f081e6fb",
+    "mdp_resident_bench_receipts.py": "b508f2a655078b3410080087d434451f2a3ddf8df8b7e30b0039a139f27f9623",
+    "mdp_scope.py": "53bbddb175235cb212d3f35ae2548814b116fcc74261c05f6090c537481a6084",
+    "mdp_trace_prework_guard.py": "2a8d2ee64b0f25a1f7adb3e3c16eb2c8b446f87565069fa53b592062170571f2",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "ffe2fb74ab21d1511cea2996ea1354e1ebbde7ff012985dc7ec9014a050d9a67",
+    "prepare_approval.py": "a22c9ceb06d2bdc29d69c1c39cbb1814d34bc4eaaad6bdb09c71259bf741cc71",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "mdp-fixture-topology.json": "5656c77d58ab628b355a3888369e817e964f2b7b76e85ba945723fd567a75b3c"
+  },
+  "prior_focused_correctness_run": 52877439532,
+  "old_eeie_disk_and_prb_performance_hold": true
+}
