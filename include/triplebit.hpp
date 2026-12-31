@@ -20,6 +20,9 @@
 namespace triplebit {
 
 namespace detail { class Graph; }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+namespace detail { struct ApcResidentBlockViewTestAccess; }
+#endif
 
 using Id = std::uint32_t;
 using Pair = std::pair<Id, Id>;
@@ -264,6 +267,9 @@ struct QueryProfile {
 
 // Immutable after construction. The ordinary read API runs on the calling thread.
 namespace experimental { class MemoryAdjacency; class MemorySession; }
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+namespace experimental { class MemoryGenerationOwner; }
+#endif
 
 class Store {
 public:
@@ -346,6 +352,10 @@ private:
     friend class Dataset;
     friend class experimental::MemoryAdjacency;
     friend class experimental::MemorySession;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+    friend struct detail::ApcResidentBlockViewTestAccess;
+    friend class experimental::MemoryGenerationOwner;
+#endif
     friend class DatasetStore;
     explicit Store(std::shared_ptr<const detail::Graph> graph);
 

@@ -430,6 +430,9 @@ int main(){try{trial(false);trial(true);trial(false,true);negative();
     triplebit::detail::ApcBlockViewTestAccess::exact_trial();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
     triplebit::detail::ApcResidentBlockViewTestAccess::exact_trial();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+    triplebit::detail::ApcResidentBlockViewTestAccess::typed_owner_trial();
+#endif
 #endif
 #endif
 #endif

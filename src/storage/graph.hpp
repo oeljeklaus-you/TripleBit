@@ -114,6 +114,9 @@ private:
     friend struct SwarDecodeTestAccess;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_RESIDENT_BLOCK_VIEW_REFERENCE
     friend struct ApcResidentBlockViewTestAccess;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+    friend class experimental::MemoryGenerationOwner;
+#endif
 #endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_BLOCK_VIEW_REFERENCE
     friend struct ApcBlockViewTestAccess;
@@ -243,7 +246,11 @@ private:
             std::size_t block{};
             std::shared_ptr<const apc_block_codec::Payload> payload;
         };
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+        std::array<TypedEntry,4> typed{};
+#else
         std::array<TypedEntry,2> typed{};
+#endif
         std::size_t typed_count{};
 #endif
     } apc_read_;
@@ -251,11 +258,24 @@ private:
     bool typed_resident_shell()const noexcept{return apc_read_shell()&&apc_read_.typed_count!=0;}
     const apc_block_codec::Payload* resident_typed_block(Id p,bool os,std::size_t index,const Block& base)const{
         if(!typed_resident_shell())return nullptr;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_APC_TYPED_OWNER_REFERENCE
+        if((apc_read_.typed_count!=2&&apc_read_.typed_count!=4)||apc_read_.count)
+            throw std::logic_error("APC typed resident exact scope");
+        for(std::size_t i=0;i<apc_read_.typed_count;i+=2){
+            const auto& a=apc_read_.typed[i];const auto& b=apc_read_.typed[i+1];
+            if(!a.predicate||a.predicate!=b.predicate||a.object_first||!b.object_first||
+               (i&&apc_read_.typed[i-2].predicate>=a.predicate))
+                throw std::logic_error("APC typed resident exact ordered scopes");
+        }
+        for(std::size_t i=0;i<apc_read_.typed_count;++i){
+            const auto& entry=apc_read_.typed[i];
+#else
         if(apc_read_.typed_count!=2||apc_read_.count||
            !apc_read_.typed[0].predicate||apc_read_.typed[0].predicate!=apc_read_.typed[1].predicate||
            apc_read_.typed[0].object_first||!apc_read_.typed[1].object_first)
             throw std::logic_error("APC typed resident exact scope");
         for(const auto& entry:apc_read_.typed){
+#endif
             if(!entry.payload||entry.payload.owner_before(apc_read_.root)||apc_read_.root.owner_before(entry.payload))
                 throw std::logic_error("APC typed resident missing immutable rooted payload");
             if(entry.predicate!=p||entry.object_first!=os||entry.block!=index)continue;
