@@ -1,0 +1,132 @@
+{
+  "status": "EXACT_CONDITIONAL_MATCHED_COMPILER_ONLY_PENDING_EXTERNAL_ROOT_FIRST_REF",
+  "source_v2": {
+    "bytes": 12259,
+    "sha256": "45e0a68e2d4cb35c134647c8ec2aa10d63b693b45be62c164f2320e1ebb9f508",
+    "B_tree": "72746f6641461413826c6186e94608010496ea00",
+    "A_tree": "3f064964d1116fff83b2efedd9627783af62ee7b",
+    "reviews": [
+      {
+        "bytes": 2591,
+        "sha256": "4e136154541980a88d203e2e8f300eebe2ed179a842b073dce4bb33062f933e7"
+      },
+      {
+        "bytes": 2644,
+        "sha256": "5931dcdc70b4b05111f2dfd191e936d8f76e0f335c4148276108a5b443d015ff"
+      }
+    ]
+  },
+  "focused": {
+    "run": 53039482410,
+    "job": 164235144153,
+    "artifact": 18360094474,
+    "head": "df979942cfddf4e234dcbd125d4701b088769bb5",
+    "tree": "44f5bc80873d26336c620af33da0fa137b3df2e3",
+    "raw": [
+      {
+        "bytes": 43360,
+        "sha256": "378756b7ea1504e9e63ceb72b5916fd22706125bf2d6251ac03d1e3250aa5f8d"
+      },
+      {
+        "bytes": 4404,
+        "sha256": "520215f95c844f30367a16423fbe5b743589e464ed195e7eb0995187e843e332"
+      }
+    ],
+    "status": "ACTUAL_DUAL_RAW_CORRECTNESS_ONLY",
+    "stock": {
+      "run": 53039482289,
+      "status": "ACTUAL_STOCK_RAW_PASS",
+      "proof": {
+        "bytes": 43610,
+        "sha256": "96cfd7fd0e0483ee7cdb5f2ba5aae9650f4088172daa04f7b47e91ac4ac6ea43"
+      }
+    }
+  },
+  "tiny_static": {
+    "run": 53040650266,
+    "job": 164238980910,
+    "artifact": 18361126411,
+    "head": "8bb19798c190d4004ca495a45305768d4ea6cd2a",
+    "tree": "fc3af2c401e9980b5ef5c13ca66fdfbfc925de39",
+    "raw": [
+      {
+        "bytes": 15127,
+        "sha256": "c3f7ff87124499fefc7a6200e8421f2fa3bb27a0edf65c8cb4d14f84e46dfb9f"
+      },
+      {
+        "bytes": 4149,
+        "sha256": "ab53c65b4b1300912963a4d57419a03856e094fbde47cf3b6c6975149e71aaac"
+      }
+    ],
+    "status": "ACTUAL_DUAL_STATIC_RAW_ONLY",
+    "stock": {
+      "run": 53040650214,
+      "status": "ACTUAL_STOCK_RAW_PASS",
+      "proof": {
+        "bytes": 44267,
+        "sha256": "389d13e517c385c88b15dee27c705108ac512e94b539c78bed48fbd726466c28"
+      }
+    }
+  },
+  "old_static": {
+    "run": 53022607805,
+    "job": 164179237516,
+    "artifact": 18352099690,
+    "head": "6579572df10673e9f905abc1ad7e21cb55fb6d67",
+    "tree": "e8812289375150dc464e6db4589e7dc20213054f",
+    "raw": [
+      {
+        "bytes": 41106,
+        "sha256": "24c4cb50f9e3b04eb390c65baaf9d5127cd8561817cbe54e1614acf61df9756f"
+      },
+      {
+        "bytes": 4980,
+        "sha256": "667415dd639c1938ab47190f90e5cca46d0d85603dbd8d27fe75601a6ed81e0d"
+      }
+    ],
+    "status": "ACTUAL_DUAL_STATIC_RAW_ONLY",
+    "stock": {
+      "run": 53022607731,
+      "status": "ACTUAL_STOCK_RAW_PASS",
+      "proof": {
+        "bytes": 44142,
+        "sha256": "367bf3f0d76c61a54030ff70d77d915d426a266e147302832860943027abfcca"
+      }
+    }
+  },
+  "prior_distinct_build_jobs": true,
+  "future_same_job_required": true,
+  "prior_all4_numeric_hold_sha256": "ff8a21793c36a9c02db51027d5bbb35bf73d19d9d18d75e88bf56ba976ffca8f",
+  "scope": {
+    "roles": [
+      "baseline",
+      "candidate"
+    ],
+    "both_mode": 1,
+    "core_each": 21,
+    "helper_each": 2,
+    "recipes_each": 27,
+    "raw_members": 71,
+    "total_cap": 33554432,
+    "compiler_only": true
+  },
+  "external_root_approval": null,
+  "final_source_dual_review": null,
+  "first_created": {
+    "branch": "validation/dsdm-tiny-on-on-matched-compile-20270101",
+    "event": "push",
+    "attempt": 1,
+    "created": true,
+    "deleted": false,
+    "forced": false,
+    "before": "0000000000000000000000000000000000000000",
+    "after": "exact HEAD",
+    "root_review_required": true
+  },
+  "native": false,
+  "data": false,
+  "timing": false,
+  "merge": false,
+  "performance_claim": false,
+  "prior_HOLD_preserved": true
+}

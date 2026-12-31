@@ -1,0 +1,57 @@
+name: DSDM tiny isolated ON-to-ON same-job compiler only
+on:
+  push:
+    branches: [validation/dsdm-tiny-on-on-matched-compile-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: dsdm-clean-matched-compiler-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/dsdm-tiny-on-on-matched-compile-20270101' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed first-created same-job both-ON compiler pair only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          CODE=.github/benchmarks/dsdm-clean-performance
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          printf '%s  %s\n' 1695a7077de4f1424501c86602bee0c847142d6b1f042312df4036e2713788ce "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' f155534bbb3ccbf35421e0c0fe2eef0e73939b84636af783cc20695db49460cb "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+          git diff --check "$BASE" HEAD
+          python3 -B "$CODE/compile.py"
+      - name: Closed exact 71-member same-job static receipt gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          CODE=.github/benchmarks/dsdm-clean-performance
+          printf '%s  %s\n' 1695a7077de4f1424501c86602bee0c847142d6b1f042312df4036e2713788ce "$CODE/reviewed-files.sha256" | sha256sum -c -
+          printf '%s  %s\n' f155534bbb3ccbf35421e0c0fe2eef0e73939b84636af783cc20695db49460cb "$CODE/reviewed-paths.txt" | sha256sum -c -
+          sha256sum -c "$CODE/reviewed-files.sha256"
+          python3 -B "$CODE/compile.py" --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ success() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: dsdm-tiny-on-on-matched-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/dsdm-tiny-on-on-static
+          if-no-files-found: error
+          retention-days: 1

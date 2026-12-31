@@ -1,0 +1,1530 @@
+{
+  "classes": [
+    {
+      "anchor_chunks": [
+        64
+      ],
+      "anchor_count": 64,
+      "anchor_input_sha256": "6d05d3937330de24ddc50655069f2c9de359c5ab4f33e87f07662ec05a29b99f",
+      "anchor_requests_sha256": "7440b093e74b44a13dc2011daf3d93131cfac876932e4f532a0757fbef2a1609",
+      "attempts": 8192,
+      "baseline_model_stage_callbacks": 8192,
+      "candidate_model_legacy_callbacks": 8192,
+      "candidate_model_stage_callbacks": 0,
+      "deleted": 4096,
+      "final_count": 64,
+      "final_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "group": "H1",
+      "initial_count": 64,
+      "initial_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "inserted": 4096,
+      "name": "H01_tiny64_changed",
+      "ordered_request_receipt_sha256": "90902bc34e3c868f613f88390564d95b6a7746e597c2e6a286a893839d4eac14",
+      "outer_route_model_sha256": "7188aad342807cf19072ca1be7c3f20cdd1163b0bb7081fa64fb171b7c814ce1",
+      "parser_upper": [
+        13896,
+        13896
+      ],
+      "requests": [
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }",
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "75bd8c528d8c5148d8a852b4f0e9cee6fe4328ffc3a25a2e9317d8ae744e2c36",
+      "target": true,
+      "trace_edges": [
+        [
+          0,
+          1,
+          0,
+          [
+            [
+              0,
+              64,
+              63,
+              1,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1,
+          0,
+          1,
+          [
+            [
+              0,
+              63,
+              64,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          8190,
+          1,
+          0,
+          [
+            [
+              0,
+              64,
+              63,
+              1,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          8191,
+          0,
+          1,
+          [
+            [
+              0,
+              63,
+              64,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        64
+      ],
+      "anchor_count": 64,
+      "anchor_input_sha256": "6d05d3937330de24ddc50655069f2c9de359c5ab4f33e87f07662ec05a29b99f",
+      "anchor_requests_sha256": "7440b093e74b44a13dc2011daf3d93131cfac876932e4f532a0757fbef2a1609",
+      "attempts": 32768,
+      "baseline_model_stage_callbacks": 32768,
+      "candidate_model_legacy_callbacks": 32768,
+      "candidate_model_stage_callbacks": 0,
+      "deleted": 0,
+      "final_count": 64,
+      "final_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "group": "H1",
+      "initial_count": 64,
+      "initial_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "inserted": 0,
+      "name": "H02_tiny64_writer_known_noop",
+      "ordered_request_receipt_sha256": "87d2198ce1bfc38484811fd034345925c406631d6b09840f83951122ee701457",
+      "outer_route_model_sha256": "7deb740b5cc5c59ac97f77d29693efcfb14841eb6955691c029c139318d9507f",
+      "parser_upper": [
+        13896,
+        13896
+      ],
+      "requests": [
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }",
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "71b93d19724791eda8128b860747825bbf375a164270d8202c78fb30f13e1448",
+      "target": true,
+      "trace_edges": [
+        [
+          0,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          32766,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          32767,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        64
+      ],
+      "anchor_count": 64,
+      "anchor_input_sha256": "6d05d3937330de24ddc50655069f2c9de359c5ab4f33e87f07662ec05a29b99f",
+      "anchor_requests_sha256": "7440b093e74b44a13dc2011daf3d93131cfac876932e4f532a0757fbef2a1609",
+      "attempts": 8192,
+      "baseline_model_stage_callbacks": 32768,
+      "candidate_model_legacy_callbacks": 32768,
+      "candidate_model_stage_callbacks": 0,
+      "deleted": 8192,
+      "final_count": 64,
+      "final_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "group": "H1",
+      "initial_count": 64,
+      "initial_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "inserted": 8192,
+      "name": "H03_tiny64_multiop_change_noop",
+      "ordered_request_receipt_sha256": "dd9a922e7ff27bd498c9f96cd2750f47a8f6ff06f3b4f1cef47f7c9f9b637e45",
+      "outer_route_model_sha256": "be921c249a021f0dbb1a6d78ac180fd73b0b7a14a1733641b1dd226468483515",
+      "parser_upper": [
+        55968,
+        55968
+      ],
+      "requests": [
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }; INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . }; INSERT DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000001> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000002> . }",
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . }; INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }; INSERT DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000001> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000002> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "75bd8c528d8c5148d8a852b4f0e9cee6fe4328ffc3a25a2e9317d8ae744e2c36",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          1,
+          1,
+          [
+            [
+              0,
+              64,
+              63,
+              1,
+              0,
+              "legacy"
+            ],
+            [
+              1,
+              63,
+              64,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              2,
+              64,
+              64,
+              0,
+              1,
+              "legacy"
+            ],
+            [
+              3,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1,
+          1,
+          1,
+          [
+            [
+              0,
+              64,
+              63,
+              1,
+              0,
+              "legacy"
+            ],
+            [
+              1,
+              63,
+              64,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              2,
+              64,
+              64,
+              0,
+              1,
+              "legacy"
+            ],
+            [
+              3,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          8190,
+          1,
+          1,
+          [
+            [
+              0,
+              64,
+              63,
+              1,
+              0,
+              "legacy"
+            ],
+            [
+              1,
+              63,
+              64,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              2,
+              64,
+              64,
+              0,
+              1,
+              "legacy"
+            ],
+            [
+              3,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          8191,
+          1,
+          1,
+          [
+            [
+              0,
+              64,
+              63,
+              1,
+              0,
+              "legacy"
+            ],
+            [
+              1,
+              63,
+              64,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              2,
+              64,
+              64,
+              0,
+              1,
+              "legacy"
+            ],
+            [
+              3,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        127
+      ],
+      "anchor_count": 4095,
+      "anchor_input_sha256": "27fd1b9f6239daa5be5b3913db52328eb69cba2f154ae3f2455a3619a2492918",
+      "anchor_requests_sha256": "aa40df35f5dde651c857656d9cba8ce0568e5b711255a8696c0132b6734dd114",
+      "attempts": 1024,
+      "baseline_model_stage_callbacks": 2048,
+      "candidate_model_legacy_callbacks": 1024,
+      "candidate_model_stage_callbacks": 1024,
+      "deleted": 1024,
+      "final_count": 4095,
+      "final_sha256": "e3474ee3de4fb637b20acaebd150e5c9f2a905b03ed5eb60bd7cb1f67130588e",
+      "group": "H2",
+      "initial_count": 4095,
+      "initial_sha256": "e3474ee3de4fb637b20acaebd150e5c9f2a905b03ed5eb60bd7cb1f67130588e",
+      "inserted": 1024,
+      "name": "H04_boundary_up_4095_4096",
+      "ordered_request_receipt_sha256": "ebbb56ed4f05023aeb46e4bbf65e9e1450b14ef0ff915d429d3ae1d929552378",
+      "outer_route_model_sha256": "029668ae86f3f072a6114041f576f0b35c3ad514adc7f697e869089600174a24",
+      "parser_upper": [
+        27920,
+        27920
+      ],
+      "requests": [
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . }",
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000002> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000002> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1022,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1023,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "anchor_count": 4096,
+      "anchor_input_sha256": "a5993388c166fbd223a4607ae11c644bbab317d2ed73352dc926e22ec24a93a3",
+      "anchor_requests_sha256": "cc66296c5a155a142b4ee0f6c5e8a14bd1e2f47645bf5245ea57e5fc5eeed436",
+      "attempts": 1024,
+      "baseline_model_stage_callbacks": 2048,
+      "candidate_model_legacy_callbacks": 1024,
+      "candidate_model_stage_callbacks": 1024,
+      "deleted": 1024,
+      "final_count": 4096,
+      "final_sha256": "eed40b689825f76b96ee98dd17fb97fe3924342d14b914f7a7ce51f2021ce07e",
+      "group": "H2",
+      "initial_count": 4096,
+      "initial_sha256": "eed40b689825f76b96ee98dd17fb97fe3924342d14b914f7a7ce51f2021ce07e",
+      "inserted": 1024,
+      "name": "H05_boundary_down_4096_4095",
+      "ordered_request_receipt_sha256": "30c86c798edc0c9c4f9f22ae03e92386cee81ff33c90650a3e83761d643956a5",
+      "outer_route_model_sha256": "2b9b79133f50ae021a1ca6a036d9fe1028e074fe8f1f603fdac6bcc3b88b9e68",
+      "parser_upper": [
+        27920,
+        27920
+      ],
+      "requests": [
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }; INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }",
+        "DELETE DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000001> . }; INSERT DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000001> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          1,
+          1,
+          [
+            [
+              0,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ],
+            [
+              1,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1,
+          1,
+          1,
+          [
+            [
+              0,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ],
+            [
+              1,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1022,
+          1,
+          1,
+          [
+            [
+              0,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ],
+            [
+              1,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1023,
+          1,
+          1,
+          [
+            [
+              0,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ],
+            [
+              1,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        64
+      ],
+      "anchor_count": 64,
+      "anchor_input_sha256": "62d3e57f337e44ae41611b916a1647c15a96f1189810e34a1ceae00626589293",
+      "anchor_requests_sha256": "7440b093e74b44a13dc2011daf3d93131cfac876932e4f532a0757fbef2a1609",
+      "attempts": 1024,
+      "baseline_model_stage_callbacks": 1024,
+      "candidate_model_legacy_callbacks": 512,
+      "candidate_model_stage_callbacks": 512,
+      "deleted": 512,
+      "final_count": 4095,
+      "final_sha256": "01185505adb720d81714527fc4c0b129872224627a2c3d177b746c1455c39d48",
+      "group": "H2",
+      "initial_count": 4095,
+      "initial_sha256": "01185505adb720d81714527fc4c0b129872224627a2c3d177b746c1455c39d48",
+      "inserted": 512,
+      "name": "H06_dense_bucket_below_boundary",
+      "ordered_request_receipt_sha256": "2206c034274c680e1ea5275ec8cbe16ed51dbe0642ec92b4d653487079134b8d",
+      "outer_route_model_sha256": "844bd9e923a0ecd6a4ebeed6d23219dad57323b44273024af6ae93ad7ce587f9",
+      "parser_upper": [
+        13896,
+        13896
+      ],
+      "requests": [
+        "INSERT DATA { <urn:dsdm:v00000063> <urn:dsdm:p0> <urn:dsdm:v00000063> . }",
+        "DELETE DATA { <urn:dsdm:v00000063> <urn:dsdm:p0> <urn:dsdm:v00000063> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          0,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1,
+          1,
+          0,
+          [
+            [
+              0,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1022,
+          0,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1023,
+          1,
+          0,
+          [
+            [
+              0,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        126
+      ],
+      "anchor_count": 4094,
+      "anchor_input_sha256": "ba2630a7d035a9da1f5d4949325c015f9bb4cd43b430584c5a0d9fd11ed4ac3d",
+      "anchor_requests_sha256": "0c5b653d8dca2ad65c75beb75d975c7e488c7186e66385bc08fc2ffd09e37ea0",
+      "attempts": 1024,
+      "baseline_model_stage_callbacks": 3072,
+      "candidate_model_legacy_callbacks": 1024,
+      "candidate_model_stage_callbacks": 2048,
+      "deleted": 3072,
+      "final_count": 4094,
+      "final_sha256": "581ad5aba8f8ad715ebd57d2627adff384bca63cb6cd71197576d5f119086457",
+      "group": "H3",
+      "initial_count": 4094,
+      "initial_sha256": "581ad5aba8f8ad715ebd57d2627adff384bca63cb6cd71197576d5f119086457",
+      "inserted": 3072,
+      "name": "H07_jump_cross_multiop",
+      "ordered_request_receipt_sha256": "03147c973e6df05963aace6f9b74a75b0ddd331b3417fbcb8a748d115ea2fedb",
+      "outer_route_model_sha256": "6795ff0fe947c64112935ba4da8efb1e8e43837a621077f012f205b109fa1806",
+      "parser_upper": [
+        60016,
+        60016
+      ],
+      "requests": [
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000002> . }; INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000003> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000002> . <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000003> . }",
+        "INSERT DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000000> . <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000002> . }; INSERT DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000003> . }; DELETE DATA { <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000000> . <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000002> . <urn:dsdm:v00000001> <urn:dsdm:p0> <urn:dsdm:v00000003> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          3,
+          3,
+          [
+            [
+              0,
+              4094,
+              4096,
+              2,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4097,
+              1,
+              1,
+              "stage"
+            ],
+            [
+              2,
+              4097,
+              4094,
+              3,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1,
+          3,
+          3,
+          [
+            [
+              0,
+              4094,
+              4096,
+              2,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4097,
+              1,
+              1,
+              "stage"
+            ],
+            [
+              2,
+              4097,
+              4094,
+              3,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1022,
+          3,
+          3,
+          [
+            [
+              0,
+              4094,
+              4096,
+              2,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4097,
+              1,
+              1,
+              "stage"
+            ],
+            [
+              2,
+              4097,
+              4094,
+              3,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1023,
+          3,
+          3,
+          [
+            [
+              0,
+              4094,
+              4096,
+              2,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4097,
+              1,
+              1,
+              "stage"
+            ],
+            [
+              2,
+              4097,
+              4094,
+              3,
+              0,
+              "stage"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "anchor_count": 4096,
+      "anchor_input_sha256": "837d571c084356f371b0ca9de4c8ed4f218c0c63ab7478414749f10b1b9839f1",
+      "anchor_requests_sha256": "cc66296c5a155a142b4ee0f6c5e8a14bd1e2f47645bf5245ea57e5fc5eeed436",
+      "attempts": 1024,
+      "baseline_model_stage_callbacks": 1024,
+      "candidate_model_legacy_callbacks": 0,
+      "candidate_model_stage_callbacks": 1024,
+      "deleted": 512,
+      "final_count": 4098,
+      "final_sha256": "170e80f1cba545d44dfb2ffb7091b66a93edb296397761ed84c60c513852a087",
+      "group": "H3",
+      "initial_count": 4098,
+      "initial_sha256": "170e80f1cba545d44dfb2ffb7091b66a93edb296397761ed84c60c513852a087",
+      "inserted": 512,
+      "name": "H08_tiny_bucket_large_graph",
+      "ordered_request_receipt_sha256": "74fd53ee8473542434662e369e5d4d6d26384cc56887a015085eb859c49232e3",
+      "outer_route_model_sha256": "6d7e43550201373fe0741f5688ee07e6ce0171e48267adbce5b13646305bcbad",
+      "parser_upper": [
+        13896,
+        13896
+      ],
+      "requests": [
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p1> <urn:dsdm:v00000000> . }",
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p1> <urn:dsdm:v00000000> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          1,
+          0,
+          [
+            [
+              0,
+              4098,
+              4097,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1,
+          0,
+          1,
+          [
+            [
+              0,
+              4097,
+              4098,
+              1,
+              1,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1022,
+          1,
+          0,
+          [
+            [
+              0,
+              4098,
+              4097,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1023,
+          0,
+          1,
+          [
+            [
+              0,
+              4097,
+              4098,
+              1,
+              1,
+              "stage"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        127
+      ],
+      "anchor_count": 4095,
+      "anchor_input_sha256": "9d729922cd189c8f692db2e0eef2ee1a2f701a478b29b6327b3487e60dfd0320",
+      "anchor_requests_sha256": "aa40df35f5dde651c857656d9cba8ce0568e5b711255a8696c0132b6734dd114",
+      "attempts": 1024,
+      "baseline_model_stage_callbacks": 2048,
+      "candidate_model_legacy_callbacks": 1024,
+      "candidate_model_stage_callbacks": 1024,
+      "deleted": 1024,
+      "final_count": 4095,
+      "final_sha256": "4c2a2147b98cb5bcdba403788bbd19d316556fe4d42c988050583f360bece0a8",
+      "group": "H3",
+      "initial_count": 4095,
+      "initial_sha256": "4c2a2147b98cb5bcdba403788bbd19d316556fe4d42c988050583f360bece0a8",
+      "inserted": 1024,
+      "name": "H09_many_predicates_boundary",
+      "ordered_request_receipt_sha256": "2237f565a8d5eb21ce35d71d64b29faf0c27a325b6b0ed0858b02a3039ec23c3",
+      "outer_route_model_sha256": "029668ae86f3f072a6114041f576f0b35c3ad514adc7f697e869089600174a24",
+      "parser_upper": [
+        27920,
+        27920
+      ],
+      "requests": [
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p1> <urn:dsdm:v00000001> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p1> <urn:dsdm:v00000001> . }",
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p2> <urn:dsdm:v00000002> . }; DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p2> <urn:dsdm:v00000002> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1022,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1023,
+          1,
+          1,
+          [
+            [
+              0,
+              4095,
+              4096,
+              1,
+              1,
+              "legacy"
+            ],
+            [
+              1,
+              4096,
+              4095,
+              1,
+              0,
+              "stage"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "anchor_count": 4096,
+      "anchor_input_sha256": "a5993388c166fbd223a4607ae11c644bbab317d2ed73352dc926e22ec24a93a3",
+      "anchor_requests_sha256": "cc66296c5a155a142b4ee0f6c5e8a14bd1e2f47645bf5245ea57e5fc5eeed436",
+      "attempts": 2048,
+      "baseline_model_stage_callbacks": 2048,
+      "candidate_model_legacy_callbacks": 0,
+      "candidate_model_stage_callbacks": 2048,
+      "deleted": 0,
+      "final_count": 4096,
+      "final_sha256": "eed40b689825f76b96ee98dd17fb97fe3924342d14b914f7a7ce51f2021ce07e",
+      "group": "H4",
+      "initial_count": 4096,
+      "initial_sha256": "eed40b689825f76b96ee98dd17fb97fe3924342d14b914f7a7ce51f2021ce07e",
+      "inserted": 0,
+      "name": "H10_boundary_known_noop",
+      "ordered_request_receipt_sha256": "c0a477a5b6d1d270b09726002cc5e86dddf41f0bddb2a31894d4b7b9b0d22b51",
+      "outer_route_model_sha256": "3cee2fad243906dcac5657f2a2ffe4b8138c61f8296dec7e3698503b538f523b",
+      "parser_upper": [
+        13896,
+        13896
+      ],
+      "requests": [
+        "INSERT DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000000> . }",
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00000001> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          0,
+          0,
+          [
+            [
+              0,
+              4096,
+              4096,
+              0,
+              1,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          1,
+          0,
+          0,
+          [
+            [
+              0,
+              4096,
+              4096,
+              0,
+              0,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          2046,
+          0,
+          0,
+          [
+            [
+              0,
+              4096,
+              4096,
+              0,
+              1,
+              "stage"
+            ]
+          ]
+        ],
+        [
+          2047,
+          0,
+          0,
+          [
+            [
+              0,
+              4096,
+              4096,
+              0,
+              0,
+              "stage"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    },
+    {
+      "anchor_chunks": [
+        64
+      ],
+      "anchor_count": 64,
+      "anchor_input_sha256": "6d05d3937330de24ddc50655069f2c9de359c5ab4f33e87f07662ec05a29b99f",
+      "anchor_requests_sha256": "7440b093e74b44a13dc2011daf3d93131cfac876932e4f532a0757fbef2a1609",
+      "attempts": 32768,
+      "baseline_model_stage_callbacks": 32768,
+      "candidate_model_legacy_callbacks": 32768,
+      "candidate_model_stage_callbacks": 0,
+      "deleted": 0,
+      "final_count": 64,
+      "final_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "group": "H4",
+      "initial_count": 64,
+      "initial_sha256": "50b47692153add8337982a351b953d2bdfd80d1cad93ce56808c06839ff96c29",
+      "inserted": 0,
+      "name": "H11_tiny_unknown_delete",
+      "ordered_request_receipt_sha256": "93393a9f9793505d62d85b499f8a01b0a1ca322bbf95d859be641a80b16bfbe9",
+      "outer_route_model_sha256": "54f6329701ee269522ffb6f7acf79f11c4a0a84e37507f8fc82b427524557944",
+      "parser_upper": [
+        13896,
+        13896
+      ],
+      "requests": [
+        "DELETE DATA { <urn:dsdm:v00999999> <urn:dsdm:p0> <urn:dsdm:v00000000> . }",
+        "DELETE DATA { <urn:dsdm:v00000000> <urn:dsdm:p0> <urn:dsdm:v00999999> . }"
+      ],
+      "sample_count": 1024,
+      "sample_ordinals_sha256": "71b93d19724791eda8128b860747825bbf375a164270d8202c78fb30f13e1448",
+      "target": false,
+      "trace_edges": [
+        [
+          0,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          1,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          32766,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ],
+        [
+          32767,
+          0,
+          0,
+          [
+            [
+              0,
+              64,
+              64,
+              0,
+              0,
+              "legacy"
+            ]
+          ]
+        ]
+      ],
+      "warmup": 32
+    }
+  ],
+  "groups": {
+    "H1": {
+      "classes": 3,
+      "samples_per_arm": 3072,
+      "work_per_arm": 49152
+    },
+    "H2": {
+      "classes": 3,
+      "samples_per_arm": 3072,
+      "work_per_arm": 3072
+    },
+    "H3": {
+      "classes": 3,
+      "samples_per_arm": 3072,
+      "work_per_arm": 3072
+    },
+    "H4": {
+      "classes": 2,
+      "samples_per_arm": 2048,
+      "work_per_arm": 34816
+    }
+  },
+  "kind": "tiny-dispatch independent predeclared holdout oracle model, not actual native/timing",
+  "no_compiler": true,
+  "no_data": true,
+  "no_native": true,
+  "no_ref": true,
+  "no_timing": true
+}
