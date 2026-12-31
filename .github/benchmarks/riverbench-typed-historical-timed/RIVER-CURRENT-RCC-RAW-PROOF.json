@@ -1,0 +1,600 @@
+{
+  "scope": "Independent ACTUAL STATIC RAW PASS; no native, data or timing.",
+  "run": 52992609036,
+  "job": 164078739782,
+  "head": "f3c2013534443b2e687f06d8e19e3155566ba3cc",
+  "tree": "2b736caba3d927d84ab0779c311ae495a9bc04b6",
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "manifest_sha256": "e3bfb37dd65acba7d1804b1a0c48eacb2d6e3b08862b8ca065b09a15807f919f",
+  "source_review_sha256": "67c5e01b4947a40eaa1c18285bf11262a506cfad8b2f840afff0e423d0bdaebe",
+  "prior_static": "f8b856aa917ebdcff11b61c56f6809093a0dc0eb9693361afea2c3606452108f",
+  "prior_raw_map": "Independent earlier actual baseline 21 object map from run52974931377 (proof SHA241e5ab974e5ca9e97dc9a82c139ad79461d16ad647ed4bcdda82e79efbf59b9); all extracted actual current object pins equal.",
+  "provider": {
+    "jobs": [
+      {
+        "id": 164078739782,
+        "name": "compile",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 52992609036,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Exact source and pure verifier; compile only",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Verify exact static evidence inventory",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11
+          }
+        ]
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 18340669762,
+        "name": "riverbench-typed-baseline-compile-only-f3c2013534443b2e687f06d8e19e3155566ba3cc",
+        "size_in_bytes": 3311008,
+        "url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18340669762",
+        "archive_download_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/artifacts/18340669762/zip",
+        "expired": false,
+        "created_at": "2026-12-31T15:42:13Z",
+        "expires_at": "2027-01-01T15:42:11Z",
+        "updated_at": "2026-12-31T15:42:13Z",
+        "digest": "sha256:8b7adaebd96fd7568745c0238c7f00eeb3a4b3a1cbe3eadb38a26862f6b6afee",
+        "workflow_run": {
+          "id": 52992609036,
+          "repository_id": 1478038091,
+          "head_repository_id": 1478038091,
+          "head_branch": "validation/riverbench-typed-baseline-compile-only-v2-20261231",
+          "head_sha": "f3c2013534443b2e687f06d8e19e3155566ba3cc"
+        }
+      }
+    ],
+    "workflow_runs": [
+      {
+        "id": 52992609036,
+        "name": "RiverBench typed baseline compile only",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 1,
+        "jobs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52992609036/jobs",
+        "logs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52992609036/logs",
+        "workflow_id": 475811494
+      },
+      {
+        "id": 52992609065,
+        "name": "CI",
+        "status": "in_progress",
+        "conclusion": null,
+        "run_number": 1158,
+        "jobs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52992609065/jobs",
+        "logs_url": "https://api.github.com/repos/oeljeklaus-you/TripleBit/actions/runs/52992609065/logs",
+        "workflow_id": 435844491
+      }
+    ],
+    "checkout": [
+      "2026-12-31T15:41:13.8938626Z [command]/usr/bin/git checkout --progress --force f3c2013534443b2e687f06d8e19e3155566ba3cc"
+    ],
+    "compiler_marker": "2026-12-31T15:42:11.6966641Z RIVERBENCH_TYPED_BASELINE_COMPILE_ONLY 21/27; no native, data, timing; exact whole archive prior equality",
+    "closure_marker": "2026-12-31T15:42:11.7458803Z CLOSED_STATIC_EVIDENCE_ONLY 37 10308722",
+    "all36_checksum_names": true,
+    "upload": [
+      "2026-12-31T15:42:13.3784780Z Artifact riverbench-typed-baseline-compile-only-f3c2013534443b2e687f06d8e19e3155566ba3cc.zip successfully finalized. Artifact ID 18340669762",
+      "2026-12-31T15:42:13.3785669Z Artifact riverbench-typed-baseline-compile-only-f3c2013534443b2e687f06d8e19e3155566ba3cc has been successfully uploaded! Final size is 3311008 bytes. Artifact ID is 18340669762"
+    ]
+  },
+  "actual": {
+    "artifact": {
+      "bytes": 3311008,
+      "sha256": "8b7adaebd96fd7568745c0238c7f00eeb3a4b3a1cbe3eadb38a26862f6b6afee"
+    },
+    "raw_total": 10308722,
+    "members": {
+      "SHA256SUMS": {
+        "bytes": 3328,
+        "sha256": "de7a13a494df3797173d3a0ff436de081f2cc9cdc75b61a59cd48cefdd7d17ff"
+      },
+      "current/common.d": {
+        "bytes": 15238,
+        "sha256": "408f0d2d6b6088fd40e89bb4c36be9c42a18d25145be488cd53311cda52ef979"
+      },
+      "current/common.o": {
+        "bytes": 180216,
+        "sha256": "66286ee0421dfbbcef2f23aca13b93c223ea6a93ac50bf289c543d188630d53b"
+      },
+      "current/common.su": {
+        "bytes": 11314,
+        "sha256": "0e11a917d8bf5ad92356f6f048f94f902c88082690da81a537f946d9ed578ae4"
+      },
+      "current/compile_commands.json": {
+        "bytes": 15697,
+        "sha256": "ad26634b82c09276bfc120a7be68d78d640f6d3c8b79466b52a78c84af2cea73"
+      },
+      "current/compiler.log": {
+        "bytes": 18251,
+        "sha256": "01d4e42eac54784ef8e251499867e8948a63c8e2adf4cba0342ca46ef11ae567"
+      },
+      "current/configure.log": {
+        "bytes": 650,
+        "sha256": "95d2bbfdc286b7073d4b4840ce2602422b8d921612338197401d0c7d823f023f"
+      },
+      "current/dep-algebra.cpp.o.d": {
+        "bytes": 17982,
+        "sha256": "9ff801f4f404c66893584f24d559fb330ff9532752d3d560734b4b90ebc863ca"
+      },
+      "current/dep-dataset_backup.cpp.o.d": {
+        "bytes": 14892,
+        "sha256": "bcabd79c356a8f8605248f098eef3126b73d9990789621cd1bfaf7ac2b398058"
+      },
+      "current/dep-dataset_vacuum.cpp.o.d": {
+        "bytes": 16114,
+        "sha256": "3ae25fe0712bc6a734b22362b1d5c9dd618460b18932ad511445dffc26350c88"
+      },
+      "current/dep-digest.cpp.o.d": {
+        "bytes": 12925,
+        "sha256": "c8c83be8656a61e5ff2d61ea96ed34a03fbfb677ec6a75a3f790f027362acd3c"
+      },
+      "current/dep-execution.cpp.o.d": {
+        "bytes": 17422,
+        "sha256": "067da70b599efaa1fdf6a571acea1566ade375e1c81523740fc8ef288c76bd62"
+      },
+      "current/dep-explore.cpp.o.d": {
+        "bytes": 14888,
+        "sha256": "9e9051c661f812da9db8be8866d80038b4c45ab612dec53b5acaede3e9aebfba"
+      },
+      "current/dep-hybrid.cpp.o.d": {
+        "bytes": 14877,
+        "sha256": "25f3422cc198a9c0286a629dd02f66de970c696276d545ebdd3de82e3971238c"
+      },
+      "current/dep-parallel_scan.cpp.o.d": {
+        "bytes": 14746,
+        "sha256": "a919031e239b0a9b356e8403fccc6433c363df27c3c7387e5d8bd434b5780f3a"
+      },
+      "current/dep-query_workers.cpp.o.d": {
+        "bytes": 14271,
+        "sha256": "5c658d79b79b63aab88cffde499327aff972c2f04da7cb7bbd08a2ff3bf9b45a"
+      },
+      "current/dep-rdf_value.cpp.o.d": {
+        "bytes": 13979,
+        "sha256": "6e8cb77dfcce63be8d2a317b10d05d38f9bfd5eec8a051f117ef96dda9cd364f"
+      },
+      "current/dep-regex.cpp.o.d": {
+        "bytes": 11768,
+        "sha256": "e62938a18f5befa07c1b02dafe07dca690598dfb4d6885dd98b84ce99be48dbb"
+      },
+      "current/dep-scan.cpp.o.d": {
+        "bytes": 14677,
+        "sha256": "50353d38e6a46b24b37aa9c2555e5a6b72796c1a9fcf5bc4c8fa038852fe693f"
+      },
+      "current/dep-shacl.cpp.o.d": {
+        "bytes": 15287,
+        "sha256": "c9d6c1121d02dca383790b9aaa2b4e96a8f82f2e78442ee39b8c437125b38819"
+      },
+      "current/dep-snapshot.cpp.o.d": {
+        "bytes": 20158,
+        "sha256": "2ff434c2eadf84c32c348ef5932f858b61f9c3778d20b79c81ca359c3441e257"
+      },
+      "current/dep-sparql_update.cpp.o.d": {
+        "bytes": 15653,
+        "sha256": "151a29d7c1af888629d7cbb31b47ba38bf09cf76d1d5667a1144b09abd0e827e"
+      },
+      "current/dep-storage.cpp.o.d": {
+        "bytes": 16062,
+        "sha256": "e737f33236fd9542e43e9f820c737fb4d1294e91395d25466dac6c8d0b44b6de"
+      },
+      "current/dep-syntax.cpp.o.d": {
+        "bytes": 14683,
+        "sha256": "8fd96557a492a0b8368ba937af0c9edf961e0be34a256ea7966d6fe4ab58d4c4"
+      },
+      "current/dep-text.cpp.o.d": {
+        "bytes": 15969,
+        "sha256": "efb4a25b3cefcb26aa7c95f3dead46b03c5eb4c643feb9977bef35e6a7569c7e"
+      },
+      "current/dep-vector.cpp.o.d": {
+        "bytes": 16249,
+        "sha256": "6bb4975a0d9f6ccc17e3f9a94fa0e5690dd4ea19a4cc7a76a404f821c348baf8"
+      },
+      "current/dep-wal_changes.cpp.o.d": {
+        "bytes": 14021,
+        "sha256": "f59eb9433185882913f361c4806037812f42b8d2b0f6f1fc384ff90e72044b33"
+      },
+      "current/dep-wal_dictionary.cpp.o.d": {
+        "bytes": 14361,
+        "sha256": "bd808de196f3c963111f038ea3233a6d950174ffbb894fcc1a6e2265e705848e"
+      },
+      "current/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "513e94dff8bece0b8330b823849864a61cab4d2247bef654e291711cce85a7cd"
+      },
+      "current/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "90935ae17cc0667438551d363e7bddaff4d617e7cc407f1defa8d5b64aad700a"
+      },
+      "current/helper-build.log": {
+        "bytes": 771,
+        "sha256": "a756ac6ea155f80e7093ffee08f6512731224e3c9ec3064fb79d530925d04904"
+      },
+      "current/helper-nm.txt": {
+        "bytes": 2996,
+        "sha256": "d0e56dd60a81d954e2c62e2cd3b09cf453fd202f95271e4dd33666718f904474"
+      },
+      "current/libtriplebit_core.a": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "current/link.txt": {
+        "bytes": 1311,
+        "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8"
+      },
+      "current/riverbench-typed-read": {
+        "bytes": 2892696,
+        "sha256": "b5cc4e93b3af97821415947d76f20bd3a2a08d0d9e5801a747db27c2cc14586c"
+      },
+      "current/section.json": {
+        "bytes": 18147,
+        "sha256": "7881d7bbd4b2811f5526b9a019be3484098c013845efbcc89df50a7281d18858"
+      },
+      "manifest.json": {
+        "bytes": 1442927,
+        "sha256": "8fb9e3e7ba7748b1907f8dceeb4f7e5a2d366b6fa1a974dc24b53d0457d94d24"
+      }
+    },
+    "source": {
+      "canonical_leaf_inventory_sha256": "083286e83e16b477b059d1a187cb924add5b6036a4d2ab696aab270591914ba3",
+      "dirs": 52,
+      "leaves": 1491,
+      "tree": "109d22dd74be764bb604a05f738b98ec49ecacb1"
+    },
+    "core_objects": {
+      "src/query/algebra.cpp": {
+        "bytes": 779552,
+        "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+      },
+      "src/query/execution.cpp": {
+        "bytes": 313192,
+        "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+      },
+      "src/query/explore.cpp": {
+        "bytes": 168136,
+        "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+      },
+      "src/query/parallel/parallel_scan.cpp": {
+        "bytes": 52888,
+        "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+      },
+      "src/query/parallel/query_workers.cpp": {
+        "bytes": 81208,
+        "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+      },
+      "src/rdf/digest.cpp": {
+        "bytes": 8136,
+        "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+      },
+      "src/rdf/rdf_value.cpp": {
+        "bytes": 135768,
+        "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+      },
+      "src/rdf/regex.cpp": {
+        "bytes": 23224,
+        "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+      },
+      "src/rdf/shacl.cpp": {
+        "bytes": 404328,
+        "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+      },
+      "src/retrieval/hybrid.cpp": {
+        "bytes": 157928,
+        "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+      },
+      "src/retrieval/text.cpp": {
+        "bytes": 183360,
+        "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+      },
+      "src/retrieval/vector.cpp": {
+        "bytes": 181280,
+        "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+      },
+      "src/sparql/sparql_update.cpp": {
+        "bytes": 78976,
+        "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+      },
+      "src/sparql/syntax.cpp": {
+        "bytes": 405680,
+        "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+      },
+      "src/storage/dataset_backup.cpp": {
+        "bytes": 52792,
+        "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+      },
+      "src/storage/dataset_vacuum.cpp": {
+        "bytes": 77568,
+        "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+      },
+      "src/storage/scan.cpp": {
+        "bytes": 23704,
+        "sha256": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6"
+      },
+      "src/storage/snapshot.cpp": {
+        "bytes": 1796264,
+        "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+      },
+      "src/storage/storage.cpp": {
+        "bytes": 152048,
+        "sha256": "025511d7a15f31b5f339b05766ee2fbb67f6a33b0ea783c75dadc9037ed1e2c3"
+      },
+      "src/storage/wal_changes.cpp": {
+        "bytes": 61896,
+        "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+      },
+      "src/storage/wal_dictionary.cpp": {
+        "bytes": 51256,
+        "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+      }
+    },
+    "archive": {
+      "bytes": 5379290,
+      "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+    },
+    "helper": {
+      "bytes": 180216,
+      "sha256": "66286ee0421dfbbcef2f23aca13b93c223ea6a93ac50bf289c543d188630d53b"
+    },
+    "binary": {
+      "bytes": 2892696,
+      "sha256": "b5cc4e93b3af97821415947d76f20bd3a2a08d0d9e5801a747db27c2cc14586c"
+    },
+    "deps": {
+      "src/query/algebra.cpp": {
+        "paths": 396,
+        "repository": 23,
+        "system": 373,
+        "dep_sha256": "9ff801f4f404c66893584f24d559fb330ff9532752d3d560734b4b90ebc863ca"
+      },
+      "src/query/execution.cpp": {
+        "paths": 388,
+        "repository": 18,
+        "system": 370,
+        "dep_sha256": "067da70b599efaa1fdf6a571acea1566ade375e1c81523740fc8ef288c76bd62"
+      },
+      "src/query/explore.cpp": {
+        "paths": 339,
+        "repository": 10,
+        "system": 329,
+        "dep_sha256": "9e9051c661f812da9db8be8866d80038b4c45ab612dec53b5acaede3e9aebfba"
+      },
+      "src/query/parallel/parallel_scan.cpp": {
+        "paths": 335,
+        "repository": 9,
+        "system": 326,
+        "dep_sha256": "a919031e239b0a9b356e8403fccc6433c363df27c3c7387e5d8bd434b5780f3a"
+      },
+      "src/query/parallel/query_workers.cpp": {
+        "paths": 331,
+        "repository": 3,
+        "system": 328,
+        "dep_sha256": "5c658d79b79b63aab88cffde499327aff972c2f04da7cb7bbd08a2ff3bf9b45a"
+      },
+      "src/rdf/digest.cpp": {
+        "paths": 300,
+        "repository": 2,
+        "system": 298,
+        "dep_sha256": "c8c83be8656a61e5ff2d61ea96ed34a03fbfb677ec6a75a3f790f027362acd3c"
+      },
+      "src/rdf/rdf_value.cpp": {
+        "paths": 318,
+        "repository": 3,
+        "system": 315,
+        "dep_sha256": "6e8cb77dfcce63be8d2a317b10d05d38f9bfd5eec8a051f117ef96dda9cd364f"
+      },
+      "src/rdf/regex.cpp": {
+        "paths": 268,
+        "repository": 2,
+        "system": 266,
+        "dep_sha256": "e62938a18f5befa07c1b02dafe07dca690598dfb4d6885dd98b84ce99be48dbb"
+      },
+      "src/rdf/shacl.cpp": {
+        "paths": 352,
+        "repository": 4,
+        "system": 348,
+        "dep_sha256": "c9d6c1121d02dca383790b9aaa2b4e96a8f82f2e78442ee39b8c437125b38819"
+      },
+      "src/retrieval/hybrid.cpp": {
+        "paths": 343,
+        "repository": 5,
+        "system": 338,
+        "dep_sha256": "25f3422cc198a9c0286a629dd02f66de970c696276d545ebdd3de82e3971238c"
+      },
+      "src/retrieval/text.cpp": {
+        "paths": 367,
+        "repository": 5,
+        "system": 362,
+        "dep_sha256": "efb4a25b3cefcb26aa7c95f3dead46b03c5eb4c643feb9977bef35e6a7569c7e"
+      },
+      "src/retrieval/vector.cpp": {
+        "paths": 374,
+        "repository": 5,
+        "system": 369,
+        "dep_sha256": "6bb4975a0d9f6ccc17e3f9a94fa0e5690dd4ea19a4cc7a76a404f821c348baf8"
+      },
+      "src/sparql/sparql_update.cpp": {
+        "paths": 358,
+        "repository": 6,
+        "system": 352,
+        "dep_sha256": "151a29d7c1af888629d7cbb31b47ba38bf09cf76d1d5667a1144b09abd0e827e"
+      },
+      "src/sparql/syntax.cpp": {
+        "paths": 335,
+        "repository": 9,
+        "system": 326,
+        "dep_sha256": "8fd96557a492a0b8368ba937af0c9edf961e0be34a256ea7966d6fe4ab58d4c4"
+      },
+      "src/storage/dataset_backup.cpp": {
+        "paths": 345,
+        "repository": 4,
+        "system": 341,
+        "dep_sha256": "bcabd79c356a8f8605248f098eef3126b73d9990789621cd1bfaf7ac2b398058"
+      },
+      "src/storage/dataset_vacuum.cpp": {
+        "paths": 367,
+        "repository": 9,
+        "system": 358,
+        "dep_sha256": "3ae25fe0712bc6a734b22362b1d5c9dd618460b18932ad511445dffc26350c88"
+      },
+      "src/storage/scan.cpp": {
+        "paths": 333,
+        "repository": 10,
+        "system": 323,
+        "dep_sha256": "50353d38e6a46b24b37aa9c2555e5a6b72796c1a9fcf5bc4c8fa038852fe693f"
+      },
+      "src/storage/snapshot.cpp": {
+        "paths": 448,
+        "repository": 26,
+        "system": 422,
+        "dep_sha256": "2ff434c2eadf84c32c348ef5932f858b61f9c3778d20b79c81ca359c3441e257"
+      },
+      "src/storage/storage.cpp": {
+        "paths": 363,
+        "repository": 11,
+        "system": 352,
+        "dep_sha256": "e737f33236fd9542e43e9f820c737fb4d1294e91395d25466dac6c8d0b44b6de"
+      },
+      "src/storage/wal_changes.cpp": {
+        "paths": 323,
+        "repository": 4,
+        "system": 319,
+        "dep_sha256": "f59eb9433185882913f361c4806037812f42b8d2b0f6f1fc384ff90e72044b33"
+      },
+      "src/storage/wal_dictionary.cpp": {
+        "paths": 332,
+        "repository": 4,
+        "system": 328,
+        "dep_sha256": "bd808de196f3c963111f038ea3233a6d950174ffbb894fcc1a6e2265e705848e"
+      },
+      "helper": {
+        "paths": 354,
+        "repository": 1,
+        "system": 352,
+        "dep_sha256": "408f0d2d6b6088fd40e89bb4c36be9c42a18d25145be488cd53311cda52ef979"
+      }
+    },
+    "configured": 27,
+    "actual": 21,
+    "actual_core_log": {
+      "ar": 1,
+      "blank": 2,
+      "diagnostic-caret": 7,
+      "diagnostic-include": 6,
+      "diagnostic-source": 7,
+      "diagnostic-warning": 7,
+      "directory": 1,
+      "driver": 21,
+      "invocation": 1,
+      "make-directory": 8,
+      "orchestration": 9,
+      "orchestration-progress": 2,
+      "progress": 23,
+      "ranlib": 1
+    },
+    "helper_compile": [
+      "/usr/bin/x86_64-linux-gnu-g++-13",
+      "-O3",
+      "-DNDEBUG",
+      "-std=c++20",
+      "-fPIE",
+      "-fstack-protector-strong",
+      "-D_FORTIFY_SOURCE=2",
+      "-fstack-usage",
+      "-I/home/runner/work/_temp/uniprot-version-compiler/source/include",
+      "-MD",
+      "-MF",
+      "/home/runner/work/_temp/uniprot-version-compiler/build/common.d",
+      "-c",
+      "/home/runner/work/_temp/uniprot-version-compiler/helper/typed_helper.cpp",
+      "-o",
+      "/home/runner/work/_temp/uniprot-version-compiler/build/common.o"
+    ],
+    "helper_link": [
+      "/usr/bin/x86_64-linux-gnu-g++-13",
+      "-O3",
+      "-DNDEBUG",
+      "-pie",
+      "-Wl,-z,noexecstack",
+      "/home/runner/work/_temp/uniprot-version-compiler/build/common.o",
+      "-o",
+      "/home/runner/work/_temp/uniprot-version-compiler/build/riverbench-typed-read",
+      "/home/runner/work/_temp/uniprot-version-compiler/build/libtriplebit_core.a",
+      "/usr/lib/x86_64-linux-gnu/libpcre2-8.so",
+      "/usr/lib/x86_64-linux-gnu/libcrypto.so"
+    ],
+    "helper_symbol_categories": {
+      "cxx-runtime": 43,
+      "public-parse-query": 1,
+      "public-store:build": 1,
+      "public-store:size": 1,
+      "public-store:select": 1,
+      "cxx-allocation": 5,
+      "cxx-rtti": 10,
+      "fixed-gate-io": 6
+    },
+    "stack": {
+      "frames": 53,
+      "sum": 11304,
+      "max": 2272
+    },
+    "elf": {
+      "type": 3,
+      "machine": 62,
+      "program_headers": 14,
+      "stack_flags": 6,
+      "no_wx_load": true,
+      "no_rpath": true,
+      "needed": [
+        "libpcre2-8.so.0",
+        "libcrypto.so.3",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ]
+    },
+    "section_sha256": "7881d7bbd4b2811f5526b9a019be3484098c013845efbcc89df50a7281d18858",
+    "all21_prior_independent_raw_current_pins_exact": true,
+    "native": false
+  },
+  "limits": "Exactly 37 raw members, 36 checksum lines; compile config parsed pure exact, raw archive/object/ELF directly parsed, actual source/dependency receipt path set and all known gate-pinned repo blobs checked; full source inventory and external library/system header hashes from compiler receipts rather than rereading runner filesystem. All21 core maps independently matched prior actual raw. No generated binary execution or data acquisition; no performance claim. Current ordinary CI separate."
+}
