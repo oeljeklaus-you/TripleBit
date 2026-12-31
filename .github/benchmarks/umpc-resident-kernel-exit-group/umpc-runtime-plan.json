@@ -1,0 +1,253 @@
+{
+  "kind": "umpc-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-resident-monotone-adaptive-protected-renewed-v1",
+  "scope": "Resident monotone adaptive natural SELECT: independent OFF-to-adaptive end-to-end seven groups and RANGE-to-adaptive incremental seven groups, exact 9 predeclared classes, all-call marginal histograms and retained Store; no disk/HTTP/durable/merge claim",
+  "source": "8be7c81546ebf53636064b66ba7d98a6b15875e8",
+  "source_tree": "6d661d0478cd08155b1a1d638cc20d972e328726",
+  "pair_commit": "53009ff1d382e7039b58afd7d3bc1bb35ad9640d",
+  "pair_tree": "9070a211083058a3d38a6b521bc2bb59f21af5c0",
+  "pair_pins_sha256": "f4a24de0cbab204f1cacc6e6351575e7bae14222da85c1f8ab999b6ce96b6bdf",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "1": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "2": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "3": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "4": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "5": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "6": [
+      "off",
+      "adaptive",
+      "adaptive",
+      "off"
+    ],
+    "7": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ],
+    "8": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ],
+    "9": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ],
+    "10": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ],
+    "11": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ],
+    "12": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ],
+    "13": [
+      "range",
+      "adaptive",
+      "adaptive",
+      "range"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "target_min_pct": 10,
+    "adverse_max_pct": 5,
+    "all_four_class_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "all_call_marginal_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "end_to_end_target_classes": [
+      0,
+      2
+    ],
+    "end_to_end_control_classes": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "incremental_control_classes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "primary_metrics": "API/WALL/DIRECT QPS >=1.10 and API/WALL P95 <=0.90",
+    "control_metrics": "all three QPS >=0.95 and API/WALL P95 <=1.05",
+    "all_class_p50_p99_max_ratio": 1.05,
+    "child_memory_max_ratio": 1.05,
+    "aggregate_peak_max_ratio": 1.05,
+    "whole_native_guard_and_outer_max_ratio": 1.05,
+    "whole_native_wall_inside_guard": true,
+    "no_automatic_merge": true,
+    "no_pooling": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+  "kernel_compact_proof_sha256": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+  "resident_workload_receipt_blob": "000fa3172b5be97aacf0af1724dadfe52ddbc0f6",
+  "prior_static_pair_build_run": 52910554775,
+  "earliest_artifact_expiry": {
+    "artifact_id": 18296255932,
+    "created_utc": "2026-12-31T02:04:51Z",
+    "expires_utc": "2027-01-01T02:04:50Z",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "files": {
+    "arm_runner.py": "0f7e5ef33dd97b8ef02da68e8bc24c39d42bdf59a863c0bab4432dc351c23ad0",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+    "kernel-qualification-pins.json": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "ed2ca2841566c475f6b52f8f92e3e578a45ea97c6c59beee5c88671f00ef4ec5",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "f132a3d85dc2b6a099de0c4d9bd92abdb8bfad2ec0af91c60a81c723c16ee64e",
+    "prepare_approval.py": "05abef6956d95008fd0b0c89650685c6552bbbac16b6c48206ff4f4818dd3b7c",
+    "prepare_benign_input.py": "e76e273c81dc0a1bf5a876912ad1cedf371e7a1e989a5f42a1c9d8612b3de335",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "umpc_resident_receipts.py": "751d188127d9a9d4b4539187000883f09264e871a05801453a25071cb8ba289d",
+    "umpc-build-pins.json": "f4a24de0cbab204f1cacc6e6351575e7bae14222da85c1f8ab999b6ce96b6bdf",
+    "umpc_adapter.py": "2250ce79cba3a5396705ea2c60d10dde48517e10cdba79efa42544109c7180f9",
+    "umpc_admission.py": "f76718f03e754c58f1eed5f12baa0fd88dd0a3daf0eb58df93ab6955fc7f4e72",
+    "umpc_kernel_exit_observer.py": "fd62ba527915cf41b69a23e9fff67421c0f0b5d90e4381205ce18e7086e4c683",
+    "umpc_observe.py": "f529066ca1bdfc47bee411867389b65390bdce6f5154f9ae00aa1a5a6dc99b43",
+    "umpc_provider.py": "32153bc4f8688c082caf5e0b0afbab85f2a19027be956dbe1575812418226b7a",
+    "umpc_scope.py": "c7a22c4725f99eb79fb616d94bfa7bb2a1475148d930a381297651f43afb99a2",
+    "umpc_trace_prework_guard.py": "3204fa85693b2a92109d9d339edfab05278ba2ab873e268b992e3883a08ecd6f",
+    "umpc_observation.py": "d1a25f295acaf774d2aa5bd8999927c36ea1b7cbaa43275170c1aa594777f919",
+    "resident_monotone_timing_plan.json": "8df2b3e17ca13ba3b2ce17e86ba4e954406fb4f65aaab272567aed9d42c12142"
+  },
+  "diagnostic_only": false,
+  "focused_run": 52906096596,
+  "prior_stock_run": 52906096624,
+  "build_stock_run": 52910554693,
+  "focused_raw_proof_sha256": "8f95233d73226f37a8fab0941dc084bfdfaa11509d361db1c818e37943b7957b",
+  "static_raw_proof_sha256": "7318a736bcd76b6c5141685dd81a1b097592d469659ba38aa3005c6f58bc45e4",
+  "fixed_timing_plan_sha256": "8df2b3e17ca13ba3b2ce17e86ba4e954406fb4f65aaab272567aed9d42c12142",
+  "comparisons": {
+    "0": "end-to-end",
+    "1": "end-to-end",
+    "2": "end-to-end",
+    "3": "end-to-end",
+    "4": "end-to-end",
+    "5": "end-to-end",
+    "6": "end-to-end",
+    "7": "incremental",
+    "8": "incremental",
+    "9": "incremental",
+    "10": "incremental",
+    "11": "incremental",
+    "12": "incremental",
+    "13": "incremental"
+  },
+  "native_groups": {
+    "0": 0,
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+    "5": 5,
+    "6": 6,
+    "7": 0,
+    "8": 1,
+    "9": 2,
+    "10": 3,
+    "11": 4,
+    "12": 5,
+    "13": 6
+  },
+  "prior_protected_hold_run": 52903383610,
+  "prior_protected_hold_metrics_sha256": "9ddcc1bd5a97c8321e7b18a808fb81157ffb0cc370e91217fcd154c586c4fef8"
+}
