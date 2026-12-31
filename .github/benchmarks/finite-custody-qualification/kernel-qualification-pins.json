@@ -1,0 +1,109 @@
+{
+  "artifact": 18301064001,
+  "branch": "validation/stable-maps-benign-kernel-exit-20261231",
+  "capture_sha256": "46148791a2bf24b1798405a8b7bc11bfa1edcb9b4778539d3832146e6236d996",
+  "created_utc": "2026-12-31T03:53:23Z",
+  "expires_utc": "2027-01-07T03:53:22Z",
+  "head_sha": "312bddefb7cb1e393770a1c1664952dc7c983b5f",
+  "job": 163762616390,
+  "kind": "smf-harmless-actual-qualification-v1",
+  "launcher_sha256": "3999b2ca974aaa8686e317b710cf8a926e67059a7579887c7975f36889053d4c",
+  "members": {
+    "prework-benign-bounded/container-postprobe.json": {
+      "sha256": "e3cccde463fe5028214d306b5232c746356565927f3e4603b51c7a844aedd950",
+      "size": 230
+    },
+    "prework-benign-bounded/container-preapproval.json": {
+      "sha256": "df5cac3e1caf9de41f6c5e8446da6397e04143b7662ced1b2259caf271b0a823",
+      "size": 229
+    },
+    "prework-benign-bounded/container-preprobe.json": {
+      "sha256": "7efc5f27e28878db8285f6985101b4b6aad3aa7836b23b841ecd093dbb0e9db1",
+      "size": 229
+    },
+    "prework-benign-bounded/host-runner-identity.json": {
+      "sha256": "00e36c612fccea329b8d73e903605199ae31f35519ac1d47d31218b6489ba49b",
+      "size": 27
+    },
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "sha256": "15da0ae6e25cc1ac7c5783010de70a2f8fc49752a908a353b447380995b7e544",
+      "size": 1848
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "sha256": "15da0ae6e25cc1ac7c5783010de70a2f8fc49752a908a353b447380995b7e544",
+      "size": 1848
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "sha256": "29894cd3d05828ce4bad4d1f6f13a987e71ee83eff3bebf0f5d255904becf14f",
+      "size": 2261
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "sha256": "c9f1580407f71fd20d03c65e96d799bd70b24b6b5e2823085fb6207f2ea711b2",
+      "size": 306
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "sha256": "36d82401420456e868a384584dd3dbd6cbc25b54ab9ab950676de29c9f4a4b4e",
+      "size": 158
+    },
+    "prework-benign-bounded/prework-probe-run1/default-scope.json": {
+      "sha256": "ffdacd43cd2dfd718274b57377dde9c34b09088989d8fa9ca8bb0e0f78e07db6",
+      "size": 3012
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "sha256": "29df7fab2178f7e6ce31efb13de29a7b7a8e0674f025ff13de81147cd710c26a",
+      "size": 50
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "sha256": "63b66db32e4cc5c55483548272ffc7cc462b9ac085205dabed1b9489a860cc87",
+      "size": 1695
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "sha256": "58b0113c8b79f0effc05081ddeeb7d6f0abc11cfe46cb39ea1b7a08b84688b2c",
+      "size": 14117
+    },
+    "prework-benign-provider/host-after-provider.json": {
+      "sha256": "cc11d83b48d1775b24f5128401213063026f9d58d67e3e3474c6617ab726239c",
+      "size": 231
+    },
+    "prework-benign-provider/host-before-container.json": {
+      "sha256": "ebe73358059b3cfe95929158fec7124cb90034bca3e6a2a91109d6a2e1029556",
+      "size": 231
+    },
+    "prework-benign-provider/host-before-fetch.json": {
+      "sha256": "26060f5aca236ce8304c8a9d8e1259dc12e2bff47b7403eb22d722f33d486829",
+      "size": 231
+    },
+    "prework-benign-provider/host-before-zip.json": {
+      "sha256": "ae43bcb8766666f543dd26718e03a4210664880399cbe89707508dd85ea5b3a5",
+      "size": 231
+    },
+    "prework-benign-provider/host-final.json": {
+      "sha256": "89b849c2fd5e65938e87d9a7fbef9954abb1c48151f8e41602f4e513f0e82f51",
+      "size": 230
+    },
+    "prework-benign-provider/utc-chain.json": {
+      "sha256": "e1ad1c8179fcff6abda4bcf31570c1672e7088273bfa47a132a5f6952ec8e48a",
+      "size": 2566
+    },
+    "prework-benign-provider/verification.json": {
+      "sha256": "60c241b07f376bc3838b3f56238b35a4601f5bc333aae973c1f2d0deb828403d",
+      "size": 824
+    }
+  },
+  "name": "stable-maps-fd3-benign-qualification-312bddefb7cb1e393770a1c1664952dc7c983b5f-52897056247",
+  "observer_sha256": "00c37eba1c6f9bea52bcd7994226e22a4a4d84105466200436ede213c22ffb11",
+  "parent": "34912333e02a265b7117ac435d5e81493a4db27a",
+  "run": 52897056247,
+  "scope_observer_sha256": "730d44df1a5280b2ada8d32cdbcd7b54f9d3c59d3b215a102953e7858b6bc421",
+  "tree": "ccb5c81bdd39a5b264534844af0705ec34e132d7",
+  "zip_sha256": "2c3dcf723a11056d39fa491b4e71870216d4a2f1d3df8c1612b7f3dfe9bf0004",
+  "zip_size": 15394
+}
