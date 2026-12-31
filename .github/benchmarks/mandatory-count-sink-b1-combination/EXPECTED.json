@@ -1,0 +1,424 @@
+{
+  "count_receipts": 264,
+  "full_graph_bag_receipts": 32,
+  "generation_reads": 22,
+  "join_bag_receipts": 44,
+  "scenes": [
+    {
+      "graph_checksum": "bc61585af59f3090",
+      "joins": [
+        {
+          "checksum": "13669184421df37e",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "370a8a1a1b35e4cb",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        }
+      ],
+      "triples": 11264
+    },
+    {
+      "graph_checksum": "5d03b084ba302545",
+      "joins": [
+        {
+          "checksum": "13669184421df37e",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "370a8a1a1b35e4cb",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "72af1138d7872556",
+      "joins": [
+        {
+          "checksum": "c2680e02c64c30a3",
+          "rows": 511,
+          "values": [
+            511,
+            511,
+            511,
+            511,
+            511,
+            511
+          ]
+        },
+        {
+          "checksum": "f2f1c086facb1a2d",
+          "rows": 511,
+          "values": [
+            511,
+            511,
+            511,
+            511,
+            511,
+            511
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "5d03b084ba302545",
+      "joins": [
+        {
+          "checksum": "13669184421df37e",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "370a8a1a1b35e4cb",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "d4a3846acb50e981",
+      "joins": [
+        {
+          "checksum": "13669184421df37e",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "370a8a1a1b35e4cb",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "5d03b084ba302545",
+      "joins": [
+        {
+          "checksum": "13669184421df37e",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "370a8a1a1b35e4cb",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "5d03b084ba302545",
+      "joins": [
+        {
+          "checksum": "13669184421df37e",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "370a8a1a1b35e4cb",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "8d52fd58e14c29a4",
+      "joins": [
+        {
+          "checksum": "faad5643dd77cab9",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "047f0c191ab5e2c2",
+          "rows": 511,
+          "values": [
+            511,
+            511,
+            511,
+            511,
+            511,
+            511
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "e7694eaa246465c1",
+      "joins": [
+        {
+          "checksum": "f456e55899735476",
+          "rows": 512,
+          "values": [
+            512,
+            512,
+            512,
+            512,
+            512,
+            512
+          ]
+        },
+        {
+          "checksum": "70656d5c7e09956d",
+          "rows": 510,
+          "values": [
+            510,
+            510,
+            510,
+            510,
+            510,
+            510
+          ]
+        }
+      ],
+      "triples": 11265
+    },
+    {
+      "graph_checksum": "9e08005c06f26a6d",
+      "joins": [
+        {
+          "checksum": "af08b92464a0d1f2",
+          "rows": 511,
+          "values": [
+            511,
+            511,
+            511,
+            511,
+            511,
+            511
+          ]
+        },
+        {
+          "checksum": "64d0933c569d61b3",
+          "rows": 509,
+          "values": [
+            509,
+            509,
+            509,
+            509,
+            509,
+            509
+          ]
+        }
+      ],
+      "triples": 11264
+    },
+    {
+      "graph_checksum": "444b7ebdb77ad62e",
+      "joins": [
+        {
+          "checksum": "c6cdb6abb8b2ab2c",
+          "rows": 510,
+          "values": [
+            510,
+            510,
+            510,
+            510,
+            510,
+            510
+          ]
+        },
+        {
+          "checksum": "f5abb15e19d976ba",
+          "rows": 508,
+          "values": [
+            508,
+            508,
+            508,
+            508,
+            508,
+            508
+          ]
+        }
+      ],
+      "triples": 11264
+    }
+  ],
+  "seed_slots": 17413,
+  "snapshot_count": 11,
+  "source_predicted_not_instrumented": true,
+  "stage_receipts": 10,
+  "stages": [
+    {
+      "deleted": 0,
+      "dictionary_slots": 17413,
+      "index": 1,
+      "inserted": 1,
+      "source_predicted_b1_on": "unfrozen-base",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17413,
+      "index": 2,
+      "inserted": 1,
+      "source_predicted_b1_on": "admit-block0-block0",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17413,
+      "index": 3,
+      "inserted": 1,
+      "source_predicted_b1_on": "admit-block0-block0",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17413,
+      "index": 4,
+      "inserted": 1,
+      "source_predicted_b1_on": "fallback-neighbor-rank-neighbor-rank",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17413,
+      "index": 5,
+      "inserted": 1,
+      "source_predicted_b1_on": "fallback-neighbor-rank-neighbor-rank",
+      "triples": 11265
+    },
+    {
+      "deleted": 0,
+      "dictionary_slots": 17413,
+      "index": 6,
+      "inserted": 0,
+      "source_predicted_b1_on": "fallback-missing-or-duplicate-missing-or-duplicate",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17414,
+      "index": 7,
+      "inserted": 1,
+      "source_predicted_b1_on": "novel-term",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17414,
+      "index": 8,
+      "inserted": 1,
+      "source_predicted_b1_on": "non-iri",
+      "triples": 11265
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17414,
+      "index": 9,
+      "inserted": 0,
+      "source_predicted_b1_on": "one-op",
+      "triples": 11264
+    },
+    {
+      "deleted": 1,
+      "dictionary_slots": 17414,
+      "index": 10,
+      "inserted": 1,
+      "source_predicted_b1_on": "bucket-size",
+      "triples": 11264
+    }
+  ]
+}

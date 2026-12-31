@@ -1,0 +1,49 @@
+# HARD source-only future workflow model. Not installed in .github/workflows.
+name: Mandatory COUNT sink B1 fixed S2 guarded correctness only
+on:
+  push:
+    branches: [validation/mandatory-count-sink-b1-off-combination-20270101, validation/mandatory-count-sink-b1-on-combination-20270101]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mandatory-count-b1-runtime-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ false && github.event_name == 'push' && (github.ref == 'refs/heads/validation/mandatory-count-sink-b1-off-combination-20270101' || github.ref == 'refs/heads/validation/mandatory-count-sink-b1-on-combination-20270101') && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact prior compiler artifact materialization then guarded typed correctness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 077
+          export LC_ALL=C.UTF-8
+          test "$(git show -s --format=%P HEAD)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          # Final separate source review must pin all exact source bytes here.
+          python3 -B .github/benchmarks/mandatory-count-sink-b1-combination/runtime_pair.py
+          (cd "$RUNNER_TEMP/mandatory-b1-combination-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict closed 25-member guarded receipt gate
+        id: artifact_gate
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          python3 -B .github/benchmarks/mandatory-count-sink-b1-combination/runtime_pair.py --artifact-gate "$RUNNER_TEMP/mandatory-b1-combination-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-b1-runtime-${{ github.ref_name == 'validation/mandatory-count-sink-b1-on-combination-20270101' && 'b1-on' || 'b1-off' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-b1-combination-correctness
+          if-no-files-found: error
+          retention-days: 1
