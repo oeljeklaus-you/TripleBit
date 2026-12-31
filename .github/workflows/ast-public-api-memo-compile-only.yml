@@ -1,0 +1,124 @@
+name: Private AST memo public API matched compile only
+on:
+  push:
+    branches: [validation/ast-public-api-memo-compile-only-20261231]
+permissions:
+  contents: read
+jobs:
+  compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/ast-public-api-memo-compile-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact unchanged product and fixed source-only helper scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:tests/ast_public_api/compile_verify.py)" = 936d2c745e6e411253f0dbeb992110d5a5e1c076
+          test "$(git rev-parse HEAD:tests/ast_public_api/helper.cpp)" = 107045dc1bd244c1c569e0c465f9a5adf844ccc9
+          test "$(git rev-parse HEAD:tests/ast_public_api/extract.py)" = a8ed8b631451924569d9fcf2abdce55b8bae233c
+          test "$(git rev-parse HEAD:tests/ast_public_api/receipts.py)" = 3c5f38da2e93570d707ecc11f45a66d7f8b508fe
+          test "$(git rev-parse HEAD:tests/ast_public_api/plan.json)" = 6212b6863f588a58d6cdc3069192da4294168b20
+          out="$RUNNER_TEMP/ast-public-api-compile-evidence"
+          test ! -e "$out"
+          mkdir "$out"
+          python3 -B tests/ast_public_api/compile_verify.py source --out "$out"
+      - name: Exact old and candidate nohook core identity and one helper ELF, never execute
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          out="$RUNNER_TEMP/ast-public-api-compile-evidence"
+          test -f "$out/source.json"
+          scratch="$(mktemp -d "$RUNNER_TEMP/ast-public-api-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler=/usr/bin/x86_64-linux-gnu-g++-13
+          ar=/usr/bin/x86_64-linux-gnu-ar
+          ranlib=/usr/bin/x86_64-linux-gnu-ranlib
+          nm=/usr/bin/x86_64-linux-gnu-nm
+          readelf=/usr/bin/x86_64-linux-gnu-readelf
+          sha256sum "$compiler" "$ar" "$ranlib" "$nm" "$readelf" > "$out/tools.sha256"
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib' '2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784  /usr/bin/x86_64-linux-gnu-nm' 'b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9  /usr/bin/x86_64-linux-gnu-readelf') "$out/tools.sha256"
+          "$compiler" --version > "$out/compiler.version"
+          test "$(head -n1 "$out/compiler.version")" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          for mode in old candidate; do
+            commit=c488ccf8c06819e51d739878225f368909c0ad56
+            if [[ "$mode" == candidate ]]; then commit="$GITHUB_SHA"; fi
+            d="$out/$mode"
+            test ! -e "$src" && test ! -e "$build"
+            mkdir "$d" "$src"
+            git archive "$commit" | tar -xf - -C "$src"
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" -DCMAKE_CXX_FLAGS= -DCMAKE_EXE_LINKER_FLAGS=
+            cp "$build/compile_commands.json" "$d/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$d/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$d/"; fi
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/ast_public_api/compile_verify.py core --mode "$mode" --src "$src" --build "$build" --out "$d"
+            cp "$build/libtriplebit_core.a" "$d/"
+            if [[ "$mode" == old ]]; then
+              mv "$src" "$scratch/source-old"
+              mv "$build" "$scratch/build-old"
+            fi
+          done
+          cmp "$scratch/build-old/libtriplebit_core.a" "$build/libtriplebit_core.a"
+          python3 -B tests/ast_public_api/extract.py --root "$src" --out "$build/ast_extracted" > "$out/extracted.json"
+          set +e
+          python3 - "$src" "$build" "$out" "$compiler" <<'PY_HELPER' 2>&1 | tee "$out/helper-build.log"
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler=sys.argv[1:];src,build,out=map(Path,(src,build,out))
+          obj=build/'ast_helper.o';binary=build/'ast_api_timing';generated=build/'ast_extracted'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-I'+str(src/'src'),'-I'+str(generated),'-DTRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST=1','-MMD','-MP','-MF',str(build/'ast_helper.d'),'-c',str(src/'tests/ast_public_api/helper.cpp'),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compile and link only; generated helper ELF is never executed.
+          PY_HELPER
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > "$out/helper-build-pipestatus.txt"
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/ast_public_api/compile_verify.py helper --src "$src" --build "$build" --out "$out"
+          cp "$build/ast_api_timing" "$build/ast_helper.o" "$build/ast_helper.d" "$out/"
+          cp -r "$build/ast_extracted" "$out/"
+          cp tests/ast_public_api/{helper.cpp,extract.py,receipts.py,plan.json} "$out/"
+          sha256sum -c "$out/tools.sha256"
+          python3 -B tests/ast_public_api/compile_verify.py compare --out "$out"
+          printf '%s\n' 'AST_PUBLIC_API_BUILD_ONLY_STATIC_PASS SAME_BINARY_RUNTIME_OFF_ON' > "$out/exact.txt"
+      - name: Bound static text and file evidence including failure
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ast-public-api-compile-evidence"
+          test -d "$out"
+          python3 -B - "$out" <<'PY_BOUND'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          files=[p for p in root.rglob('*') if not p.is_dir()]
+          assert files and all(p.is_file() and not p.is_symlink() for p in files)
+          assert sum(p.stat().st_size for p in files)<=28*1024**2
+          PY_BOUND
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded.outcome == 'success'
+        with:
+          name: ast-public-api-memo-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/ast-public-api-compile-evidence/
+          if-no-files-found: error
+          retention-days: 14
