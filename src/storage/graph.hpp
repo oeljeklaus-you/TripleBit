@@ -22,6 +22,10 @@ public:
     class ScanChunk;
 
     static Graph build(std::istream& triples);
+    static Graph build_analyzed(std::istream& triples, std::size_t max_predicates,
+                                std::stop_token stop);
+    static Graph build_analyzed_budgeted(std::istream& triples, std::size_t max_predicates,
+                                         std::uint64_t min_predicate_rows, std::stop_token stop);
     std::uint64_t size() const { return triple_count_; }
     Id lookup(std::string_view term) const;
     bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
@@ -100,6 +104,7 @@ public:
 private:
     friend struct Snapshot;
     friend struct SwarDecodeTestAccess;
+    friend struct ResidualDegreeJumpDiagnostic;
     friend class triplebit::Store::Transaction;
     friend class triplebit::experimental::MemorySession;
     struct Disk;
@@ -152,6 +157,8 @@ private:
         void build_index();
         std::pair<std::size_t, std::size_t> chunk_range(Id key) const;
     };
+
+    static EndpointStats summarize_statistics(const Direction& direction, std::stop_token stop);
 
     struct Bucket {
         Direction so, os;
