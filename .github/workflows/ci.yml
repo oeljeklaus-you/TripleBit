@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore:
       - validation/kernel-exit-stop-benign-20261230
+      - validation/kernel-exit-stop-benign-renewal-20261231
   pull_request:
 
 jobs:
