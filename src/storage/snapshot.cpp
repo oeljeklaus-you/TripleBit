@@ -8749,7 +8749,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 return std::uint64_t{1};
             }
 #endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+            if (next->size() < 4096) return next->apply_changes(triples, action);
+            return next->apply_stage_changes(triples, action);
+#else
             return next->apply_changes(triples, action);
+#endif
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
