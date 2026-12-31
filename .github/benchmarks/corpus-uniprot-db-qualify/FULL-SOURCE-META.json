@@ -1,0 +1,231 @@
+{
+  "run": {
+    "id": 52798135819,
+    "workflow_id": 474637402,
+    "path": ".github/workflows/resident-analyzed-build-full-linux.yml",
+    "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+    "head_branch": "validation/resident-analyzed-build-full-linux-20261231",
+    "event": "push",
+    "run_attempt": 1,
+    "status": "completed",
+    "conclusion": "success"
+  },
+  "jobs": [
+    {
+      "id": 163428405597,
+      "run_id": 52798135819,
+      "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+      "name": "full-correctness (linux-b1-combo-sanitizer-stock, ubuntu-24.04, sanitize)",
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exact clean source and three inverses",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Full no-hook matrix, exact named native inventory and maintenance",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Opposite build legacy checkpoint compatibility",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 163428406057,
+      "run_id": 52798135819,
+      "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+      "name": "full-correctness (linux-default-pair, ubuntu-24.04, default-pair)",
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exact clean source and three inverses",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Full no-hook matrix, exact named native inventory and maintenance",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Opposite build legacy checkpoint compatibility",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 163428406247,
+      "run_id": 52798135819,
+      "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+      "name": "full-correctness (linux-b1-pair, ubuntu-24.04, b1-pair)",
+      "status": "completed",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exact clean source and three inverses",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Full no-hook matrix, exact named native inventory and maintenance",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Opposite build legacy checkpoint compatibility",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Exact unchanged stock Makefile sanitizer suite (B1 combo, no hooks)",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 18261875814,
+      "name": "resident-analyzed-build-full-linux-linux-b1-combo-sanitizer-stock-31f0396dec210999e364791f17ea14d15220bd72",
+      "size_in_bytes": 26986,
+      "digest": "sha256:8a53c7d5a6060a8a71d8561bb13459c0abc802f778cb067d9a8d5342f2bd0ee3",
+      "expired": false,
+      "created_at": "2026-12-30T17:14:24Z",
+      "expires_at": "2027-01-13T17:14:23Z",
+      "workflow_run": {
+        "id": 52798135819,
+        "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+        "head_branch": "validation/resident-analyzed-build-full-linux-20261231"
+      }
+    },
+    {
+      "id": 18261531411,
+      "name": "resident-analyzed-build-full-linux-linux-default-pair-31f0396dec210999e364791f17ea14d15220bd72",
+      "size_in_bytes": 111049,
+      "digest": "sha256:d216f6cf68ac30e2397597c8f1ffcc3da52ecd18788f6ded6cfaeacf113ad971",
+      "expired": false,
+      "created_at": "2026-12-30T17:16:48Z",
+      "expires_at": "2027-01-13T17:16:47Z",
+      "workflow_run": {
+        "id": 52798135819,
+        "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+        "head_branch": "validation/resident-analyzed-build-full-linux-20261231"
+      }
+    },
+    {
+      "id": 18261161685,
+      "name": "resident-analyzed-build-full-linux-linux-b1-pair-31f0396dec210999e364791f17ea14d15220bd72",
+      "size_in_bytes": 111185,
+      "digest": "sha256:dc9df13e2e694c085f4e811934dd9bc5a5c881057e4d4df5ee96d03c70917591",
+      "expired": false,
+      "created_at": "2026-12-30T17:13:45Z",
+      "expires_at": "2027-01-13T17:13:44Z",
+      "workflow_run": {
+        "id": 52798135819,
+        "head_sha": "31f0396dec210999e364791f17ea14d15220bd72",
+        "head_branch": "validation/resident-analyzed-build-full-linux-20261231"
+      }
+    }
+  ],
+  "commit": {
+    "sha": "31f0396dec210999e364791f17ea14d15220bd72",
+    "tree": "5c3357f51e8e04a24d7afc6478ea899c6f3d2315",
+    "parents": [
+      "c488ccf8c06819e51d739878225f368909c0ad56"
+    ]
+  }
+}
