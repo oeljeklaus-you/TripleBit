@@ -1,12 +1,12 @@
 name: TPS ABC000 exact planner matched compile-only pair
 on:
   push:
-    branches: [validation/tps-resident-matched-compile-20261231]
+    branches: [validation/tps-resident-matched-compile-object-inventory-fix-20261231]
 permissions:
   contents: read
 jobs:
   matched-compile:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/tps-resident-matched-compile-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/tps-resident-matched-compile-object-inventory-fix-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -21,13 +21,13 @@ jobs:
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 9f16735be44805b1ead275ca612aa30c162226d7"
-          test "$(git rev-parse HEAD^^{tree})" = b2f31883b0cf57b3e22700d7923ffbd2dd22e930
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 1a87b9702bf4ff983b4921dc06a9400e9a88a6a7"
+          test "$(git rev-parse HEAD^^{tree})" = 62670c71961062f36e26734330c102d10a58e03e
           git diff --check HEAD^ HEAD
-          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/tps-resident-timing-build.yml tests/tps_resident_compile_verify.py tests/tps_resident_receipts.py tests/tps_resident_timing.cpp)"
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/tps-resident-timing-build.yml tests/tps_resident_compile_verify.py)"
           test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 22c6cbcfa70e5cbc160872da94f1abfe94489030
-          test "$(git rev-parse HEAD:tests/tps_resident_compile_verify.py)" = 9ec4626009ceda570c45222ba82da592031d53bd
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 3d0bb18830e75209f4d5fe982d5db5f84e477872
+          test "$(git rev-parse HEAD:tests/tps_resident_compile_verify.py)" = f77d937f8b330f06bdb3cb0f2031e4f30f135c52
           test "$(git rev-parse HEAD:tests/tps_resident_receipts.py)" = 64be344a0e612f0c9e5527c4cdc1966d3b86311e
           test "$(git rev-parse HEAD:tests/tps_resident_timing.cpp)" = ca3d4bafb5e6a94561b9591a99bc2622dd5d9977
           test "$(git rev-parse HEAD:CMakeLists.txt)" = 485822e89ccd443a643445cb1552fd931f0a4926

@@ -123,6 +123,13 @@ def parse_build_log(log,compiler,build,src,targets,selected):
 
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def call(*cmd):return subprocess.check_output(list(map(str,cmd)),text=True)
+def verify_object_inventory(records):
+    expected={str(Path('CMakeFiles/triplebit_core.dir')/(f+'.o')) for f in CORE}|{'tps_helper.o'}
+    assert len(expected)==22
+    paths=[x['path'] for x in records]
+    assert len(paths)==len(set(paths))==len(expected) and set(paths)==expected,'exact full build core21 plus sole helper object inventory'
+    assert all(type(x) is dict and set(x)=={'path','regular','symlink'} and x['regular'] is True and x['symlink'] is False for x in records),'all exact objects are regular non-symlinks'
+
 def mode(a):
     src,build,out=a.src,a.build,a.out
     assert a.compiler=='/usr/bin/x86_64-linux-gnu-g++-13' and a.ar=='/usr/bin/x86_64-linux-gnu-ar' and a.ranlib=='/usr/bin/x86_64-linux-gnu-ranlib'
@@ -154,7 +161,9 @@ def mode(a):
         assert f not in actual and argv==inv[f]
         actual[f]=argv
     assert actual==inv
-    assert {q for q in build.rglob('*.o') if 'CompilerIdCXX' not in q.as_posix()}=={build/'CMakeFiles/triplebit_core.dir'/(f+'.o') for f in CORE}
+    inventory=[{'path':q.relative_to(build).as_posix(),'regular':q.is_file(),'symlink':q.is_symlink()} for q in sorted(build.rglob('*.o'))]
+    (out/'object-inventory.json').write_text(json.dumps(inventory,sort_keys=True)+'\n')
+    verify_object_inventory(inventory)
     archive=build/'libtriplebit_core.a';members=call(a.ar,'t',archive).splitlines()
     assert members==[Path(f).name+'.o' for f in CORE] and len(set(members))==21
     objects={};core_dependencies={}
