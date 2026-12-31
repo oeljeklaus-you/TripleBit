@@ -1,0 +1,72 @@
+name: B1 W/R diagnostic matched compiler only
+on:
+  push:
+    branches: [validation/b1-phase-W-compile-only-v3-20270101, validation/b1-phase-R-compile-only-v3-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: b1-phase-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/validation/b1-phase-W-compile-only-v3-20270101' || github.ref == 'refs/heads/validation/b1-phase-R-compile-only-v3-20270101') && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact isolated diagnostic compilation; no helper execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' a6a963c8e1007d3fcaa21ef989f02e982b2d4ef80776ebab08255df693693ccf src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 85ebb23777f5791969ffc3213a52682595a6dd54ee5194ff9acfe71d2b4f287f src/storage/b1_phase_diagnostic.hpp | sha256sum -c -
+          printf '%s  %s\n' c1e1380c337dec5425da0f770925730d8e8b87adfe5bb416ba92a41bd1f0dd57 .github/benchmarks/b1-phase-diagnostic/diagnostic_common.hpp | sha256sum -c -
+          printf '%s  %s\n' a70cf5abed3aad50688e53cae2272691639ce7aae145009239ca1b70f4dbb628 .github/benchmarks/b1-phase-diagnostic/qualify_w.cpp | sha256sum -c -
+          printf '%s  %s\n' 076c48bdd4a679cd0a46fa43bdff2a6ba86a09440048d1ed44860ba55007a7c3 .github/benchmarks/b1-phase-diagnostic/qualify_r.cpp | sha256sum -c -
+          printf '%s  %s\n' 452b60054e62b55f63516fa79dde73ed501f10f01f354df659f24617ab3e5207 .github/benchmarks/b1-phase-diagnostic/rank_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 8f08a9ad670e16f3890b7099ba3bd909086d1ca0ea82c2524b9f9b9558801dc6 .github/benchmarks/b1-phase-diagnostic/phase_receive.py | sha256sum -c -
+          printf '%s  %s\n' 96640304ca2c7f0685170bc606cf77f8361e53e8c28c3491544237d0f52b5e7a .github/benchmarks/b1-phase-diagnostic/controller.py | sha256sum -c -
+          printf '%s  %s\n' 55966fdc47ed644fe6d132d33abb45980cc06000a0c5855aa7af45ba2df3f88b .github/benchmarks/b1-phase-diagnostic/EXPECTED-PURE.json | sha256sum -c -
+          printf '%s  %s\n' 81b9772f73bf1b40777f21f8099297621079a2873bd4b041b0715c817753e768 .github/benchmarks/b1-phase-diagnostic/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 2feff615e2c0ae1e4ba0dfa0fc3be958b6c62b2afa0b5e3622672cd822035306 .github/benchmarks/b1-phase-diagnostic/static_base.py | sha256sum -c -
+          printf '%s  %s\n' ecf08f41984ff578f5c967f4a40501b801cc7f940141b7a373b6f95e6ca5bb9a .github/benchmarks/b1-phase-diagnostic/static_compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/b1-phase-diagnostic/static_compile.py
+          (cd "$RUNNER_TEMP/b1-phase-static" && sha256sum -c SHA256SUMS)
+      - name: Repeat bounded static-only packet verification
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a6a963c8e1007d3fcaa21ef989f02e982b2d4ef80776ebab08255df693693ccf src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 85ebb23777f5791969ffc3213a52682595a6dd54ee5194ff9acfe71d2b4f287f src/storage/b1_phase_diagnostic.hpp | sha256sum -c -
+          printf '%s  %s\n' c1e1380c337dec5425da0f770925730d8e8b87adfe5bb416ba92a41bd1f0dd57 .github/benchmarks/b1-phase-diagnostic/diagnostic_common.hpp | sha256sum -c -
+          printf '%s  %s\n' a70cf5abed3aad50688e53cae2272691639ce7aae145009239ca1b70f4dbb628 .github/benchmarks/b1-phase-diagnostic/qualify_w.cpp | sha256sum -c -
+          printf '%s  %s\n' 076c48bdd4a679cd0a46fa43bdff2a6ba86a09440048d1ed44860ba55007a7c3 .github/benchmarks/b1-phase-diagnostic/qualify_r.cpp | sha256sum -c -
+          printf '%s  %s\n' 452b60054e62b55f63516fa79dde73ed501f10f01f354df659f24617ab3e5207 .github/benchmarks/b1-phase-diagnostic/rank_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 8f08a9ad670e16f3890b7099ba3bd909086d1ca0ea82c2524b9f9b9558801dc6 .github/benchmarks/b1-phase-diagnostic/phase_receive.py | sha256sum -c -
+          printf '%s  %s\n' 96640304ca2c7f0685170bc606cf77f8361e53e8c28c3491544237d0f52b5e7a .github/benchmarks/b1-phase-diagnostic/controller.py | sha256sum -c -
+          printf '%s  %s\n' 55966fdc47ed644fe6d132d33abb45980cc06000a0c5855aa7af45ba2df3f88b .github/benchmarks/b1-phase-diagnostic/EXPECTED-PURE.json | sha256sum -c -
+          printf '%s  %s\n' 81b9772f73bf1b40777f21f8099297621079a2873bd4b041b0715c817753e768 .github/benchmarks/b1-phase-diagnostic/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 2feff615e2c0ae1e4ba0dfa0fc3be958b6c62b2afa0b5e3622672cd822035306 .github/benchmarks/b1-phase-diagnostic/static_base.py | sha256sum -c -
+          printf '%s  %s\n' ecf08f41984ff578f5c967f4a40501b801cc7f940141b7a373b6f95e6ca5bb9a .github/benchmarks/b1-phase-diagnostic/static_compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/b1-phase-diagnostic/static_compile.py --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: b1-phase-static-${{ github.ref_name == 'validation/b1-phase-W-compile-only-v3-20270101' && 'W' || 'R' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/b1-phase-static
+          if-no-files-found: error
+          retention-days: 1

@@ -10,6 +10,9 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "memory_session.hpp"
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+#include "b1_phase_diagnostic.hpp"
+#endif
 #include "receipt_page.hpp"
 #include "catalog_identity.hpp"
 #include "receipt_archive.hpp"
@@ -8525,16 +8528,32 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         BlockReplacement so, os;
     };
     const auto fusion = [&]() -> std::optional<BlockFusion> {
-        if (!base.canonical_terms_ || !base.frozen_dictionary_ || operations.size() != 2)
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+        detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::preflight);
+#endif
+        if (!base.canonical_terms_ || !base.frozen_dictionary_ || operations.size() != 2) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+            detail::b1_phase_diagnostic::preflight_reason(1);
+#endif
             return std::nullopt;
+        }
         const auto& a = operations[0];
         const auto& b = operations[1];
         if (a.silent || b.silent || a.scope != detail::UpdateOperation::Scope::Graph ||
-            b.scope != detail::UpdateOperation::Scope::Graph) return std::nullopt;
+            b.scope != detail::UpdateOperation::Scope::Graph) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+            detail::b1_phase_diagnostic::preflight_reason(2);
+#endif
+            return std::nullopt;
+        }
         const auto& x = a.writes.begin()->second;
         const auto& y = b.writes.begin()->second;
-        if (x.remove.size() != 1 || !x.insert.empty() || !y.remove.empty() || y.insert.size() != 1)
+        if (x.remove.size() != 1 || !x.insert.empty() || !y.remove.empty() || y.insert.size() != 1) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+            detail::b1_phase_diagnostic::preflight_reason(3);
+#endif
             return std::nullopt;
+        }
         const auto ids = [&](const Query::Pattern& pattern) -> std::optional<detail::Triple> {
             const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
             detail::Triple result{};
@@ -8556,11 +8575,19 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         };
         const auto removed = ids(x.remove.front());
         const auto inserted = ids(y.insert.front());
-        if (!removed || !inserted || (*removed)[1] != (*inserted)[1] || *removed == *inserted)
+        if (!removed || !inserted || (*removed)[1] != (*inserted)[1] || *removed == *inserted) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+            detail::b1_phase_diagnostic::preflight_reason(4);
+#endif
             return std::nullopt;
+        }
         const auto it = base.buckets_.find((*removed)[1]);
-        if (it == base.buckets_.end() || it->second.size < 4096 || it->second.size > 65536)
+        if (it == base.buckets_.end() || it->second.size < 4096 || it->second.size > 65536) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+            detail::b1_phase_diagnostic::preflight_reason(5);
+#endif
             return std::nullopt;
+        }
         const auto& bucket = it->second;
         const auto count = static_cast<std::size_t>(bucket.size);
         constexpr auto block_rows = detail::Graph::block_rows;
@@ -8595,8 +8622,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             // Strict conservative admission: a key spanning multiple block
             // headers is not admitted. A gap in the new key range is allowed
             // only after exact full-pair adjacent rank proof below.
-            if (range.second - range.first != 1 || candidate.second - candidate.first > 1)
+            if (range.second - range.first != 1 || candidate.second - candidate.first > 1) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::direction_reason(object_first, 1);
+#endif
                 return std::nullopt;
+            }
             const auto index = range.first;
             const auto& block = metadata(index);
             std::vector<Pair> rows;
@@ -8615,7 +8646,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             const auto old_at = std::lower_bound(rows.begin(), rows.end(), old_pair);
             const auto new_at = std::lower_bound(rows.begin(), rows.end(), new_pair);
             if (old_at == rows.end() || *old_at != old_pair ||
-                (new_at != rows.end() && *new_at == new_pair)) return std::nullopt;
+                (new_at != rows.end() && *new_at == new_pair)) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::direction_reason(object_first, 2);
+#endif
+                return std::nullopt;
+            }
             std::optional<Pair> before, after;
             if (index != 0) {
                 const auto& neighbor = metadata(index - 1);
@@ -8637,20 +8673,40 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
             // partition as the old pair (including a partial final block).
             if (rows.size() != block.size ||
                 std::adjacent_find(rows.begin(), rows.end(), std::greater_equal<>{}) != rows.end() ||
-                (before && !(*before < rows.front())) || (after && !(rows.back() < *after)))
+                (before && !(*before < rows.front())) || (after && !(rows.back() < *after))) {
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::direction_reason(object_first, 3);
+#endif
                 return std::nullopt;
+            }
             check();
             return BlockReplacement{index, std::move(rows)};
         };
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+        detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::so_attempt);
+#endif
         auto so = direction_plan(bucket.so, {(*removed)[0], (*removed)[2]},
                                  {(*inserted)[0], (*inserted)[2]}, false);
         if (!so) return std::nullopt;
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+        detail::b1_phase_diagnostic::accepted(false, so->index);
+        detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::os_attempt);
+#endif
         auto os = direction_plan(bucket.os, {(*removed)[2], (*removed)[0]},
                                  {(*inserted)[2], (*inserted)[0]}, true);
         if (!os) return std::nullopt;
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+        detail::b1_phase_diagnostic::accepted(true, os->index);
+#endif
         check();
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+        detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::plan);
+#endif
         return BlockFusion{*removed, *inserted, std::move(*so), std::move(*os)};
     }();
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+    if (!fusion) detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::decline);
+#endif
     unsigned fusion_calls = 0;
 #endif
     auto next = std::make_shared<detail::Graph>();
@@ -8704,6 +8760,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 ++fusion_calls;
                 // No query or visible change occurs between these two DATA
                 // callbacks. Deletion's exact count is local to staging.
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                if (removing) detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::defer_delete);
+#endif
                 if (removing) return std::uint64_t{1};
                 check();
                 const auto pos = next->buckets_.find(expected[1]);
@@ -8730,8 +8789,14 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                     return std::move(result.blocks.front());
                 };
                 auto so = encode(fusion->so, bucket.so, original->second.so, false);
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::so_encoded);
+#endif
                 check();
                 auto os = encode(fusion->os, bucket.os, original->second.os, true);
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::os_encoded);
+#endif
                 check();
                 const auto install = [](detail::Graph::Direction& direction, std::size_t index,
                                         detail::Graph::Block block) {
@@ -8744,10 +8809,19 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 // cancellation discards this whole private stage, not a
                 // partially updated generation or silently retried delete.
                 install(bucket.so, fusion->so.index, std::move(so));
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::so_installed);
+#endif
                 install(bucket.os, fusion->os.index, std::move(os));
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+                detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::os_installed);
+#endif
                 check();
                 return std::uint64_t{1};
             }
+#endif
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+            detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::legacy);
 #endif
             return next->apply_changes(triples, action);
         }, detail::UpdateTargets::SingleGraph, workspace);
@@ -8756,6 +8830,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     if (fusion && (fusion_calls != 2 || result.deleted != 1 || result.inserted != 1 ||
                    next->triple_count_ != base.triple_count_))
         throw std::logic_error("B1 exact receipt invariant");
+#endif
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+    if (!result.inserted && !result.deleted) detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::noop_return);
 #endif
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
@@ -8790,6 +8867,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
         next->freeze_inline_dictionary();
     check();
+#endif
+#if defined(TRIPLEBIT_B1_PHASE_DIAGNOSTIC) && TRIPLEBIT_B1_PHASE_DIAGNOSTIC == 1
+    detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::changed_return);
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
+    if (fusion) detail::b1_phase_diagnostic::tick(&detail::b1_phase_diagnostic::Trace::fusion_return);
+#endif
 #endif
     return {Store(std::move(next)), result};
 }
