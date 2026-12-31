@@ -8,6 +8,9 @@
 #include "checkpoint_diagnostic_json.hpp"
 #include "export_file.hpp"
 #include "worker_deadline.hpp"
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+#include "volatile_query_ast.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -42,7 +45,11 @@ namespace {
 
 void usage(std::ostream& out) {
     out << "Usage:\n"
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+        << "  triplebit memory-session --address-space-mib N --timeout-ms N [--reuse-small-query-ast]  (Linux, volatile preview, framed stdin/stdout)\n"
+#else
         << "  triplebit memory-session --address-space-mib N --timeout-ms N  (Linux, volatile preview, framed stdin/stdout)\n"
+#endif
         << "  triplebit build <triples.nt|-> <database.tb> [--memory-mib <N>]\n"
         << "  triplebit pack <input.tb> <output.tb>\n"
         << "  triplebit insert <database.tb> <triples.nt|-> [--memory-mib <N>]\n"
@@ -1917,8 +1924,14 @@ bool memory_query_allowed(const triplebit::Query& query) {
 }
 
 void memory_session(int argc, char** argv) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+    const bool reuse_small_ast = argc == 7 && std::string_view(argv[6]) == "--reuse-small-query-ast";
+    if ((argc != 6 && !reuse_small_ast) || std::string_view(argv[2]) != "--address-space-mib" ||
+        std::string_view(argv[4]) != "--timeout-ms")
+#else
     if (argc != 6 || std::string_view(argv[2]) != "--address-space-mib" ||
         std::string_view(argv[4]) != "--timeout-ms")
+#endif
         throw std::invalid_argument("memory-session requires --address-space-mib N --timeout-ms N");
     constexpr std::size_t mib = 1024 * 1024;
     const auto cap = number_option(argv[3], std::numeric_limits<std::size_t>::max() / mib,
@@ -1933,6 +1946,10 @@ void memory_session(int argc, char** argv) {
         throw std::runtime_error("cannot read memory-session address-space limit");
     triplebit::Store current;
     triplebit::detail::WorkerDeadline deadline;
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+    std::optional<triplebit::detail::VolatileQueryAstMemo> ast_memo;
+    if (reuse_small_ast) ast_memo.emplace();
+#endif
     std::random_device random;
     std::ostringstream epoch;
     epoch << std::hex << std::setfill('0');
@@ -1948,6 +1965,14 @@ void memory_session(int argc, char** argv) {
         for (;;) {
             const auto ch = std::cin.get();
             if (ch == std::char_traits<char>::eof()) {
+#if defined(TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST) && defined(TRIPLEBIT_TEST_VOLATILE_QUERY_AST)
+                if (length == 0 && std::cin.eof() && !std::cin.bad() && ast_memo) {
+                    const auto m = ast_memo->counters();
+                    std::cerr << "VOLATILE_AST_EXACT " << m.lookups << ' ' << m.hits << ' '
+                              << m.parse_attempts << ' ' << m.admitted << ' ' << m.evicted << '\n';
+                    return;
+                }
+#endif
                 if (length == 0 && std::cin.eof() && !std::cin.bad()) return;
                 throw std::runtime_error("truncated memory-session header");
             }
@@ -1959,6 +1984,10 @@ void memory_session(int argc, char** argv) {
             throw std::runtime_error("invalid memory-session frame");
         const auto size = number_option(std::string_view(header.data() + 2, length - 2), mib,
                                         "invalid memory-session request size");
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+        // Do not retain a prior AST through a write or oversized frame allocation.
+        if (ast_memo && (header[0] != 'Q' || size > ast_memo->max_key_bytes)) ast_memo->clear();
+#endif
         // A body allocation failure is fatal: framing cannot safely continue.
         std::string body(size, '\0');
         if (!std::cin.read(body.data(), static_cast<std::streamsize>(body.size())))
@@ -1966,6 +1995,45 @@ void memory_session(int argc, char** argv) {
         std::string output;
         const char* media = "application/json";
         try {
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+            if (ast_memo && header[0] == 'Q') {
+                // Cache work is inside the request deadline (including miss
+                // stream creation). No extra time or result allowance.
+                std::optional<triplebit::Query> parsed;
+                std::stop_token prepared_stop;
+                const auto until = std::chrono::steady_clock::now() + timeout;
+                deadline.run(timeout, [&](std::stop_token stop) {
+                    prepared_stop = stop;
+                    const auto* query = ast_memo->lookup(body);
+                    if (!query) {
+                        ast_memo->prepare(body);
+                        std::istringstream request(std::move(body));
+#ifdef TRIPLEBIT_TEST_VOLATILE_QUERY_AST
+                        ast_memo->parsing();
+#endif
+                        parsed.emplace(triplebit::parse_query(request));
+                        query = &*parsed;
+                    }
+                    // Exactly the same current Store, scope validation,
+                    // execution, response bound and callback as legacy Q.
+                    if (!memory_query_allowed(*query))
+                        throw std::invalid_argument("memory-session supports default-graph SELECT and ASK");
+                    const auto result = protocol_query(current, *query, 1, stop, [&](std::string_view part) {
+                        if (part.size() > 16 * mib - output.size())
+                            throw std::length_error("memory-session result exceeds 16 MiB");
+                        output.append(part);
+                    });
+                    if (result.spill) throw std::logic_error("unexpected volatile query spill");
+                    media = result.media;
+                });
+                if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
+                    throw std::runtime_error("query timed out");
+                // Transfer only a successful, bounded, admitted AST.
+                if (parsed) ast_memo->accept(std::move(*parsed));
+                if (prepared_stop.stop_requested() || std::chrono::steady_clock::now() >= until)
+                    throw std::runtime_error("query timed out");
+            } else {
+#endif
             std::istringstream request(std::move(body));
             std::stop_token prepared_stop;
             const auto until = std::chrono::steady_clock::now() + timeout;
@@ -2010,11 +2078,20 @@ void memory_session(int argc, char** argv) {
                     ++version;
                 }
             }
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+            }
+#endif
         } catch (const std::bad_alloc&) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+            if (ast_memo) ast_memo->clear();
+#endif
             std::cout << "ERR " << version << " MEMORY_LIMIT 0\n" << std::flush;
             if (!std::cout) throw std::runtime_error("memory-session response failed");
             continue;
         } catch (const std::exception& error) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
+            if (ast_memo) ast_memo->clear();
+#endif
             const auto message = std::string_view(error.what()).substr(0, 8192);
             std::cout << "ERR " << version << " REQUEST " << message.size() << '\n' << message << std::flush;
             if (!std::cout) throw std::runtime_error("memory-session response failed");
