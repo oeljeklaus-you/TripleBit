@@ -1,0 +1,46 @@
+name: Fixed UniProt ordinary DB helper compiler only
+on:
+  push:
+    branches: [validation/uniprot-fixed-db-off-build-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: uniprot-fixed-db-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/uniprot-fixed-db-off-build-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact source and pure fixed lexical and ordinal models; compile only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = 31f0396dec210999e364791f17ea14d15220bd72
+          test "$(git rev-parse HEAD^^{tree})" = 5c3357f51e8e04a24d7afc6478ea899c6f3d2315
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 90289c54e9ef6fd38a388c4987e0523f8314a0ae61649168918f71b76bed2ea4 tests/uniprot_fixed_db.cpp | sha256sum -c -
+          printf '%s  %s\n' fa578e7b3419b492720dbc8d7416b85e39178f12245b6de905bbcbe7f01342e1 tests/uniprot_fixed_db_build.py | sha256sum -c -
+          printf '%s  %s\n' 8bdee867076398d2d807ab5fb957e223751dee5342875c8166a70ea7b6378f14 tests/uniprot_fixed_db_receipts.py | sha256sum -c -
+          printf '%s  %s\n' bbe39413e0c7bb57a6740baec15fbdec6e2d7384fbab96f6e05a0772b6c23806 tests/uniprot_fixed_db_source.json | sha256sum -c -
+          printf '%s  %s\n' 669595a9c4f887f4841ee8a07506b99d71bd10f42e8007a8d962a10b88014e02 tests/uniprot_fixed_ref_model.py | sha256sum -c -
+          printf '%s  %s\n' 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 tests/uniprot_static_section_witness.py | sha256sum -c -
+          python3 -B tests/uniprot_fixed_ref_model.py
+          python3 -B tests/uniprot_fixed_db_receipts.py
+          python3 -B tests/uniprot_fixed_db_build.py --selftest
+          python3 -B tests/uniprot_fixed_db_build.py
+          (cd "$RUNNER_TEMP/uniprot-fixed-db-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: uniprot-fixed-db-off-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/uniprot-fixed-db-build-only/
+          retention-days: 1
+          if-no-files-found: error

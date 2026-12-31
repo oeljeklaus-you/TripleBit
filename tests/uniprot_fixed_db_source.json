@@ -1,0 +1,480 @@
+{
+  "analyzed_source": {
+    "head": "31f0396dec210999e364791f17ea14d15220bd72",
+    "jobs": [
+      163428405597,
+      163428406057,
+      163428406247
+    ],
+    "provider_all_success": true,
+    "provider_artifacts": [
+      {
+        "id": 18261875814,
+        "name": "resident-analyzed-build-full-linux-linux-b1-combo-sanitizer-stock-31f0396dec210999e364791f17ea14d15220bd72",
+        "sha": "sha256:8a53c7d5a6060a8a71d8561bb13459c0abc802f778cb067d9a8d5342f2bd0ee3",
+        "size": 26986
+      },
+      {
+        "id": 18261531411,
+        "name": "resident-analyzed-build-full-linux-linux-default-pair-31f0396dec210999e364791f17ea14d15220bd72",
+        "sha": "sha256:d216f6cf68ac30e2397597c8f1ffcc3da52ecd18788f6ded6cfaeacf113ad971",
+        "size": 111049
+      },
+      {
+        "id": 18261161685,
+        "name": "resident-analyzed-build-full-linux-linux-b1-pair-31f0396dec210999e364791f17ea14d15220bd72",
+        "sha": "sha256:dc9df13e2e694c085f4e811934dd9bc5a5c881057e4d4df5ee96d03c70917591",
+        "size": 111185
+      }
+    ],
+    "provider_metadata_scope": "actual successful run/jobs/artifact identities; independent earlier full raw qualification is a separate root prerequisite",
+    "run": 52798135819,
+    "sole_parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "tree": "5c3357f51e8e04a24d7afc6478ea899c6f3d2315"
+  },
+  "build_mode": "ordinary-no-statistics",
+  "kind": "fixed-academic-db-off-compiler-only-admission-v1",
+  "native_executed": false,
+  "performance_claim": false,
+  "prior_analyzed_actual": {
+    "artifact": 18294027193,
+    "head": "4b02e783cefe4bd781eca72ff2a572fe0d0cfa6d",
+    "job": 163699595917,
+    "proof_sha256": "d07cf9a7f10fe231085cedba8da6de7a32a0ed911b5fdd9d735ca3202972bc0d",
+    "run": 52878029245,
+    "scope": "previous analyzed only; not ordinary correctness or performance",
+    "zip_sha256": "b4df5392bf9cda7e1bd8cac7d715417c0ba427d557d5573d5ec23e1b76385f5c"
+  },
+  "prior_analyzed_static": {
+    "archive": {
+      "bytes": 5387046,
+      "sha256": "d1492d20f912d0c09b33342405685318d2e1f4783e458bbb2846cb1a147e54c9"
+    },
+    "artifact": 18292570543,
+    "core_objects": {
+      "src/query/algebra.cpp": {
+        "bytes": 779552,
+        "member": "algebra.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/common/external_sort.hpp": "f504d05e864163914be33af41cc898335381cdb6",
+          "src/query/aggregate_producer_test.hpp": "c30acf33d95eaaf2ae54719081b4b8aeb1046c92",
+          "src/query/algebra.cpp": "ff211b2f0a289254dc98c41dee3e9cae16811607",
+          "src/query/algebra.hpp": "1a6b1b82ec5f9fb8fbb8394d22431e6be973bad0",
+          "src/query/blank_scope.hpp": "2aac63badfeb8e44534a678cc85d2f59abd7843f",
+          "src/query/constant_lookup.hpp": "374ba14268c0659cc643f359286da73ef7b42134",
+          "src/query/parallel/parallel_scan.hpp": "2bbbd47c6c00a8174d7098d93fd01a698dd08ba2",
+          "src/query/parallel/query_workers.hpp": "5128a7df2c8dace060644d2955e1a2d5d3aeb061",
+          "src/query/profile_clock.hpp": "257f409d4bad000d974db4e3f47972aa344cf18b",
+          "src/query/query_functions.hpp": "4512eb7a2bdc48332f990226dad06aa6ab627ae6",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/sparql/aggregate_exists.hpp": "c4662c1587ec383d5715ad5499c9f552fd44d79d",
+          "src/sparql/group_key_exists.hpp": "66367b54f5f0227ce10ff7109ba0296d40be3b1e",
+          "src/sparql/grouped_exists.hpp": "00403c10cfce0cd521cc54c98c43e087d6c4669a",
+          "src/sparql/iri_reference.hpp": "b4510bb2f14754ae092325854c800585a45b1445",
+          "src/sparql/names.hpp": "e2d66313d9b5ddec3d0abd6688e054a986716ef8",
+          "src/sparql/triple_template.hpp": "03ef4e8c7f8b5f8c3ecf1029b8468dde94ccd8d5",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "5dcf399969ab6c4d3285036e19c7cc1925c98af1f7efc5647ddebf8e987b9234"
+      },
+      "src/query/execution.cpp": {
+        "bytes": 313192,
+        "member": "execution.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/common/external_sort.hpp": "f504d05e864163914be33af41cc898335381cdb6",
+          "src/query/algebra.hpp": "1a6b1b82ec5f9fb8fbb8394d22431e6be973bad0",
+          "src/query/basic_root_test.hpp": "e00a6feacf80ed23b3528b4e7068875f607cdd01",
+          "src/query/blank_scope.hpp": "2aac63badfeb8e44534a678cc85d2f59abd7843f",
+          "src/query/constant_lookup.hpp": "374ba14268c0659cc643f359286da73ef7b42134",
+          "src/query/dataset_merge.hpp": "5ab23b3ff440e7c3bb1072043fa71f43a3d28eac",
+          "src/query/execution.cpp": "2e2961bc2cfc3ab51eebf3bec8c707eafbc2a6da",
+          "src/query/parallel/parallel_scan.hpp": "2bbbd47c6c00a8174d7098d93fd01a698dd08ba2",
+          "src/query/parallel/query_workers.hpp": "5128a7df2c8dace060644d2955e1a2d5d3aeb061",
+          "src/query/profile_clock.hpp": "257f409d4bad000d974db4e3f47972aa344cf18b",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/ordered_probe_test.hpp": "78b0c38cf7880285c7399dedd9b90d36165b81de",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "09e36373b94b9a6fbba486a722f58bc47d86f277135178c193f24274d94ab99b"
+      },
+      "src/query/explore.cpp": {
+        "bytes": 168136,
+        "member": "explore.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/query/explore.cpp": "f33df2d7a73ebff68b009743b1a6c6f2c27380dc",
+          "src/query/path_test.hpp": "2c0b66f53ae93ad4b831aae8c27dd605ae3d3819",
+          "src/query/rank_test.hpp": "2415b04fdeb0a1defe5a967c1f971dedada6525b",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "aa3556e680b70520ce09aa819582b2781f35e053409d0d4d1eed0f5cdad0517a"
+      },
+      "src/query/parallel/parallel_scan.cpp": {
+        "bytes": 52888,
+        "member": "parallel_scan.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/query/parallel/parallel_scan.cpp": "760a6070300fecbb898dbed52646c3cd70d29987",
+          "src/query/parallel/parallel_scan.hpp": "2bbbd47c6c00a8174d7098d93fd01a698dd08ba2",
+          "src/query/parallel/query_workers.hpp": "5128a7df2c8dace060644d2955e1a2d5d3aeb061",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "e096f34e52761419e0c0c995aebc98a14cd0cf5f8f053a82bee461f571ab6411"
+      },
+      "src/query/parallel/query_workers.cpp": {
+        "bytes": 81208,
+        "member": "query_workers.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/query/parallel/query_workers.cpp": "56d2369a9ce54e18ec62fec0bba78693480fa251",
+          "src/query/parallel/query_workers.hpp": "5128a7df2c8dace060644d2955e1a2d5d3aeb061"
+        },
+        "sha256": "0d7ac8fb0ebadb161843a7077fc1389232d035d07dcff38ea9c4b9b8e1911e24"
+      },
+      "src/rdf/digest.cpp": {
+        "bytes": 8136,
+        "member": "digest.cpp.o",
+        "repo_dependencies": {
+          "src/rdf/digest.cpp": "2baf796aa3a7db5b5da1b935df3bd155fa638dca",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7"
+        },
+        "sha256": "a253aea55b5836db2f1e146dcf4ce0d1d59e93e0c564e6d252934ec0ea77e8f5"
+      },
+      "src/rdf/rdf_value.cpp": {
+        "bytes": 135768,
+        "member": "rdf_value.cpp.o",
+        "repo_dependencies": {
+          "src/rdf/rdf_value.cpp": "ac1b433bdd6ad177218cdc162ea92965baf5cdf9",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/rdf/unicode_case_data.hpp": "83bcb4171f51288af837e987b536709140f76138"
+        },
+        "sha256": "1727550e9bf124bc4b551d2bf11933320832a30b2c2983e087c2909756e53389"
+      },
+      "src/rdf/regex.cpp": {
+        "bytes": 23224,
+        "member": "regex.cpp.o",
+        "repo_dependencies": {
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/rdf/regex.cpp": "4ed4de7173958134293a569368b454038c7373d7"
+        },
+        "sha256": "7832b9f151dee8adfc1b2cae6718a2650a458a4a9caa552fbfbc72a6dd892c49"
+      },
+      "src/rdf/shacl.cpp": {
+        "bytes": 404328,
+        "member": "shacl.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/rdf/shacl.cpp": "8a4e84668c4252a1508812aefa4116c8b84c6048",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66"
+        },
+        "sha256": "d2e0a5bec68b3a016ce6ff9e3dbf6750046d6184e5de40c2950594f9f1de7340"
+      },
+      "src/retrieval/hybrid.cpp": {
+        "bytes": 157928,
+        "member": "hybrid.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "include/triplebit_search.hpp": "7cb5fa63bb39bacd2c8a5f01cc6b1ecde4756873",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/retrieval/hybrid.cpp": "dc2591b0076dc4bfeb1ddf5f02c1bc7f91d6dcb4",
+          "src/retrieval/index_file.hpp": "9c487d0faba38bf2074c7e99fbafa2cbf6986d62"
+        },
+        "sha256": "eeaa0e76a76650eb007bfe6fa2e4553aea62c3981a4051e995a569323ea58f0f"
+      },
+      "src/retrieval/text.cpp": {
+        "bytes": 183360,
+        "member": "text.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "include/triplebit_search.hpp": "7cb5fa63bb39bacd2c8a5f01cc6b1ecde4756873",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/retrieval/index_file.hpp": "9c487d0faba38bf2074c7e99fbafa2cbf6986d62",
+          "src/retrieval/text.cpp": "34b268b06159d31f58dcb3ad2732987c8be308f0"
+        },
+        "sha256": "fd981534f4f03c24d7b5c43263b8d3d3c8ceb00ec215ecd68d3248f269ffae54"
+      },
+      "src/retrieval/vector.cpp": {
+        "bytes": 181280,
+        "member": "vector.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "include/triplebit_search.hpp": "7cb5fa63bb39bacd2c8a5f01cc6b1ecde4756873",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/retrieval/index_file.hpp": "9c487d0faba38bf2074c7e99fbafa2cbf6986d62",
+          "src/retrieval/vector.cpp": "7e1bb8d662386fc3a3325d56e8d90b7164531a4d"
+        },
+        "sha256": "b0e4dfb21351dae67aa96053a9bf7cc449cedce42801eeb6bb32117297aa0b6b"
+      },
+      "src/sparql/sparql_update.cpp": {
+        "bytes": 78976,
+        "member": "sparql_update.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/query/blank_scope.hpp": "2aac63badfeb8e44534a678cc85d2f59abd7843f",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/sparql/sparql_update.cpp": "26be0f97d3bad3974512c2dc3974b8e4bed7036d",
+          "src/sparql/syntax.hpp": "7d13abf254f94c94fcd13484a94390b337dbf7e9",
+          "src/sparql/triple_template.hpp": "03ef4e8c7f8b5f8c3ecf1029b8468dde94ccd8d5"
+        },
+        "sha256": "67e09d523da4d1bbd799281869b557e7b028a3b2757a82594a94899ee037e5f1"
+      },
+      "src/sparql/syntax.cpp": {
+        "bytes": 405680,
+        "member": "syntax.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/sparql/aggregate_exists.hpp": "c4662c1587ec383d5715ad5499c9f552fd44d79d",
+          "src/sparql/group_key_exists.hpp": "66367b54f5f0227ce10ff7109ba0296d40be3b1e",
+          "src/sparql/grouped_exists.hpp": "00403c10cfce0cd521cc54c98c43e087d6c4669a",
+          "src/sparql/iri_reference.hpp": "b4510bb2f14754ae092325854c800585a45b1445",
+          "src/sparql/names.hpp": "e2d66313d9b5ddec3d0abd6688e054a986716ef8",
+          "src/sparql/syntax.cpp": "66fe7b41a5b37af5ab64cdf0400614d85b6a1ab5",
+          "src/sparql/syntax.hpp": "7d13abf254f94c94fcd13484a94390b337dbf7e9"
+        },
+        "sha256": "debe1698bc92bb60a787fdceff03bcdb2495146ca9a07124ffeda8efefc157ab"
+      },
+      "src/storage/dataset_backup.cpp": {
+        "bytes": 52792,
+        "member": "dataset_backup.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/storage/dataset_backup.cpp": "f739ebfaef98c33e249b85b6fc85f662cdcbafc9",
+          "src/storage/dataset_backup.hpp": "8aba60570984b75c6586dbaeb793ea338f94f9ff",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66"
+        },
+        "sha256": "883dac496e14dbaed68d0e34d46b21cc027cf0d96dc72929f29a5548786e3d19"
+      },
+      "src/storage/dataset_vacuum.cpp": {
+        "bytes": 77568,
+        "member": "dataset_vacuum.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/retrieval/index_file.hpp": "9c487d0faba38bf2074c7e99fbafa2cbf6986d62",
+          "src/storage/catalog_identity.hpp": "87ae4152cc131ce30d6bfc33a4d7e57becbf6c67",
+          "src/storage/dataset_vacuum.cpp": "b69c2cb964784e2c2e78f669857a75d1b35e31a6",
+          "src/storage/dataset_vacuum.hpp": "cb0edbed39ffabec4a46c87934f295195ed8e300",
+          "src/storage/receipt_archive.hpp": "536e31bd5a17780811724aba591cfb5f567c0c87",
+          "src/storage/receipt_page.hpp": "d68cc6c0a5832f9d500761440c65f7d99ed696c3",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66"
+        },
+        "sha256": "80be2f1332813edfd0dac5aef691ec2b73a47500919cb82a106b39ad8e4ebe61"
+      },
+      "src/storage/scan.cpp": {
+        "bytes": 23704,
+        "member": "scan.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/disk.hpp": "efe873352dd641fd86f6af2e10c26705b44ca68f",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/ordered_probe_test.hpp": "78b0c38cf7880285c7399dedd9b90d36165b81de",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66",
+          "src/storage/scan.cpp": "57f1d8f80a81c98c6dbd8db47a265d57da942c16",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "b0ee4b6747b8292ddbba4793278d14c749334e54f36bdd47106d8d1da81420a6"
+      },
+      "src/storage/snapshot.cpp": {
+        "bytes": 1796264,
+        "member": "snapshot.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/common/external_sort.hpp": "f504d05e864163914be33af41cc898335381cdb6",
+          "src/query/algebra.hpp": "1a6b1b82ec5f9fb8fbb8394d22431e6be973bad0",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/retrieval/index_file.hpp": "9c487d0faba38bf2074c7e99fbafa2cbf6986d62",
+          "src/sparql/iri_reference.hpp": "b4510bb2f14754ae092325854c800585a45b1445",
+          "src/sparql/syntax.hpp": "7d13abf254f94c94fcd13484a94390b337dbf7e9",
+          "src/storage/catalog_identity.hpp": "87ae4152cc131ce30d6bfc33a4d7e57becbf6c67",
+          "src/storage/checkpoint_diagnostic.hpp": "4aeea7061cbef42b35ddd178484410e8ca1e1040",
+          "src/storage/checkpoint_order.hpp": "c5c8f5878aec756799dec78ed4f90018751add03",
+          "src/storage/checksum.hpp": "7338b59b3063bd7014929c3667897441b2afa606",
+          "src/storage/dataset_backup.hpp": "8aba60570984b75c6586dbaeb793ea338f94f9ff",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/dataset_vacuum.hpp": "cb0edbed39ffabec4a46c87934f295195ed8e300",
+          "src/storage/disk.hpp": "efe873352dd641fd86f6af2e10c26705b44ca68f",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/managed_write_probe.hpp": "45af5685c4fefa52542f7f408d57888c17c6a187",
+          "src/storage/memory_session.hpp": "737b1a4e8b785c4593fdc9994386dd67ab719414",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/receipt_archive.hpp": "536e31bd5a17780811724aba591cfb5f567c0c87",
+          "src/storage/receipt_page.hpp": "d68cc6c0a5832f9d500761440c65f7d99ed696c3",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66",
+          "src/storage/replay_term_cache.hpp": "4e7dec568290b8332a8baef79503b2b387bd0226",
+          "src/storage/snapshot.cpp": "fc8329302a1c93db32e651ebcd4153dcadd6b75b",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "08e5c4d6f884f54bbdf944ae03fd7ee2a125cd0fa032cf51bb6926a4bf0d1c83"
+      },
+      "src/storage/storage.cpp": {
+        "bytes": 159688,
+        "member": "storage.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/rdf/rdf_value.hpp": "fb7f2d26a9cb295367b4ad7c4e3de362bee4d6e7",
+          "src/sparql/syntax.hpp": "7d13abf254f94c94fcd13484a94390b337dbf7e9",
+          "src/storage/dataset_blanks.hpp": "30770abd2ecd2d19240f44db9433362d3d18e8fa",
+          "src/storage/disk.hpp": "efe873352dd641fd86f6af2e10c26705b44ca68f",
+          "src/storage/graph.hpp": "6013f591ce38dcb05c125fa6dda8f1a7f2f9889e",
+          "src/storage/overlay_estimates.hpp": "3acbd5d09815640d80ca90fbeb9d26188699abed",
+          "src/storage/recovery_test.hpp": "aca15ac59aaead923c57e18ffa3c8a69f780bd66",
+          "src/storage/storage.cpp": "019a0633d603b86f5e585426315abc3849d6f017",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "f0acd7a3099df317eaee4ab594c37eb528a28e2088bbbad5f346ed8ae88caf99"
+      },
+      "src/storage/wal_changes.cpp": {
+        "bytes": 61896,
+        "member": "wal_changes.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/storage/scratch_index_file.hpp": "5fa554378ea0900c24156f004a0d6262095ecf37",
+          "src/storage/wal_changes.cpp": "80deea400233c350f45c617a228412987761f365",
+          "src/storage/wal_changes.hpp": "5902a4a53fb382b714d92268bcb3d73c1b529d53"
+        },
+        "sha256": "947583b4fd14d6535a25ff22e071fd5b4a424d37de66a9960ad2d165efdf3878"
+      },
+      "src/storage/wal_dictionary.cpp": {
+        "bytes": 51256,
+        "member": "wal_dictionary.cpp.o",
+        "repo_dependencies": {
+          "include/triplebit.hpp": "d6925f7a933b59f1d1c151cc4be592230d3e2189",
+          "src/storage/scratch_index_file.hpp": "5fa554378ea0900c24156f004a0d6262095ecf37",
+          "src/storage/wal_dictionary.cpp": "f7c748a1d48f65f6151f829c5ff9c3900c8b5894",
+          "src/storage/wal_dictionary.hpp": "0545c1e1c68dbcab2448295bd08ed44746a0006c"
+        },
+        "sha256": "33bebe475d84fcca6d8cb08e4d5d33a85bfd0bc700300b757555fba1432db15b"
+      }
+    },
+    "head": "91fa0840247084df4837490871f4c67778fc84ec",
+    "proof_sha256": "ea4a27fdd7fd5af8f531dbaca4b4d862fd2a5a512d0012a50a954631d86f0286"
+  },
+  "prior_real_dc_actual": {
+    "artifact": 18289697908,
+    "byte_witness_only": true,
+    "head": "4ea1e5f86477bce9062018011803721bf2f9792d",
+    "job": 163671163891,
+    "proof_sha256": "6adb9526cefc78e53ca31339b25c417d99932d30e183855862915564d803139e",
+    "run": 52869528257,
+    "zip_sha256": "56b7255bf423dee47098ac70e7b6e2ebad9cbc3b67b2ba733970e96870e9ad2f"
+  },
+  "real_data_used": false,
+  "reference": {
+    "distinct_triples": 91174,
+    "fixed_query_meta": [
+      {
+        "distinct_projected_rows": 91174,
+        "exact_count": 91174,
+        "name": "full-scan-count",
+        "notes": "count query result scalar exact_count; row digest is underlying graph bag",
+        "query": "SELECT (COUNT(*) AS ?count) WHERE { ?s ?p ?o . }",
+        "sorted_bag_sha256_length_prefix": "fd5af7c19eda1a3dea6b02f37132638b4f3247dcc56342c2cbd027d37cb802d8"
+      },
+      {
+        "distinct_projected_rows": 6990,
+        "exact_count": 6990,
+        "name": "type-scan",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d WHERE { ?d <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://purl.uniprot.org/core/Disease> . }",
+        "sorted_bag_sha256_length_prefix": "ff134eef1ad08cb099aa1e78002040e858812415e5365c8dabbcd3b95687f317"
+      },
+      {
+        "distinct_projected_rows": 8,
+        "exact_count": 8,
+        "name": "bound-subject-all",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?p ?o WHERE { <http://purl.uniprot.org/diseases/4240> ?p ?o . }",
+        "sorted_bag_sha256_length_prefix": "03f31d0e8e03fa2d2280cbba6d75d9c802daf83b56a1837b7be46b394d2d7abe"
+      },
+      {
+        "distinct_projected_rows": 6841,
+        "exact_count": 6841,
+        "name": "dense-object-bound",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?x WHERE { ?x <http://www.w3.org/2000/01/rdf-schema#comment> \"phenotype\" . }",
+        "sorted_bag_sha256_length_prefix": "34ee154a56139428bafbaa0a6089ed247a1b5cc010e1216e1105e52bc3d39b3e"
+      },
+      {
+        "distinct_projected_rows": 6990,
+        "exact_count": 6990,
+        "name": "star-3",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?name ?code WHERE { ?d <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://purl.uniprot.org/core/Disease> . ?d <http://www.w3.org/2004/02/skos/core#prefLabel> ?name . ?d <http://purl.uniprot.org/core/mnemonic> ?code . }",
+        "sorted_bag_sha256_length_prefix": "a55f835dfbf3185e318b07b584b3cc87391af5afc83e758159ee6b361c9248a3"
+      },
+      {
+        "distinct_projected_rows": 23811,
+        "exact_count": 23811,
+        "name": "path-2",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?xref ?db WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+        "sorted_bag_sha256_length_prefix": "96d5b1be5c10625d238ddb77361605a5eaf35889531accae731e022c2b6a42d0"
+      },
+      {
+        "distinct_projected_rows": 8569,
+        "exact_count": 8569,
+        "name": "path-selective-db",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?xref ?name WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> <http://purl.uniprot.org/database/MedGen> . ?d <http://www.w3.org/2004/02/skos/core#prefLabel> ?name . }",
+        "sorted_bag_sha256_length_prefix": "23233a7508e527ac04d481323a5fd2a5518235debed9afdb3e880fb9ee4ba355"
+      },
+      {
+        "distinct_projected_rows": 592,
+        "exact_count": 592,
+        "name": "star-skew-bound",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?alias ?name WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> <http://purl.uniprot.org/keywords/991> . ?d <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . ?d <http://www.w3.org/2004/02/skos/core#prefLabel> ?name . }",
+        "sorted_bag_sha256_length_prefix": "510c180a16a85783f81445ce55a50cd3e559e7fa1ba7d498f17a72f3d965a6c9"
+      },
+      {
+        "distinct_projected_rows": 11922,
+        "exact_count": 11922,
+        "name": "shared-alias",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d ?z ?alias WHERE { ?d <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . ?z <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . }",
+        "sorted_bag_sha256_length_prefix": "40062d493345d47a3ef6821a023a70ab7fa40f19bca11434d28dadc524193ba9"
+      },
+      {
+        "distinct_projected_rows": 0,
+        "exact_count": 0,
+        "name": "empty-missing",
+        "notes": "multiset, no implicit DISTINCT",
+        "query": "SELECT ?d WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> <urn:triplebit:benchmark:absent> . }",
+        "sorted_bag_sha256_length_prefix": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "ordinal_wire_bytes": 627658,
+    "physical_lines": 98643,
+    "query_meta_sha256": "d8b332588ab6744165ac5871beb525b8764f84d90bafb2c86acce9e52ef94b7c",
+    "raw_bytes": 14470954,
+    "raw_sha256": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b"
+  }
+}
