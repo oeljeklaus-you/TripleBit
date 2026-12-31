@@ -16,6 +16,16 @@ Python or Java application.
 
 </div>
 
+## Start with the build you can run
+
+| Build | What is available today |
+| --- | --- |
+| [Stable v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) | Durable single-node RDF/SPARQL CLI and matching integrations; use this for reproducible deployments. |
+| [Experimental v0.15.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.15.0) | Linux serial, volatile memory-session CLI for bounded experiments; not a durable or concurrent service. |
+| Current source (main) | Later source changes and internal immutable-generation work; one writer per graph. These are not automatically included in either download. See [capability evidence](docs/capability-evidence.md). |
+
+[Run a two-hop query below](#quickstart) · [Trace a delayed shipment with fictional data](examples/supply-chain/README.md) · [Benchmark reproduction and current comparison status](docs/benchmarks/current-scorecard.md)
+
 ## Quickstart
 
 ### Try the published Linux CLI — no compiler or Python
@@ -73,15 +83,7 @@ Relationships are often the most valuable part of a dataset. TripleBit
 focuses on resource-efficient RDF storage and responsive, exact relationship
 queries for knowledge graphs, local AI and operational applications.
 
-**Choose the mode that fits your workload:**
-
-- [Stable v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0):
-  durable single-node storage, SPARQL queries and verified backup/recovery.
-- [Experimental v0.15.0 preview](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.15.0):
-  a serial, volatile Linux memory-session CLI for bounded in-memory workloads.
-  It is not a durable database or a public concurrent service. Immutable
-  generations are a later internal source preview with one writer per graph.
-  The read-only resident traversal helper is a separate opt-in experiment.
+The read-only resident traversal helper is a separate opt-in experiment; it is not a general in-memory SPARQL engine.
 
 | Compact by design | Trustworthy data | Evidence-driven exploration |
 | --- | --- | --- |
@@ -161,7 +163,7 @@ are not claimed.
 
 ## Performance, measured with exact results
 
-Selected same-host experiments on specific datasets, not universal rankings.
+Selected historical same-host experiments on specific datasets, not universal rankings. The [current comparison scorecard](docs/benchmarks/current-scorecard.md) separates planned current-source runs from measured historical evidence.
 
 | Workload | Measured result | Evidence |
 | --- | --- | --- |

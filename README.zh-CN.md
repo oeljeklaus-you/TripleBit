@@ -14,6 +14,16 @@ SPARQL，提供持久化磁盘存储，以及独立的实验性内存预览模�
 
 </div>
 
+## 先选择可以实际运行的版本
+
+| 版本 | 当前可用能力 |
+| --- | --- |
+| [稳定版 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0) | 单机持久化 RDF/SPARQL CLI 及对应集成，适合固定版本复现。 |
+| [实验预览版 v0.15.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.15.0) | Linux 串行、易失的内存会话 CLI，用于有界实验，不是持久化或对外并发服务。 |
+| 当前 main 源码 | 后续源码变更及内部不可变快照代际，每张图目前一个写者，不等于上述发行包已包含。参见[能力验收](docs/capability-evidence.md)。 |
+
+[运行下面的两跳查询](#快速上手) · [体验虚构订单的延迟出运溯源](examples/supply-chain/README.md) · [性能复现与当前比较状态](docs/benchmarks/current-scorecard.md)
+
 ## 快速上手
 
 ### Linux 正式版 CLI：无需编译，无需 Python
@@ -67,10 +77,7 @@ printf '%s\n' 'SELECT ?person WHERE {
 关联关系往往是数据中最有价值的部分。TripleBit 专注于节省资源的 RDF 存储与
 响应及时、结果精确的关系查询，面向知识图谱、本地 AI 和业务关系分析等应用。
 
-**根据负载选择模式：**
-
-- [稳定版 v0.14.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.14.0)：单机持久化存储、SPARQL 查询及经过核验的备份恢复。
-- [实验预览版 v0.15.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.15.0)：Linux 串行、易失的内存会话 CLI，面向有界内存负载；不属于持久化数据库或对外并发服务。不变快照代际是后续内部源码预览，每张图目前仅一个写者。只读驻留遍历助手是另一项独立可选实验。
+只读驻留遍历助手是另一项独立可选实验，不是通用全内存 SPARQL 引擎。
 
 | 紧凑存储 | 数据可靠 | 证据可追溯 |
 | --- | --- | --- |
@@ -115,7 +122,7 @@ printf '%s\n' 'SELECT ?person WHERE {
 
 ## 实测性能
 
-以下为同机、特定数据与负载下的可复现实验，不代表任何查询或任何竞争产品的通用排名。
+以下为历史同机、特定数据与负载下的可复现实验，不代表任何查询或任何竞争产品的通用排名。[当前对照复现清单](docs/benchmarks/current-scorecard.md)明确区分待实测的新源码与历史结果。
 
 | 场景 | 结果 | 验证报告 |
 | --- | --- | --- |
