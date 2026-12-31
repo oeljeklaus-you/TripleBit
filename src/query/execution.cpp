@@ -5,6 +5,11 @@
 #include "query/parallel/parallel_scan.hpp"
 #include "constant_lookup.hpp"
 #include "storage/ordered_probe_test.hpp"
+#ifdef TRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+#include "bound_repeat_estimate_test.hpp"
+#endif
+#endif
 
 #include <algorithm>
 #include <array>
@@ -584,6 +589,286 @@ private:
     std::optional<Graph::DegreeCache> degrees_;
 };
 
+#ifdef TRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE
+enum class BreReductionStatus { Empty, Complete, Partial };
+struct BreReduction {
+    BreReductionStatus status;
+    bool branchy;
+};
+
+bool bre_shape(const Graph& storage, const std::vector<Pattern>& patterns) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    // This initial implementation cannot prove actual alternate posting ownership.
+    (void)storage;
+    (void)patterns;
+    return false;
+#else
+    if (storage.on_disk() || storage.has_statistics() || patterns.size() < 4 ||
+        patterns.size() > 32) return false;
+    return std::all_of(patterns.begin(), patterns.end(), [](const Pattern& p) {
+        return !p[1].variable && p[1].constant != 0 && p[0].variable &&
+               p[2].variable && p[0].slot != p[2].slot;
+    });
+#endif
+}
+
+BreReduction bre_reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
+                    std::size_t slot_count, Domains& domains, QueryProfile* profile,
+                    std::stop_token cancellation) {
+    struct Incident {
+        std::size_t pattern, endpoint;
+        std::uint64_t estimate;
+    };
+    std::vector<std::vector<Incident>> incidents(slot_count);
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        const auto& pattern = patterns[i];
+        const auto count = estimate(storage, constants(pattern));
+        if (count == 0) return {BreReductionStatus::Empty, false};
+        for (std::size_t endpoint = 0; endpoint < pattern.size(); ++endpoint) {
+            const auto& term = pattern[endpoint];
+            if (!term.variable) continue;
+            auto& incident = incidents[term.slot];
+            if (incident.empty() || incident.back().pattern != i) {
+                incident.push_back({i, endpoint, count});
+            }
+        }
+    }
+    // Only initialize selective domains. The final join remains streaming,
+    // and a fixed budget bounds the extra work and memory of reduction.
+    std::vector<std::size_t> shared;
+    bool branchy = false, complete = true;
+    for (std::size_t slot = 0; slot < incidents.size(); ++slot) {
+        auto& incident = incidents[slot];
+        if (incident.size() < 2) continue;
+        branchy = branchy || incident.size() >= 3;
+        std::stable_sort(incident.begin(), incident.end(), [](const auto& a, const auto& b) {
+            return a.estimate < b.estimate;
+        });
+        shared.push_back(slot);
+    }
+    std::stable_sort(shared.begin(), shared.end(), [&](auto a, auto b) {
+        return incidents[a].front().estimate < incidents[b].front().estimate;
+    });
+    std::uint64_t scan_budget = 4096;
+    std::uint64_t probe_budget = 8192;
+    const auto scan_values = [](const Pattern& pattern, std::size_t slot, Id value) {
+        Triple values{};
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            const auto& operand = pattern[i];
+            values[i] = operand.variable && operand.slot == slot ? value : operand.constant;
+        }
+        return values;
+    };
+    const auto matches_domains = [&](const Pattern& pattern, const Triple& triple, std::size_t current) {
+        if (!same_variables(pattern, triple)) return false;
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            const auto& operand = pattern[i];
+            if (!operand.variable || operand.slot == current) continue;
+            const auto domain = domains.find(operand.slot);
+            if (domain != domains.end() && !domain->second.contains(triple[i])) return false;
+        }
+        return true;
+    };
+    for (const auto slot : shared) {
+        check_cancelled(cancellation);
+        const auto& incident = incidents[slot];
+        const auto& seed = incident.front();
+        if (seed.estimate > scan_budget) {
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+            ++detail::bre_counters.scan_budget_skips;
+#endif
+            complete = false; break;
+        }
+        scan_budget -= seed.estimate;
+        const auto& pattern = patterns[seed.pattern];
+        auto& domain = domains[slot];
+        Graph::Cursor cursor;
+        cursor.reset(storage, scan_values(pattern, slot, 0), false,
+                     profile ? &profile->patterns[seed.pattern].reduction : nullptr);
+        Triple triple{};
+        while (cursor.next(triple)) {
+            check_cancelled(cancellation);
+            if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
+        }
+        for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
+            if (domain.size() > probe_budget) {
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+                ++detail::bre_counters.probe_budget_skips;
+#endif
+                complete = false; break;
+            }
+            probe_budget -= domain.size();
+            const auto& adjacent = patterns[edge->pattern];
+            std::erase_if(domain, [&](Id candidate) {
+                cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
+                             profile ? &profile->patterns[edge->pattern].reduction : nullptr);
+                while (cursor.next(triple)) {
+                    check_cancelled(cancellation);
+                    if (matches_domains(adjacent, triple, slot)) return false;
+                }
+                return true;
+            });
+        }
+        if (domain.empty()) return {BreReductionStatus::Empty, branchy};
+    }
+    return {complete ? BreReductionStatus::Complete : BreReductionStatus::Partial, branchy};
+}
+
+struct BreEntry {
+    std::uint64_t estimate;
+    Id subject, object;
+};
+struct BreCache {
+    std::array<BreEntry, 32> entries;
+    std::uint32_t valid = 0;
+};
+static_assert(sizeof(Id) == 4);
+static_assert(sizeof(BreEntry) == 16);
+static_assert(sizeof(BreCache) <= 528);
+
+// Only a complete, branchy, natural resident serial reduction enters here.
+// Separate frames and chooser preserve ordinary JoinState signatures/layout.
+class BreJoinState {
+public:
+    BreJoinState(const Graph& storage, const std::vector<Pattern>& patterns,
+                 std::size_t slots, const Domains& domains)
+        : bindings(slots), storage_(storage), patterns_(patterns), domains_(domains),
+          chosen_(patterns.size()), frames_(patterns.size()) {}
+
+    std::vector<Id> bindings;
+
+    template<class Emit>
+    bool run(Emit& emit, std::stop_token stop) {
+        if (stop.stop_requested()) return true;
+        if (!start(frames_.front())) return false;
+        std::size_t depth = 0;
+        while (!stop.stop_requested()) {
+            auto& frame = frames_[depth];
+            clear(frame);
+            Triple triple{};
+            if (!frame.cursor.next(triple)) {
+                chosen_[frame.pattern] = false;
+                if (depth == 0) return false;
+                --depth;
+                continue;
+            }
+            if (!bind(frame, triple)) continue;
+            if (depth + 1 == frames_.size()) {
+                if (emit()) return true;
+            } else if (start(frames_[depth + 1])) {
+                ++depth;
+            }
+        }
+        return true;
+    }
+
+private:
+    struct Frame {
+        Graph::Cursor cursor;
+        std::size_t pattern = 0;
+        std::array<std::size_t, 3> introduced{};
+        std::size_t introduced_count = 0;
+    };
+
+    Candidate choose() {
+        Candidate candidate{patterns_.size()};
+        auto best = std::numeric_limits<std::uint64_t>::max();
+        unsigned best_bound = 0;
+        for (std::size_t i = 0; i < patterns_.size(); ++i) {
+            if (chosen_[i]) continue;
+            Triple values{};
+            unsigned bound = 0;
+            for (std::size_t j = 0; j < values.size(); ++j) {
+                const auto& operand = patterns_[i][j];
+                values[j] = operand.variable ? bindings[operand.slot] : operand.constant;
+                bound += values[j] != 0;
+            }
+            std::uint64_t count;
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+            ++detail::bre_counters.candidates;
+#endif
+            if (!values[0] && !values[2]) {
+                count = estimate(storage_, values);
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+                ++detail::bre_counters.unbound;
+#endif
+            } else {
+                const auto mask = std::uint32_t{1} << i;
+                auto& entry = cache_.entries[i];
+                if ((cache_.valid & mask) && entry.subject == values[0] &&
+                    entry.object == values[2]) {
+                    count = entry.estimate;
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+                    ++detail::bre_counters.hits;
+                    if (count == 0) ++detail::bre_counters.zero_hits;
+                    if (count != estimate(storage_, values))
+                        throw std::logic_error("BRE exact key estimator mismatch");
+#endif
+                } else {
+                    count = estimate(storage_, values);
+                    entry = {count, values[0], values[2]};
+                    cache_.valid |= mask;
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+                    ++detail::bre_counters.misses;
+#endif
+                }
+            }
+            if (count == 0) return {patterns_.size()};
+            if (candidate.pattern == patterns_.size() || count < best ||
+                (count == best && bound > best_bound)) {
+                candidate = {i, values};
+                best = count;
+                best_bound = bound;
+            }
+        }
+        return candidate;
+    }
+
+    bool start(Frame& frame) {
+        const auto [index, values] = choose();
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+        const auto expected = choose_pattern(storage_, patterns_, chosen_, bindings, nullptr);
+        if (index != expected.pattern || values != expected.values)
+            throw std::logic_error("BRE exact dynamic chooser mismatch");
+        ++detail::bre_counters.oracle_choices;
+#endif
+        if (index == patterns_.size()) return false;
+        frame.pattern = index;
+        frame.cursor.reset(storage_, values, false);
+        chosen_[index] = true;
+        return true;
+    }
+
+    bool bind(Frame& frame, const Triple& triple) {
+        for (std::size_t i = 0; i < triple.size(); ++i) {
+            const auto& term = patterns_[frame.pattern][i];
+            if (!term.variable) continue;
+            auto& value = bindings[term.slot];
+            if (value != 0) {
+                if (value != triple[i]) return false;
+                continue;
+            }
+            const auto domain = domains_.find(term.slot);
+            if (domain != domains_.end() && !domain->second.contains(triple[i])) return false;
+            value = triple[i];
+            frame.introduced[frame.introduced_count++] = term.slot;
+        }
+        return true;
+    }
+
+    void clear(Frame& frame) {
+        while (frame.introduced_count != 0) bindings[frame.introduced[--frame.introduced_count]] = 0;
+    }
+
+    const Graph& storage_;
+    const std::vector<Pattern>& patterns_;
+    const Domains& domains_;
+    std::vector<bool> chosen_;
+    std::vector<Frame> frames_;
+    BreCache cache_;
+};
+
+#endif
 constexpr std::size_t join_seed_batch = 32;
 constexpr std::size_t join_buffer_bytes = 2 * 1024 * 1024;
 
@@ -707,7 +992,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#ifdef TRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE
+                   bool operator_details = false, bool bre_natural_select = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -976,6 +1265,52 @@ void execute_query(const Graph& storage, const Query& query,
     }
 
     Domains domains;
+#ifdef TRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE
+    bool bre_reduced = false;
+    // Dataset::select's no-dataset-clause default Store route intentionally
+    // shares this direct natural provenance; algebra execute_basic does not.
+    if (bre_natural_select && workers == 1 && runtime_strategy == Strategy::SemiJoin &&
+        !pair && !hub && !plan && !profile && !algorithm && !operator_details &&
+        query.form == Query::Form::Select && !query.distinct && !query.limit && !query.offset &&
+        bre_shape(storage, patterns)) {
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+        ++detail::bre_counters.reductions;
+#endif
+        const auto reduced = [&] {
+            auto work = clock.measure(Phase::Reduction);
+            return bre_reduce_domains(storage, patterns, slots.size(), domains, nullptr, cancellation);
+        }();
+        bre_reduced = true;
+        if (reduced.status == BreReductionStatus::Empty) {
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+            ++detail::bre_counters.empty;
+#endif
+            return;
+        }
+        if (reduced.status == BreReductionStatus::Complete && reduced.branchy) {
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+            ++detail::bre_counters.selected;
+#endif
+            auto work = clock.measure(Phase::Join);
+            BreJoinState bre(storage, patterns, slots.size(), domains);
+            std::vector<Id> ids(projection.size());
+            const auto emit_bre = [&] {
+                for (std::size_t i = 0; i < projection.size(); ++i)
+                    ids[i] = bre.bindings[projection[i]];
+                return output_ids(ids);
+            };
+            bre.run(emit_bre, cancellation);
+            return;
+        }
+        // Keep this exact domain state and run the actual generic operator.
+        // No second reduction, cache initialization or alternate root.
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+        ++detail::bre_counters.fallback;
+        if (reduced.status == BreReductionStatus::Partial) ++detail::bre_counters.partial;
+        else ++detail::bre_counters.nonbranch;
+#endif
+    }
+#endif
     JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr);
     std::vector<Id> serial_ids(projection.size());
     const auto output = [&] {
@@ -1005,10 +1340,20 @@ void execute_query(const Graph& storage, const Query& query,
         }
     };
     if (runtime_strategy != Strategy::MergeJoin) {
+#ifdef TRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE
+        if (runtime_strategy == Strategy::SemiJoin && !bre_reduced) {
+#ifdef TRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE
+            ++detail::bre_counters.legacy_reductions;
+#endif
+            auto work = clock.measure(Phase::Reduction);
+            if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
+        }
+#else
         if (runtime_strategy == Strategy::SemiJoin) {
             auto work = clock.measure(Phase::Reduction);
             if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
         }
+#endif
         auto work = clock.measure(patterns.size() == 1 ? Phase::Scan : Phase::Join);
         join.run(output, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt);
         return;
@@ -1160,8 +1505,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#ifdef TRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 

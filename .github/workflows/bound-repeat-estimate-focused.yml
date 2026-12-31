@@ -1,0 +1,120 @@
+name: BRE standalone current-main focused correctness
+on:
+  push:
+    branches: [validation/bound-repeat-estimate-focused-v3-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/bound-repeat-estimate-focused-v3-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [off, on, ondiag, san, endpoint]
+    env:
+      MODE: ${{ matrix.mode }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact standalone current-main BRE V2 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/bound-repeat-estimate-focused.yml CMakeLists.txt src/query/bound_repeat_estimate_test.hpp src/query/execution.cpp tests/bound_repeat_estimate.cpp tests/bre_focused_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 307497763e3e214f3d5ce16a412b006e6a5ee375
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = f420f28fad9763716f0478dcc520de34182dc87b
+          test "$(git rev-parse HEAD:src/query/bound_repeat_estimate_test.hpp)" = 588ffe4894a7b6355b14b84ebacf8ad0e682aa75
+          test "$(git rev-parse HEAD:tests/bound_repeat_estimate.cpp)" = 41f4d87d6ce6b184d9f7862ec9320ca0c8ea9f41
+          test "$(git rev-parse HEAD:tests/bre_focused_verify.py)" = 4a9d246a6062d1aa411ccc73d826b98b0f12f446
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          mapfile -t inherited < <(git ls-tree -r --name-only HEAD^ .github/workflows)
+          test "${#inherited[@]}" = 6
+          for path in "${inherited[@]}"; do cmp <(git show "HEAD^:$path") "$path"; done
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          printf '%s\n' 'Standalone current main BRE V2 only; no donor; ordinary correctness plus separate scoped SAN, no timing or performance claim.' > evidence/scope.txt
+      - name: Uniform flags and actual build witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(off|on|ondiag|san|endpoint)$ ]]
+          flags=; linker=; typ=Release
+          compiler="$(readlink -f /usr/bin/c++)"
+          if [[ "$MODE" != off ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_BOUND_REPEAT_ESTIMATE=1"; fi
+          if [[ "$MODE" == ondiag || "$MODE" == san || "$MODE" == endpoint ]]; then flags="$flags -DTRIPLEBIT_TEST_BOUND_REPEAT_ESTIMATE=1"; fi
+          if [[ "$MODE" == endpoint ]]; then flags="$flags -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1"; fi
+          if [[ "$MODE" == san ]]; then
+            compiler=/usr/bin/clang++
+            flags="$flags -fsanitize=address,undefined -fno-omit-frame-pointer"
+            linker=-fsanitize=address,undefined; typ=Debug
+          fi
+          test -x "$compiler"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$resolved" > evidence/compiler.sha256
+          "$compiler" --version > evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_BRE_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          targets=(triplebit_bound_repeat_estimate_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test triplebit_eager_factorized_star_test triplebit_overlay_estimates_test triplebit_swar_decode_test triplebit_swar_decode_scalar_test)
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            p="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$p" ]]; then cp "$p" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/bre_focused_verify.py "$MODE" "$compiler" evidence build
+      - name: Fixed exact focused correctness, no timing benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$(head -n1 evidence/compiler.driver)"
+          caps=(prlimit --as=268435456:1073741824 --)
+          if [[ "$MODE" == san ]]; then caps=(); fi # ASan shadow mapping requires unbounded AS; separate scope
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          for name in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$name ]]; then printf '%s=' "$name"; cat "/sys/fs/cgroup/$name"; else printf '%s=unavailable\n' "$name"; fi
+          done > evidence/observed-cgroup.txt
+          if [[ "$MODE" != san ]]; then grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt; fi
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^(bound_repeat_estimate_exact|checked_cursor_interior|exact_pair_replay|eager_factorized_star|overlay_estimates|swar_decode_default|swar_decode_scalar)$'
+          export BRE_RAW_RECEIPT="$PWD/evidence/rows.bre"
+          export BRE_TEST_SCRATCH="$RUNNER_TEMP/bre-test-$MODE-$GITHUB_RUN_ID"
+          test ! -e "$BRE_TEST_SCRATCH" && test ! -e "$BRE_RAW_RECEIPT"
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/bre_focused_verify.py "$MODE" "$compiler" evidence receipt
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: bre-focused-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
