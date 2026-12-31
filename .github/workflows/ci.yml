@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/mdp-main-resident-matched-compile-20261231]
   pull_request:
 
 jobs:
