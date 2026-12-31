@@ -1,0 +1,54 @@
+name: COUNT control scan real helper matched compiler evidence
+on:
+  push:
+    branches: [validation/count-control-legacy-scan-uniprot-compile-only-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: count-control-scan-uniprot-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/count-control-legacy-scan-uniprot-compile-only-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and prior raw role identity, compile and link only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 022
+          export LC_ALL=C.UTF-8
+          unset PYTHONOPTIMIZE
+          test "$(git rev-parse HEAD^)" = ba1c7d7fccf711f5288a2fb2e1644a5335de4ed7
+          test "$(git rev-parse HEAD^^{tree})" = 5cc1d1e24c87cb13bc996e84ad4dffdc13188724
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 4488a458215d1abf18e7ade8d28da5b27d5822191f0eac43f27ed56042241a72 .github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py | sha256sum -c -
+          printf '%s  %s\n' 95279f88c2479c25b9b11814ecbe4e9198b339b9b898d50c277663a06953b038 .github/benchmarks/count-control-legacy-scan/compile.py | sha256sum -c -
+          printf '%s  %s\n' c9d6c036114c545ea9b9d008615804ea738ffeb13942771e7e5e9ad1b306efb5 .github/benchmarks/uniprot-historical-count/COMMON-SOURCE-MANIFEST.json | sha256sum -c -
+          printf '%s  %s\n' 52a77198d64abff988a951a4388c71dd10cd6cd8b052aa77dac719c9006fb972 .github/benchmarks/uniprot-historical-count/uniprot_count_path.cpp | sha256sum -c -
+          printf '%s  %s\n' 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 .github/benchmarks/uniprot-historical-count/uniprot_static_section_witness.py | sha256sum -c -
+          python3 -B .github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py --selftest
+          python3 -B .github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py
+          (cd "$RUNNER_TEMP/count-control-scan-uniprot-static" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static evidence gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 4488a458215d1abf18e7ade8d28da5b27d5822191f0eac43f27ed56042241a72 .github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py | sha256sum -c -
+          python3 -B .github/benchmarks/uniprot-historical-count/compile_scan_diagnostic.py --artifact-gate "$RUNNER_TEMP/count-control-scan-uniprot-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: count-control-scan-uniprot-static-${{ github.sha }}
+          path: ${{ runner.temp }}/count-control-scan-uniprot-static
+          if-no-files-found: error
+          retention-days: 1
