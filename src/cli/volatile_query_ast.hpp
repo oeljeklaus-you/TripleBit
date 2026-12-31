@@ -65,10 +65,9 @@ public:
         static_assert(std::is_nothrow_move_constructible_v<Query>);
         static_assert(std::is_nothrow_move_assignable_v<decltype(Query::patterns)>);
         static_assert(std::is_nothrow_move_assignable_v<decltype(Query::projection)>);
-        Query flat;
-        flat.patterns = std::move(parsed.patterns);
-        flat.projection = std::move(parsed.projection);
-        ast_.emplace(std::move(flat));
+        ast_.emplace();
+        ast_->patterns = std::move(parsed.patterns);
+        ast_->projection = std::move(parsed.projection);
 #ifdef TRIPLEBIT_TEST_VOLATILE_QUERY_AST
         ++counters_.admitted;
 #endif

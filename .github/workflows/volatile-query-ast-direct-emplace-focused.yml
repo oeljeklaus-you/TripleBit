@@ -1,0 +1,111 @@
+name: Private volatile query AST direct emplacement correctness
+on:
+  push:
+    branches: [validation/volatile-query-ast-direct-emplace-focused-20261231]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/volatile-query-ast-direct-emplace-focused-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [on, diag]
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact current-main private volatile AST source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA d9f07e96d0e9422614f5dd3d222c769992e588a3"
+          test "$(git rev-parse HEAD^^{tree})" = cf91c3465da44430695f34b25f969b3b57da78fe
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/volatile-query-ast-direct-emplace-focused.yml CMakeLists.txt src/cli/main.cpp src/cli/volatile_query_ast.hpp tests/volatile_ast_failures_verify.py tests/volatile_query_ast_failures.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 5cb61d6c0305eb4c026b583d424b30ba3b8aa9c5
+          test "$(git rev-parse HEAD:src/cli/main.cpp)" = 4caf0cad280f574b399c41a4a1ecca391f3f6f86
+          test "$(git rev-parse HEAD:tests/volatile_ast_failures_verify.py)" = ed4c0e43a71c3dbe66b5fed63ab8a9669229785a
+          test "$(git rev-parse HEAD:tests/volatile_query_ast_failures.py)" = 127f04be41c96768d3b91df5a03e9d69f4441661
+          test "$(git rev-parse HEAD:src/cli/volatile_query_ast.hpp)" = dc1ce7c7f5bef0f46226ae4d9b81f68902d539e9
+          test "$(git rev-parse HEAD:tests/volatile_ast_focused_verify.py)" = 2c1ffaa62bc666a0d9a0d113c3084e1e02b0db12
+          test "$(git rev-parse HEAD:tests/volatile_query_ast.cpp)" = 325d75cef5b731ed0f372dddddfe968737cb2c5a
+          test "$(git rev-parse HEAD:tests/volatile_query_ast_protocol.py)" = 7d44323e6354a5053d0a06a0532856b46b8ed8a0
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          mapfile -t inherited < <(git ls-tree -r --name-only HEAD^ .github/workflows)
+          test "${#inherited[@]}" = 7
+          for path in "${inherited[@]}"; do cmp <(git show "HEAD^:$path") "$path"; done
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          printf '%s\n' 'Private volatile AST direct emplacement, existing deadline stop and injected bad_alloc exception path only; no physical exhaustion, sanitizer, timing, HTTP or managed path.' > evidence/scope.txt
+      - name: Uniform flags and actual build witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          [[ "$MODE" =~ ^(on|diag)$ ]]
+          flags=; linker=; typ=Release
+          compiler="$(readlink -f /usr/bin/c++)"
+          if [[ "$MODE" == on || "$MODE" == diag ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST=1"; fi
+          if [[ "$MODE" == diag ]]; then flags="$flags -DTRIPLEBIT_TEST_VOLATILE_QUERY_AST=1"; fi
+          test -x "$compiler"
+          resolved="$(readlink -f "$compiler")"
+          printf '%s\n%s\n' "$compiler" "$resolved" > evidence/compiler.driver
+          sha256sum "$resolved" > evidence/compiler.sha256
+          "$compiler" --version > evidence/compiler.version
+          cmake -S . -B build -G 'Unix Makefiles' -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_BUILD_VOLATILE_AST_TESTS=ON -DTRIPLEBIT_BUILD_VOLATILE_AST_FAILURE_TESTS=ON -DPython3_EXECUTABLE=/usr/bin/python3.12 "-DTRIPLEBIT_VOLATILE_AST_TEST_MODE=$MODE" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_BUILD_TYPE=$typ" "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker"
+          cp build/compile_commands.json evidence/
+          targets=(triplebit_volatile_query_ast_test triplebit triplebit_memory_session_test)
+          printf '%s\n' "${targets[@]}" > evidence/targets.txt
+          set +e
+          cmake --build build --parallel 2 --verbose --target "${targets[@]}" 2>&1 | tee evidence/build.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/build-pipe-status.txt
+          mkdir evidence/links
+          for target in "${targets[@]}" triplebit_core; do
+            p="build/CMakeFiles/$target.dir/link.txt"
+            if [[ -f "$p" ]]; then cp "$p" "evidence/links/$target.txt"; fi
+          done
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/volatile_ast_failures_verify.py "$MODE" "$compiler" evidence build
+      - name: Fixed exact focused correctness, no timing benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler="$(head -n1 evidence/compiler.driver)"
+          caps=(prlimit --as=268435456:1073741824 --)
+          "${caps[@]}" /bin/cat /proc/self/limits > evidence/actual-process-limits.txt
+          for name in memory.max memory.swap.max cpu.max pids.max; do
+            if [[ -r /sys/fs/cgroup/$name ]]; then printf '%s=' "$name"; cat "/sys/fs/cgroup/$name"; else printf '%s=unavailable\n' "$name"; fi
+          done > evidence/observed-cgroup.txt
+          grep -Eq '^Max address space +268435456 +1073741824 +bytes' evidence/actual-process-limits.txt
+          ctest --test-dir build --show-only=json-v1 > evidence/ctest-inventory.json
+          regex='^(volatile_query_ast_exact|volatile_query_ast_protocol_exact|volatile_query_ast_failure_paths_exact|memory_session_generations|memory_session_protocol)$'
+          set +e
+          timeout --signal=TERM --kill-after=5s 175s /usr/bin/time -v -o evidence/resource.txt "${caps[@]}" ctest --test-dir build --no-tests=error --output-on-failure --output-junit "$PWD/evidence/ctest.junit.xml" --parallel 1 -R "$regex" 2>&1 | tee evidence/ctest.txt
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          printf '%s\n' "${statuses[@]}" > evidence/ctest-pipe-status.txt
+          if [[ -f build/Testing/Temporary/LastTest.log ]]; then cp build/Testing/Temporary/LastTest.log evidence/last-test.log; fi
+          test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+          python3 -B tests/volatile_ast_failures_verify.py "$MODE" "$compiler" evidence receipt
+          sha256sum -c evidence/compiler.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: volatile-ast-direct-emplace-focused-${{ matrix.mode }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

@@ -1949,6 +1949,10 @@ void memory_session(int argc, char** argv) {
 #ifdef TRIPLEBIT_EXPERIMENTAL_VOLATILE_QUERY_AST
     std::optional<triplebit::detail::VolatileQueryAstMemo> ast_memo;
     if (reuse_small_ast) ast_memo.emplace();
+#ifdef TRIPLEBIT_TEST_VOLATILE_QUERY_AST
+    // Test-only once per private worker, never compiled in production.
+    bool ast_test_timeout_fired = false, ast_test_bad_alloc_fired = false;
+#endif
 #endif
     std::random_device random;
     std::ostringstream epoch;
@@ -2005,6 +2009,28 @@ void memory_session(int argc, char** argv) {
                 deadline.run(timeout, [&](std::stop_token stop) {
                     prepared_stop = stop;
                     const auto* query = ast_memo->lookup(body);
+#ifdef TRIPLEBIT_TEST_VOLATILE_QUERY_AST
+                    // Fixed synthetic diagnostic-only comments. A first successful
+                    // execution admits the AST; the second exact lookup hits.
+                    // Cancellation comes from the existing WorkerDeadline timer.
+                    if (query && !ast_test_timeout_fired &&
+                        body == "SELECT ?s WHERE { ?s <urn:p> <urn:o> } #ast-test-timeout\n") {
+                        ast_test_timeout_fired = true;
+                        std::mutex mutex;
+                        std::condition_variable_any gate;
+                        std::unique_lock lock(mutex);
+                        gate.wait_until(lock, stop, until + std::chrono::seconds(2), [] { return false; });
+                        if (!stop.stop_requested())
+                            throw std::runtime_error("AST test deadline stop not observed");
+                        throw std::runtime_error("query cancelled");
+                    }
+                    // Exception-path injection, not actual address-space exhaustion.
+                    if (query && !ast_test_bad_alloc_fired &&
+                        body == "SELECT ?s WHERE { ?s <urn:p> <urn:o> } #ast-test-bad-alloc\n") {
+                        ast_test_bad_alloc_fired = true;
+                        throw std::bad_alloc{};
+                    }
+#endif
                     if (!query) {
                         ast_memo->prepare(body);
                         std::istringstream request(std::move(body));
