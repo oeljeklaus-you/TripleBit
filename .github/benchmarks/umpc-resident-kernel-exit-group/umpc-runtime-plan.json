@@ -1,0 +1,191 @@
+{
+  "kind": "umpc-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-rsr-resident-protected-renewed-kernel-exit-group-v1",
+  "scope": "Current-main RSR already-paid root seed reuse, eight independently guarded same-host ABBA groups, twenty fixed nonanalyzed resident query classes; true natural SELECT and one ASK negative, complete individual API/WALL samples and DIRECT aggregate, actual old/new immutable private stages retained, no donor/persisted reload/thread contention/HTTP/durable/merge claim",
+  "source": "be45acdd0690068e0567d53d4861a77a0022ede9",
+  "source_tree": "e28c3a08acde92f8b9d24ca26922a498e3d501f2",
+  "pair_commit": "e3b3953734a8018d9afb3b3278caa8c1318d327c",
+  "pair_tree": "68b73514eae7a93ac72b07f208a058c30f0692c4",
+  "pair_pins_sha256": "f06a423f5af298a14b5b0b61489f58ad23ab73036a9f6ff28fa457256446432d",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "1": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "2": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "3": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "4": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "5": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "6": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "7": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 10,
+    "all_four_class_all_three_clock_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "all_individual_api_and_wall_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "primary_classes": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10,
+      11
+    ],
+    "controls": [
+      0,
+      9,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "control_only_groups": [
+      6,
+      7
+    ],
+    "primary_metrics": "API/WALL QPS >=1.10 and API/WALL P95 <=0.90; DIRECT QPS >=1.10",
+    "all_classes_max_regression": "all three QPS >=0.95; API/WALL P50/P95/P99 <=1.05",
+    "child_memory_max_ratio": 1.05,
+    "aggregate_peak_max_ratio": 1.05,
+    "whole_native_guard_and_outer_max_ratio": 1.05,
+    "whole_native_wall_inside_guard": true,
+    "no_automatic_merge": true,
+    "persisted_reload_timing": false,
+    "actual_contention_timing": false,
+    "no_pooled_timing": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+  "kernel_compact_proof_sha256": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+  "resident_workload_receipt_blob": "94faba7794b6ad145d5112f424fc28384b289c73",
+  "prior_full_correctness_run": 52913610604,
+  "prior_static_pair_build_run": 52925282040,
+  "earliest_artifact_expiry": {
+    "artifact_id": 18296255932,
+    "created_utc": "2026-12-31T02:04:51Z",
+    "expires_utc": "2027-01-01T02:04:50Z",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "files": {
+    "arm_runner.py": "0f7e5ef33dd97b8ef02da68e8bc24c39d42bdf59a863c0bab4432dc351c23ad0",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "1877843eae9ddbd7d9476e1476fba2b43ad8f3da4dbf97d6594bd91f5affb457",
+    "kernel-qualification-pins.json": "bf78a13bc1f8da343aa9e75895435aeb263aec9a9980848678f08709a59055a1",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "ed2ca2841566c475f6b52f8f92e3e578a45ea97c6c59beee5c88671f00ef4ec5",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "f877edfca2cf60588ad6ea43489979f3d3be6b3507ec3b041c6654e994cf52b5",
+    "prepare_approval.py": "05abef6956d95008fd0b0c89650685c6552bbbac16b6c48206ff4f4818dd3b7c",
+    "prepare_benign_input.py": "e76e273c81dc0a1bf5a876912ad1cedf371e7a1e989a5f42a1c9d8612b3de335",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "umpc_resident_receipts.py": "be76d529ae8d16d4cbc605658108fde2d620907757a8d1359ab17fcf9d42ef5d",
+    "umpc-build-pins.json": "f06a423f5af298a14b5b0b61489f58ad23ab73036a9f6ff28fa457256446432d",
+    "umpc_adapter.py": "6b32661f2d14c7c3e012765ee2faf5497a64a3fbde19793c39a97f6f4e5b8e02",
+    "umpc_admission.py": "a9911439a1db0668815e0562115d7a8934ced6c2578fafe463288c7f8e60c656",
+    "umpc_kernel_exit_observer.py": "fd62ba527915cf41b69a23e9fff67421c0f0b5d90e4381205ce18e7086e4c683",
+    "umpc_observe.py": "f529066ca1bdfc47bee411867389b65390bdce6f5154f9ae00aa1a5a6dc99b43",
+    "umpc_provider.py": "7d4e24d40a4cce99a0205ba91baf310d4283d9f3bbfa3a18e12a8c9b8e5208e8",
+    "umpc_scope.py": "d02367617b47ee2f70cb829c4ac8547076df47b2866b18ba97736d164ef2631e",
+    "umpc_trace_prework_guard.py": "3204fa85693b2a92109d9d339edfab05278ba2ab873e268b992e3883a08ecd6f",
+    "umpc_observation.py": "76c6e68a14110acf08f1e594578c006440ebe3730314c0d39035d4f6c571f111",
+    "rsr_resident_plan.json": "b2fcc446183232d1c9b98eaeba0fb1c32838002225aeac98739ecb6dfa20c729"
+  },
+  "prior_focused_correctness_run": 52913610837,
+  "persisted_reload_timing": false,
+  "candidate_stock_run": 52925281977,
+  "fixed_plan_sha256": "b2fcc446183232d1c9b98eaeba0fb1c32838002225aeac98739ecb6dfa20c729",
+  "focused_raw_proof_sha256": "4846a4ed57434b50254d057d975f6c69c3f71823dc9431b5f17fc56f9b066afc",
+  "static_raw_proof_sha256": "1d6978d0c2ae60503fc50ba4024bd50538882f3a4080b279254e891247cb8c2a",
+  "current_stock_raw_proof_sha256": "bb9646bac53498da73268f52c4b40db09bd3fe6c15bdf12aa7183dd83dfcf5ec",
+  "actual_contention_timing": false,
+  "prior_rsr_no_timing_claim": true
+}
