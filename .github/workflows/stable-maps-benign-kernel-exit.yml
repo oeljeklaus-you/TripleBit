@@ -1,0 +1,116 @@
+name: Distinct fixed stable maps FD3 harmless kernel exit-stop qualification only
+on:
+  push:
+    branches: [validation/stable-maps-benign-kernel-exit-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-stable-maps-benign-kernel-exit-20261231
+  cancel-in-progress: false
+jobs:
+  stable-maps-benign:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/stable-maps-benign-kernel-exit-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed separate source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=34912333e02a265b7117ac435d5e81493a4db27a
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = db87d183dd6b0cd229dddee9227fc51da7735ac5
+          CODE=.github/benchmarks/kernel-exit-stop-benign
+          printf '%s  %s\n' 5b92a455efee44256107b23c8be2811a81f8bb96288e424e94b088ca69880c2f "$CODE/smf-reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 90a5f09fb93458b47aa425b453a49a2750c780d3ac403673882668128ab0bc56 "$CODE/smf-reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check smf-reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/smf-reviewed-paths.txt"
+      - name: Authenticate exact harmless compiler-only artifact; no execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/prework-benign-provider"
+          BENCH="$RUNNER_TEMP/prework-benign-bounded"
+          ZIP="$RUNNER_TEMP/prework-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP"
+          mkdir -m 700 "$META" "$BENCH"
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_live_expiry.py --stage batch > "$META/host-before-fetch.json")
+          chmod 0400 "$META/host-before-fetch.json"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize 1048576 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52895378612" "$META/run.json"
+          fetch "$API/actions/runs/52895378612/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52895378612/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/34912333e02a265b7117ac435d5e81493a4db27a" "$META/commit.json"
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_live_expiry.py --stage batch > "$META/host-before-zip.json")
+          chmod 0400 "$META/host-before-zip.json"
+          fetch "$API/actions/artifacts/18301048586/zip" "$ZIP"
+          unset GH_TOKEN
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_prepare_benign_input.py --metadata "$META" --zip "$ZIP" --workspace "$BENCH" > "$META/verification.json")
+          chmod 0400 "$META/verification.json"
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_live_expiry.py --stage batch > "$META/host-after-provider.json")
+          chmod 0400 "$META/host-after-provider.json"
+      - name: Prepare exact pinned isolated Linux image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-smf-prework-benign:local --file .github/benchmarks/kernel-exit-stop-benign/Dockerfile .github/benchmarks/kernel-exit-stop-benign
+          IMAGE_ID="$(docker image inspect triplebit-smf-prework-benign:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PREWORK_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: One harmless kernel-exit-stop gate; no product or privilege change
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_live_expiry.py --stage batch > "$RUNNER_TEMP/prework-benign-provider/host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/prework-benign-provider/host-before-container.json"
+          (set -C; python3 -B -c 'import json,os; print(json.dumps({"uid":os.getuid(),"gid":os.getgid()},sort_keys=True))' > "$RUNNER_TEMP/prework-benign-bounded/host-runner-identity.json")
+          chmod 0400 "$RUNNER_TEMP/prework-benign-bounded/host-runner-identity.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --ulimit stack=16777216:-1 --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/kernel-exit-stop-benign,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/prework-benign-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$PREWORK_IMAGE_ID" /bin/bash /bench-code/smf_run_gate.sh
+          META="$RUNNER_TEMP/prework-benign-provider"
+          BENCH="$RUNNER_TEMP/prework-benign-bounded"
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_live_expiry.py --stage finish > "$META/host-final.json")
+          chmod 0400 "$META/host-final.json"
+          (set -C; python3 -B .github/benchmarks/kernel-exit-stop-benign/smf_verify_expiry_chain.py --metadata "$META" --workspace "$BENCH" > "$META/utc-chain.json")
+          chmod 0400 "$META/utc-chain.json"
+      - name: Preserve independent harmless gate evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stable-maps-fd3-benign-qualification-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/prework-benign-provider/verification.json
+            ${{ runner.temp }}/prework-benign-provider/host-*.json
+            ${{ runner.temp }}/prework-benign-provider/utc-chain.json
+            ${{ runner.temp }}/prework-benign-bounded/host-runner-identity.json
+            ${{ runner.temp }}/prework-benign-bounded/container-*.json
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-proof/
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-run1/
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/prework-benign-bounded/prework-observer-normal-return.json
+          if-no-files-found: warn
+          retention-days: 7

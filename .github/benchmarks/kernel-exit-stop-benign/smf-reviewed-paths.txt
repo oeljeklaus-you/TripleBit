@@ -1,0 +1,14 @@
+.github/benchmarks/kernel-exit-stop-benign/smf-reviewed-files.sha256
+.github/benchmarks/kernel-exit-stop-benign/smf-reviewed-paths.txt
+.github/benchmarks/kernel-exit-stop-benign/smf_benign_prework.cpp
+.github/benchmarks/kernel-exit-stop-benign/smf_fd_scope.py
+.github/benchmarks/kernel-exit-stop-benign/smf_kernel_exit_observer.py
+.github/benchmarks/kernel-exit-stop-benign/smf_live_expiry.py
+.github/benchmarks/kernel-exit-stop-benign/smf_observe_prework_probe.py
+.github/benchmarks/kernel-exit-stop-benign/smf_prepare_approval.py
+.github/benchmarks/kernel-exit-stop-benign/smf_prepare_benign_input.py
+.github/benchmarks/kernel-exit-stop-benign/smf_prework_probe.py
+.github/benchmarks/kernel-exit-stop-benign/smf_run_gate.sh
+.github/benchmarks/kernel-exit-stop-benign/smf_trace_prework_guard.py
+.github/benchmarks/kernel-exit-stop-benign/smf_verify_expiry_chain.py
+.github/workflows/stable-maps-benign-kernel-exit.yml
