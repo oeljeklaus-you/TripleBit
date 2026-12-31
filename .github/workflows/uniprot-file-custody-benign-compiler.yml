@@ -1,0 +1,38 @@
+name: UniProt benign V3 static compiler-only V3
+on:
+  push:
+    branches: [validation/uniprot-file-custody-benign-compiler-v3-v3-20261231]
+permissions:
+  contents: read
+jobs:
+  harmless-compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/uniprot-file-custody-benign-compiler-v3-v3-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Fixed witness compiler and static ELF checks; do not execute witness or supervisor
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CFLAGS CPPFLAGS LDFLAGS CXXFLAGS GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
+          d=.github/benchmarks/uniprot-file-custody-benign
+          test "$(git rev-parse HEAD:$d/verify.py)" = f7021b8d0f1089999a40fd7e0fc5852610874c66
+          printf '%s  %s\n' 'fd60b66c065c70d0f1e8e5cd9f06098019b888484e619a08af8266ca3f028f73' "$d/verify.py" | sha256sum -c -
+          out="$RUNNER_TEMP/uniprot-benign-v3-static-v3-evidence"
+          test ! -e "$out"
+          mkdir -m 700 "$out"
+          python3 -B "$d/verify.py" "$out"
+          test "$(cat "$out/exact.txt")" = 'BENIGN_V3_STATIC_COMPILER_ONLY_V3_COMPLETE NO_WITNESS NO_SUPERVISOR NO_PRODUCT NO_DATA NO_TIMING'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: uniprot-benign-v3-static-v3-${{ github.sha }}
+          path: ${{ runner.temp }}/uniprot-benign-v3-static-v3-evidence/
+          if-no-files-found: error
+          retention-days: 14
