@@ -1,0 +1,59 @@
+name: RiverBench Digital Agenda fixed byte qualification only
+on:
+  push:
+    branches:
+      - validation/riverbench-digital-agenda-10k-byte-qualification-v3-20261231
+permissions:
+  contents: read
+jobs:
+  riverbench-byte-qualification:
+    if: github.run_attempt == '1' && github.event.created == true && github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.sha }}
+      - name: Verify fixed source and execute non-native byte qualification only
+        id: qualify
+        shell: bash
+        env:
+          TRIPLEBIT_PUSH_CREATED: ${{ github.event.created }}
+          TRIPLEBIT_PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE PYTHONPATH PYTHONHOME
+          script="$GITHUB_WORKSPACE/.github/benchmarks/riverbench-digital-agenda-10k/qualify_bytes.py"
+          printf '%s  %s\n' '6ab36cd07b3299e70450dddfd85de44204333535c23c69e90a4695ba22e47a88' "$script" | sha256sum -c -
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parent=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA $parent"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$(git diff --name-status "$parent" HEAD)" = "$(printf 'A\t.github/benchmarks/riverbench-digital-agenda-10k/qualify_bytes.py\nA\t.github/workflows/riverbench-digital-agenda-10k-byte-qualification.yml\n')"
+          git diff --check "$parent" HEAD
+          test -z "$(git status --porcelain)"
+          test "$TRIPLEBIT_PUSH_CREATED" = true
+          test "$TRIPLEBIT_PUSH_BEFORE" = 0000000000000000000000000000000000000000
+          printf 'Reviewed-parent actual-tree %s %s\n' "$parent" "$tree"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/validation/riverbench-digital-agenda-10k-byte-qualification-v3-20261231
+          root="$(mktemp -d "$RUNNER_TEMP/riverbench-byte-XXXXXXXX")"
+          chmod 700 "$root"
+          env -i PATH=/usr/bin:/bin GITHUB_ACTIONS=true GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" GITHUB_JOB="$GITHUB_JOB" RUNNER_TEMP="$RUNNER_TEMP" TRIPLEBIT_SOURCE_PARENT="$parent" TRIPLEBIT_SOURCE_TREE="$tree" TRIPLEBIT_PUSH_CREATED="$TRIPLEBIT_PUSH_CREATED" TRIPLEBIT_PUSH_BEFORE="$TRIPLEBIT_PUSH_BEFORE" timeout --foreground --signal=TERM --kill-after=5s 175s python3 -I -B "$script" "$root/qualification.json"
+          test -f "$root/qualification.json"
+          test ! -L "$root/qualification.json"
+          test "$(find "$root" -mindepth 1 -maxdepth 1 -printf '.' | wc -c)" = 1
+          test "$(stat -c %s "$root/qualification.json")" -le 1048576
+          test "$(stat -c %a "$root/qualification.json")" = 400
+          printf 'receipt=%s\n' "$root/qualification.json" >> "$GITHUB_OUTPUT"
+          printf 'RIVERBENCH_BYTE_QUALIFICATION_ONLY_PASS\n'
+      - name: Upload closed metadata-only receipt
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: riverbench-digital-agenda-10k-byte-qualification-v3-${{ github.run_id }}
+          path: ${{ steps.qualify.outputs.receipt }}
+          if-no-files-found: error
+          retention-days: 7
