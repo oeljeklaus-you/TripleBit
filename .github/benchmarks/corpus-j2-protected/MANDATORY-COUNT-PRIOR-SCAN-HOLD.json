@@ -1,0 +1,19 @@
+{
+  "kind": "mandatory-count-sink-prior-scan-HOLD-projection-v1",
+  "run": 52993011757,
+  "head": "07c031d405e1505e9a881e982142bda71d100397",
+  "tree": "a78b35661b767fd8d47476ae9d4f77d8497ab939",
+  "first_raw_sha256": "099c976cb6c615a70ed70fc465387ef043f2156364ae7387a9d1baf208074367",
+  "second_raw_sha256": "331f44a052b784f1693407261bf83086a2771e858f9b9bb64b3370efff4d0688",
+  "status": "HOLD_SCAN_DIAGNOSTIC_TARGET_NO_MERGE",
+  "numeric": {
+    "class11_pair1_api_qps_percent": -9.469,
+    "p95_percent": -12.587,
+    "p99_percent": -16.317,
+    "class11_pair2_api_qps_percent": 2.534,
+    "prior_only": true
+  },
+  "prior_historical_count_hold_sha256": "63544c34b4742016e4b94f3b636dc10fc50db8b1604a374633896e1c3ea19f9b",
+  "prior_scan_stock_sha256": "927d2ab62527a253cff5a227031079a1cbfc8b97e0f60e229b1c6293d47e6683",
+  "not_current_authority": true
+}

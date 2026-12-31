@@ -1,10 +1,11 @@
-"""Source-only historical COUNT comparison scaffold. Inputs MUST come from future reviewed independent exact raw guard verifier; candidate legacy diagnostic is not a production optimization.
+"""Source-only historical COUNT comparison scaffold. Inputs MUST come from future reviewed independent exact raw guard verifier; candidate mandatory COUNT sink is not yet a production optimization.
 No provider fetch, native invocation, file access, or runtime admission. Fixed historical external roles only; both child receipts are ordinary wire0."""
 from fractions import Fraction
 from math import ceil
 from hashlib import sha256
 import historical_role_identity as identity
 import historical_external_review as external
+import uniprot_count_path_receipts as receipts
 ORDER=identity.ORDER
 CLASSES=(10,11)
 COUNTS={10:23811,11:23811}
@@ -35,7 +36,7 @@ def _decision_model(bound_arms,batch_elapsed_ns):
     for i,bound in enumerate(bound_arms):
         need(type(bound) is dict and set(bound)=={'coordinate','receipt'},'explicit separately verified coordinate plus unchanged raw receipt')
         c=bound['coordinate'];role=ORDER[i];s=identity.SOURCE[role];p=identity.ACTUAL_STATIC_PINS;pin=p['binaries'][role]
-        need(type(c) is dict and c['kind']=='scan-count-diagnostic-arm-coordinate-v1' and type(c['index']) is int and c['index']==i and c['role']==role and type(c['wire_mode']) is int and c['wire_mode']==0 and type(c['scan_macro_mode']) is type(identity.SCAN_MODE[role]) and c['scan_macro_mode']==identity.SCAN_MODE[role] and c['source_commit']==s['commit'] and c['source_tree']==s['tree'] and c['binary_sha256']==pin['sha256'] and type(c['binary_bytes']) is int and c['binary_bytes']==pin['bytes'] and c['pair_artifact_id']==p['artifact_id'] and c['pair_artifact_sha256']==p['zip']['sha256'],'exact independently verified per-index external role/source/binary/artifact and ordinary wire0')
+        need(type(c) is dict and c['kind']=='mandatory-count-sink-arm-coordinate-v1' and type(c['index']) is int and c['index']==i and c['role']==role and type(c['wire_mode']) is int and c['wire_mode']==0 and type(c['sink_macro_mode']) is type(identity.SINK_MODE[role]) and c['sink_macro_mode']==identity.SINK_MODE[role] and c['source_commit']==s['commit'] and c['source_tree']==s['tree'] and c['binary_sha256']==pin['sha256'] and type(c['binary_bytes']) is int and c['binary_bytes']==pin['bytes'] and c['pair_artifact_id']==p['artifact_id'] and c['pair_artifact_sha256']==p['zip']['sha256'],'exact independently verified per-index external role/source/binary/artifact and ordinary wire0')
         arms.append(bound['receipt'])
     for i,a in enumerate(arms):
         # Expected API receiver output plus explicit actual resource record from future independent guard.
@@ -45,11 +46,13 @@ def _decision_model(bound_arms,batch_elapsed_ns):
         need(type(lower) is int and lower==a['aggregate_native_lower_bound_ns'] and 0<lower<=175000000000,'exact COUNT serial lower bound after actual independent guard')
         for x in a['classes']:
             factor=x['id']==10
-            p=x['plan'];q=x['profile']
-            need(p['strategy']==8 and p['workers']==1 and type(p['factorized']) is bool and p['factorized']==factor and p['operators']==(FACTOR if factor else FALLBACK) and p['sha256']==('5c813954d8e96c217f0da535efcea9e86cb3c29df40856f5bd7db1708f1650a9' if factor else '05ffda259a96121223d6e506a81f6da52ce0f8fc9492af9b3b9110ac8b8b7bee'),'exact role-specific COUNT plan')
-            need(q['actual_strategy']==8 and q['workers']==1 and q['output_rows']==1 and q['aggregate_input_rows']==23811 and q['aggregate_groups']==1 and (q['scan_opens'],q['scanned_rows'],q['chunks'],q['decoded_bytes'],q['disk_reads'],q['disk_hits'])==(2,45468,46,210446,0,0) and q['timing_claim'] is False,'exact independent COUNT profile scope; not timed')
-        need(a['full_ordinal_correctness']['ordinal_total']==156897 and a['full_ordinal_correctness']['counts']==[91174,6990,8,6841,6990,23811,8569,592,11922,0],'full preclock ordinal verification scope (raw proof separate)')
-    need(all(all(a['classes'][i]['plan']==arms[0]['classes'][i]['plan'] and a['classes'][i]['profile']==arms[0]['classes'][i]['profile'] for a in arms) for i in range(2)),'both roles retain exact previous current physical plan and work for both classes')
+            p=x['plan'];q=x['profile'];role=ORDER[i];cid=x['id']
+            expected=receipts.operators(cid,role)
+            need(p['strategy']==8 and p['workers']==1 and type(p['factorized']) is bool and p['factorized']==factor and p['route']==receipts.route(cid,role) and p['operators']==[op.decode() for op in expected] and p['sha256']==receipts.expected_plan_sha(cid,role),'exact role-specific COUNT plan')
+            need(q['actual_strategy']==8 and q['workers']==1 and q['output_rows']==1 and q['aggregate_input_rows']==23811 and q['aggregate_groups']==1 and (q['scan_opens'],q['scanned_rows'],q['chunks'],q['decoded_bytes'],q['disk_reads'],q['disk_hits'])==(2,45468,46,210446,0,0) and (q['bgp_subplans'],q['bgp_rows'],q['count_batches'])==receipts.counters(cid,role) and q['timing_claim'] is False,'exact role-specific profile; not timed')
+        need(a['full_ordinal_correctness']['ordinal_total']==156897 and a['full_ordinal_correctness']['counts']==[91174,6990,8,6841,6990,23811,8569,592,11922,0],'full preclock ordinal scope')
+    need(all(a['classes'][0]['plan']==arms[0]['classes'][0]['plan'] and a['classes'][0]['profile']==arms[0]['classes'][0]['profile'] for a in arms),'factor control unchanged in all four arms')
+    need(all(arms[a]['classes'][1]['plan']==arms[b]['classes'][1]['plan'] and arms[a]['classes'][1]['profile']==arms[b]['classes'][1]['profile'] for a,b in ((0,3),(1,2))),'same role class11 reproducible')
     pairs=((0,1),(3,2))
     # Peak charged RSS is arm-wide; compare each adjacent pair separately, no pooled per-class claim.
     rss=[Fraction(arms[current]['charged_peak_rss_bytes'],arms[old]['charged_peak_rss_bytes']) for old,current in pairs]
@@ -69,8 +72,8 @@ def _decision_model(bound_arms,batch_elapsed_ns):
                 details.append({'pair':[oi,ni],'ratios':{k:[v.numerator,v.denominator] for k,v in ratios.items()},'control_pass':ctrl})
         # No pool, no ratio for inadequate class; complete raw times remain required.
         all_controls &= ok
-        report.append({'id':c,'role':'count-expression-branch-diagnostic-target' if c==11 else 'factorized-count-nontarget-control','all_four_adequate':adequate,'raw_metrics':raw,'pairs':details,'control_pass':ok,'target_pass':target})
-    return {'classes':report,'build_ns_individual':[a['build_ns'] for a in arms],'charged_peak_rss_bytes_individual':[a['charged_peak_rss_bytes'] for a in arms],'charged_rss_ratios':[[x.numerator,x.denominator] for x in rss],'rss_control_pass':rss_ok,'decision':'SCAN_BRANCH_DIAGNOSTIC_TARGET_ONLY' if all_controls and rss_ok and report[1]['target_pass'] else 'HOLD','wire_mode':0,'same_source_private_scan_diagnostic_only':True,'production_change':False,'historical_hold_preserved':True,'no_cross_host_pool':True,'not_runtime_admission':True}
+        report.append({'id':c,'role':'mandatory-count-sink-target' if c==11 else 'factorized-count-nontarget-control','all_four_adequate':adequate,'raw_metrics':raw,'pairs':details,'control_pass':ok,'target_pass':target})
+    return {'classes':report,'build_ns_individual':[a['build_ns'] for a in arms],'charged_peak_rss_bytes_individual':[a['charged_peak_rss_bytes'] for a in arms],'charged_rss_ratios':[[x.numerator,x.denominator] for x in rss],'rss_control_pass':rss_ok,'decision':'MANDATORY_COUNT_SINK_TARGET_ONLY' if all_controls and rss_ok and report[1]['target_pass'] else 'HOLD','wire_mode':0,'same_source_private_count_sink_only':True,'production_change':False,'historical_hold_preserved':True,'no_cross_host_pool':True,'not_runtime_admission':True}
 
 def decision(arms,batch_elapsed_ns):
     # Actual external first-ref source context and independent raw guard

@@ -8,7 +8,7 @@ import historical_external_review as external
 CODE=Path(__file__).resolve(strict=True).parent
 # Exact public repository path layout. Runtime mount only in separate unprivileged container.
 RENEWED=CODE.parent/'corpus-j2-renewed'
-ORDER=('control','legacy','legacy','control')
+ORDER=('control','candidate','candidate','control')
 CAP_NS=720_000_000_000
 def need(x,m):g.need(x,m)
 def canon(x):return expiry.canonical(x)
@@ -56,10 +56,10 @@ def prepare_arm(root,common,source,provider_sha,trsha,ci,index,previous,intent_s
     r=subprocess.run([sys.executable,'-B',str(RENEWED/'prepare_benign_input.py'),'--metadata',str(metadata/'renewed_build'),'--zip',str(raw/'renewed_build.zip'),'--workspace',str(root)],capture_output=True,timeout=120,check=True)
     need(r.stderr==b'' and g.sha(r.stdout)=='0cb18303d5a7a1eb27995a68885c6b67f4efa9e9a36fdb4a6eedf5b8271c2b15','actual renewed static input preparation only')
     expiry.write_immutable(root/'renewed-input-provider.json',r.stdout)
-    q=pair.select_fixed_arm(index,g.read_regular(raw/'pair.zip',32*g.MIB,pair.ZIP_SHA),g.read_regular(CODE/'SCAN-COUNT-PAIR-STATIC-PROOF.json',g.MIB,pair.PROOF_SHA))
+    q=pair.select_fixed_arm(index,g.read_regular(raw/'pair.zip',32*g.MIB,pair.ZIP_SHA),g.read_regular(CODE/'MANDATORY-COUNT-PAIR-STATIC-PROOF.json',g.MIB,pair.PROOF_SHA),g.read_regular(CODE/'MANDATORY-COUNT-SECOND-STATIC-PROOF.json',g.MIB,pair.identity.SECOND_PROJECTION_SHA))
     need(q['role']==ORDER[index] and type(q['wire_mode']) is int and q['wire_mode']==0 and q['identity_only'] is True and q['guard_admission'] is False,'static exact role identity only, independent guard still mandatory')
     binary=root/'fixed-db-input/uniprot-fixed-db';g.write_new(binary,q['binary']);binary.chmod(0o500);need(g.read_regular(binary,16*g.MIB,q['binary_sha256'])==q['binary'],'exact selected external-role binary')
-    coord={'kind':'scan-count-diagnostic-arm-coordinate-v1','ci':ci,'index':index,'role':ORDER[index],'wire_mode':q['wire_mode'],'scan_macro_mode':q['scan_macro_mode'],'source_commit':q['source_commit'],'source_tree':q['source_tree'],'binary_sha256':q['binary_sha256'],'binary_bytes':q['binary_bytes'],'pair_artifact_id':q['pair_artifact_id'],'pair_artifact_sha256':q['pair_artifact_sha256'],'runtime_source_sha256':context['sha256'],'source_set_sha256':source,'provider_sha256':provider_sha,'transport_receipt_sha256':trsha,'batch_intent_sha256':intent_sha,'previous_arm_normal_sha256':previous}
+    coord={'kind':'mandatory-count-sink-arm-coordinate-v1','ci':ci,'index':index,'role':ORDER[index],'wire_mode':q['wire_mode'],'sink_macro_mode':q['sink_macro_mode'],'source_commit':q['source_commit'],'source_tree':q['source_tree'],'binary_sha256':q['binary_sha256'],'binary_bytes':q['binary_bytes'],'pair_artifact_id':q['pair_artifact_id'],'pair_artifact_sha256':q['pair_artifact_sha256'],'runtime_source_sha256':context['sha256'],'source_set_sha256':source,'provider_sha256':provider_sha,'transport_receipt_sha256':trsha,'batch_intent_sha256':intent_sha,'previous_arm_normal_sha256':previous}
     need(arm.verify(coord,ci,source,provider_sha,trsha)==coord,'exact fixed host arm coordinate');write(root/arm.COORD,coord)
     return coord
 def main():
@@ -88,7 +88,7 @@ def main():
         copy_immutable(shared/transport.RECEIPT,evidence/'transport-receipt.json')
         for n,_ in expiry.PRE[:12]:copy_immutable(work/n,evidence/n)
         start_utc=provider.all_live('batch');batch_begin=time.monotonic_ns()
-        intent={'kind':'scan-count-diagnostic-batch-intent-v1','ci':ci,'order':list(ORDER),'runtime_source_sha256':context['sha256'],'source_set_sha256':source,'provider_sha256':provider_sha,'transport_receipt_sha256':trsha,'image_id':image_id(),'current_benign_authority':18296255932,'current_kernel_qualification':18297405093,'batch_start_utc':start_utc,'batch_start_monotonic_ns':batch_begin}
+        intent={'kind':'mandatory-count-sink-batch-intent-v1','ci':ci,'order':list(ORDER),'runtime_source_sha256':context['sha256'],'source_set_sha256':source,'provider_sha256':provider_sha,'transport_receipt_sha256':trsha,'image_id':image_id(),'current_benign_authority':18296255932,'current_kernel_qualification':18297405093,'batch_start_utc':start_utc,'batch_start_monotonic_ns':batch_begin}
         write(evidence/'batch-intent.json',intent);intent_sha=g.sha(canon(intent))
         for i,role in enumerate(ORDER):
             need(time.monotonic_ns()-batch_begin<CAP_NS,'aggregate batch deadline before fresh arm');provider.all_live('arm')
@@ -129,6 +129,6 @@ def main():
     end=time.monotonic_ns();need(batch_begin is not None and 0<end-batch_begin<=CAP_NS,'exact full four-arm aggregate cap including cleanup')
     finish_utc=provider.all_live('finish');cleanup=g.unique_json(expiry.read_immutable(work/'transport-cleanup.json'));need(cleanup['opaque_file_absent'] is True and cleanup['transport_receipt_sha256']==intent['transport_receipt_sha256'],'actual exact common transport removed')
     expiry.ordered(expiry.epoch('finish',cleanup['expiry_cleanup']),[('finish',finish_utc)])
-    out={'kind':'scan-count-diagnostic-batch-observed-v1','ci':ci,'batch_intent_sha256':g.sha(canon(intent)),'batch_elapsed_ns':end-batch_begin,'finish_utc':finish_utc,'cleanup_sha256':g.sha(expiry.read_immutable(work/'transport-cleanup.json')),'last_arm_normal_sha256':previous,'comparison':compare.decision(arms,end-batch_begin)}
+    out={'kind':'mandatory-count-sink-batch-observed-v1','ci':ci,'batch_intent_sha256':g.sha(canon(intent)),'batch_elapsed_ns':end-batch_begin,'finish_utc':finish_utc,'cleanup_sha256':g.sha(expiry.read_immutable(work/'transport-cleanup.json')),'last_arm_normal_sha256':previous,'comparison':compare.decision(arms,end-batch_begin)}
     write(evidence/'batch-observed.json',out);print(canon(out).decode(),end='',flush=True)
 if __name__=='__main__':main()

@@ -3,10 +3,10 @@ Historical old original and nested raw are separate, never live launch permissio
 from pathlib import Path
 import json,hashlib,datetime,time
 SOURCE=Path(__file__).resolve().parent
-PINS_SHA='aa82e8568ec15995847ed8a7053bd9e85842ceb225e5a4a48b861e84297eaa6a'
-EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18337638505})
+PINS_SHA='4e4ae47fff0031ba8cbf7850f35f4e89af4ccac491b664862dd5911f3724c539'
+EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18348817233})
 EARLIEST_LIVE_ARTIFACT_ID=18292570543
-ACTIVE_ROLE_ARTIFACT_ID=18337638505
+ACTIVE_ROLE_ARTIFACT_ID=18348817233
 HEADROOM={'batch':900,'arm':185,'finish':0}
 def need(x,m):
     if not x:raise ValueError(m)
@@ -21,7 +21,7 @@ def parse(b):
     return json.loads(b,object_pairs_hook=unique)
 def pins():
     need(PINS_SHA is not None,'HOLD: actual historical-version source/stock/live authority not frozen')
-    b=(SOURCE/'SCAN-COUNT-CURRENT-PINS.json').read_bytes();need(sha(b)==PINS_SHA,'exact current provider source pins');return parse(b)
+    b=(SOURCE/'MANDATORY-COUNT-CURRENT-PINS.json').read_bytes();need(sha(b)==PINS_SHA,'exact current provider source pins');return parse(b)
 def project(raw):
     r,j,a,c=[raw[n] for n in ('run','jobs','artifacts','commit')]
     need(j['total_count']==len(j['jobs']) and a['total_count']==len(a['artifacts']),'exact complete provider inventory')

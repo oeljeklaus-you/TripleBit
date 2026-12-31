@@ -1,8 +1,8 @@
-.github/benchmarks/corpus-j2-protected/SCAN-COUNT-CURRENT-PINS.json
-.github/benchmarks/corpus-j2-protected/SCAN-COUNT-CURRENT-STOCK-PROOF.json
-.github/benchmarks/corpus-j2-protected/SCAN-COUNT-PAIR-STATIC-PROOF.json
-.github/benchmarks/corpus-j2-protected/SCAN-COUNT-PRIOR-HISTORICAL-HOLD-PROOF.json
-.github/benchmarks/corpus-j2-protected/SCAN-COUNT-SECOND-STATIC-PROOF.json
+.github/benchmarks/corpus-j2-protected/MANDATORY-COUNT-CURRENT-PINS.json
+.github/benchmarks/corpus-j2-protected/MANDATORY-COUNT-CURRENT-STOCK-PROOF.json
+.github/benchmarks/corpus-j2-protected/MANDATORY-COUNT-PAIR-STATIC-PROOF.json
+.github/benchmarks/corpus-j2-protected/MANDATORY-COUNT-PRIOR-SCAN-HOLD.json
+.github/benchmarks/corpus-j2-protected/MANDATORY-COUNT-SECOND-STATIC-PROOF.json
 .github/benchmarks/corpus-j2-protected/batch_compare.py
 .github/benchmarks/corpus-j2-protected/batch_run.py
 .github/benchmarks/corpus-j2-protected/corpus_probe.py
@@ -19,4 +19,4 @@
 .github/benchmarks/corpus-j2-protected/reviewed-files.sha256
 .github/benchmarks/corpus-j2-protected/reviewed-paths.txt
 .github/benchmarks/corpus-j2-protected/uniprot_count_path_receipts.py
-.github/workflows/corpus-uniprot-scan-count-diagnostic-protected-abba.yml
+.github/workflows/corpus-uniprot-mandatory-count-sink-protected-abba.yml

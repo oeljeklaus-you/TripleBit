@@ -1,0 +1,34 @@
+{
+  "all_other_20_objects_identical": true,
+  "artifact": 18348817233,
+  "candidate_archive": {
+    "bytes": 5395914,
+    "sha256": "c57852256abd67fedb28d48342eba78d51f68dc174ab2f518c375069b162f901"
+  },
+  "checksums_sha256": "0b47b2488a438afbde657916acc750f6fae614eb81e3a4f460a5aa10c82d9907",
+  "control_archive": {
+    "bytes": 5379290,
+    "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+  },
+  "data": false,
+  "head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+  "job": 164141179815,
+  "kind": "mandatory-count-sink-independent-second-static-proof-projection-v1",
+  "member_map_sha256": "13652b8cb1af0172019c7e33eceeaa7e8d6504fd22365226ecababb26134258a",
+  "members": 75,
+  "native": false,
+  "only_changed_core_object": "algebra.cpp.o",
+  "parent": "6f609384cd3b3f972b6132eb16f86cc57f5aa775",
+  "raw_manifest_sha256": "0bf24fa65c14c5348b3cd9baa312dd63bcfcf83b1893bd66fdde55928b7152ab",
+  "raw_proof_bytes": 17653,
+  "raw_proof_sha256": "623e777d85f6acae98af59814647274f2121ccf2035fdd2db77bf10ee3f88b28",
+  "review_status": "PASS_COMPILER_ONLY_NO_RUNTIME_NO_PERFORMANCE",
+  "run": 53011195026,
+  "timing": false,
+  "total_uncompressed_bytes": 29730846,
+  "tree": "4d6a175d170834182b71737321de1eba86a2ac7d",
+  "zip": {
+    "bytes": 10131945,
+    "sha256": "3a32a41ca33ba82a1a5df9f78dfadb4e59c3e257d5fa9e331b3e4eea021df3be"
+  }
+}

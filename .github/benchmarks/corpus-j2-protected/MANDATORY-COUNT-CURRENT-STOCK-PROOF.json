@@ -1,0 +1,161 @@
+{
+  "actual_jobs": [
+    {
+      "ctest": null,
+      "id": 164141179264,
+      "invocations": {
+        "count": 15,
+        "exact": 15,
+        "sha256": "6075e13c792887892bf61bbf655ab79dbe5871ad7f96db4df7ffa5f6c5cd4c95"
+      },
+      "name": "sanitizer",
+      "raw_checkout_head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+      "raw_error_count": 0,
+      "raw_log": {
+        "git_blob": "149b420fd73c7d5fb1256fb93327264a812dc263",
+        "sha256": "b1834802c6faee0abf547fa61e2aaa237364fa1d3fd3cb6abd591588df986093",
+        "size": 54578
+      },
+      "witnesses": {
+        "count": 11,
+        "exact": true,
+        "sha256": "0e647e15a5cafff1d242aa22cbc24ac86e479b69164138207c649cd5d2b1fe16"
+      }
+    },
+    {
+      "ctest": null,
+      "id": 164141179505,
+      "invocations": {
+        "count": 0,
+        "exact": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "name": "container",
+      "raw_checkout_head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+      "raw_error_count": 0,
+      "raw_log": {
+        "git_blob": "a06f247fd379b2e1492b5b3ef5d5b79f33a253f8",
+        "sha256": "2b06c5295cfafdd3906d60a93b5ba8007e54a11ee3da526f599d0025f1048109",
+        "size": 45742
+      },
+      "witnesses": {
+        "count": 10,
+        "exact": true,
+        "sha256": "6c67abbea221939e631ac07481c86806637998e8732e5f1e1d613c64a0ff23d9"
+      }
+    },
+    {
+      "ctest": {
+        "count": 64,
+        "exact": true,
+        "names_sha256": "cbd72a3290e9f603bc54df748f72bede97a4cf7a081b0da54d70afbb47503743",
+        "ordered": true
+      },
+      "id": 164141179530,
+      "invocations": null,
+      "name": "build (macos-latest)",
+      "raw_checkout_head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+      "raw_error_count": 0,
+      "raw_log": {
+        "git_blob": "48a09ab3e5f8c23deaceca9fe586265dada507bc",
+        "sha256": "ae00b9fd0132926c5f0e96d99cbf17e8844f66a98a21262405144eddd5d2f4d9",
+        "size": 1483618
+      },
+      "witnesses": null
+    },
+    {
+      "ctest": {
+        "count": 74,
+        "exact": true,
+        "names_sha256": "e4545e4f5113c7eca6846f4d6a4a4be0801992e6c9ef92d9d0aaa641b4633887",
+        "ordered": true
+      },
+      "id": 164141179750,
+      "invocations": null,
+      "name": "build (ubuntu-latest)",
+      "raw_checkout_head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+      "raw_error_count": 0,
+      "raw_log": {
+        "git_blob": "df0c6b74baa678e142f6233b9c875237eca4720f",
+        "sha256": "784e8fcf62aae6eee8b83767298c84aa83dd843eb9dd38dc2002a57eb8d31c55",
+        "size": 1767198
+      },
+      "witnesses": null
+    }
+  ],
+  "artifacts": {
+    "artifacts": [],
+    "total_count": 0
+  },
+  "kind": "mandatory-count-sink-active-stock-proof-projection-v1",
+  "native_authority": false,
+  "performance_claim": false,
+  "prior_stock_not_active": true,
+  "provider_jobs": [
+    {
+      "conclusion": "success",
+      "id": 164141179264,
+      "name": "sanitizer",
+      "step_count": 5,
+      "steps_sha256": "c8aa73f30049a73cde4c498254dd470cf6ae7123d7d9b87e5d7d725d678ed5fb"
+    },
+    {
+      "conclusion": "success",
+      "id": 164141179505,
+      "name": "container",
+      "step_count": 7,
+      "steps_sha256": "72f03c82d4babd678028570f1d6078e9bd191d41f25a35feb940dd04b8093bec"
+    },
+    {
+      "conclusion": "success",
+      "id": 164141179530,
+      "name": "build (macos-latest)",
+      "step_count": 72,
+      "steps_sha256": "6e16159edaba5cc72035e4717a652607c7d24a70c052cca77442a7d7119abda4"
+    },
+    {
+      "conclusion": "success",
+      "id": 164141179750,
+      "name": "build (ubuntu-latest)",
+      "step_count": 75,
+      "steps_sha256": "079f57bf9bd397f959cba08d42857c3499743d3ea3b49bd6dc88a493932ce76b"
+    },
+    {
+      "conclusion": "skipped",
+      "id": 164141181333,
+      "name": "release-artifacts",
+      "step_count": 0,
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "conclusion": "skipped",
+      "id": 164152785824,
+      "name": "publish-release",
+      "step_count": 0,
+      "steps_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  ],
+  "provider_projection_canonical_bytes": 18086,
+  "provider_projection_sha256": "1354142772114ae57b90d7e418a9b9395ae1454826a055fec8842bfef2639287",
+  "raw_proof_bytes": 39164,
+  "raw_proof_sha256": "203791c639cb0d6e5beaf71cd59fbe81b732f62090dbef411d65acb07a4e1a6f",
+  "review_status": "PASS_ACTUAL_INHERITED_STOCK_ONLY",
+  "run": {
+    "attempt": 1,
+    "conclusion": "success",
+    "event": "push",
+    "id": 53011194828
+  },
+  "source": {
+    "branch": "validation/mandatory-count-sink-uniprot-compile-only-v2-20261231",
+    "head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+    "inherited_workflows_equal": true,
+    "parent": "6f609384cd3b3f972b6132eb16f86cc57f5aa775",
+    "tree": "4d6a175d170834182b71737321de1eba86a2ac7d",
+    "workflow": {
+      "git_blob": "400d60f38585b653ba43669643e69bf5716bd361",
+      "sha256": "8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4",
+      "size": 43905
+    }
+  }
+}

@@ -42,7 +42,7 @@ def renewed_raw(root):
     g.need(r.stderr==b'' and 0<len(r.stdout)<=65536,'exact pure renewed kernel revalidation actual evidence')
     return g.unique_json(r.stdout)
 def verify_artifacts(root):
-    files=raw_files(root);pairfiles=pair.verify_pair(files['pair.zip'],g.read_regular(CODE/'SCAN-COUNT-PAIR-STATIC-PROOF.json',g.MIB,pair.PROOF_SHA))
+    files=raw_files(root);pairfiles=pair.verify_pair(files['pair.zip'],g.read_regular(CODE/'MANDATORY-COUNT-PAIR-STATIC-PROOF.json',g.MIB,pair.PROOF_SHA),g.read_regular(CODE/'MANDATORY-COUNT-SECOND-STATIC-PROOF.json',g.MIB,pair.identity.SECOND_PROJECTION_SHA))
     nr=renewed_raw(root);g.need(nr['artifact']==18297405093 and nr['actual_renewed_benign_only'] is True and nr['actual_native_product_executed'] is False,'actual renewed current harmless qualification only')
     return files,pairfiles,nr
 def expected_history():
@@ -69,26 +69,30 @@ def prior_historical_stock():
 def expected_stock():
     external.require_final_pins()
     prior=prior_historical_stock()
-    current=g.unique_json(g.read_regular(CODE/'SCAN-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,external.CURRENT_STOCK_SHA))
-    g.need(current['kind']=='Independent actual inherited ordinary stock raw review' and current['status']=='PASS_STOCK_ONLY' and current['run_id']==52986035160 and current['head']==external.identity.COMPILE_HEAD and current['tree']==external.identity.COMPILE_TREE and current['parent']==external.identity.DIAGNOSTIC_SOURCE and current['branch']=='validation/count-control-legacy-scan-uniprot-compile-only-20261231','exact active same scan matched source stock, not prior historical/current/focus')
-    g.need(current['workflow_actual_blob']==current['workflow_parent_actual_blob']=='400d60f38585b653ba43669643e69bf5716bd361' and current['workflow_sha256']=='8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4' and current['provider_run']=={'event':'push','attempt':1,'conclusion':'success'} and current['artifacts']=={'total_count':0,'artifacts':[]},'exact unchanged inherited ordinary workflow and no release artifact')
-    jobs={j['id']:j for j in current['provider_jobs']};raw={j['id']:j for j in current['jobs']}
-    expected={164056681389:('container',7,{'success':7}),164056681920:('build (ubuntu-latest)',75,{'success':73,'skipped':2}),164056682139:('sanitizer',5,{'success':5}),164056682159:('build (macos-latest)',72,{'success':46,'skipped':26})}
-    skip={164056684015:'release-artifacts',164068537211:'publish-release'}
-    g.need(len(current['provider_jobs'])==6 and len(current['jobs'])==4 and set(jobs)==set(expected)|set(skip) and set(raw)==set(expected),'exact stock provider six and four genuine raw logs')
-    for k,j in jobs.items():
-        g.need(j['run_id']==52986035160 and j['head_sha']==external.identity.COMPILE_HEAD,'exact source-bound actual stock job')
-        if k in expected:
-            n,c,s=expected[k]
-            g.need(j['name']==n and j['conclusion']=='success' and j['step_count']==c and j['step_status']==s and raw[k]['raw_error_lines']==[] and raw[k]['raw_checkout_head'].endswith(external.identity.COMPILE_HEAD),'exact actual successful named job, no raw errors')
-        else:g.need(j['name']==skip[k] and j['conclusion']=='skipped' and j['step_count']==0 and j['step_status']=={},'exact zero-step release and publish skip')
-    g.need(len(raw[164056681920]['ctest_names'])==74 and raw[164056681920]['ctest_exact'] is True and raw[164056681920]['ctest_all_passed_summary'].endswith('100% tests passed out of 74') and len(raw[164056682159]['ctest_names'])==64 and raw[164056682159]['ctest_exact'] is True and raw[164056682159]['ctest_all_passed_summary'].endswith('100% tests passed out of 64'),'actual Linux74 and Mac64 exact tests')
-    g.need(len(raw[164056682139]['invocations'])==15 and len(raw[164056682139]['witnesses'])==11 and raw[164056682139]['exact_invocation_count'] is True and raw[164056682139]['exact_prior_named_inventory'] is True and len(raw[164056681389]['witnesses'])==10 and raw[164056681389]['exact_prior_named_inventory'] is True,'actual sanitizer15/11 and container10 exact named scope')
-    return {'prior_historical_stock':prior,'current_run':52986035160,'current_proof_sha256':external.CURRENT_STOCK_SHA,'scope':'actual independently reviewed matched scan ordinary stock only; not native launch authority'}
+    current=g.unique_json(g.read_regular(CODE/'MANDATORY-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,external.CURRENT_STOCK_SHA))
+    g.need(current['kind']=='mandatory-count-sink-active-stock-proof-projection-v1' and current['raw_proof_sha256']==external.CURRENT_STOCK_RAW_SHA and current['raw_proof_bytes']==39164 and current['review_status']=='PASS_ACTUAL_INHERITED_STOCK_ONLY' and current['run']=={'id':53011194828,'attempt':1,'conclusion':'success','event':'push'} and current['prior_stock_not_active'] is True and current['native_authority'] is False and current['performance_claim'] is False,'exact separately reviewed active stock projection')
+    src=current['source']
+    g.need(src['head']==external.identity.COMPILE_HEAD and src['tree']==external.identity.COMPILE_TREE and src['parent']==external.identity.DIAGNOSTIC_SOURCE and src['branch']=='validation/mandatory-count-sink-uniprot-compile-only-v2-20261231' and src['workflow']=={'size':43905,'sha256':'8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4','git_blob':'400d60f38585b653ba43669643e69bf5716bd361'} and src['inherited_workflows_equal'] is True and current['artifacts']=={'total_count':0,'artifacts':[]},'exact current source and ordinary stock, no release evidence')
+    provider=live.pins()['current_stock']
+    projection=json.dumps(provider,sort_keys=True,separators=(',',':')).encode('ascii')
+    g.need(g.sha(projection)==current['provider_projection_sha256'] and len(projection)==current['provider_projection_canonical_bytes'] and provider['run']['id']==53011194828 and provider['commit']=={'sha':src['head'],'tree':src['tree'],'parents':[src['parent']]} and provider['artifacts']==[],'exact refreshed active stock metadata matches independent projection')
+    expected={164141179264:('sanitizer',5),164141179505:('container',7),164141179530:('build (macos-latest)',72),164141179750:('build (ubuntu-latest)',75)}
+    skip={164141181333:'release-artifacts',164152785824:'publish-release'}
+    jobs={j['id']:j for j in current['provider_jobs']};raw={j['id']:j for j in current['actual_jobs']};livejobs={j['id']:j for j in provider['jobs']}
+    g.need(len(jobs)==6 and len(raw)==4 and len(livejobs)==6 and set(jobs)==set(livejobs)==set(expected)|set(skip) and set(raw)==set(expected),'exact four actual stock jobs and two release skips')
+    for k in expected:
+        n,c=expected[k];j=jobs[k];r=raw[k];l=livejobs[k]
+        g.need(j['name']==r['name']==l['name']==n and j['conclusion']==l['conclusion']=='success' and j['step_count']==len(l['steps'])==c and r['raw_checkout_head']==src['head'] and r['raw_error_count']==0 and external.identity.shape(r['raw_log']['sha256']) and external.identity.shape(j['steps_sha256']),'actual stock exact name, step count and raw proof identity')
+    for k,n in skip.items():
+        g.need(jobs[k]['name']==livejobs[k]['name']==n and jobs[k]['conclusion']==livejobs[k]['conclusion']=='skipped' and jobs[k]['step_count']==0 and livejobs[k]['steps']==[],'exact zero-step release/publish skip')
+    for k,c in ((164141179530,64),(164141179750,74)):
+        t=raw[k]['ctest'];g.need(t['count']==c and t['exact'] is True and t['ordered'] is True and external.identity.shape(t['names_sha256']),'exact ordered named CTest inventory projection')
+    g.need(raw[164141179264]['invocations']['count']==raw[164141179264]['invocations']['exact']==15 and raw[164141179264]['witnesses']['count']==11 and raw[164141179264]['witnesses']['exact'] is True and raw[164141179505]['witnesses']['count']==10 and raw[164141179505]['witnesses']['exact'] is True,'exact sanitizer15/11 and container10 projection')
+    return {'prior_historical_stock':prior,'current_run':53011194828,'current_proof_sha256':external.CURRENT_STOCK_SHA,'current_private_raw_proof_sha256':external.CURRENT_STOCK_RAW_SHA,'scope':'actual independently reviewed mandatory matched ordinary stock only; not native launch authority'}
 
 def verify_compact_proof(raw):
     x=g.unique_json(raw);context=external.require_authenticated_review()
-    g.need(raw==g.canon(x)+b'\n' and set(x)=={'kind','provider','expiry_before','expiry_after','renewed','historical','stock','runtime_source_sha256','new_native_executed','real_corpus_used'} and x['kind']=='scan-count-diagnostic-current-provider-v1' and x['provider']==live.compact() and x['historical']==expected_history() and x['stock']==expected_stock() and x['runtime_source_sha256']==context['sha256'] and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact distinct current provider and historical evidence')
+    g.need(raw==g.canon(x)+b'\n' and set(x)=={'kind','provider','expiry_before','expiry_after','renewed','historical','stock','runtime_source_sha256','new_native_executed','real_corpus_used'} and x['kind']=='mandatory-count-sink-current-provider-v1' and x['provider']==live.compact() and x['historical']==expected_history() and x['stock']==expected_stock() and x['runtime_source_sha256']==context['sha256'] and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact distinct current provider and historical evidence')
     b=x['expiry_before']['earliest']['observed_utc_epoch_ns'];a=x['expiry_after']['earliest']['observed_utc_epoch_ns']
     g.need(x['expiry_before']==evaluate_all('batch',b) and x['expiry_after']==evaluate_all('batch',a) and b<=a,'provider exact current UTC')
     return x
@@ -97,14 +101,14 @@ def prepare_host(root,meta,proof_path,on_source,off_source):
     before=all_live('batch');context=external.require_authenticated_review()
     m={k:{n:g.unique_json(g.read_regular(meta/(k+'-'+n+'.json'),g.MIB)) for n in ('run','jobs','artifacts','commit')} for k in live.pins()}
     prov=live.verify_meta(m);files,pairfiles,nr=verify_artifacts(root);historical=verify_history_host(root,on_source,off_source)
-    result={'kind':'scan-count-diagnostic-current-provider-v1','provider':prov,'expiry_before':before,'expiry_after':all_live('batch'),'renewed':nr,'historical':historical,'stock':expected_stock(),'runtime_source_sha256':context['sha256'],'new_native_executed':False,'real_corpus_used':False}
+    result={'kind':'mandatory-count-sink-current-provider-v1','provider':prov,'expiry_before':before,'expiry_after':all_live('batch'),'renewed':nr,'historical':historical,'stock':expected_stock(),'runtime_source_sha256':context['sha256'],'new_native_executed':False,'real_corpus_used':False}
     b=g.canon(result)+b'\n';g.need(verify_compact_proof(b)==result,'exact issued current provider proof');g.write_new(proof_path,b);proof_path.chmod(0o400)
     return g.sha(b)
 def verify_arm_provider(root,record,role,binary_path):
     # Arm repeats exact static+current renewed raw and binds all historical raw bytes by full ZIP hash.
     # Historical raw replay was observed on host and exact result compared to independent prior proof.
     x=verify_compact_proof(record);_,p,n=verify_artifacts(root);g.need(n==x['renewed'],'current exact renewed actual gate witness')
-    g.need(type(role) is str and role in ('control','legacy'),'fixed admitted external role')
+    g.need(type(role) is str and role in ('control','candidate'),'fixed admitted external role')
     expected=pair.PINS['binaries'][role];b=g.read_regular(binary_path,pair.MEMBER_CAP,expected['sha256'])
     g.need(len(b)==expected['bytes'] and b==p[role+'/uniprot-count-path'],'exact external-role-bound product binary')
     return True

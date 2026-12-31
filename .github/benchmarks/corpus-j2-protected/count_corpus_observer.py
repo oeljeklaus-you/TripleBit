@@ -12,7 +12,7 @@ PREWORK_PROTOCOL='sealed-memfd-fixed-uniprot-count-r-d-c-close-g-eof-v1'
 PREWORK_READY=b'TB_DB_CORPUS_READY_V1\n'
 DIGEST=b'TB_DB_CORPUS_DIGEST_COMPLETE_V1\n'
 CLOSED=b'TB_DB_CORPUS_CLOSED_V1\n'
-DONE=b'TB_DB_COUNT_PATH_TIMING_COMPLETE_V1\n'
+DONE=b'TB_DB_COUNT_PATH_TIMING_COMPLETE_V2\n'
 PREWORK_GRANT=b'G'
 PAYLOAD_SIZE=14470954
 PAYLOAD_SHA='8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b'
@@ -68,7 +68,7 @@ def preexec_inventory(rfd,efd,identity,roles,raw_fields):
     return True
 def receipts(stdout,stderr,role):
     # Role is fixed by reviewed external arm coordinate, never inferred from child bytes.
-    need(type(role) is str and role in ('control','legacy'),'exact external COUNT role')
+    need(type(role) is str and role in ('control','candidate'),'exact external COUNT role')
     result=receiver.verify(stdout,stderr,role)
     need(result['actual_count']==1536 and type(result['mode']) is int and result['mode']==0 and result['role']==role and result['full_ordinal_correctness']['ordinal_total']==156897,'exact full correctness and both COUNT timing classes')
     return {'verified':True,'probe_only':False,'stdout_sha256':sha(stdout),'payload_sha256':PAYLOAD_SHA,'payload_bytes':PAYLOAD_SIZE,'product_native_executed':True,'count_timing_receipt':result,'mode':0,'role':role,'performance_claim':False}

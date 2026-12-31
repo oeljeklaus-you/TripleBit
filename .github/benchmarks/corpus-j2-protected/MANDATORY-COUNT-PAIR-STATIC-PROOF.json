@@ -1,0 +1,56 @@
+{
+  "artifact": 18348817233,
+  "checksums_sha256": "0b47b2488a438afbde657916acc750f6fae614eb81e3a4f460a5aa10c82d9907",
+  "core_changed": [
+    "algebra.cpp.o"
+  ],
+  "data": false,
+  "head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+  "helper": {
+    "bytes": 132080,
+    "sha256": "4a3b72f8c775ffd457f1560d37f0a4d7a1f9fa019ad2979952049befb07b07aa"
+  },
+  "job": 164141179815,
+  "kind": "mandatory-count-sink-independent-static-proof-projection-v1",
+  "member_map_raw_sha256": "3517a3e4191c0723b3ef81bd01da7ffa6511e4e10843faeaf2e21987163d5b08",
+  "members": 75,
+  "native": false,
+  "parent": "6f609384cd3b3f972b6132eb16f86cc57f5aa775",
+  "raw_manifest": {
+    "bytes": 14620,
+    "sha256": "0bf24fa65c14c5348b3cd9baa312dd63bcfcf83b1893bd66fdde55928b7152ab"
+  },
+  "raw_proof_bytes": 19829,
+  "raw_proof_sha256": "3a746aa8ad20508656f82e1dbafc2ff901c95cb7d3e299affea90d94d9af5c82",
+  "review_status": "ACTUAL_RAW_MATCHED_COMPILER_PASS_ONLY_STOCK_PENDING_NO_RUNTIME",
+  "roles": {
+    "candidate": {
+      "archive": {
+        "bytes": 5395914,
+        "sha256": "c57852256abd67fedb28d48342eba78d51f68dc174ab2f518c375069b162f901"
+      },
+      "elf": {
+        "bytes": 2855032,
+        "sha256": "851dc59cf5064fb427bb4f75defc486f7561fc2ce8844b976dbbfde072d4470c"
+      }
+    },
+    "control": {
+      "archive": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "elf": {
+        "bytes": 2840576,
+        "sha256": "fade86a9102b1d3b702cde7f03759fcccddb64c4b8382df8a95128c38116c6c8"
+      }
+    }
+  },
+  "run": 53011195026,
+  "timing": false,
+  "total_uncompressed_bytes": 29730846,
+  "tree": "4d6a175d170834182b71737321de1eba86a2ac7d",
+  "zip": {
+    "bytes": 10131945,
+    "sha256": "3a32a41ca33ba82a1a5df9f78dfadb4e59c3e257d5fa9e331b3e4eea021df3be"
+  }
+}

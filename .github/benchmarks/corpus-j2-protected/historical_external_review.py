@@ -10,16 +10,17 @@ import historical_role_identity as identity
 CODE=pathlib.Path(__file__).resolve(strict=True).parent
 ROOT=CODE.parents[2] if CODE!=pathlib.Path('/bench-db') else None
 NAME='historical-runtime-source.json'
-PARENT='d8f8e5e2f359b0c4386f53128b84991cdf6a404a'
-PARENT_TREE='5f77faee54f93ba74c971758f34f989eb915bc4a'
-PROVIDER_SET_SHA='aa82e8568ec15995847ed8a7053bd9e85842ceb225e5a4a48b861e84297eaa6a'
-CURRENT_STOCK_SHA='927d2ab62527a253cff5a227031079a1cbfc8b97e0f60e229b1c6293d47e6683'
+PARENT='07c031d405e1505e9a881e982142bda71d100397'
+PARENT_TREE='a78b35661b767fd8d47476ae9d4f77d8497ab939'
+PROVIDER_SET_SHA='4e4ae47fff0031ba8cbf7850f35f4e89af4ccac491b664862dd5911f3724c539'
+CURRENT_STOCK_SHA='456d5d9dbab8b70436cebf5021d46bdceaa3788be300dd936d0fa7136c57f082'
+CURRENT_STOCK_RAW_SHA='203791c639cb0d6e5beaf71cd59fbe81b732f62090dbef411d65acb07a4e1a6f'
 RENEWED_SHA='c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8'
 def require_final_pins():
     # These are source/proof identities only. They are not an authorization
     # token; external root review of the exact first-ref child/tree/source set
     # is mandatory, and no candidate self-hash or detached approval is minted.
-    g.need(identity.shape(PROVIDER_SET_SHA) and identity.shape(CURRENT_STOCK_SHA),'HOLD missing exact active stock and refreshed provider pins')
+    g.need(all(identity.shape(x) for x in (PROVIDER_SET_SHA,CURRENT_STOCK_SHA,CURRENT_STOCK_RAW_SHA,identity.PRIMARY_PROJECTION_SHA,identity.SECOND_PROJECTION_SHA,identity.PRIOR_SCAN_HOLD_PROJECTION_SHA)),'exact active stock, dual proof projection and live provider pins')
 def ci_context():
     import benign_probe as normal
     if ROOT is None:
@@ -48,29 +49,33 @@ def path():
 def git(*argv):
     g.need(ROOT is not None and pathlib.Path.cwd().resolve(strict=True)==ROOT,'exact checked out historical host root')
     return subprocess.check_output(['git',*argv],cwd=ROOT,timeout=30)
+def first_created(event,head):
+    g.need(type(event) is dict and event.get('created') is True and event.get('deleted') is False and event.get('forced') is False and event.get('before')=='0'*40 and event.get('after')==head and event.get('ref')==identity.BRANCH,'exact strict first-created push event')
 def _host_identity():
     g.need(ROOT is not None and os.environ.get('GITHUB_EVENT_NAME')=='push','reviewed first push host only')
     ci=ci_context();head=git('rev-parse','HEAD').decode().strip();tree=git('rev-parse','HEAD^{tree}').decode().strip()
     g.need(head==ci['head_sha'] and g.shape(tree,40) and git('show','-s','--format=%P','HEAD').decode().strip()==PARENT and git('rev-parse',PARENT+'^{tree}').decode().strip()==PARENT_TREE,'actual exact checkout and one reviewed historical parent')
+    first_created(g.unique_json(g.read_regular(pathlib.Path(os.environ['GITHUB_EVENT_PATH']),g.MIB)),head)
     g.need(not git('status','--porcelain'),'clean exact actual source checkout')
     want=g.read_regular(CODE/'reviewed-paths.txt',g.MIB)
     actual=('\n'.join(sorted(git('diff','--name-only','--no-renames',PARENT,head).decode('ascii').splitlines()))+'\n').encode('ascii')
     g.need(want==actual and not git('diff','--check',PARENT,head),'exact reviewed changed path inventory')
     return ci,tree,g.sha(want)
 def _record(ci,tree,source,paths_sha):
-    return {'kind':'scan-count-diagnostic-runtime-source-observed-v1','ci':ci,'branch':identity.BRANCH,'head':ci['head_sha'],'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'source_set_sha256':source,'reviewed_paths_sha256':paths_sha,'original_guard_pins_sha256':identity.ORIGINAL_GUARD_PINS_SHA,'plan_sha256':identity.PLAN_SHA,'active_static_proof_sha256':identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'],'second_static_proof_sha256':identity.SECOND_STATIC_PROOF_SHA,'prior_historical_count_hold_proof_sha256':identity.PRIOR_HISTORICAL_COUNT_HOLD_SHA,'stable_stock_proof_sha256':identity.STABLE_HISTORY_PROOF_SHA,'current_stock_proof_sha256':CURRENT_STOCK_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA,'control_plane':'reviewed-first-ref-push; external-root-approval-required'}
+    return {'kind':'mandatory-count-sink-runtime-source-observed-v1','ci':ci,'branch':identity.BRANCH,'head':ci['head_sha'],'tree':tree,'parent':PARENT,'parent_tree':PARENT_TREE,'source_set_sha256':source,'reviewed_paths_sha256':paths_sha,'original_guard_pins_sha256':identity.ORIGINAL_GUARD_PINS_SHA,'plan_sha256':identity.PLAN_SHA,'active_static_proof_sha256':identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'],'second_static_proof_sha256':identity.SECOND_STATIC_PROOF_SHA,'first_static_projection_sha256':identity.PRIMARY_PROJECTION_SHA,'second_static_projection_sha256':identity.SECOND_PROJECTION_SHA,'prior_scan_hold_projection_sha256':identity.PRIOR_SCAN_HOLD_PROJECTION_SHA,'prior_historical_count_hold_proof_sha256':identity.PRIOR_HISTORICAL_COUNT_HOLD_SHA,'stable_stock_proof_sha256':identity.STABLE_HISTORY_PROOF_SHA,'current_stock_proof_sha256':CURRENT_STOCK_SHA,'current_stock_raw_proof_sha256':CURRENT_STOCK_RAW_SHA,'renewed_actual_proof_sha256':RENEWED_SHA,'provider_set_sha256':PROVIDER_SET_SHA,'control_plane':'reviewed-first-ref-push; external-root-approval-required'}
 def prepare_host():
     require_final_pins()
     import expiry_chain as expiry
     g.need(ROOT is not None,'host source context only')
     ci,tree,paths_sha=_host_identity()
     source=source_set(full=True)
-    g.read_regular(CODE/'SCAN-COUNT-CURRENT-PINS.json',g.MIB,PROVIDER_SET_SHA)
-    g.read_regular(CODE/'SCAN-COUNT-PAIR-STATIC-PROOF.json',g.MIB,identity.ACTUAL_STATIC_PINS['independent_raw_proof_sha256'])
-    g.read_regular(CODE/'SCAN-COUNT-SECOND-STATIC-PROOF.json',g.MIB,identity.SECOND_STATIC_PROOF_SHA)
+    g.read_regular(CODE/'MANDATORY-COUNT-CURRENT-PINS.json',g.MIB,PROVIDER_SET_SHA)
+    g.read_regular(CODE/'MANDATORY-COUNT-PAIR-STATIC-PROOF.json',g.MIB,identity.PRIMARY_PROJECTION_SHA)
+    g.read_regular(CODE/'MANDATORY-COUNT-SECOND-STATIC-PROOF.json',g.MIB,identity.SECOND_PROJECTION_SHA)
+    g.read_regular(CODE/'MANDATORY-COUNT-PRIOR-SCAN-HOLD.json',g.MIB,identity.PRIOR_SCAN_HOLD_PROJECTION_SHA)
     g.read_regular(CODE/'SCAN-COUNT-PRIOR-HISTORICAL-HOLD-PROOF.json',g.MIB,identity.PRIOR_HISTORICAL_COUNT_HOLD_SHA)
     g.read_regular(CODE/'HISTORICAL-STABLE-STOCK-PROOF.json',g.MIB,identity.STABLE_HISTORY_PROOF_SHA)
-    g.read_regular(CODE/'SCAN-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,CURRENT_STOCK_SHA)
+    g.read_regular(CODE/'MANDATORY-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,CURRENT_STOCK_SHA)
     g.read_regular(CODE/'HISTORICAL-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,'8de0e5889cfb895946ffc6705ecb0b62af15351ba1042bf5d19d85f2d40100bc')
     g.read_regular(CODE/'RENEWED-KERNEL-PROOF.json',g.MIB,RENEWED_SHA)
     record=_record(ci,tree,source,paths_sha)

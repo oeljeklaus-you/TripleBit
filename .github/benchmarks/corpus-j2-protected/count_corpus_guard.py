@@ -12,7 +12,7 @@ PREWORK_PROTOCOL='sealed-memfd-fixed-uniprot-count-r-d-c-close-g-eof-v1'
 PREWORK_READY=b'TB_DB_CORPUS_READY_V1\n'
 DIGEST=b'TB_DB_CORPUS_DIGEST_COMPLETE_V1\n'
 CLOSED=b'TB_DB_CORPUS_CLOSED_V1\n'
-DONE=b'TB_DB_COUNT_PATH_TIMING_COMPLETE_V1\n'
+DONE=b'TB_DB_COUNT_PATH_TIMING_COMPLETE_V2\n'
 SCOPE='one fixed sealed UniProt 2026_04 historical COUNT matched resident query arm, 14470954 bytes only; no network/write'
 MFD_FLAGS=0x000b # CLOEXEC|ALLOW_SEALING|NOEXEC_SEAL; Linux UAPI.
 SEALS=0x002f # F_SEAL_EXEC|WRITE|GROW|SHRINK|SEAL.
@@ -403,7 +403,7 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
     Caller must be a dedicated fresh process with actual external slot approval.
     `spec` is a reviewed exact adapter, never user-supplied arbitrary script.
     """
-    require_base_guard();need(type(spec.mode) is int and spec.mode==0 and type(spec.role) is str and spec.role in ('control','legacy') and getattr(spec,'prework_protocol',None)==PREWORK_PROTOCOL and spec.scope==SCOPE and spec.binary==pathlib.Path('/bench/fixed-db-input/uniprot-fixed-db') and spec.argv==[str(spec.binary)],'exact fixed harmless-only kernel exit adapter')
+    require_base_guard();need(type(spec.mode) is int and spec.mode==0 and type(spec.role) is str and spec.role in ('control','candidate') and getattr(spec,'prework_protocol',None)==PREWORK_PROTOCOL and spec.scope==SCOPE and spec.binary==pathlib.Path('/bench/fixed-db-input/uniprot-fixed-db') and spec.argv==[str(spec.binary)],'exact fixed harmless-only kernel exit adapter')
     workspace=pathlib.Path(workspace).resolve(strict=True);output=pathlib.Path(output)
     need(not output.exists() and not output.is_symlink() and output.parent.resolve(strict=True).is_relative_to(workspace),'fresh output under workspace')
     output=output.parent.resolve(strict=True)/output.name
