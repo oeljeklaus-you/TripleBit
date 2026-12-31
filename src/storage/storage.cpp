@@ -422,11 +422,126 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+// Existing SO merge stays authoritative. The old OS order is an invariant of
+// eager graph construction, verified eager snapshot loading, and each private
+// bucket publication. Merge only the exact effective changed pairs in OS order.
+std::optional<Graph::Bucket> Graph::stage_dual_direction_bucket(const Bucket& before,
+        std::vector<Pair>& existing, const std::vector<Pair>& merged,
+        const std::vector<Pair>& changes, Store::Edit edit) {
+    if (existing.size() != before.size || changes.empty() || changes.size() > 4 ||
+        before.size < 4096 || before.size > 65536 || merged.empty() ||
+        existing.size() == merged.size()) return std::nullopt;
+    // Conservative zero-storage selection only. Exact eager sorted block
+    // headers bound the number of distinct endpoint IDs in each direction.
+    // A span at most floor(N/16) is a sufficient compactness hint, not a
+    // correctness substitute. Reject scattered IDs and leave legacy intact.
+    const auto compact = [limit = before.size / 16](const Direction& direction) {
+        if (direction.blocks.empty()) return false;
+        const auto lo = std::uint64_t{direction.blocks.front().min_key};
+        const auto hi = std::uint64_t{direction.blocks.back().max_key};
+        return lo > 0 && hi >= lo && hi - lo < limit;
+    };
+    if (!compact(before.so) || !compact(before.os)) return std::nullopt;
+    const bool insertion = edit == Store::Edit::Insert;
+    if ((insertion && merged.size() < existing.size()) ||
+        (!insertion && merged.size() > existing.size())) return std::nullopt;
+    const auto delta_count = insertion ? merged.size() - existing.size()
+                                       : existing.size() - merged.size();
+    std::vector<Pair> delta;
+    delta.reserve(changes.size());
+    for (const auto& pair : changes) {
+        const bool present = std::binary_search(existing.begin(), existing.end(), pair);
+        if (present != insertion) delta.emplace_back(pair.second, pair.first);
+    }
+    if (delta.empty() || delta.size() != delta_count) return std::nullopt;
+    std::sort(delta.begin(), delta.end());
+    if (std::adjacent_find(delta.begin(), delta.end()) != delta.end()) return std::nullopt;
+
+    // The authoritative fallback needs only merged (not existing) from here.
+    // Release its old SO scratch before allocating the streamed OS result.
+    std::vector<Pair>{}.swap(existing);
+    std::vector<Pair> objects;
+    objects.reserve(merged.size());
+    std::size_t position = 0, rows_seen = 0;
+    Pair previous{};
+    bool have_previous = false;
+    const auto& blocks = before.os.blocks;
+    if (blocks.size() != (before.size + block_rows - 1) / block_rows) return std::nullopt;
+    for (const auto& block : blocks) {
+        const auto expected = std::min<std::uint64_t>(block_rows, before.size - rows_seen);
+        if (!expected || block.size != expected || !block.object_first ||
+            block.restarts.size() != (expected + Block::restart_interval - 1) / Block::restart_interval)
+            return std::nullopt;
+        std::size_t offset = 0;
+        for (std::size_t row = 0; row < block.size; ++row) {
+            if (row % Block::restart_interval == 0 &&
+                block.restarts[row / Block::restart_interval] != offset) return std::nullopt;
+            Pair pair;
+            try { pair = block.decode(offset); }
+            catch (const std::runtime_error&) { return std::nullopt; }
+            if ((have_previous && !(previous < pair)) ||
+                (row == 0 && pair.first != block.min_key) ||
+                (row + 1 == block.size && pair.first != block.max_key)) return std::nullopt;
+            previous = pair;
+            have_previous = true;
+            ++rows_seen;
+            if (insertion) {
+                while (position < delta.size() && delta[position] < pair)
+                    objects.push_back(delta[position++]);
+                if (position < delta.size() && delta[position] == pair) return std::nullopt;
+            } else {
+                if (position < delta.size() && delta[position] < pair) return std::nullopt;
+                if (position < delta.size() && delta[position] == pair) {
+                    ++position;
+                    continue;
+                }
+            }
+            objects.push_back(pair);
+        }
+        if (offset != block.bytes.size()) return std::nullopt;
+    }
+    if (insertion) {
+        while (position < delta.size()) objects.push_back(delta[position++]);
+    }
+    if (rows_seen != before.size || position != delta.size() || objects.size() != merged.size())
+        return std::nullopt;
+
+    // Graph::encode remains the sole format implementation. Both complete
+    // orientations are made privately before the caller installs the bucket.
+    auto so = encode(merged, false);
+    auto os = encode(objects, true);
+    return Bucket{std::move(so), std::move(os), merged.size()};
+}
+
 std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+    return apply_changes_impl(triples, edit, journal, encode, false);
+}
+
+std::uint64_t Graph::apply_stage_changes(std::istream& triples, Store::Edit edit) {
+    return apply_changes_impl(triples, edit, nullptr, {}, true);
+}
+
+std::uint64_t Graph::apply_changes_impl(std::istream& triples, Store::Edit edit, std::ostream* journal,
+                                         const BlankEncoder& encode, bool private_stage) {
+#else
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+    const bool dual_stage = private_stage && journal == nullptr && !encode &&
+                            canonical_terms_ && !on_disk() && !has_dataset_blanks();
+    const auto old_slots = dual_stage ? dictionary_view().size() : 0;
+#endif
     const auto groups = read_triples(triples, edit, encode);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+    // Novel terms, multiple predicate groups and large batches stay on the
+    // original path. Parsing and term interning above are never duplicated.
+    const bool dual_existing = dual_stage && dictionary_view().size() == old_slots &&
+                               groups.size() == 1;
+#endif
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
         const auto current = buckets_.find(predicate);
@@ -463,6 +578,14 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
                 }
             }
         }
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+        if (dual_existing && current != buckets_.end()) {
+            if (auto replacement = stage_dual_direction_bucket(current->second, existing, merged, changes, edit)) {
+                buckets_.insert_or_assign(predicate, std::move(*replacement));
+                continue;
+            }
+        }
+#endif
         if (merged.empty()) buckets_.erase(current);
         else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
     }
