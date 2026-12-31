@@ -1,0 +1,53 @@
+name: Stage posting-run memo exact synthetic correctness
+on:
+  push:
+    branches: [validation/stage-posting-run-memo-focused-correctness-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: stage-posting-run-memo-focus-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/stage-posting-run-memo-focused-correctness-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, pure guard and fixed synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          unset PYTHONOPTIMIZE
+          PARENT=6d331738ceb86304323e2bbdea02f3054a862356
+          test "$(git show -s --format=%P HEAD)" = "$PARENT"
+          test "$(git rev-parse "$PARENT^{tree}")" = 0dbb3d7fa8c972d3c61169436f8210c59a008f6b
+          git diff --check "$PARENT" HEAD
+          printf '%s  %s\n' d347b03e5aa222457e48734e64025f66ed63e3ec0d5009afbd319afabb2be19a .github/benchmarks/stage-posting-run-memo/focused_correctness.py | sha256sum -c -
+          printf '%s  %s\n' fc1bc46373d84f0837f35c911b058c8d07c993d8f060257508b48e458afdbf96 .github/benchmarks/stage-posting-run-memo/compile.py | sha256sum -c -
+          printf '%s  %s\n' faa3fd638f9d78cb3948a51312a6bcde04be53659660e1d231b5a58a97976ec2 .github/benchmarks/stage-posting-run-memo/verify_focus.py | sha256sum -c -
+          python3 -B .github/benchmarks/stage-posting-run-memo/verify_focus.py --selftest
+          python3 -B .github/benchmarks/stage-posting-run-memo/focused_correctness.py --selftest
+          python3 -B .github/benchmarks/stage-posting-run-memo/focused_correctness.py
+          (cd "$RUNNER_TEMP/posting-run-memo-focused" && sha256sum -c SHA256SUMS)
+      - name: Exact bounded focused evidence gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' d347b03e5aa222457e48734e64025f66ed63e3ec0d5009afbd319afabb2be19a .github/benchmarks/stage-posting-run-memo/focused_correctness.py | sha256sum -c -
+          python3 -B .github/benchmarks/stage-posting-run-memo/focused_correctness.py --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: stage-posting-run-memo-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/posting-run-memo-focused
+          if-no-files-found: error
+          retention-days: 1
