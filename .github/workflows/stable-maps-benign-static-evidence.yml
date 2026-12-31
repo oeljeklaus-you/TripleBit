@@ -1,0 +1,47 @@
+name: Stable maps static inventory diagnostic only
+on:
+  push:
+    branches: [validation/stable-maps-benign-static-evidence-20261231]
+permissions:
+  contents: read
+jobs:
+  static-evidence-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/stable-maps-benign-static-evidence-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact original compiler and unchanged static gate, preserve bounded text first
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = b0d327a5614b95163b18aed8e0db323e4dbecc03
+          test "$(git rev-parse HEAD^^{tree})" = 12aba44f70fe36e97e84006a9fc9c1e2122d6546
+          git diff --check HEAD^ HEAD
+          printf '%s\n' .github/benchmarks/stable-maps-benign/diagnose_static_benign.py .github/workflows/stable-maps-benign-static-evidence.yml > "$RUNNER_TEMP/stable-maps-static-diagnostic-paths.expected"
+          git diff --name-only HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/stable-maps-static-diagnostic-paths.actual"
+          cmp "$RUNNER_TEMP/stable-maps-static-diagnostic-paths.expected" "$RUNNER_TEMP/stable-maps-static-diagnostic-paths.actual"
+          cd .github/benchmarks/stable-maps-benign
+          printf '%s  %s\n' 8f9844afbcbc14b3743311a8b446118bec9f05e334bffb03c95c01aa83b618ba build_prework_benign.py | sha256sum -c -
+          printf '%s  %s\n' 21aa98d3521bba7732500a254f6ecf4fe2da7a8621eb6b4e4f82607cb72c516e benign_prework.cpp | sha256sum -c -
+          printf '%s  %s\n' aad5ff9dbacdc63641f3852ec11f4eb33c5ea1567f701a7b85e3a34460bb16d5 diagnose_static_benign.py | sha256sum -c -
+          python3 -B diagnose_static_benign.py
+      - name: Preserve exact bounded diagnostic text only, never upload ELF
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stable-maps-static-text-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/stable-maps-static-diagnostic-text/elf.txt
+            ${{ runner.temp }}/stable-maps-static-diagnostic-text/undefined.txt
+            ${{ runner.temp }}/stable-maps-static-diagnostic-text/evidence.json
+            ${{ runner.temp }}/stable-maps-static-diagnostic-text/static-gate.json
+            ${{ runner.temp }}/stable-maps-static-diagnostic-text/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: warn
