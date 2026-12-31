@@ -1,0 +1,54 @@
+name: Mandatory COUNT sink focused correctness
+on:
+  push:
+    branches: [validation/mandatory-count-sink-focused-correctness-v3-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: mandatory-count-sink-focus-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/mandatory-count-sink-focused-correctness-v3-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' fac5d9736085656fa7d10ffe5c88359efc3350ec0baca84e503a63c88e890660 .github/benchmarks/mandatory-count-sink/focused.py | sha256sum -c -
+          printf '%s  %s\n' c5a106272322aa3a7c9e6fa32f3641300fd3fe252f2e74799378a8eef68645ad .github/benchmarks/mandatory-count-sink/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' f183bf4d1f1a0ce732ae62773506a0a04f30c2164f51030a37e367909c6381d7 .github/benchmarks/mandatory-count-sink/receive.py | sha256sum -c -
+          printf '%s  %s\n' 4d7e35251806d2e34b7993dab0b47d89c55c20ec85f596cb3edde20780b144dc .github/benchmarks/mandatory-count-sink/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink/focused.py --selftest
+          python3 -B .github/benchmarks/mandatory-count-sink/focused.py
+          (cd "$RUNNER_TEMP/mandatory-count-sink-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' fac5d9736085656fa7d10ffe5c88359efc3350ec0baca84e503a63c88e890660 .github/benchmarks/mandatory-count-sink/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink/focused.py --artifact-gate "$RUNNER_TEMP/mandatory-count-sink-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-count-sink-correctness
+          if-no-files-found: error
+          retention-days: 1
