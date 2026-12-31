@@ -183,6 +183,14 @@ private:
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE) && TRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE == 1
+    std::uint64_t apply_stage_changes(std::istream& triples, Store::Edit edit);
+    std::uint64_t apply_changes_impl(std::istream& triples, Store::Edit edit, std::ostream* journal,
+                                     const BlankEncoder& encode, bool private_stage);
+    static std::optional<Bucket> stage_dual_direction_bucket(const Bucket& before,
+        std::vector<Pair>& existing, const std::vector<Pair>& merged,
+        const std::vector<Pair>& changes, Store::Edit edit);
+#endif
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
