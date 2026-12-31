@@ -1,0 +1,52 @@
+name: Fixed UniProt J2 paired helper compiler only
+on:
+  push:
+    branches: [validation/uniprot-j2-pair-build-only-v2-20261231]
+permissions:
+  contents: read
+concurrency:
+  group: uniprot-j2-pair-build-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/uniprot-j2-pair-build-only-v2-20261231' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact source and pure fixed lexical and ordinal models; compile only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = 31f0396dec210999e364791f17ea14d15220bd72
+          test "$(git rev-parse HEAD^^{tree})" = 5c3357f51e8e04a24d7afc6478ea899c6f3d2315
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 8bdee867076398d2d807ab5fb957e223751dee5342875c8166a70ea7b6378f14 tests/uniprot_fixed_db_off_receipts.py | sha256sum -c -
+          printf '%s  %s\n' c118a921b69500ee1104ba9a31893b9da8afa3ecaa8967a3c3291744d184f594 tests/uniprot_fixed_db_receipts.py | sha256sum -c -
+          printf '%s  %s\n' 669595a9c4f887f4841ee8a07506b99d71bd10f42e8007a8d962a10b88014e02 tests/uniprot_fixed_ref_model.py | sha256sum -c -
+          printf '%s  %s\n' ccbf58dffae5b8f8298187c2cab6ffdfad78d3d0a5de1f5ed2fa6f30382331c7 tests/uniprot_j2.cpp | sha256sum -c -
+          printf '%s  %s\n' fb1e3ea6203d3b85e515a6a3f4b8920e7add3132c344a70cf0ca2567941b997d tests/uniprot_j2_build.py | sha256sum -c -
+          printf '%s  %s\n' ad1455e47a7227ce3f1ff0e0b96f7fb15f1c0b042d1d1529ce9e2363499e96c3 tests/uniprot_j2_capture_model.py | sha256sum -c -
+          printf '%s  %s\n' 70811ab64ff3514cb3ea874350057cfca3ee792ecb3e825a15c9ce696f8aad3b tests/uniprot_j2_receipts.py | sha256sum -c -
+          printf '%s  %s\n' e5f1a9584c9b7e4b725a87dfc76b4a1d13aafe714e68510faf68e9354dba008b tests/uniprot_j2_source.json | sha256sum -c -
+          printf '%s  %s\n' 68388ac228dc0bc1048d76b16449bced2b8f1c3ba46788e6269f6dbb3d2a69d7 tests/uniprot_static_section_witness.py | sha256sum -c -
+          python3 -B tests/uniprot_fixed_ref_model.py
+          python3 -B tests/uniprot_fixed_db_receipts.py
+          python3 -B tests/uniprot_fixed_db_off_receipts.py
+          python3 -B tests/uniprot_j2_receipts.py
+          python3 -B tests/uniprot_j2_capture_model.py
+          python3 -B tests/uniprot_j2_build.py --selftest
+          python3 -B tests/uniprot_j2_build.py
+          (cd "$RUNNER_TEMP/uniprot-j2-pair-build-only" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: uniprot-j2-pair-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/uniprot-j2-pair-build-only/
+          retention-days: 1
+          if-no-files-found: error
