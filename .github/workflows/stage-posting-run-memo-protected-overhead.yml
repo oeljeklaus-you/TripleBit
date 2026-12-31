@@ -1,0 +1,168 @@
+name: Posting stage protected fixed ABBA pilot
+on:
+  push:
+    branches: [validation/stage-posting-run-memo-protected-overhead-20261231]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-posting-stage-protected-overhead-20261231
+  cancel-in-progress: false
+jobs:
+  posting-stage-protected-group:
+    if: github.event_name == 'push' && github.event.created == true && github.ref == 'refs/heads/validation/stage-posting-run-memo-protected-overhead-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [default]
+        group: ['0']
+    env:
+      S0_STACK: ${{ matrix.stack }}
+      S0_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact independently reviewed source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=ba33821e771d13533f69e25aa315f3e6e57cf9ea
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/validation/stage-posting-run-memo-protected-overhead-20261231
+          python3 -B -c 'import json,os; assert json.load(open(os.environ["GITHUB_EVENT_PATH"]))["created"] is True'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 9c0a7fb804608088f2f57f07da7683fd7f9e3f64
+          CODE=.github/benchmarks/posting-stage-protected-group
+          printf '%s  %s\n' aa1ed4496536bb5a6a8dab8bac96993da2c37c5d118513211b1047f40f56ef48 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 02987e142f9547e676382a32a57f6aaa2be12cbb0cd14a959866ed653ae2b529 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          mapfile -t inherited < <(git ls-tree -r --name-only "$BASE" .github/workflows)
+          test "${#inherited[@]}" = 10
+          for path in "${inherited[@]}"; do cmp <(git show "$BASE:$path") "$path"; done
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          git diff --check "$BASE" "$GITHUB_SHA"
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact Posting focused and current stock, static pair and renewed harmless proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$S0_STACK" = default
+          test "$S0_GROUP" = 0
+          META="$RUNNER_TEMP/s0-provider"
+          BENIGN_META="$RUNNER_TEMP/s0-benign-provider"
+          BENCH="$RUNNER_TEMP/s0-bounded"
+          ZIP_PAIR="$RUNNER_TEMP/s0-pair.zip"
+          ZIP_BENIGN="$RUNNER_TEMP/s0-benign.zip"
+          ZIP_KERNEL="$RUNNER_TEMP/s0-kernel-qualification.zip"
+          test ! -e "$META" && test ! -e "$BENIGN_META" && test ! -e "$BENCH" && test ! -e "$ZIP_PAIR" && test ! -e "$ZIP_BENIGN" && test ! -e "$ZIP_KERNEL"
+          mkdir -m 700 "$META" "$BENIGN_META" "$BENCH"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          CODE=.github/benchmarks/posting-stage-protected-group
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-fetch.json")
+          chmod 0400 "$BENCH/expiry-host-before-fetch.json"
+          fetch "$API/actions/runs/52997242170" "$META/build-run.json"
+          fetch "$API/actions/runs/52997242170/jobs?per_page=100" "$META/build-jobs.json"
+          fetch "$API/actions/runs/52997242170/artifacts?per_page=100" "$META/build-artifacts.json"
+          fetch "$API/actions/runs/52997242086" "$META/correct-run.json"
+          fetch "$API/actions/runs/52997242086/jobs?per_page=100" "$META/correct-jobs.json"
+          fetch "$API/actions/runs/52997242086/artifacts?per_page=100" "$META/correct-artifacts.json"
+          fetch "$API/actions/runs/52992379539" "$META/previous-build-run.json"
+          fetch "$API/actions/runs/52992379539/jobs?per_page=100" "$META/previous-build-jobs.json"
+          fetch "$API/actions/runs/52992379539/artifacts?per_page=100" "$META/previous-build-artifacts.json"
+          fetch "$API/actions/runs/52992379542" "$META/previous-stock-run.json"
+          fetch "$API/actions/runs/52992379542/jobs?per_page=100" "$META/previous-stock-jobs.json"
+          fetch "$API/actions/runs/52992379542/artifacts?per_page=100" "$META/previous-stock-artifacts.json"
+          fetch "$API/actions/runs/52988096928" "$META/focused-run.json"
+          fetch "$API/actions/runs/52988096928/jobs?per_page=100" "$META/focused-jobs.json"
+          fetch "$API/actions/runs/52988096928/artifacts?per_page=100" "$META/focused-artifacts.json"
+          fetch "$API/actions/runs/52988096692" "$META/prior-full-run.json"
+          fetch "$API/actions/runs/52988096692/jobs?per_page=100" "$META/prior-full-jobs.json"
+          fetch "$API/actions/runs/52988096692/artifacts?per_page=100" "$META/prior-full-artifacts.json"
+          fetch "$API/actions/runs/52984243116" "$META/baseline-static-run.json"
+          fetch "$API/actions/runs/52984243116/jobs?per_page=100" "$META/baseline-static-jobs.json"
+          fetch "$API/actions/runs/52984243116/artifacts?per_page=100" "$META/baseline-static-artifacts.json"
+          fetch "$API/git/commits/ba33821e771d13533f69e25aa315f3e6e57cf9ea" "$META/commit-ba33821e771d13533f69e25aa315f3e6e57cf9ea.json"
+          fetch "$API/git/commits/6496e16eb43313d495326cdc16227f0bf3d7db20" "$META/commit-6496e16eb43313d495326cdc16227f0bf3d7db20.json"
+          fetch "$API/git/commits/6d331738ceb86304323e2bbdea02f3054a862356" "$META/commit-6d331738ceb86304323e2bbdea02f3054a862356.json"
+          fetch "$API/git/commits/d8f555c8e47afc1115bd20e38ee81e3cc7af5b8e" "$META/commit-d8f555c8e47afc1115bd20e38ee81e3cc7af5b8e.json"
+          pair_id=18342179770
+          fetch "$API/actions/artifacts/$pair_id/zip" "$ZIP_PAIR"
+          fetch "$API/actions/runs/52883470375" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52883470375/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52883470375/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/a30caf61ef15fb8a60347f24b99ade0a9108ea71" "$BENIGN_META/commit.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
+          chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
+          fetch "$API/actions/artifacts/18296255932/zip" "$ZIP_BENIGN"
+          fetch "$API/actions/runs/52884868222" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52884868222/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52884868222/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/48a0a4b17a737180743514a4b3224399eee0ab61" "$META/commit-48a0a4b17a737180743514a4b3224399eee0ab61.json"
+          fetch "$API/actions/artifacts/18297405093/zip" "$ZIP_KERNEL"
+          unset GH_TOKEN
+          (set -C; python3 -B "$CODE/posting_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$S0_STACK" --group "$S0_GROUP" > "$BENCH/s0-provider-sha.txt")
+          chmod 0400 "$BENCH/s0-provider-sha.txt" "$BENCH/s0-provider.json" "$BENCH/s0-group.json"
+          (set -C; python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN_META" --zip "$ZIP_BENIGN" --workspace "$BENCH" > "$BENIGN_META/verification.json")
+          chmod 0400 "$BENIGN_META/verification.json"
+          (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-after-provider.json")
+          chmod 0400 "$BENCH/expiry-host-after-provider.json"
+      - name: Prepare pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-posting-stage-protected-group:local --file .github/benchmarks/posting-stage-protected-group/Dockerfile .github/benchmarks/posting-stage-protected-group
+          IMAGE_ID="$(docker image inspect triplebit-posting-stage-protected-group:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'S0_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Actual same-job renewed harmless gate then selected Posting ABBA group
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          (set -C; python3 -B .github/benchmarks/posting-stage-protected-group/live_expiry.py --stage batch > "$RUNNER_TEMP/s0-bounded/expiry-host-before-container.json")
+          chmod 0400 "$RUNNER_TEMP/s0-bounded/expiry-host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/posting-stage-protected-group,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/s0-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            "$S0_IMAGE_ID" /bin/bash /bench-code/run_benchmark.sh
+      - name: Preserve exact Posting group raw receipts and HOLD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: posting-stage-protected-overhead-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/s0-benign-provider/verification.json
+            ${{ runner.temp }}/s0-bounded/expiry-*.json
+            ${{ runner.temp }}/s0-bounded/s0-provider-sha.txt
+            ${{ runner.temp }}/s0-bounded/s0-provider.json
+            ${{ runner.temp }}/s0-bounded/kernel-qualification.zip
+            ${{ runner.temp }}/s0-bounded/s0-group.json
+            ${{ runner.temp }}/s0-bounded/prework-probe-proof/
+            ${{ runner.temp }}/s0-bounded/prework-probe-run1/
+            ${{ runner.temp }}/s0-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/s0-bounded/prework-observer-normal-return.json
+            ${{ runner.temp }}/s0-bounded/s0-batch-proof/
+            ${{ runner.temp }}/s0-bounded/s0-batch-return.json
+            ${{ runner.temp }}/s0-bounded/s0-arm-*/
+          if-no-files-found: warn
+          retention-days: 7
