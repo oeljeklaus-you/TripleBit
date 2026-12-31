@@ -189,6 +189,10 @@ private:
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);
     void register_bucket(Id predicate, Bucket bucket);
     static Direction encode(const std::vector<Pair>& pairs, bool object_first);
+#ifdef TRIPLEBIT_PRIVATE_INITIAL_BUILD_RESTART_RESERVE
+    static Direction encode_initial(const std::vector<Pair>& pairs, bool object_first);
+    void add_bucket_initial(Id predicate, std::vector<Pair> pairs);
+#endif
     static void index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings);
     void seal_indexes();
     const Posting* posting(const Postings& postings, Id key) const;

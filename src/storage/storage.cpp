@@ -194,7 +194,11 @@ std::pair<std::size_t, std::size_t> Graph::Direction::chunk_range(Id key) const 
 Graph Graph::build(std::istream& triples) {
     Graph graph;
     auto groups = graph.read_triples(triples, Store::Edit::Insert);
+#ifdef TRIPLEBIT_PRIVATE_INITIAL_BUILD_RESTART_RESERVE
+    for (auto& [predicate, pairs] : groups) graph.add_bucket_initial(predicate, std::move(pairs));
+#else
     for (auto& [predicate, pairs] : groups) graph.add_bucket(predicate, std::move(pairs), {});
+#endif
     graph.seal_indexes();
     return graph;
 }
@@ -392,6 +396,54 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
     return result;
 }
 
+#ifdef TRIPLEBIT_PRIVATE_INITIAL_BUILD_RESTART_RESERVE
+Graph::Direction Graph::encode_initial(const std::vector<Pair>& pairs, bool object_first) {
+    static_assert(TRIPLEBIT_PRIVATE_INITIAL_BUILD_RESTART_RESERVE == 0 || TRIPLEBIT_PRIVATE_INITIAL_BUILD_RESTART_RESERVE == 1);
+    Direction result;
+    result.blocks.reserve(pairs.size() / block_rows + (pairs.size() % block_rows != 0));
+    for (std::size_t first = 0; first < pairs.size();) {
+        const auto last = first + std::min(block_rows, pairs.size() - first);
+        Block block;
+        block.min_key = pairs[first].first;
+        block.max_key = pairs[last - 1].first;
+        block.size = last - first;
+        block.object_first = object_first;
+        if constexpr (TRIPLEBIT_PRIVATE_INITIAL_BUILD_RESTART_RESERVE == 1) {
+            const auto rows = last - first;
+            block.restarts.reserve(rows / Block::restart_interval + (rows % Block::restart_interval != 0));
+        }
+        const auto key_role = object_first ? 0x80U : 0U;
+        for (auto row = first; row < last; ++row) {
+            if ((row - first) % Block::restart_interval == 0) {
+                block.restarts.push_back(static_cast<std::uint16_t>(block.bytes.size()));
+            }
+            const auto [key, value] = pairs[row];
+            append_id(block.bytes, key, key_role);
+            const auto delta = std::int64_t{value} - key;
+            const auto encoded_delta = delta < 0 ? -2 * delta - 1 : 2 * delta;
+            append_id(block.bytes, static_cast<std::uint64_t>(encoded_delta), key_role ^ 0x80U);
+        }
+        result.blocks.push_back(std::move(block));
+        first = last;
+    }
+    result.build_index();
+    return result;
+}
+
+void Graph::add_bucket_initial(Id predicate, std::vector<Pair> pairs) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
+    index_direction(predicate, pairs, outgoing_);
+    auto primary = encode_initial(pairs, false);
+    for (auto& [subject, object] : pairs) std::swap(subject, object);
+    std::sort(pairs.begin(), pairs.end());
+    auto bucket = Bucket{std::move(primary), encode_initial(pairs, true), pairs.size()};
+    index_direction(predicate, pairs, incoming_);
+    register_bucket(predicate, std::move(bucket));
+}
+
+#endif
 void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings) {
     for (std::size_t first = 0; first < pairs.size();) {
         const auto key = pairs[first].first;
