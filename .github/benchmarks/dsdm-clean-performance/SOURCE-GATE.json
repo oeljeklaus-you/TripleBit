@@ -1,0 +1,365 @@
+{
+  "kind": "DSDM_CLEAN_MATCHED_COMPILER_ONLY_GATE_V2",
+  "status": "EXACT_COMPILER_ONLY_SOURCE_PENDING_DUAL_REVIEW_AND_ROOT_FIRST_CREATED_REF",
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "parent_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+  "product_tree": "d006a8d3077e1638da41e00176bf9ef02df78d91",
+  "clean_product": [
+    {
+      "path": "src/storage/graph.hpp",
+      "bytes": 14538,
+      "sha256": "0640dca7555b4beaa72f3a9b01fca027c4709c71f07ed3167fbd67cc014ed750",
+      "blob": "5949d5fc73387ff01f6ff5e1df09badc3da2e070"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "bytes": 47377,
+      "sha256": "e92b1c7a0bf1c6f54ab716a1aa476ca9f7095bee5f10afe41a7ab3b2be0cbf46",
+      "blob": "169db536a92587544fa3b9a9980175ec64a35dc4"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "bytes": 494215,
+      "sha256": "f9f3c212b5ded6596b7543dae03cbb4a3a71e5ed193ef32e06cc81d966c9b313",
+      "blob": "c26719c499c2b25b27e875e82bc81254622372d6"
+    }
+  ],
+  "prior_hard_draft_manifest_sha256": "45af13e8f724af1e43edd9b079f65ba6776d62997acdce89e999b4f875eba84a",
+  "prior_hard_draft_tree": "266214448065d3dad3b8f5e3253e2c916b8fb527",
+  "plan_sha256": "815c1808eabf757179f526b18ff4ce116c47ecdf859d61c89c1d6251cca4669f",
+  "focused_actual": {
+    "run": 53014563546,
+    "job": 164152417796,
+    "artifact": 18350128698,
+    "head": "23a421c10b592541f9a456008e6b2835c3c30702",
+    "tree": "3e4a9567711943221f532920db0f14e04a25ec1c",
+    "zip_sha256": "a6bc31f1300133a9023e1ce22c9f7b9a8a3e122f9c80994e37f198f1bc95d02c",
+    "independent_raw_1_sha256": "87bb3d2407a260719d9ebe25c9ec1725a36fdf359272f3f8a0bc5e97de1124a9",
+    "independent_raw_2_sha256": "cc8b57a63e5864e23041a1b739bbd437f3e604385ee83123014b8e2b357787e9",
+    "scope": "Actual 34 cases per role, canonical/index/graph correctness only, journal HOLD; no performance."
+  },
+  "stock": {
+    "run": 53014563353,
+    "head": "23a421c10b592541f9a456008e6b2835c3c30702",
+    "tree": "3e4a9567711943221f532920db0f14e04a25ec1c",
+    "raw_sha256": "6317e7029e4437a76755517a31b0d9ca505f0d1d46cc804c22330416a8b94a6d",
+    "attempt": 1,
+    "linux": 74,
+    "mac": 64,
+    "san_invocations": 15,
+    "san_named": 11,
+    "container": 10,
+    "releases_skipped": true,
+    "artifacts": 0
+  },
+  "groups": [
+    {
+      "name": "G1_mid_targets",
+      "classes": [
+        {
+          "label": "T01_sparse_permuted_4096_k1",
+          "attempts": 2048,
+          "samples": 1024,
+          "receipt": "15bf0dfb6567d4c18252cdb9cc0b9bb901cd07165c70435a7e82282d13ebcc9a",
+          "seed": "9ac2a73316072d2aadf3010b0d2477875928ad23d88c8de53c234a7d99e59846",
+          "final": "9ac2a73316072d2aadf3010b0d2477875928ad23d88c8de53c234a7d99e59846"
+        },
+        {
+          "label": "T02_sparse_permuted_8192_k2",
+          "attempts": 2048,
+          "samples": 1024,
+          "receipt": "d56e383ea8651eaab1ab0e1566c6d21231dc1a26fbba2f8bf2b514e6a3b0d6c7",
+          "seed": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e",
+          "final": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e"
+        },
+        {
+          "label": "T03_dense_8192_k4",
+          "attempts": 2048,
+          "samples": 1024,
+          "receipt": "88c3bc87131c7f65a4fa7abb59c15da89676edbbbd362984dc1770e315ed3675",
+          "seed": "1ad409ff8fe98eab6c167c560be7d7d067016d40529711e6c2c824e8cb799bc7",
+          "final": "1ad409ff8fe98eab6c167c560be7d7d067016d40529711e6c2c824e8cb799bc7"
+        },
+        {
+          "label": "T04_skew_16384_k2",
+          "attempts": 1536,
+          "samples": 1024,
+          "receipt": "72b29cf8276898314b9868f1ab832707296e1e1ba920dee92f2e2c7a76cb76ac",
+          "seed": "370d4e34b3068db2fbf292fa2a8c604092c5112f0c42b942f26c46ac811a534f",
+          "final": "370d4e34b3068db2fbf292fa2a8c604092c5112f0c42b942f26c46ac811a534f"
+        },
+        {
+          "label": "T05_block_cross_16384_k4",
+          "attempts": 1536,
+          "samples": 1024,
+          "receipt": "4e51a5ea7b471c535185fe2ed9039541a27d3ec77e65d4eba503d909b99d808d",
+          "seed": "869302978114477153d5d3807075fd1477f3ddece80d3dcb95d02542d0fb8e77",
+          "final": "869302978114477153d5d3807075fd1477f3ddece80d3dcb95d02542d0fb8e77"
+        }
+      ],
+      "work_per_arm": 9216,
+      "samples_per_arm": 5120,
+      "abba": [
+        "off",
+        "on",
+        "on",
+        "off"
+      ]
+    },
+    {
+      "name": "G2_upper_targets",
+      "classes": [
+        {
+          "label": "T06_sparse_32768_k4",
+          "attempts": 1024,
+          "samples": 1024,
+          "receipt": "85fa7fc8a7e5433bbd4b804fff62445a08a59b6f159190282f9831317419f1ba",
+          "seed": "facb041d092af45b624068cbf4af271e1d3d5e36566ecd27f6e1cd824adc8243",
+          "final": "facb041d092af45b624068cbf4af271e1d3d5e36566ecd27f6e1cd824adc8243"
+        },
+        {
+          "label": "T07_dense_65536_k1",
+          "attempts": 1024,
+          "samples": 1024,
+          "receipt": "64e6ade114a91e5572bc63cc9d56a783c9e37076ad42cbdd6be6c44459b2af0f",
+          "seed": "fb82e112020382615c89c494cb976567696deeef049fc7b4cda4b8710d4093f3",
+          "final": "fb82e112020382615c89c494cb976567696deeef049fc7b4cda4b8710d4093f3"
+        },
+        {
+          "label": "T08_skew_65536_k4",
+          "attempts": 1024,
+          "samples": 1024,
+          "receipt": "001638e69235be221bfe6ca01923af46854219b9883724d30b98dea27e98894e",
+          "seed": "31dc73fd041fed2007859531a3e24014b12f77fd715bd962bb2e6544f37040da",
+          "final": "31dc73fd041fed2007859531a3e24014b12f77fd715bd962bb2e6544f37040da"
+        }
+      ],
+      "work_per_arm": 3072,
+      "samples_per_arm": 3072,
+      "abba": [
+        "off",
+        "on",
+        "on",
+        "off"
+      ]
+    },
+    {
+      "name": "G3_upper_controls",
+      "classes": [
+        {
+          "label": "C01_above_upper_65538_k1",
+          "attempts": 1024,
+          "samples": 1024,
+          "receipt": "a26bc46206a2792eb6a5e56b07ae5e1569d5528aace6a853ce2563505fa25443",
+          "seed": "7bb42f6bf07d795803b04422ab7477201403ffd9d6d697880c701d513ec5d600",
+          "final": "7bb42f6bf07d795803b04422ab7477201403ffd9d6d697880c701d513ec5d600"
+        },
+        {
+          "label": "C02_sorted_32768_k1",
+          "attempts": 1024,
+          "samples": 1024,
+          "receipt": "6e08c11e9c296fd2bdacf4ea6d363069bbf6c6ee405c04d886e601fd3b744385",
+          "seed": "be7df635e434f785e798663a784dcf7735459d0164776938e78ff15cc1354a71",
+          "final": "be7df635e434f785e798663a784dcf7735459d0164776938e78ff15cc1354a71"
+        },
+        {
+          "label": "C03_reverse_32768_k1",
+          "attempts": 1024,
+          "samples": 1024,
+          "receipt": "94137553f74b91fb60f8cb7b545308f9e0ea34514cf619e99ef106d52b277b21",
+          "seed": "b78cab87f7ac66f337a04f647d48d790f3becf10c72fdd5bc6b3c4418faa2e1a",
+          "final": "b78cab87f7ac66f337a04f647d48d790f3becf10c72fdd5bc6b3c4418faa2e1a"
+        }
+      ],
+      "work_per_arm": 3072,
+      "samples_per_arm": 3072,
+      "abba": [
+        "off",
+        "on",
+        "on",
+        "off"
+      ]
+    },
+    {
+      "name": "G4_short_controls",
+      "classes": [
+        {
+          "label": "C04_tiny_changed_n2",
+          "attempts": 65536,
+          "samples": 1024,
+          "receipt": "8b09d9d1a6cb9e875beaecafcccdcd3d270ef34a48e601c3751da80b4b289a75",
+          "seed": "0f874bc4dd6ecba386cd6b05d595d91ffd90b7e8956885c85f6d456bc9d4977f",
+          "final": "0f874bc4dd6ecba386cd6b05d595d91ffd90b7e8956885c85f6d456bc9d4977f"
+        },
+        {
+          "label": "C05_below_lower_4095_k1",
+          "attempts": 4096,
+          "samples": 1024,
+          "receipt": "3bc53681bf937495e4c19c52e0f2dd7d1eb455dd0bf1b5bb8c04d16b32622596",
+          "seed": "2601ef42f4481d46ea931f8a3925e1ee4638b5f6c16fd526e3af3bf5501f9311",
+          "final": "2601ef42f4481d46ea931f8a3925e1ee4638b5f6c16fd526e3af3bf5501f9311"
+        },
+        {
+          "label": "C06_known_noop_8192",
+          "attempts": 8192,
+          "samples": 1024,
+          "receipt": "0a653d0c1b9246885a35ca3f50504af68f593a31c03185ec4962ad3a6418596d",
+          "seed": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e",
+          "final": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e"
+        },
+        {
+          "label": "C07_novel_8192",
+          "attempts": 2048,
+          "samples": 1024,
+          "receipt": "34c20b12a6d1ee2249552a997b4e5c50f84e0eae32a6792378269c27c1441c3d",
+          "seed": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e",
+          "final": "2673f1062e5e90aeea2b2a980a6bee098ba29bdcc9cffd08d1741539e74e09a4"
+        },
+        {
+          "label": "C08_multipred_8192_k2",
+          "attempts": 2048,
+          "samples": 1024,
+          "receipt": "3f52e6d0bcb036bbd8e6db1b2090ba7e2aa45556677c0838d513c3588e4fef73",
+          "seed": "a7236801ddfb2248ca353fbb273aa28da55b2f1ea53fd580217dd6a6a111731b",
+          "final": "a7236801ddfb2248ca353fbb273aa28da55b2f1ea53fd580217dd6a6a111731b"
+        },
+        {
+          "label": "C09_effective_over4_8192",
+          "attempts": 2048,
+          "samples": 1024,
+          "receipt": "2966ae3b63db63f04e67a8cb1ff5763bd83ef5c61978f3695c0c99f0bf8ba580",
+          "seed": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e",
+          "final": "d4afe56bf3d53a6ce2fbb07ebaa08a99cda706a78086327949526fd24193ca6e"
+        },
+        {
+          "label": "C10_tiny_noop_n2",
+          "attempts": 262144,
+          "samples": 1024,
+          "receipt": "8d35c0270ebe4c4463c73c9670207a87b049ad00de3df7291552ef2dd589f79f",
+          "seed": "0f874bc4dd6ecba386cd6b05d595d91ffd90b7e8956885c85f6d456bc9d4977f",
+          "final": "0f874bc4dd6ecba386cd6b05d595d91ffd90b7e8956885c85f6d456bc9d4977f"
+        }
+      ],
+      "work_per_arm": 346112,
+      "samples_per_arm": 7168,
+      "abba": [
+        "off",
+        "on",
+        "on",
+        "off"
+      ]
+    }
+  ],
+  "runtime_physical_caps": {
+    "as_soft": 268435456,
+    "as_hard": 1073741824,
+    "aggregate_rss": 1073741824,
+    "workspace_min": 5368709120,
+    "tmp_min": 2147483648,
+    "scratch_max": 1342177280,
+    "output_max": 1048576,
+    "deadline_s": 180,
+    "body_s": 175,
+    "cleanup_reserve_s": 5,
+    "quiet_samples": 5,
+    "quiet_each_cpu_max_pct": 25,
+    "allocator": "single arena",
+    "batch_headroom_s": 900,
+    "arm_headroom_s": 185
+  },
+  "runtime_protected_gate": "Future separately authorized READY/G/EOF protected root first-ref with direct/full clocks, exact raw receipts, all-four 100ms per class floor and no ratios underfloor. No runtime grants in compiler packet.",
+  "compiler": {
+    "role_order": [
+      "off",
+      "on"
+    ],
+    "core_each": 21,
+    "helper_each": 1,
+    "recipe_each": 25,
+    "exact_flags": [
+      "-DTRIPLEBIT_PRIVATE_MEMORY_DUAL_DIRECTION_STAGE_MERGE=0/1",
+      "-DNDEBUG"
+    ],
+    "member_cap": 16777216,
+    "total_cap": 33554432,
+    "source_cap": 67108864,
+    "role_members": 29,
+    "artifact_members": 61
+  },
+  "first_created": {
+    "created": true,
+    "forced": false,
+    "deleted": false,
+    "before": "0000000000000000000000000000000000000000",
+    "branch": "validation/dsdm-clean-private-stage-performance-compile-only-v2-20270101",
+    "after": "exact GITHUB_SHA",
+    "attempt": 1,
+    "root_external_review_required": true
+  },
+  "prior_posting_underfloor_hold": 53006701065,
+  "journal_case": "HOLD_SEPARATE_FILE_WRITING_QUALIFICATION",
+  "native": false,
+  "data": false,
+  "timing": false,
+  "merge": false,
+  "root_authority": null,
+  "prior_v1_runtime_parser_hold": {
+    "manifest_sha256": "eb2bde084e771621d69945048223cc2ad7c091203ef549f93fb84dc870bec8ac",
+    "candidate_tree": "78a2122c597dcbeb59bc81485b26dab48ae474f6",
+    "independent_proofs": [
+      "8d9993c2815ae8ca3bd57a190af16b9dd66801ec1c4fc09e4499b2117a8971ad",
+      "7a08a7744a25ec49cdef1c9aa44431cf50c186dacdd9f31f681f18691f34dab3"
+    ],
+    "status": "HOLD_UNLAUNCHED_NO_PUBLIC_REF",
+    "reason": "1024-row anchor DELETE DATA exceeds actual unchanged 4MiB parser workspace; no compiler or runtime launch of V1."
+  },
+  "anchor_parser": {
+    "chunk_limit": 128,
+    "workspace": 4194304,
+    "exact_max_request_bytes": 7439,
+    "expected_x86_64_layout": {
+      "query_step": 408,
+      "query_group": 56,
+      "update_operation": 464,
+      "update_template": 48
+    },
+    "compile_time_upper_bound": {
+      "query_step": 512,
+      "query_group": 128,
+      "update_operation": 1024,
+      "update_template": 128
+    },
+    "lexical_subject_bytes": 20,
+    "lexical_predicate_bytes": 13,
+    "max_expected_layout_charge": 722592,
+    "max_conservative_charge": 778944,
+    "max_memory_stage_bytes": 7424,
+    "old_1024_expected_charge": 5747360,
+    "old_1024_conservative_charge": 6176448,
+    "source_sha256": {
+      "src/sparql/syntax.cpp": "970c9478e27df14b1d48dcf19eb16010998275973d52aed158703135ad2d35cc",
+      "include/triplebit.hpp": "6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935",
+      "src/sparql/syntax.hpp": "393cdc630564294d12f665df66007314365c89127f01a29ba3551edc8e143102",
+      "src/sparql/sparql_update.cpp": "8f9331ca004ec4a85a34a3e91520a3487d7cd17112c1bcb3e1b7dc0f7470a7a0"
+    },
+    "setup_chunk_calls_per_ready_seed": [
+      {
+        "group": "G1_mid_targets",
+        "calls": 387
+      },
+      {
+        "group": "G2_upper_targets",
+        "calls": 899
+      },
+      {
+        "group": "G3_upper_controls",
+        "calls": 1025
+      },
+      {
+        "group": "G4_short_controls",
+        "calls": 290
+      }
+    ],
+    "scope": "Only setup anchor deletion chunk size and setup transcript/digest changed. All timed work, graph hashes, mutation/rank vectors, receipts/sample ordinals, groups and physical caps unchanged. More setup calls may exhaust existing physical budget; that is HOLD, never cap or timed workload relaxation."
+  }
+}
