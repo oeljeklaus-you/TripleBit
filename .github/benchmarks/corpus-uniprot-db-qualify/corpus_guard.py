@@ -8,12 +8,12 @@ import transport_codec as codec
 INPUT_FD=198
 PAYLOAD_SIZE=14470954
 PAYLOAD_SHA='8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b'
-PREWORK_PROTOCOL='sealed-memfd-fixed-uniprot-db-r-d-c-close-g-eof-v1'
+PREWORK_PROTOCOL='sealed-memfd-fixed-uniprot-db-off-r-d-c-close-g-eof-v1'
 PREWORK_READY=b'TB_DB_CORPUS_READY_V1\n'
 DIGEST=b'TB_DB_CORPUS_DIGEST_COMPLETE_V1\n'
 CLOSED=b'TB_DB_CORPUS_CLOSED_V1\n'
-DONE=b'TB_DB_CORRECTNESS_PASS_V1 count=91174\n'
-SCOPE='one fixed sealed UniProt 2026_04 analyzed DB correctness, 14470954 bytes only; no network/benchmark'
+DONE=b'TB_DB_OFF_CORRECTNESS_PASS_V1 count=91174\n'
+SCOPE='one fixed sealed UniProt 2026_04 ordinary no-statistics DB correctness, 14470954 bytes only; no network/benchmark'
 MFD_FLAGS=0x000b # CLOEXEC|ALLOW_SEALING|NOEXEC_SEAL; Linux UAPI.
 SEALS=0x002f # F_SEAL_EXEC|WRITE|GROW|SHRINK|SEAL.
 PINS={'recovery_guard.py':'1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0','prework_guard.py':'614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d','trace_prework_guard.py':'d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb','kernel_exit_observer.py':'adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc'}

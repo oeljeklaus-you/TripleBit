@@ -1,4 +1,4 @@
-// Fixed UniProt 2026_04 analyzed database correctness helper. No graph or
+// Fixed UniProt 2026_04 ordinary no-statistics database correctness helper. No graph or
 // parser before exact R/D/C/close/G+EOF. No path, native timing, or network.
 #include <triplebit.hpp>
 #include <algorithm>
@@ -27,7 +27,7 @@ constexpr std::size_t payload_bytes=14470954,chunk_bytes=65536,expected_lf=98643
 constexpr char ready[]="TB_DB_CORPUS_READY_V1\n";
 constexpr char digest_complete[]="TB_DB_CORPUS_DIGEST_COMPLETE_V1\n";
 constexpr char closed[]="TB_DB_CORPUS_CLOSED_V1\n";
-constexpr char done[]="TB_DB_CORRECTNESS_PASS_V1 count=91174\n";
+constexpr char done[]="TB_DB_OFF_CORRECTNESS_PASS_V1 count=91174\n";
 constexpr std::array<std::uint8_t,32> expected={
     0x8d,0x35,0x72,0xcc,0xb8,0x5c,0x21,0xba,0x59,0x16,0xec,0x22,0x4b,0x97,0x17,0xc1,
     0xcf,0xf0,0x8f,0x43,0x87,0x6e,0xbd,0x44,0x1c,0x74,0xd1,0x06,0xbe,0x93,0xe0,0x1b};
@@ -370,7 +370,7 @@ constexpr char count_frame[]="TB_DB_COUNT_V1 \"91174\"^^<http://www.w3.org/2001/
 bool db_correctness(char* data){
     // Only call after exact G and real stdin EOF.
     MemoryInput streambuf(data,payload_bytes);std::istream input(&streambuf);
-    const auto store=triplebit::Store::build_analyzed(input,8);
+    const auto store=triplebit::Store::build(input);
     need(streambuf.exhausted()&&!input.bad()&&input.eof()&&store.size()==graph_rows);
     const auto graph=independent_graph(Cell(data,payload_bytes));const Indexes ix(graph);
     check_prior_bag(graph,3,"fd5af7c19eda1a3dea6b02f37132638b4f3247dcc56342c2cbd027d37cb802d8");

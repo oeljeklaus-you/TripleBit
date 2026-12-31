@@ -1,16 +1,16 @@
-name: Fixed UniProt analyzed DB correctness (no benchmark)
+name: Fixed UniProt ordinary DB correctness (no benchmark)
 on:
   push:
-    branches: [validation/corpus-uniprot-db-qualify-20261231]
+    branches: [validation/corpus-uniprot-db-off-qualify-20261231]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-corpus-uniprot-db-qualify-20261231
+  group: validation-corpus-uniprot-db-off-qualify-20261231
   cancel-in-progress: false
 jobs:
   corpus-input-benign-qualify:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-uniprot-db-qualify-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/corpus-uniprot-db-off-qualify-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -23,11 +23,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=4ea1e5f86477bce9062018011803721bf2f9792d
+          BASE=4b02e783cefe4bd781eca72ff2a572fe0d0cfa6d
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = e47e690abc8fbf86088d2e715fa3b1f6b535b3b5
+          test "$(git rev-parse "$BASE^{tree}")" = f6e33f602c00d19a67c24fb30acbdf020d38f5fd
           CODE=.github/benchmarks/corpus-input-benign-qualify
           NEG=.github/benchmarks/corpus-wrong-final-grant
           DC=.github/benchmarks/corpus-dc-tiny-qualify
@@ -37,8 +37,8 @@ jobs:
           printf '%s  %s\n' 7aa0195aab71b65978ec2b40bb057cba76eace2ba8321f21cf1f584503f12cdd "$NEG/reviewed-files.sha256" | sha256sum --check
           printf '%s  %s\n' bc22dc2eced0333eb3d8f7331e20a982807a8dbe4541f3b7858f8c02e9b65ce9 "$DC/reviewed-files.sha256" | sha256sum --check
           printf '%s  %s\n' 088e44d42f3bdbd3cda098ca3feedd19c0699c700000b79094168e2c7e912ff1 "$PRIOR_REAL/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' dacd0a68d0686485179495490c22baf896543900bf1f2a023e8ec97829c5291f "$REAL/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' 4b7f1902e631c7aa0c344f36e460fa413187ee536dfb54437a361c444cde5edc "$REAL/reviewed-paths.txt" | sha256sum --check
+          printf '%s  %s\n' 2db9471975eec5cfff50d5573dc580fcbeed753cd19afda26e823e09004c5ad5 "$REAL/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' bf50cf2081aada87bba3fa950920bd12031f3e2fe04c2f8e13b7845e9383739a "$REAL/reviewed-paths.txt" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           (cd "$NEG" && sha256sum --check reviewed-files.sha256)
           (cd "$DC" && sha256sum --check reviewed-files.sha256)
@@ -113,10 +113,10 @@ jobs:
           fetch "$API/actions/runs/52869528257/jobs?per_page=100" "$META/real_actual-jobs.json"
           fetch "$API/actions/runs/52869528257/artifacts?per_page=100" "$META/real_actual-artifacts.json"
           fetch "$API/git/commits/4ea1e5f86477bce9062018011803721bf2f9792d" "$META/real_actual-commit.json"
-          fetch "$API/actions/runs/52874268413" "$META/db_static-run.json"
-          fetch "$API/actions/runs/52874268413/jobs?per_page=100" "$META/db_static-jobs.json"
-          fetch "$API/actions/runs/52874268413/artifacts?per_page=100" "$META/db_static-artifacts.json"
-          fetch "$API/git/commits/91fa0840247084df4837490871f4c67778fc84ec" "$META/db_static-commit.json"
+          fetch "$API/actions/runs/52879497974" "$META/db_static-run.json"
+          fetch "$API/actions/runs/52879497974/jobs?per_page=100" "$META/db_static-jobs.json"
+          fetch "$API/actions/runs/52879497974/artifacts?per_page=100" "$META/db_static-artifacts.json"
+          fetch "$API/git/commits/52cd9effd5deb1bef35dc5138ebb90c3692b598e" "$META/db_static-commit.json"
           fetch "$API/actions/runs/52798135819" "$META/full_source-run.json"
           fetch "$API/actions/runs/52798135819/jobs?per_page=100" "$META/full_source-jobs.json"
           fetch "$API/actions/runs/52798135819/artifacts?per_page=100" "$META/full_source-artifacts.json"
@@ -156,7 +156,7 @@ jobs:
           rec expiry-host-before-real-actual-zip.json
           fetch "$API/actions/artifacts/18289697908/zip" "$RUNNER_TEMP/corpus-real_actual.zip"
           rec expiry-host-before-db-static-zip.json
-          fetch "$API/actions/artifacts/18292570543/zip" "$RUNNER_TEMP/corpus-db_static.zip"
+          fetch "$API/actions/artifacts/18294164442/zip" "$RUNNER_TEMP/corpus-db_static.zip"
           unset GH_TOKEN
           python3 -B "$CODE/prepare_benign_input.py" --metadata "$OLD" --zip "$RUNNER_TEMP/corpus-original.zip" --workspace "$BENCH" > "$OLD/verification.json"
           (set -C; python3 -B "$REAL/corpus_provider.py" --workspace "$BENCH" --metadata "$META" --build-zip "$RUNNER_TEMP/corpus-build.zip" --kernel-zip "$RUNNER_TEMP/corpus-kernel.zip" --old36-zip "$RUNNER_TEMP/corpus-old36.zip" --v5-zip "$RUNNER_TEMP/corpus-v5.zip" --negative-zip "$RUNNER_TEMP/corpus-negative.zip" --tiny-static-zip "$RUNNER_TEMP/corpus-tiny_static.zip" --tiny-actual-zip "$RUNNER_TEMP/corpus-tiny_actual.zip" --old-real-zip "$RUNNER_TEMP/corpus-old_real.zip" --real-actual-zip "$RUNNER_TEMP/corpus-real_actual.zip" --db-static-zip "$RUNNER_TEMP/corpus-db_static.zip" > "$BENCH/corpus-provider-sha.txt")
@@ -183,7 +183,7 @@ jobs:
           IMAGE_ID="$(docker image inspect triplebit-corpus-input-benign-qualify:local --format '{{.Id}}')"
           [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'CORPUS_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
-      - name: Original actual harmless gate then one fixed D/C analyzed DB correctness
+      - name: Original actual harmless gate then one fixed D/C ordinary DB correctness
         shell: bash
         run: |
           set -euo pipefail
@@ -215,11 +215,11 @@ jobs:
           PRIOR_REAL=.github/benchmarks/corpus-real-dc-qualify
           BENCH="$RUNNER_TEMP/corpus-bounded"
           if test -d "$BENCH"; then python3 -B "$REAL/host_transport.py" --workspace "$BENCH" --cleanup; fi
-      - name: Preserve independent fixed DB correctness evidence including HOLD
+      - name: Preserve independent fixed ordinary DB correctness evidence including HOLD
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: fixed-uniprot-db-correctness-${{ github.sha }}-${{ github.run_id }}
+          name: fixed-uniprot-db-off-correctness-${{ github.sha }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/corpus-original-meta/verification.json
             ${{ runner.temp }}/corpus-bounded/expiry-*.json

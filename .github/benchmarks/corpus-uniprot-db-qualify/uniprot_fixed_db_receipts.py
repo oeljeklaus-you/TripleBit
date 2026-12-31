@@ -4,7 +4,7 @@ READY=b'TB_DB_CORPUS_READY_V1\n'
 DIGEST=b'TB_DB_CORPUS_DIGEST_COMPLETE_V1\n'
 CLOSED=b'TB_DB_CORPUS_CLOSED_V1\n'
 COUNT=b'TB_DB_COUNT_V1 "91174"^^<http://www.w3.org/2001/XMLSchema#integer>\n'
-DONE=b'TB_DB_CORRECTNESS_PASS_V1 count=91174\n'
+DONE=b'TB_DB_OFF_CORRECTNESS_PASS_V1 count=91174\n'
 HEADER=b'TBDBORD1'
 COUNTS=(91174,6990,8,6841,6990,23811,8569,592,11922,0)
 RANGES=(0,22793,45587,68380,91174)
@@ -34,7 +34,7 @@ def verify(stdout,stderr):
         if cls==0:need(part==[RANGES[i+1]-RANGES[i] for i in range(4)],'full four fixed lexical ordinal ranges')
         records.append({'id':cls,'count':n,'ordinal_bytes':4*n,'ordinal_sha256':hashlib.sha256(wire[start:off]).hexdigest(),'partition_counts':part if cls==0 else None})
     need(off==len(wire),'no trailing or partial data')
-    return {'kind':'fixed-uniprot-db-ordinal-correctness-v1','counts':list(COUNTS),'classes':records,'full_lexical_graph_rows':91174,'count_lexical':'"91174"^^<http://www.w3.org/2001/XMLSchema#integer>','ordinal_total':sum(COUNTS),'wire_bytes':WIRE_BYTES,'stdout_bytes':STDOUT_BYTES,'stdout_sha256':hashlib.sha256(stdout).hexdigest(),'fixed_restricted_reference_only':True,'external_full_lexical_payload':False,'timing':False}
+    return {'kind':'fixed-uniprot-db-off-ordinal-correctness-v1','counts':list(COUNTS),'classes':records,'full_lexical_graph_rows':91174,'count_lexical':'"91174"^^<http://www.w3.org/2001/XMLSchema#integer>','ordinal_total':sum(COUNTS),'wire_bytes':WIRE_BYTES,'stdout_bytes':STDOUT_BYTES,'stdout_sha256':hashlib.sha256(stdout).hexdigest(),'fixed_restricted_reference_only':True,'external_full_lexical_payload':False,'timing':False}
 def model(order=False):
     out=bytearray(READY+DIGEST+CLOSED+HEADER+struct.pack('<H',len(COUNTS)))
     for cls,n in enumerate(COUNTS):
@@ -47,7 +47,7 @@ def selftest():
     start=len(READY+DIGEST+CLOSED)+10
     def mutate(i,b):
         return raw[:i]+b+raw[i+len(b):]
-    bad=[raw[:-1],raw+b'\n',mutate(0,b'X'),mutate(len(READY),b'X'),mutate(len(READY+DIGEST),b'X'),
+    bad=[raw.replace(DONE,b'TB_DB_CORRECTNESS_PASS_V1 count=91174\n'),raw[:-1],raw+b'\n',mutate(0,b'X'),mutate(len(READY),b'X'),mutate(len(READY+DIGEST),b'X'),
          mutate(start,struct.pack('<H',1)),mutate(start+2,struct.pack('<I',91173)),
          mutate(start+2,struct.pack('<I',2**32-1)),mutate(start+6,struct.pack('<I',91174)),
          mutate(start+10,struct.pack('<I',0)),mutate(start+6+4*22793,struct.pack('<I',22792)),
@@ -60,5 +60,5 @@ def selftest():
     try:verify(raw,b'error')
     except ValueError:pass
     else:raise AssertionError('stderr accepted')
-    print('synthetic complete ordinal receiver 2 passes/16 rejects; no lexical payload, no native')
+    print('synthetic complete ordinal receiver 2 passes/17 rejects; no lexical payload, no native')
 if __name__=='__main__':selftest()

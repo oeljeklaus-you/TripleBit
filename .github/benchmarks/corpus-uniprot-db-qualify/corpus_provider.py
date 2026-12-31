@@ -37,11 +37,11 @@ OLD_REAL={'run':52854133552,'job':163618931039,'artifact':18283573154,'head':'87
 
 REAL_SOURCE='088e44d42f3bdbd3cda098ca3feedd19c0699c700000b79094168e2c7e912ff1'
 REAL_ACTUAL={'run': 52869528257, 'job': 163671163891, 'artifact': 18289697908, 'head': '4ea1e5f86477bce9062018011803721bf2f9792d', 'zip_bytes': 387770, 'zip_sha256': '56b7255bf423dee47098ac70e7b6e2ebad9cbc3b67b2ba733970e96870e9ad2f', 'created_at': '2026-12-31T00:21:49Z', 'expires_at': '2027-01-07T00:21:47Z'}
-DB_STATIC={'run': 52874268413, 'job': 163687067129, 'artifact': 18292570543, 'head': '91fa0840247084df4837490871f4c67778fc84ec', 'zip_bytes': 2806475, 'zip_sha256': '29d31ae4f2fa27e7ba319be9eca2390941f73e3e589de19d55b72ed417a85119', 'created_at': '2026-12-31T00:55:35Z', 'expires_at': '2027-01-01T00:55:33Z'}
+DB_STATIC={'run': 52879497974, 'job': 163704455465, 'artifact': 18294164442, 'head': '52cd9effd5deb1bef35dc5138ebb90c3692b598e', 'zip_bytes': 2809104, 'zip_sha256': 'cb4fa32eb7a5ed420d09ddcff1dce6c256fcaef6ad48b4b03c257283c0abbec7', 'created_at': '2026-12-31T01:34:38Z', 'expires_at': '2027-01-01T01:34:36Z'}
 DB_ZIP_SHA=DB_STATIC['zip_sha256'];DB_ZIP_CAP=32*g.MIB;DB_MEMBER_CAP=16*g.MIB
-DB_BIN_SHA='670d6e1c66b10524bda39d767450ec79375ed8d5ab556830887887ee0514e780'
+DB_BIN_SHA='efb057ecb16b90a382493a3bf8363115b1e48c26ff7612c30abc508406790d7b'
 DB_BIN_SIZE=2834608
-DB_PROOF_SHA='ea4a27fdd7fd5af8f531dbaca4b4d862fd2a5a512d0012a50a954631d86f0286'
+DB_PROOF_SHA='2d9ec40b450f74e8fb5cbdeb2207a33466877092729d1f90a7b633d0204d2d3e'
 REAL_PROOF_SHA='6adb9526cefc78e53ca31339b25c417d99932d30e183855862915564d803139e'
 FULL_SOURCE_META_SHA='d42fbed6512a9ef9c611f9d50e4f0eb7999ec84a75e67aa52a5bc120f418e532'
 def full_source_pin():
@@ -66,8 +66,8 @@ def verify_new_meta(m,kind):
         steps=['Set up job','Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262','Verify exact separate reviewed source','Authenticate exactly nine live harmless artifacts','One fixed official conditional opaque HTTPS transfer only','Prepare exact original isolated Linux image','Original harmless gate then one fixed real-size D/C byte witness','Remove opaque corpus transport even on HOLD','Preserve independent harmless real-size D/C evidence including HOLD','Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262','Complete job']
     else:
         g.need(kind=='db_static','exact static product metadata lane')
-        workflow,path,branch,tree,parent,name=475071027,'.github/workflows/uniprot-fixed-db-build-only.yml','validation/uniprot-fixed-db-build-only-v2-20261231','90448efc569aed7db99febb6b575c0290867609b','31f0396dec210999e364791f17ea14d15220bd72','compile'
-        artname='uniprot-fixed-db-build-only-'+pin['head']
+        workflow,path,branch,tree,parent,name=475071027,'.github/workflows/uniprot-fixed-db-build-only.yml','validation/uniprot-fixed-db-off-build-only-20261231','2c3fe2eb24be6ad20b12da13b234bc8c0e06407f','31f0396dec210999e364791f17ea14d15220bd72','compile'
+        artname='uniprot-fixed-db-off-build-only-'+pin['head']
         steps=['Set up job','Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262','Exact source and pure fixed lexical and ordinal models; compile only','Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02','Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262','Complete job']
     g.need(r['id']==pin['run'] and r['workflow_id']==workflow and r['path']==path and r['head_sha']==pin['head'] and r['head_branch']==branch and r['run_attempt']==1 and r['event']=='push' and r['status']=='completed' and r['conclusion']=='success','exact previous byte or compiler-only actual run')
     g.need(j['total_count']==len(j['jobs'])==1,'sole exact actual job')
@@ -81,7 +81,7 @@ def verify_db_zip(raw):
     # or raw result cap. The independent actual static audit pins every member.
     g.need(type(raw) is bytes and len(raw)==DB_STATIC['zip_bytes']<=DB_ZIP_CAP and g.sha(raw)==DB_ZIP_SHA,'exact authenticated static product archive')
     proof=g.unique_json(g.read_regular(CODE/'DB-STATIC-PROOF.json',g.MIB,DB_PROOF_SHA))
-    g.need(proof['artifact']==DB_STATIC['artifact'] and proof['head']==DB_STATIC['head'] and proof['run']==DB_STATIC['run'] and proof['job']==DB_STATIC['job'] and proof['zip_sha256']==DB_ZIP_SHA and proof['zip_bytes']==len(raw) and proof['actual_compile_pass'] is True and proof['actual_db_correctness'] is False and proof['actual_no_data_native_timing'] is True and proof['performance_claim'] is False,'exact independent prior static-only proof')
+    g.need(proof['artifact']==DB_STATIC['artifact'] and proof['head']==DB_STATIC['head'] and proof['run']==DB_STATIC['run'] and proof['job']==DB_STATIC['job'] and proof['zip_sha256']==DB_ZIP_SHA and proof['zip_bytes']==len(raw) and proof['build_mode']=='ordinary-no-statistics' and proof['same_prior_analyzed_core_archive'] is True and proof['actual_compile_pass'] is True and proof['actual_db_correctness'] is False and proof['actual_no_data_native_timing'] is True and proof['performance_claim'] is False,'exact independent prior static-only proof')
     names=set(proof['members']);g.need(len(names)==14,'exact actual static member count')
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         infos=z.infolist();g.need(len(infos)==len(names)==14 and set(z.namelist())==names and sum(i.file_size for i in infos)<=DB_ZIP_CAP and z.testzip() is None,'bounded exact static product member inventory/CRC')
@@ -90,10 +90,10 @@ def verify_db_zip(raw):
             g.need(pathlib.PurePosixPath(i.filename).name==i.filename and not i.is_dir() and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG) and not i.flag_bits&1 and 0<i.file_size<=DB_MEMBER_CAP,'exact bounded flat static member')
             b=z.read(i);g.need(proof['members'][i.filename]=={'bytes':len(b),'sha256':g.sha(b)} and len(b)==i.file_size,'exact member digest/size');files[i.filename]=b
     g.need(files['SHA256SUMS']==''.join(g.sha(files[n])+'  '+n+'\n' for n in sorted(names-{'SHA256SUMS'})).encode(),'exact raw member checksums')
-    m=g.unique_json(files['manifest.json']);g.need(g.sha(files['manifest.json'])==proof['manifest_sha256'] and m['source_sha256']==proof['source_sha256'] and m['head']==proof['head'] and m['tree']==proof['tree'] and m['parent']==proof['parent'] and m['parent_tree']==proof['parent_tree'] and all(m[k] is False for k in ('native_executed','real_data_used','performance_claim')),'exact actual static source proof')
+    m=g.unique_json(files['manifest.json']);g.need(g.sha(files['manifest.json'])==proof['manifest_sha256'] and m['kind']=='fixed-uniprot-db-off-compile-only-v1' and m['build_mode']=='ordinary-no-statistics' and m['source_sha256']==proof['source_sha256'] and m['head']==proof['head'] and m['tree']==proof['tree'] and m['parent']==proof['parent'] and m['parent_tree']==proof['parent_tree'] and all(m[k] is False for k in ('native_executed','real_data_used','performance_claim')),'exact actual static source proof')
     for n in ('uniprot_fixed_db.cpp','uniprot_fixed_db_receipts.py'):
         g.need(g.sha(g.read_regular(CODE/n,g.MIB))==m['source_sha256']['tests/'+n],'exact pinned DB helper and independent binary receiver source')
-    g.need(len(files['uniprot-fixed-db'])==DB_BIN_SIZE and g.sha(files['uniprot-fixed-db'])==DB_BIN_SHA and m['binary']==proof['binary']=={'bytes':DB_BIN_SIZE,'sha256':DB_BIN_SHA} and proof['actual_core_commands']==21 and proof['configured_exact']==27,'exact verified actual DB ELF and source inventory')
+    g.need(len(files['uniprot-fixed-db'])==DB_BIN_SIZE and g.sha(files['uniprot-fixed-db'])==DB_BIN_SHA and m['binary']==proof['binary']=={'bytes':DB_BIN_SIZE,'sha256':DB_BIN_SHA} and proof['actual_core_commands']==21 and proof['configured_exact']==27 and proof['public_api_symbols']==['public-parse-query','public-store:build','public-store:select','public-store:size'] and m['archive']==proof['archive'] and proof['archive']['sha256']=='d1492d20f912d0c09b33342405685318d2e1f4783e458bbb2846cb1a147e54c9','exact verified actual DB ELF and source inventory')
     return files
 def real_python(script,raw):
     a,b=prior_dirs();c=pathlib.Path('/bench-dc') if CODE==pathlib.Path('/bench-db') else CODE.parent/'corpus-dc-tiny-qualify'
@@ -307,7 +307,7 @@ def expected_compact():
       'kernel':{'run':q['run'],'job':q['job'],'artifact':q['artifact'],'head':q['head_sha'],'zip_sha256':q['zip_sha256'],'zip_bytes':q['zip_size'],'created_at':KERNEL_CREATED,'expires_at':KERNEL_EXPIRES}}
 def verify_compact_proof(raw):
     x=g.unique_json(raw)
-    g.need(raw==g.canon(x)+b'\n' and type(x) is dict and set(x)=={'kind','provider','expiry_before','expiry_after','new_native_executed','real_corpus_used','prior_actual','full_source'} and x['kind']=='fixed-uniprot-db-qualification-provider-v1' and x['provider']==expected_compact() and x['full_source']==expected_full_source() and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact canonical complete compact actual provider identity/digests/size/timestamps/schema')
+    g.need(raw==g.canon(x)+b'\n' and type(x) is dict and set(x)=={'kind','provider','expiry_before','expiry_after','new_native_executed','real_corpus_used','prior_actual','full_source'} and x['kind']=='fixed-uniprot-db-off-qualification-provider-v1' and x['provider']==expected_compact() and x['full_source']==expected_full_source() and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact canonical complete compact actual provider identity/digests/size/timestamps/schema')
     before=x['expiry_before']['earliest']['observed_utc_epoch_ns'];after=x['expiry_after']['earliest']['observed_utc_epoch_ns']
     g.need(x['expiry_before']==evaluate_all('batch',before) and x['expiry_after']==evaluate_all('batch',after) and before<=after,'exact provider fixed batch UTC through complete validation')
     return x
@@ -332,6 +332,6 @@ def main():
     dbout=w/'fixed-db-input';g.need(not dbout.exists() and not dbout.is_symlink(),'fresh exact DB static input');dbout.mkdir(mode=0o700)
     for n,b in {'uniprot-fixed-db':db_files['uniprot-fixed-db'],'artifact.zip':db_raw}.items():
         f=dbout/n;g.write_new(f,b);f.chmod(0o500 if n=='uniprot-fixed-db' else 0o400)
-    rec={'kind':'fixed-uniprot-db-qualification-provider-v1','provider':prov,'full_source':full,'expiry_before':before,'expiry_after':all_live('batch'),'new_native_executed':False,'real_corpus_used':False,'prior_actual':prior}
+    rec={'kind':'fixed-uniprot-db-off-qualification-provider-v1','provider':prov,'full_source':full,'expiry_before':before,'expiry_after':all_live('batch'),'new_native_executed':False,'real_corpus_used':False,'prior_actual':prior}
     b=g.canon(rec)+b'\n';g.need(verify_compact_proof(b)==rec,'exact complete compact provider proof');g.write_new(w/'corpus-provider.json',b);(w/'corpus-provider.json').chmod(0o400);g.need(g.read_regular(w/'corpus-provider.json',g.MIB)==b,'exact immutable provider evidence');print(g.sha(b))
 if __name__=='__main__':main()

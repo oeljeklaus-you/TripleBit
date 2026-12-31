@@ -8,17 +8,17 @@ from kernel_exit_observer import REVISION,SEIZE,OPTIONS,GETSIGINFO,GETEVENTMSG,C
 from recovery_guard import AS_SOFT,AS_HARD,RSS_MAX,WORK_MIN,TMP_MIN,SCRATCH_MAX,OUTPUT_MAX,DEADLINE,CLEANUP_RESERVE,need,sha,canon
 from prework_guard import PREWORK_REVISION,FD_EXIT_REVISION
 import errno
-PREWORK_PROTOCOL='sealed-memfd-fixed-uniprot-db-r-d-c-close-g-eof-v1'
+PREWORK_PROTOCOL='sealed-memfd-fixed-uniprot-db-off-r-d-c-close-g-eof-v1'
 PREWORK_READY=b'TB_DB_CORPUS_READY_V1\n'
 DIGEST=b'TB_DB_CORPUS_DIGEST_COMPLETE_V1\n'
 CLOSED=b'TB_DB_CORPUS_CLOSED_V1\n'
-DONE=b'TB_DB_CORRECTNESS_PASS_V1 count=91174\n'
+DONE=b'TB_DB_OFF_CORRECTNESS_PASS_V1 count=91174\n'
 PREWORK_GRANT=b'G'
 PAYLOAD_SIZE=14470954
 PAYLOAD_SHA='8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b'
 SEALS=0x2f
 INPUT='198'
-SCOPE='one fixed sealed UniProt 2026_04 analyzed DB correctness, 14470954 bytes only; no network/benchmark'
+SCOPE='one fixed sealed UniProt 2026_04 ordinary no-statistics DB correctness, 14470954 bytes only; no network/benchmark'
 # Linux x86_64 kernel flags: Python os.O_LARGEFILE is 0 on LP64, but
 # F_GETFL and fdinfo may expose the kernel's actual O_LARGEFILE=0x8000.
 KERNEL_LARGEFILE=0x8000
