@@ -3,7 +3,7 @@ from pathlib import Path
 import json,sys,time,subprocess,os
 import recovery_guard as g
 import live_authority as live
-import river_current_static_identity as pair
+import river_old_static_identity as pair
 import stat
 import verify_history as history
 import historical_external_review as external
@@ -12,7 +12,7 @@ RENEWED=Path('/bench-code') if CODE==Path('/bench-db') else CODE.parent/'corpus-
 RENEWED_BUILD_PIN='8a445150acfc815dc2fc6f7ff16af1acdc21e82989d6426fbb7ec0a5c8eb0fbe'
 RENEWED_KERNEL_PIN='c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8'
 RAW_GROUPS=('renewed_build','renewed_kernel','pair','on_actual','off_actual','on_static','off_static')
-META_ONLY_GROUPS={'full_source','stable_stock','current_stock','river_byte_qualification'}
+META_ONLY_GROUPS={'full_source','stable_stock','current_stock','river_byte_qualification','matched_compiler_stock'}
 def expected_files():
     p=live.pins()
     g.need(set(p)==set(RAW_GROUPS)|META_ONLY_GROUPS,'exact raw and metadata-only historical source/stock groups')
@@ -42,7 +42,7 @@ def renewed_raw(root):
     g.need(r.stderr==b'' and 0<len(r.stdout)<=65536,'exact pure renewed kernel revalidation actual evidence')
     return g.unique_json(r.stdout)
 def verify_artifacts(root):
-    files=raw_files(root);pairfiles=pair.select_current_static(files['pair.zip'],g.read_regular(CODE/'RIVER-CURRENT-RCC-RAW-PROOF.json',g.MIB,pair.PINS['proofs'][0]),g.read_regular(CODE/'RIVER-CURRENT-ORDINARY-RAW-PROOF.json',g.MIB,pair.PINS['proofs'][1]))
+    files=raw_files(root);pairfiles=pair.select_old_static(files['pair.zip'],g.read_regular(CODE/'RIVER-CURRENT-RCC-RAW-PROOF.json',g.MIB,pair.PINS['proofs'][0]),g.read_regular(CODE/'RIVER-CURRENT-ORDINARY-RAW-PROOF.json',g.MIB,pair.PINS['proofs'][1]))
     nr=renewed_raw(root);g.need(nr['artifact']==18297405093 and nr['actual_renewed_benign_only'] is True and nr['actual_native_product_executed'] is False,'actual renewed current harmless qualification only')
     return files,pairfiles,nr
 def expected_history():
@@ -59,7 +59,7 @@ def expected_stock():
     stable=g.unique_json(g.read_regular(CODE/'HISTORICAL-STABLE-STOCK-PROOF.json',g.MIB,stable_sha))
     g.need(stable['commit']=='4b7f88dbe75af122e3491b1eb15a2daa6ca31e60' and stable['tree']=='69bcd04f145dcfdce314ad38c4e72d7542dc3647' and stable['provider']['run_id']==51893052003 and stable['provider']['all_six_actual_success'] is True and stable['current_launch_authority'] is False and stable['ctest']['160438730657']['count']==57 and stable['ctest']['160438730661']['count']==50 and len(stable['sanitizer']['actual_invocations'])==8 and stable['sanitizer']['engine_pass_marker'] is True and stable['container']['verified_checkpoint_backup_restore_exact_rdf'] is True,'exact historical stable stock raw independent proof')
     c=pair.check_stock(g.read_regular(CODE/'CURRENT-STOCK-PROOF.json',g.MIB,pair.CURRENT_STOCK_PROOF['sha256']))
-    return {'stable_run':51893052003,'stable_proof_sha256':stable_sha,'current_run':c['run'],'current_proof_sha256':c['sha256'],'scope':'actual independently reviewed stock only; not native launch authority'}
+    return {'stable_run':51893052003,'stable_proof_sha256':stable_sha,'current_run':c['run'],'current_proof_sha256':c['sha256'],'matched_compiler_stock':external.hard_gate()['matched_compiler_stock'],'current_typed_correctness':external.hard_gate()['current_actual_correctness'],'current_typed_correctness_stock':external.hard_gate()['current_correctness_stock'],'scope':'actual independently reviewed stock only; not native launch authority'}
 def expected_byte_qualification():
     projection_sha='8b1d1b89c0b8331b004406bc3c8ef169ec00d493584ea80dba80424a3619aa44'
     original_independent_sha='48301148a28774ef002a79ca38476409b59cee65ba24da48686f24c0e8db1796' # original proof hash metadata only; original private proof not in repository
@@ -85,7 +85,7 @@ def verify_owner_receipt(owner_raw,receipt,ci):
     return {"owner_sha256":g.sha(owner_raw),"typed_reference_sha256":receipt["reference_sha256"],"payload_inode":[z["st_dev"],z["st_ino"]],"live_unlink_proven":False}
 def verify_compact_proof(raw):
     x=g.unique_json(raw);context=external.require_authenticated_review()
-    g.need(raw==g.canon(x)+b'\n' and set(x)=={'kind','provider','expiry_before','expiry_after','renewed','historical','stock','byte_qualification','runtime_source_sha256','new_native_executed','real_corpus_used'} and x['kind']=='riverbench-typed-current-provider-v1' and x['provider']==live.compact() and x['historical']==expected_history() and x['stock']==expected_stock() and x['byte_qualification']==expected_byte_qualification() and x['runtime_source_sha256']==context['sha256'] and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact distinct current provider and historical evidence')
+    g.need(raw==g.canon(x)+b'\n' and set(x)=={'kind','provider','expiry_before','expiry_after','renewed','historical','stock','byte_qualification','runtime_source_sha256','new_native_executed','real_corpus_used'} and x['kind']=='riverbench-typed-historical-old-provider-v1' and x['provider']==live.compact() and x['historical']==expected_history() and x['stock']==expected_stock() and x['byte_qualification']==expected_byte_qualification() and x['runtime_source_sha256']==context['sha256'] and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact distinct current provider and historical evidence')
     b=x['expiry_before']['earliest']['observed_utc_epoch_ns'];a=x['expiry_after']['earliest']['observed_utc_epoch_ns']
     g.need(x['expiry_before']==evaluate_all('batch',b) and x['expiry_after']==evaluate_all('batch',a) and b<=a,'provider exact current UTC')
     return x
@@ -94,14 +94,14 @@ def prepare_host(root,meta,proof_path,on_source,off_source):
     before=all_live('batch');context=external.require_authenticated_review()
     m={k:{n:g.unique_json(g.read_regular(meta/(k+'-'+n+'.json'),g.MIB)) for n in ('run','jobs','artifacts','commit')} for k in live.pins()}
     prov=live.verify_meta(m);files,pairfiles,nr=verify_artifacts(root);historical=verify_history_host(root,on_source,off_source)
-    result={'kind':'riverbench-typed-current-provider-v1','provider':prov,'expiry_before':before,'expiry_after':all_live('batch'),'renewed':nr,'historical':historical,'stock':expected_stock(),'byte_qualification':expected_byte_qualification(),'runtime_source_sha256':context['sha256'],'new_native_executed':False,'real_corpus_used':False}
+    result={'kind':'riverbench-typed-historical-old-provider-v1','provider':prov,'expiry_before':before,'expiry_after':all_live('batch'),'renewed':nr,'historical':historical,'stock':expected_stock(),'byte_qualification':expected_byte_qualification(),'runtime_source_sha256':context['sha256'],'new_native_executed':False,'real_corpus_used':False}
     b=g.canon(result)+b'\n';g.need(verify_compact_proof(b)==result,'exact issued current provider proof');g.write_new(proof_path,b);proof_path.chmod(0o400)
     return g.sha(b)
 def verify_arm_provider(root,record,role,binary_path):
     # Arm repeats exact static+current renewed raw and binds all historical raw bytes by full ZIP hash.
     # Historical raw replay was observed on host and exact result compared to independent prior proof.
     x=verify_compact_proof(record);_,p,n=verify_artifacts(root);g.need(n==x['renewed'],'current exact renewed actual gate witness')
-    g.need(type(role) is str and role=='riverbench-current','fixed admitted external role')
+    g.need(type(role) is str and role=='riverbench-old','fixed admitted external role')
     expected=pair.PINS['binary'];b=g.read_regular(binary_path,pair.MEMBER_CAP,expected['sha256'])
-    g.need(len(b)==expected['bytes'] and b==p['binary'],'exact current role-bound product binary')
+    g.need(len(b)==expected['bytes'] and b==p['binary'],'exact old role-bound product binary')
     return True

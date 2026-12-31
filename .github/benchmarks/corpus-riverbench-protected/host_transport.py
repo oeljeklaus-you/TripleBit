@@ -17,7 +17,7 @@ OWNER=custody.OWNER
 RECEIPT=custody.RECEIPT
 def ci_context():
     ci={k:os.environ[v] for k,v in [('run_id','GITHUB_RUN_ID'),('run_attempt','GITHUB_RUN_ATTEMPT'),('head_sha','GITHUB_SHA'),('job','GITHUB_JOB')]}
-    g.need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REF')=='refs/heads/validation/corpus-riverbench-typed-current-protected-correctness-v3-20261231' and ci['run_attempt']=='1' and ci['job']=='corpus-riverbench-protected-correctness' and g.shape(ci['head_sha'],40),'exact host first CI')
+    g.need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REF')=='refs/heads/validation/corpus-riverbench-typed-historical-old-protected-correctness-20270101' and ci['run_attempt']=='1' and ci['job']=='corpus-riverbench-protected-correctness' and g.shape(ci['head_sha'],40),'exact host first CI')
     return ci
 def stopped(signum,frame):
     # Never raise asynchronously: a second TERM/ALRM cannot jump over cleanup.

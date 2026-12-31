@@ -55,7 +55,7 @@ def validate_host_transport(v,ci):
     a=v["response"];require(type(a) is dict and set(a)=={"content_length","content_encoding","transfer_encoding","content_disposition"} and exact_int(a["content_length"],codec.COMPRESSED_SIZE) and a["content_encoding"]=="identity" and a["transfer_encoding"] is None and type(a["content_disposition"]) is bool,"exact framing")
     z=v["file_identity"];require(type(z) is dict and set(z)=={"st_dev","st_ino","st_mode","st_size","st_mtime_ns","st_ctime_ns"} and all(type(x) is int and x>=0 for x in z.values()) and z["st_ino"]>0 and z["st_mode"]==(stat.S_IFREG|0o400) and z["st_size"]==codec.COMPRESSED_SIZE,"exact immutable opaque file identity")
     require(type(v["elapsed_ns"]) is int and 0<v["elapsed_ns"]<120_000_000_000,"original host deadline")
-    validate_reference(v["reference"]);require(v["reference_sha256"]==digest(canonical(v["reference"])),"exact typed reference identity")
+    validate_reference(v["reference"]);require(v["reference_sha256"]==digest(canonical(v["reference"]))=="6c84fa640f4ff9ac0ab524717f09b3a5896b0231e2d5079985d546980814fc0e","exact typed reference identity")
     # Absolute live expiry chain must be independently validated by original expiry module,
     # not supplied as a caller opinion. This function only checks local fields.
     return v

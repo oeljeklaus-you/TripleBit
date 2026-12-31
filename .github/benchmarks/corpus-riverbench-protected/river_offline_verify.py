@@ -12,7 +12,7 @@ import river_reference_binding as transport
 import benign_probe as normal
 import corpus_provider as provider
 import arm_authority as arm
-import river_current_static_identity as static_identity
+import river_old_static_identity as static_identity
 import expiry_chain as expiry
 import historical_external_review as external
 
@@ -55,7 +55,7 @@ def verify_files(files,ci,coord,provider_root):
     a=get('corpus-probe-proof/approval.json');app=g.unique_json(a);ap=g.sha(a)
     c=g.unique_json(get('fixed-arm-coordinate.json'));g.need(get('fixed-arm-coordinate.json')==expiry.canonical(c) and c==coord==pr['arm_coordinate']==app['arm_coordinate'] and arm.verify(c,ci,app['source_set_sha256'],app['provider_sha256'],app['transport_receipt_sha256'],app['typed_reference_sha256'],context['sha256'],g.sha(get('batch-intent.json')))==c,'exact independently expected host coordinate, approval and external arm return')
     g.need(type(c['wire_mode']) is int and c['wire_mode']==0,'exact ordinary raw receipt wire mode')
-    mode=0;g.need(c['role']=='riverbench-current','fixed CURRENT typed role');pin=static_identity.PINS['binary']
+    mode=0;g.need(c['role']=='riverbench-old','fixed OLD typed role');pin=static_identity.PINS['binary']
     g.need(a==expiry.canonical(app) and app['ci']==ci and app['fixed_real_corpus_db_scope'] is True and app['scope']==h.SCOPE and app['one_attempt'] is True and app['real_corpus_database_qualified'] is False and app['negative_handshake_qualified'] is False and app['provider_sha256']==pr['provider_sha256'] and app['original_same_job_observed_sha256']==pr['original_same_job_observed_sha256'] and app['transport_receipt_sha256']==pr['transport_receipt_sha256'] and app['typed_reference_sha256']==pr['typed_reference_sha256'] and app['binary']['sha256']==pin['sha256'] and app['binary']['size']==pin['bytes'] and pr['approval_sha256']==ap,'exact one positive synthetic approval')
     g.need(type(app) is dict and set(app)=={'kind','authorization_ref','one_attempt','scope','explicit_root_review','ci','source_set_sha256','provider_sha256','original_same_job_observed_sha256','transport_receipt_sha256','typed_reference_sha256','binary','arm_coordinate','argv','protocol','limits','allocator','negative_handshake_qualified','real_corpus_database_qualified','fixed_real_corpus_db_scope','expiry_chain','expiry_chain_sha256','expiry_file_sha256'} and app['kind']=='fixed-riverbench-typed-capability-approval-v1','exact full canonical approval schema')
     binary=app['binary'];g.need(type(binary) is dict and set(binary)=={'path','sha256','size','dev','ino','elf_interp'} and binary['path']=='/bench/fixed-db-input/riverbench-typed-read' and binary['elf_interp']=='/lib64/ld-linux-x86-64.so.2' and type(binary['dev']) is int and binary['dev']>=0 and type(binary['ino']) is int and binary['ino']>0 and type(binary['size']) is int,'exact fixed helper path, pinned loader and actual inode identity')

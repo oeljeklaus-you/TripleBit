@@ -1,0 +1,91 @@
+{
+  "kind": "riverbench-historical-typed-prior-projection-v1",
+  "matched_compiler": {
+    "run": 53013891675,
+    "job": 164150160635,
+    "head": "bdf403b590d47764883734807821f94635e1b77a",
+    "tree": "19390ac5876090e15766b649c0071e8ead2038b1",
+    "artifact": 18350311246,
+    "zip": {
+      "bytes": 6500304,
+      "sha256": "01ac4d95a1de6b8f8c7c2b9d355a7129721e7cf02015bfdb6bca0d40da88efa9"
+    },
+    "proof_sha256": [
+      "9dc6944f1377a75a0c28ea87a893d9caec1eaf0cce0d8f14895f0efa981eaf43",
+      "752e5c856720d75f34041dd43490d2359205e5c71102e0ce42c75f82e4afa0a3"
+    ],
+    "old": {
+      "commit": "4b7f88dbe75af122e3491b1eb15a2daa6ca31e60",
+      "archive": {
+        "bytes": 5133970,
+        "sha256": "66f03aa8cdae37f812610206b7d3e28a85888e4371c21d5551e723ce83388e80"
+      },
+      "helper": {
+        "bytes": 180216,
+        "sha256": "66286ee0421dfbbcef2f23aca13b93c223ea6a93ac50bf289c543d188630d53b"
+      },
+      "binary": {
+        "bytes": 2762872,
+        "sha256": "c6e03a4d5b5eb12a4107d1a3b250dae4650e3bb7c0f887b053aeed903c5ddfd8"
+      }
+    },
+    "current": {
+      "commit": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "archive": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "helper": {
+        "bytes": 180216,
+        "sha256": "66286ee0421dfbbcef2f23aca13b93c223ea6a93ac50bf289c543d188630d53b"
+      },
+      "binary": {
+        "bytes": 2892696,
+        "sha256": "b5cc4e93b3af97821415947d76f20bd3a2a08d0d9e5801a747db27c2cc14586c"
+      }
+    },
+    "native_executed": false,
+    "real_data_used": false,
+    "performance_claim": false
+  },
+  "current_actual_correctness": {
+    "run": 53000979384,
+    "job": 164106807629,
+    "head": "4b4623b7c3f3a5335c88f83bcd053171b0e6fc85",
+    "artifact": 18343689098,
+    "zip": {
+      "bytes": 352806,
+      "sha256": "4df8455ad934ad03d8397c41a5bdecdb845db49b895deb3e0bde79dfe81d737f"
+    },
+    "proof_sha256": [
+      "f899658d29617ff5ed01aaf4d33eef31df03eef701af6fccbc11154932cb1972",
+      "25b243294cd8c964288b7583269f2adfae7b58ba34844cd2e62f04d04560f775"
+    ],
+    "binary": {
+      "bytes": 2892696,
+      "sha256": "b5cc4e93b3af97821415947d76f20bd3a2a08d0d9e5801a747db27c2cc14586c"
+    },
+    "graph": 82424,
+    "typed_bag_rows": 108021,
+    "reference_sha256": "6c84fa640f4ff9ac0ab524717f09b3a5896b0231e2d5079985d546980814fc0e",
+    "performance_claim": false
+  },
+  "current_correctness_stock": {
+    "run": 53000979212,
+    "proof_sha256": "759b3a5289b6e4e4a1f60c5cb52e572fe742856ea6560b9bfa1ab41dcc47d3e7"
+  },
+  "matched_compiler_stock": {
+    "run": 53013891314,
+    "head": "bdf403b590d47764883734807821f94635e1b77a",
+    "tree": "19390ac5876090e15766b649c0071e8ead2038b1",
+    "proof_sha256": "6789178cbc362e705f5ba48840aa257d31b51a8bc3c9c300e5e78caab6e7d5f8",
+    "all_required_actual_success": true,
+    "release_skipped": true,
+    "artifact_count": 0
+  },
+  "provider_pin_sha256": "122ebc68a5402013d76e640c9aaced89d198367f241e1ccebc2c220b1e2f08bd",
+  "root_authorization": null,
+  "launch_enabled": true,
+  "old_typed_correctness": null,
+  "performance_claim": false
+}

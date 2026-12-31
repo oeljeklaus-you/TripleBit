@@ -3,10 +3,10 @@ Historical old original and nested raw are separate, never live launch permissio
 from pathlib import Path
 import json,hashlib,datetime,time
 SOURCE=Path(__file__).resolve().parent
-PINS_SHA='d9f3b63cc4ae177e4afae800c8a3c6dcdeb491a565f60c582f06724a4a3dea57'
-EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18340669762,18338524374})
+PINS_SHA='122ebc68a5402013d76e640c9aaced89d198367f241e1ccebc2c220b1e2f08bd'
+EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18350311246,18338524374})
 EARLIEST_LIVE_ARTIFACT_ID=18292570543
-ACTIVE_ROLE_ARTIFACT_ID=18340669762
+ACTIVE_ROLE_ARTIFACT_ID=18350311246
 HEADROOM={'batch':900,'arm':185,'finish':0}
 def need(x,m):
     if not x:raise ValueError(m)
@@ -21,7 +21,7 @@ def parse(b):
     return json.loads(b,object_pairs_hook=unique)
 def pins():
     need(PINS_SHA is not None,'HOLD: actual historical-version source/stock/live authority not frozen')
-    b=(SOURCE/'RIVER-CURRENT-PINS.json').read_bytes();need(sha(b)==PINS_SHA,'exact current provider source pins');return parse(b)
+    b=(SOURCE/'RIVER-HISTORICAL-PINS.json').read_bytes();need(sha(b)==PINS_SHA,'exact current provider source pins');return parse(b)
 def project(raw):
     r,j,a,c=[raw[n] for n in ('run','jobs','artifacts','commit')]
     need(j['total_count']==len(j['jobs']) and a['total_count']==len(a['artifacts']),'exact complete provider inventory')
@@ -33,7 +33,7 @@ def verify_meta(raw):
 def compact():
     p=pins();out={k:{'run':v['run']['id'],'head':v['commit']['sha'],'tree':v['commit']['tree'],'jobs':[j['id'] for j in v['jobs']],'artifacts':[{k:x[k] for k in ('id','size_in_bytes','digest','created_at','expires_at')} for x in v['artifacts']]} for k,v in p.items()}
     need(type(EXPECTED_LIVE_ARTIFACT_IDS) is frozenset and {x['id'] for v in out.values() for x in v['artifacts']}==EXPECTED_LIVE_ARTIFACT_IDS,'exact separately reviewed complete live source/stock/role/renewal IDs')
-    need(len(p['pair']['artifacts'])==1 and p['pair']['artifacts'][0]['id']==ACTIVE_ROLE_ARTIFACT_ID,'exact new active River CURRENT static only')
+    need(len(p['pair']['artifacts'])==1 and p['pair']['artifacts'][0]['id']==ACTIVE_ROLE_ARTIFACT_ID,'exact new active River OLD matched static only')
     return out
 def epoch(s):return int(datetime.datetime.fromisoformat(s.removesuffix('Z')+'+00:00').timestamp())*1_000_000_000
 def evaluate(stage,now_ns):

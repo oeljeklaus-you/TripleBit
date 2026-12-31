@@ -8,7 +8,7 @@ import benign_probe as normal
 import river_reference_binding as transport
 import expiry_chain as expiry
 import arm_authority as arm
-import river_current_static_identity as static_identity
+import river_old_static_identity as static_identity
 import historical_external_review as external
 CODE=pathlib.Path('/bench-db')
 W=pathlib.Path('/bench')
@@ -23,7 +23,7 @@ LAUNCH=PROOF/'launch-expiry.json'
 FINISH=PROOF/'finish-expiry.json'
 OLD_LAUNCH='7db91146c4a8fb8fbb35a6d7754d731e790d4f5d0224ea435fd49854f6d09a20'
 OLD_OBSERVE='5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f'
-BRANCH='refs/heads/validation/corpus-riverbench-typed-current-protected-correctness-v3-20261231'
+BRANCH='refs/heads/validation/corpus-riverbench-typed-historical-old-protected-correctness-20270101'
 JOB='corpus-riverbench-protected-correctness'
 def source_pins(digest):
     g.need(pathlib.Path(__file__).resolve(strict=True)==CODE/'river_corpus_probe.py' and os.statvfs(CODE).f_flag&os.ST_RDONLY and W.resolve(strict=True)==W and not W.is_symlink(),'exact readonly source and canonical workspace')
@@ -50,7 +50,7 @@ def provider_proof(digest):
     g.need(g.sha(z)=='5ae3e003d24c7019a8fc982a2fb4326c9133125eeceb9c5983732a4673519087' and z==g.read_regular(W/'provider-raw/renewed_build.zip',g.MIB),'exact renewed current harmless build ZIP')
     return x
 def inode(role):
-    g.need(type(role) is str and role=='riverbench-current','fixed admitted external role')
+    g.need(type(role) is str and role=='riverbench-old','fixed admitted external role')
     pin=static_identity.PINS['binary']
     fd=os.open(BINARY,os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW)
     try:
@@ -77,7 +77,7 @@ def envelope(x,source,prov,old,neg):
 class CorpusSpec:
     prework_protocol=h.PREWORK_PROTOCOL
     def __init__(self,x,approval_sha):
-        self.x=x;self.approval_sha=approval_sha;self.scope=h.SCOPE;self.binary=BINARY;self.role=x['arm_coordinate']['role'];g.need(type(x['arm_coordinate']['wire_mode']) is int and x['arm_coordinate']['wire_mode']==0 and self.role=='riverbench-current','fixed ordinary wire0');self.mode=0;self.binary_sha=x['binary']['sha256'];self.binary_size=x['binary']['size'];self.argv=[str(BINARY)];self.allocator='single-arena'
+        self.x=x;self.approval_sha=approval_sha;self.scope=h.SCOPE;self.binary=BINARY;self.role=x['arm_coordinate']['role'];g.need(type(x['arm_coordinate']['wire_mode']) is int and x['arm_coordinate']['wire_mode']==0 and self.role=='riverbench-old','fixed ordinary wire0');self.mode=0;self.binary_sha=x['binary']['sha256'];self.binary_size=x['binary']['size'];self.argv=[str(BINARY)];self.allocator='single-arena'
         self.artifact_roots=(W/'fixed-db-input',W/'provider-raw',W/'real-transport',PROOF,W/'prework-benign-input',W/'prework-probe-proof',W/'prework-probe-run1',ADM)
     def transport_record(self):return transport_record(self.x['ci'],self.x['transport_receipt_sha256'])
     def typed_reference(self):

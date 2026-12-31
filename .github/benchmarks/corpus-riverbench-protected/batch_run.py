@@ -3,12 +3,12 @@ Invoked only on the exact first reviewed public CI job after source/provider gat
 from pathlib import Path
 import argparse,subprocess,sys,os,time,re,shutil,json,stat,math
 import recovery_guard as g,corpus_provider as provider,expiry_chain as expiry,host_transport as transport
-import river_current_static_identity as identity,arm_authority as arm,river_offline_verify as offline
+import river_old_static_identity as identity,arm_authority as arm,river_offline_verify as offline
 import historical_external_review as external
 CODE=Path(__file__).resolve(strict=True).parent
 # Exact public repository path layout. Runtime mount only in separate unprivileged container.
 RENEWED=CODE.parent/'corpus-j2-renewed'
-ORDER=('riverbench-current',)
+ORDER=('riverbench-old',)
 CAP_NS=720_000_000_000
 def need(x,m):g.need(x,m)
 def canon(x):return expiry.canonical(x)
@@ -58,8 +58,8 @@ def prepare_arm(root,common,source,provider_sha,trsha,ci,intent_sha,metadata,raw
     need(r.stderr==b'' and g.sha(r.stdout)=='0cb18303d5a7a1eb27995a68885c6b67f4efa9e9a36fdb4a6eedf5b8271c2b15','actual renewed static input preparation only')
     expiry.write_immutable(root/'renewed-input-provider.json',r.stdout)
     p=identity.PINS
-    q=identity.select_current_static(g.read_regular(raw/'pair.zip',32*g.MIB,p['zip']['sha256']),g.read_regular(CODE/'RIVER-CURRENT-RCC-RAW-PROOF.json',g.MIB,p['proofs'][0]),g.read_regular(CODE/'RIVER-CURRENT-ORDINARY-RAW-PROOF.json',g.MIB,p['proofs'][1]))
-    need(q['role']==ORDER[0] and type(q['wire_mode']) is int and q['wire_mode']==0 and q['identity_only'] is True and q['guard_admission'] is False,'static exact current identity only, independent guard mandatory')
+    q=identity.select_old_static(g.read_regular(raw/'pair.zip',32*g.MIB,p['zip']['sha256']),g.read_regular(CODE/'RIVER-CURRENT-RCC-RAW-PROOF.json',g.MIB,p['proofs'][0]),g.read_regular(CODE/'RIVER-CURRENT-ORDINARY-RAW-PROOF.json',g.MIB,p['proofs'][1]))
+    need(q['role']==ORDER[0] and type(q['wire_mode']) is int and q['wire_mode']==0 and q['identity_only'] is True and q['guard_admission'] is False,'static exact old identity only, independent guard mandatory')
     binary=root/'fixed-db-input/riverbench-typed-read'
     g.write_new(binary,q['binary']);binary.chmod(0o500);need(g.read_regular(binary,16*g.MIB,q['binary_sha256'])==q['binary'],'exact selected external-role binary')
     shared=common/transport.DIR
