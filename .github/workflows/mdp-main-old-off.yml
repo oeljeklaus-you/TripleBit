@@ -1,0 +1,83 @@
+name: MDP standalone c488 versus candidate OFF compile-only identity
+on:
+  push:
+    branches: [validation/mdp-main-correctness-20261231]
+permissions:
+  contents: read
+jobs:
+  old-off:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/mdp-main-correctness-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact standalone current-main MDP source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/mdp-main-focused.yml .github/workflows/mdp-main-full-linux.yml .github/workflows/mdp-main-old-off.yml CMakeLists.txt src/query/execution.cpp src/query/natural_merge_dead_pair_test.hpp tests/mdp_focused_verify.py tests/mdp_full_verify.py tests/natural_merge_dead_pair.cpp)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 9a4eaa943fc03e713fcd6bea020e68da172aa811
+          test "$(git rev-parse HEAD:src/query/natural_merge_dead_pair_test.hpp)" = 6f4efe106925a44c26c236299e19709c2d40869f
+          test "$(git rev-parse HEAD:tests/natural_merge_dead_pair.cpp)" = 62c75dff09f1ee6a25eef13b6a71e7ffa061e165
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 9a17155e3c93afc8e4fd4bc6d0b9a165c2d515de
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 16bdf1d7b574b2cefdb614af77291f78ee9afb30
+          test "$(git rev-parse HEAD:tests/mdp_focused_verify.py)" = 5f35aaad153a5c868b9c7379297862807c8a0207
+          test "$(git rev-parse HEAD:tests/mdp_full_verify.py)" = 29083c0de37899e91ebf0b37886cad8c66e97529
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          git diff --name-status HEAD^ HEAD > evidence/paths.txt
+          printf '%s\n' 'Standalone current main MDP only; no donor or EEIE; ordinary correctness, separate capped scope, no timing, prior HOLD retained.' > evidence/scope.txt
+      - name: Compile-only same absolute path exact 21 core objects and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          scratch="$(mktemp -d "$RUNNER_TEMP/mdp-oldoff.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="$(readlink -f /usr/bin/c++)"; ar="$(readlink -f /usr/bin/ar)"; ran="$(readlink -f /usr/bin/ranlib)"
+          test -x "$compiler" && test -x "$ar" && test -x "$ran"
+          sha256sum "$compiler" "$ar" "$ran" > evidence/tools.sha256
+          "$compiler" --version > evidence/compiler.version
+          "$ar" --version > evidence/ar.version
+          for mode in old candidate-off; do
+            out="$PWD/evidence/$mode"; mkdir "$out" "$src"
+            if [[ "$mode" == old ]]; then
+              git archive c488ccf8c06819e51d739878225f368909c0ad56 | tar -xf - -C "$src"
+            else
+              git archive "$GITHUB_SHA" | tar -xf - -C "$src"
+            fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS= "-DCMAKE_CXX_COMPILER=$compiler" "-DCMAKE_AR=$ar" "-DCMAKE_RANLIB=$ran"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --verbose --target triplebit_core 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build.status"
+            cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/link.txt"
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/mdp_full_verify.py oldcore "$src" "$build" "$out" "$compiler" "$ar" "$ran"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          cmp evidence/old/result.json evidence/candidate-off/result.json
+          sha256sum -c evidence/tools.sha256
+          printf '%s\n' 'MDP_C488_VS_CANDIDATE_OFF_21_CORE_OBJECTS_AND_ARCHIVE_BYTE_IDENTICAL' | tee evidence/exact.txt
+          # No product binary or helper built/executed; only static core.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mdp-old-off-objects-linux
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
