@@ -9,26 +9,26 @@ import hashlib,io,json,re,stat,zipfile
 
 ORDER=('control','candidate','candidate','control')
 SINK_MACRO='TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK'
-SINK_MODE={'control':None,'candidate':1}
+SINK_MODE={'control':0,'candidate':1}
 WIRE=0
 STABLE='4b7f88dbe75af122e3491b1eb15a2daa6ca31e60'
 CURRENT='c488ccf8c06819e51d739878225f368909c0ad56'
-COMPILE_HEAD='b8450eecf840dc03b2d32d60a13a5a6580c1e7fe'
-COMPILE_TREE='4d6a175d170834182b71737321de1eba86a2ac7d'
-DIAGNOSTIC_SOURCE='6f609384cd3b3f972b6132eb16f86cc57f5aa775'
-DIAGNOSTIC_TREE='2304a5d4f9b65b828fa2886e8bc5fddf6444acf6'
-PRODUCER_MANIFEST_SHA='0bf24fa65c14c5348b3cd9baa312dd63bcfcf83b1893bd66fdde55928b7152ab'
-SECOND_STATIC_PROOF_SHA='623e777d85f6acae98af59814647274f2121ccf2035fdd2db77bf10ee3f88b28'
-PRIMARY_PROJECTION_SHA='cf7cb66057c85c55dee1504d2b458a974de79b89d0b7c9b82fe79b767d0717fa'
-SECOND_PROJECTION_SHA='b07feb19a75b71a152351051351c778073b67f96052c25d50a6f156ccc81141c'
+COMPILE_HEAD='30af855673c105e9a142fa717fb37f3e21bc546d'
+COMPILE_TREE='05e06c23abdb89e4d6596eb93d96af2e8ce4be70'
+DIAGNOSTIC_SOURCE=CURRENT
+DIAGNOSTIC_TREE='e3694cd03f4761e475f2ffd9981afa12ca1d9826'
+PRODUCER_MANIFEST_SHA='0d37b254830d4534e76af6b1bd5b61abfddf767d067a7001196ef759a86aade1'
+SECOND_STATIC_PROOF_SHA='516391ae4f8115ef14bd56d37b5cdf955800f303497eae3c891e033a19110154'
+PRIMARY_PROJECTION_SHA='e3a02fe8829d11d6ecc820603448eedf467c3b98b8939d5cd6ac55fb6b2db1ef'
+SECOND_PROJECTION_SHA='037ee355da729cf64b08b49eb7c4241897899d1efd7e54b40bcaa30f3cb1facb'
 PRIOR_SCAN_HOLD_PROJECTION_SHA='53d2a6c14db4e38cd1c742b0cf70243f7afd76bdab7c2910076d3602de33cc8a'
 PRIOR_HISTORICAL_COUNT_HOLD_SHA='63544c34b4742016e4b94f3b636dc10fc50db8b1604a374633896e1c3ea19f9b'
 SOURCE_GATE_SHA='c9d6c036114c545ea9b9d008615804ea738ffeb13942771e7e5e9ad1b306efb5'
-PLAN_SHA='fadfe67fc8d6e53bc6f07c5036bba3ea26c0949cdaa6325a618e6546d7a97611'
+PLAN_SHA='f244d572ecdcea355ef1139f2e10e73ef14201a2569ccaf6e6aa0b44232c96e1'
 ORIGINAL_GUARD_PINS_SHA='58a0190340554bb4e12d46a8ad98f3ce176cb38174f0e3ddef4d000ff2da709e'
 STABLE_HISTORY_PROOF_SHA='dc29e534e9f85a3111f3da2cf6fa004fef19c0b5c91ae3e2c82baeafc2d1c75d'
 PRIOR_J2_HOLD_SHA='38e9fb4b6f13392ab24953402ddc9110cde872996183dc59972b8734db9fcb86'
-BRANCH='refs/heads/validation/corpus-uniprot-mandatory-count-sink-protected-abba-20270101'
+BRANCH='refs/heads/validation/corpus-uniprot-mandatory-count-sink-expanded-protected-abba-20270101'
 JOB='corpus-j2-protected-abba'
 AUTH_REF='one-fixed-uniprot-mandatory-count-sink-arm-v1'
 SCOPE='one fixed sealed UniProt 2026_04 historical COUNT matched resident query arm, 14470954 bytes only; no network/write'
@@ -40,334 +40,303 @@ MEMBER_CAP=16*MIB
 TOTAL_CAP=32*MIB
 LOG_CAP=2_000_000
 LIMITS={'as_soft':256*MIB,'as_hard':1024*MIB,'aggregate_rss':1024*MIB,'workspace_min':5*1024*MIB,'tmp_min':2*1024*MIB,'scratch_max':1280*MIB,'output_max':MIB,'deadline_s':180,'quiet_samples':5,'quiet_each_cpu_max_pct':25,'cleanup_reserve_s':5}
-SOURCE={r:{'commit':DIAGNOSTIC_SOURCE,'tree':DIAGNOSTIC_TREE,'leaves':1496,'dirs':54,'canonical_leaf_inventory_sha256':'311340af9d1ccdc94262d7e89a2f3823e14f4cb298aad89033763e08cde11c8b'} for r in ORDER}
+ROLE_FOLDER={'control':'off','candidate':'on'}
+SOURCE={r:{'commit':COMPILE_HEAD,'tree':COMPILE_TREE,'leaves':1491,'dirs':52,'canonical_leaf_inventory_sha256':'ec82b988c5b3ff2d6fb8fdb83573112d304935267d00469fcacb08a29b15b533'} for r in ORDER}
 CORE='src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp src/rdf/shacl.cpp src/sparql/syntax.cpp src/sparql/sparql_update.cpp src/query/algebra.cpp src/query/execution.cpp src/query/explore.cpp src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp src/storage/storage.cpp src/storage/wal_changes.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp'.split()
-ROLE_FILES={'compiler.log','libtriplebit_core.a','entry.o','entry.o.d','ordinary','elf-headers.txt','elf-dynamic.txt','role.json','count-link.log','uniprot-count-path','count-elf-headers.txt','count-elf-dynamic.txt'}|{n.rsplit('/',1)[1]+'.o.d' for n in CORE}
+ROLE_FILES={'compiler.log','libtriplebit_core.a','role.json','count-link.log','uniprot-count-expanded','count-elf-headers.txt','count-elf-dynamic.txt','count-nm.txt'}|{n.rsplit('/',1)[1]+'.o.d' for n in CORE}
 COMMON_FILES={'common.o','common.d','common.su','helper-nm.txt','section.json','helper-dependencies.json','helper-build.log'}
-MEMBERS={'manifest.json','SHA256SUMS'}|{r+'/'+n for r in SOURCE for n in ROLE_FILES}|{'common/'+n for n in COMMON_FILES}
+MEMBERS={'manifest.json','SHA256SUMS'}|{r+'/'+n for r in ROLE_FOLDER.values() for n in ROLE_FILES}|{'common/'+n for n in COMMON_FILES}
 def member_cap(n):return LOG_CAP if n=='SHA256SUMS' or n.rsplit('/',1)[-1].endswith(('.log','.txt','.json','.d','.su')) else MEMBER_CAP
 
 # Exact independently reviewed raw compiler artifact. Static identity only;
 # it cannot grant runtime or network permission.
 ACTUAL_STATIC_PINS={
-  "run": 53011195026,
-  "job": 164141179815,
-  "artifact_id": 18348817233,
+  "run": 53035203332,
+  "job": 164221035165,
+  "artifact_id": 18358369376,
   "zip": {
-    "bytes": 10131945,
-    "sha256": "3a32a41ca33ba82a1a5df9f78dfadb4e59c3e257d5fa9e331b3e4eea021df3be"
+    "bytes": 6477311,
+    "sha256": "13e624ae7e4b9fb1ff10e081e5b6f2ce78e257dbf5318d1c1f3bad480b59d0d7"
   },
-  "independent_raw_proof_sha256": "3a746aa8ad20508656f82e1dbafc2ff901c95cb7d3e299affea90d94d9af5c82",
+  "independent_raw_proof_sha256": "35eb2303132ad7cbd1c0d7c156594691280c69647fab7a751eddf0f929b67ca7",
   "members": {
     "SHA256SUMS": {
-      "bytes": 6738,
-      "sha256": "0b47b2488a438afbde657916acc750f6fae614eb81e3a4f460a5aa10c82d9907"
-    },
-    "candidate/algebra.cpp.o.d": {
-      "bytes": 18237,
-      "sha256": "3890e6ae67d0b678aee80cec98330eba6c7f5dc12534429434f5db243cd3bb07"
-    },
-    "candidate/compiler.log": {
-      "bytes": 16372,
-      "sha256": "5d0389c87d40b397f0de7b863847734e79acdc57ef11ad5797cd4f3df2684412"
-    },
-    "candidate/count-elf-dynamic.txt": {
-      "bytes": 1826,
-      "sha256": "9bf037e5302689e62e20c540b2f2398572eac09de070e420a8104c030cb41956"
-    },
-    "candidate/count-elf-headers.txt": {
-      "bytes": 3080,
-      "sha256": "cf1b0e652fce243997f73778226168b1407202bdd234e09e0371e12e91f9753a"
-    },
-    "candidate/count-link.log": {
-      "bytes": 365,
-      "sha256": "47337f7d5fe024f218c6b1176045796ae766608fcecf92b1e97d5e9d5c3892ed"
-    },
-    "candidate/dataset_backup.cpp.o.d": {
-      "bytes": 14955,
-      "sha256": "033975f01b3e299a7fc969b9e633f46f11fb6f1eb9515b965caab660820f982f"
-    },
-    "candidate/dataset_vacuum.cpp.o.d": {
-      "bytes": 16227,
-      "sha256": "f24dd8dddba2cb88bd4eaa2abecca0e67a0687c944dfbac11dd598b1f5f2bf57"
-    },
-    "candidate/digest.cpp.o.d": {
-      "bytes": 12972,
-      "sha256": "35a555b50a71ec743c12d2bd9f4a97c9859b9982f72cb931a753cf257dbad4f3"
-    },
-    "candidate/elf-dynamic.txt": {
-      "bytes": 1826,
-      "sha256": "69e182e6a9c9d84b01cb3658bf6797f69cdd28782b6bc9c11d57ecb7083603a3"
-    },
-    "candidate/elf-headers.txt": {
-      "bytes": 3080,
-      "sha256": "9c45c38ba91e8be0cd0807904ffafb666dcbe7e285d8d65c202a74f3bda5d955"
-    },
-    "candidate/entry.o": {
-      "bytes": 1390272,
-      "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
-    },
-    "candidate/entry.o.d": {
-      "bytes": 19231,
-      "sha256": "c3589e3c08ed9cf71bd4bf25deb2381a1619e6397d988bf9a2ed3a22d4426ca4"
-    },
-    "candidate/execution.cpp.o.d": {
-      "bytes": 17627,
-      "sha256": "d062a732a1b2f1eef1a579e55bd41eb70de55a42701cbd7e9ab5f9c92f131370"
-    },
-    "candidate/explore.cpp.o.d": {
-      "bytes": 15013,
-      "sha256": "908688a5b363a9ade18a783ef11b349a6692c820c85d14519352b562eb51c46b"
-    },
-    "candidate/hybrid.cpp.o.d": {
-      "bytes": 14948,
-      "sha256": "4749c6be7bef94a1765552e3e2a4fd1fc1a5d9c1ecbfce22ee579f610f3923f4"
-    },
-    "candidate/libtriplebit_core.a": {
-      "bytes": 5395914,
-      "sha256": "c57852256abd67fedb28d48342eba78d51f68dc174ab2f518c375069b162f901"
-    },
-    "candidate/ordinary": {
-      "bytes": 3889232,
-      "sha256": "711da97f5c2b0262e011214a7ae5b5d2eaeac6acd89a8d95e89deac7d8e200aa"
-    },
-    "candidate/parallel_scan.cpp.o.d": {
-      "bytes": 14852,
-      "sha256": "2414ed8afe374ae2fb6a0e70963aac857cbcc3e65c84ef316adf5f93768229a0"
-    },
-    "candidate/query_workers.cpp.o.d": {
-      "bytes": 14317,
-      "sha256": "ce61366ade7f1cf79ea6ba7b34a692be2082e99d88e936f5e6e7fd543c62c201"
-    },
-    "candidate/rdf_value.cpp.o.d": {
-      "bytes": 14036,
-      "sha256": "331d4a4c994bd8b02457bb7194232c424efda469656968c7cb50709497378192"
-    },
-    "candidate/regex.cpp.o.d": {
-      "bytes": 11815,
-      "sha256": "f5dd2cce98e3e7d348e8d8f8fd84c22e430b653267008bfbdf0a6105e0c747ee"
-    },
-    "candidate/role.json": {
-      "bytes": 859495,
-      "sha256": "d73df4a9585c209912276e42d7251afd233b017d9430e3c7e07e19dd409baf78"
-    },
-    "candidate/scan.cpp.o.d": {
-      "bytes": 14800,
-      "sha256": "7c9ab22c8b3d3893d21260bdf86c8ec1a61baaeb5dd8ca8cce5c6b5d6f7be99c"
-    },
-    "candidate/shacl.cpp.o.d": {
-      "bytes": 15354,
-      "sha256": "841ce693e0ceaab8388c6c9f3aadafaa78c9b3a406358b8215639a1fdd509434"
-    },
-    "candidate/sparql_update.cpp.o.d": {
-      "bytes": 15737,
-      "sha256": "1463ad47d575be30e8b50670f03f83e81d8c2027fd897a22f228df33468a7d15"
-    },
-    "candidate/snapshot.cpp.o.d": {
-      "bytes": 20441,
-      "sha256": "32a2ab144f421ec339d3493ab425a5f3c3e7fa3d929fb49a870d0c2891786b32"
-    },
-    "candidate/storage.cpp.o.d": {
-      "bytes": 16195,
-      "sha256": "c1562c8ae9706d01e0c35915c39d4f19296b9d6b56845109382dc537d109efca"
-    },
-    "candidate/syntax.cpp.o.d": {
-      "bytes": 14797,
-      "sha256": "08f17fdb363831fd7658a80884127b8a687337be26592ec5af211d430891daf2"
-    },
-    "candidate/text.cpp.o.d": {
-      "bytes": 16040,
-      "sha256": "e4d6a0c1b4491d187b4a47fc334398579c396d8f02790c60f7427aea2307d2c6"
-    },
-    "candidate/uniprot-count-path": {
-      "bytes": 2855032,
-      "sha256": "851dc59cf5064fb427bb4f75defc486f7561fc2ce8844b976dbbfde072d4470c"
-    },
-    "candidate/vector.cpp.o.d": {
-      "bytes": 16320,
-      "sha256": "28de4beb98c1f082e0edfd07d493a9e63bf3c927d02a3026a01bc2c44a7a264e"
-    },
-    "candidate/wal_changes.cpp.o.d": {
-      "bytes": 14084,
-      "sha256": "c103c23906882bc636a778fb769ee1a16e7967f001525c3d162b1a8256c66cf0"
-    },
-    "candidate/wal_dictionary.cpp.o.d": {
-      "bytes": 14424,
-      "sha256": "7c4b2b12855d02284bb5448b0fe7c90f4ec1d11d8f1afd3fd23f890f16c0e33e"
+      "bytes": 5735,
+      "sha256": "e3ceba15b734e4ee8441a9fff86851d08104dffb815c565f0898189fbdc0712e"
     },
     "common/common.d": {
-      "bytes": 15244,
-      "sha256": "329e031407f4f54c0fb49d41ab72adf991a4e23bd6341f1c0d1c6ba4eab54375"
+      "bytes": 15269,
+      "sha256": "e28dff01094f19601c9dc3a65f95b610397562e4b14ba1ccd016f5cf232f6ac1"
     },
     "common/common.o": {
-      "bytes": 132080,
-      "sha256": "4a3b72f8c775ffd457f1560d37f0a4d7a1f9fa019ad2979952049befb07b07aa"
+      "bytes": 161792,
+      "sha256": "cdb273892fcd87a0e4583c83734f003bc32251c99c83e623bdbbaff6c59c9eb0"
     },
     "common/common.su": {
-      "bytes": 10029,
-      "sha256": "3433ec217e9d41633e338222a4573c00122aa02849338c065194d43a9e764279"
+      "bytes": 11629,
+      "sha256": "d5b9014d03419ab2616fde9c7392ca19189856d29dbe31b65edce00e9811c9c2"
     },
     "common/helper-build.log": {
-      "bytes": 409,
-      "sha256": "ab9f2860b48dc74e6e9a428eafde3cfe802f19fcb0553b8d91077738e6b992c5"
+      "bytes": 441,
+      "sha256": "19588cf734dae2216b7cf819fa61f849e0d1fa9d16bc60cb4eea070000935365"
     },
     "common/helper-dependencies.json": {
-      "bytes": 53715,
-      "sha256": "12ef85fe3862623d25bca4aeedbbb05de7a54dcad4bdbfceb3107c1e9ef7f0a5"
+      "bytes": 53733,
+      "sha256": "0e92e0bdee3189fe9b3c01ad904f5fa530b88075e5c1e46ddf6150c0c3351093"
     },
     "common/helper-nm.txt": {
-      "bytes": 3180,
-      "sha256": "5e531fe5a9f6babe7c7a688b2e9a3419f4ceda0ac447847cfd40c651e0f2b112"
+      "bytes": 3162,
+      "sha256": "e2c86b0abaf78f2ac15c45fa21d9183175e5fc6ac69feae32670c08b3da605a1"
     },
     "common/section.json": {
-      "bytes": 18524,
-      "sha256": "1a2aa787abf1d404f2d2e416ef0c7f185cd79c1c3e343be8538de33e976e200e"
+      "bytes": 17288,
+      "sha256": "6d9f7754cc22b4778a55737b4ac2fab55b591c95f4174f4141eae774b340787d"
     },
-    "control/algebra.cpp.o.d": {
-      "bytes": 18237,
-      "sha256": "3890e6ae67d0b678aee80cec98330eba6c7f5dc12534429434f5db243cd3bb07"
+    "manifest.json": {
+      "bytes": 18712,
+      "sha256": "0d37b254830d4534e76af6b1bd5b61abfddf767d067a7001196ef759a86aade1"
     },
-    "control/compiler.log": {
-      "bytes": 16329,
-      "sha256": "1b8a21dabf5733a55eaa688792652225854d421c3acc413f5822c3ddf3b23106"
+    "off/algebra.cpp.o.d": {
+      "bytes": 17901,
+      "sha256": "b380bf6b53a55dbbc666a55e4bdf9d933c0df9adb650992175b8cc42d7c387cb"
     },
-    "control/count-elf-dynamic.txt": {
+    "off/compiler.log": {
+      "bytes": 13955,
+      "sha256": "c0f201f70e1809154f52d3ff339986f80e1a8a309df9cf782f8d928793b161a3"
+    },
+    "off/count-elf-dynamic.txt": {
       "bytes": 1826,
-      "sha256": "94f9ce263b90d723b3c1aff7492bede3de6da0d635a6bfc3073eb21aafb59653"
+      "sha256": "adcd5c207e51187b02dae8ffb57a32d7ce201a361fe74b7e2db1d4199b6dde4c"
     },
-    "control/count-elf-headers.txt": {
+    "off/count-elf-headers.txt": {
       "bytes": 3080,
-      "sha256": "b05aa3936b9b46b38dff9d1da1d181eb598ee30c222c03ce0c7e844c4aa500f5"
+      "sha256": "26e2fb3b5e3a4f1c76ea003ea7fb377b7f68a37f0ffa7827aeec6df8fb8f02b8"
     },
-    "control/count-link.log": {
-      "bytes": 365,
-      "sha256": "47337f7d5fe024f218c6b1176045796ae766608fcecf92b1e97d5e9d5c3892ed"
+    "off/count-link.log": {
+      "bytes": 390,
+      "sha256": "79efe14c3952617e965919fb9c67d21d3ccc76d5d2529f3067202dab386a9ea4"
     },
-    "control/dataset_backup.cpp.o.d": {
-      "bytes": 14955,
-      "sha256": "033975f01b3e299a7fc969b9e633f46f11fb6f1eb9515b965caab660820f982f"
+    "off/count-nm.txt": {
+      "bytes": 519736,
+      "sha256": "11f69427f9bbaf1dc13249e6f3587b78e9823125a32d8bafe07cec57225dae0b"
     },
-    "control/dataset_vacuum.cpp.o.d": {
-      "bytes": 16227,
-      "sha256": "f24dd8dddba2cb88bd4eaa2abecca0e67a0687c944dfbac11dd598b1f5f2bf57"
+    "off/dataset_backup.cpp.o.d": {
+      "bytes": 14885,
+      "sha256": "f4da7e74fb9b86fca7dc924c1bc2f227dc0e2eb8698117e63a6b01ffe27a632a"
     },
-    "control/digest.cpp.o.d": {
-      "bytes": 12972,
-      "sha256": "35a555b50a71ec743c12d2bd9f4a97c9859b9982f72cb931a753cf257dbad4f3"
+    "off/dataset_vacuum.cpp.o.d": {
+      "bytes": 16087,
+      "sha256": "77e1b7e84f7dc32b98e6781b8d10ed1b5a20c321aa4b412b3b0821d84e5c575b"
     },
-    "control/elf-dynamic.txt": {
-      "bytes": 1826,
-      "sha256": "bc96582a0f3c9efd9c64148c525623b6d82caadb4b8c789e7526165f933814cc"
+    "off/digest.cpp.o.d": {
+      "bytes": 12930,
+      "sha256": "ee8c3bc4dd2cf1cc6039cc97ba0672d8a92bb243b2b8545c87353124c1c1567d"
     },
-    "control/elf-headers.txt": {
-      "bytes": 3080,
-      "sha256": "2d883629d2eaed63ff95774ac289f38c1309023406e15983c9079b7dc2456783"
+    "off/execution.cpp.o.d": {
+      "bytes": 17361,
+      "sha256": "bbf5a1f68c2e48c98c4ce8ef06b1adbfe66054acd5d84fd15626eee76b7b12f3"
     },
-    "control/entry.o": {
-      "bytes": 1390272,
-      "sha256": "6205f4bef814df4d108d0fc55f5f61696e3db473836a441a900abaf2157a8ae9"
+    "off/explore.cpp.o.d": {
+      "bytes": 14859,
+      "sha256": "595a034a7bb6581dae0f59750b6221502a58fe840b8ade89b0c18fbd0bb4eae5"
     },
-    "control/entry.o.d": {
-      "bytes": 19231,
-      "sha256": "c3589e3c08ed9cf71bd4bf25deb2381a1619e6397d988bf9a2ed3a22d4426ca4"
+    "off/hybrid.cpp.o.d": {
+      "bytes": 14864,
+      "sha256": "1804924f3727de96bce9b133821dd728fc8ad36b5b77f6498fcd76d9faf535d9"
     },
-    "control/execution.cpp.o.d": {
-      "bytes": 17627,
-      "sha256": "d062a732a1b2f1eef1a579e55bd41eb70de55a42701cbd7e9ab5f9c92f131370"
-    },
-    "control/explore.cpp.o.d": {
-      "bytes": 15013,
-      "sha256": "908688a5b363a9ade18a783ef11b349a6692c820c85d14519352b562eb51c46b"
-    },
-    "control/hybrid.cpp.o.d": {
-      "bytes": 14948,
-      "sha256": "4749c6be7bef94a1765552e3e2a4fd1fc1a5d9c1ecbfce22ee579f610f3923f4"
-    },
-    "control/libtriplebit_core.a": {
+    "off/libtriplebit_core.a": {
       "bytes": 5379290,
       "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
     },
-    "control/ordinary": {
-      "bytes": 3878872,
-      "sha256": "a35b59ae2a87b69b07e48f9c14f381762e1120fc13cd0d9a2953e9c4feca89c7"
+    "off/parallel_scan.cpp.o.d": {
+      "bytes": 14712,
+      "sha256": "89e2b2db5b1e7c764ef610ad07b6a69ab416239ca4524d36b28c7becc1c71b91"
     },
-    "control/parallel_scan.cpp.o.d": {
-      "bytes": 14852,
-      "sha256": "2414ed8afe374ae2fb6a0e70963aac857cbcc3e65c84ef316adf5f93768229a0"
+    "off/query_workers.cpp.o.d": {
+      "bytes": 14261,
+      "sha256": "817352c165f450db2f0685d17ab5e5429fc7917c48a4b2fdec867701c72877e5"
     },
-    "control/query_workers.cpp.o.d": {
-      "bytes": 14317,
-      "sha256": "ce61366ade7f1cf79ea6ba7b34a692be2082e99d88e936f5e6e7fd543c62c201"
+    "off/rdf_value.cpp.o.d": {
+      "bytes": 13980,
+      "sha256": "61b78b261f2b2ad5f5bf847e847e105ce0af286f1e96db4dfdc62811e77c0e2b"
     },
-    "control/rdf_value.cpp.o.d": {
-      "bytes": 14036,
-      "sha256": "331d4a4c994bd8b02457bb7194232c424efda469656968c7cb50709497378192"
+    "off/regex.cpp.o.d": {
+      "bytes": 11773,
+      "sha256": "e3413c210f99e096ceb4bd581274f9475d94b068b04f81b96e3fe5d768dec3c2"
     },
-    "control/regex.cpp.o.d": {
-      "bytes": 11815,
-      "sha256": "f5dd2cce98e3e7d348e8d8f8fd84c22e430b653267008bfbdf0a6105e0c747ee"
+    "off/role.json": {
+      "bytes": 814635,
+      "sha256": "15619c69ca9d1f9e068b4fd2b51358a36e01fb7c84b9bb1f54177e2f3229a837"
     },
-    "control/role.json": {
-      "bytes": 859453,
-      "sha256": "273249221b2982a877a46bf084c261a8c4cf1d3111113eb0c481b4c80fbdddd9"
+    "off/scan.cpp.o.d": {
+      "bytes": 14646,
+      "sha256": "b077e9946f04d91e1e649ee0305815dec62b7b842ac1e6b15fdbd5a366e513e2"
     },
-    "control/scan.cpp.o.d": {
-      "bytes": 14800,
-      "sha256": "7c9ab22c8b3d3893d21260bdf86c8ec1a61baaeb5dd8ca8cce5c6b5d6f7be99c"
+    "off/shacl.cpp.o.d": {
+      "bytes": 15284,
+      "sha256": "3f7c887beaa593ae3b7f9a542eac3c537efb624518dec630c47bc76f11f5451e"
     },
-    "control/shacl.cpp.o.d": {
-      "bytes": 15354,
-      "sha256": "841ce693e0ceaab8388c6c9f3aadafaa78c9b3a406358b8215639a1fdd509434"
+    "off/snapshot.cpp.o.d": {
+      "bytes": 20063,
+      "sha256": "ba4a7c1651d60a53db31d5058c9063a4c1d0df0fddba1d6c398b10c2a321257f"
     },
-    "control/snapshot.cpp.o.d": {
-      "bytes": 20441,
-      "sha256": "32a2ab144f421ec339d3493ab425a5f3c3e7fa3d929fb49a870d0c2891786b32"
+    "off/sparql_update.cpp.o.d": {
+      "bytes": 15639,
+      "sha256": "e28b71b0231f72e9120220c48b984a9cdcd8f3bc4a7b4ab7f0c38578499b33bf"
     },
-    "control/sparql_update.cpp.o.d": {
-      "bytes": 15737,
-      "sha256": "1463ad47d575be30e8b50670f03f83e81d8c2027fd897a22f228df33468a7d15"
+    "off/storage.cpp.o.d": {
+      "bytes": 16027,
+      "sha256": "29c1b0b1f03a9c30cb5086b3cc7e4aaca1979cba6aca4ccb7b9b2272396aee9e"
     },
-    "control/storage.cpp.o.d": {
-      "bytes": 16195,
-      "sha256": "c1562c8ae9706d01e0c35915c39d4f19296b9d6b56845109382dc537d109efca"
+    "off/syntax.cpp.o.d": {
+      "bytes": 14657,
+      "sha256": "4ad3196809f77c8d93918fa05d2ed1c09e2fcc1cbdf1f198900adc921b283d4f"
     },
-    "control/syntax.cpp.o.d": {
-      "bytes": 14797,
-      "sha256": "08f17fdb363831fd7658a80884127b8a687337be26592ec5af211d430891daf2"
+    "off/text.cpp.o.d": {
+      "bytes": 15956,
+      "sha256": "4ea8caa3e243bea8c6a9a2906720d1be9b90ca49a3a528f39e4bf239e4e9896d"
     },
-    "control/text.cpp.o.d": {
-      "bytes": 16040,
-      "sha256": "e4d6a0c1b4491d187b4a47fc334398579c396d8f02790c60f7427aea2307d2c6"
+    "off/uniprot-count-expanded": {
+      "bytes": 2863224,
+      "sha256": "49985f4e4af4c282b6dba3630192c884b30d45b5922ef2469b3242628af798aa"
     },
-    "control/uniprot-count-path": {
-      "bytes": 2840576,
-      "sha256": "fade86a9102b1d3b702cde7f03759fcccddb64c4b8382df8a95128c38116c6c8"
+    "off/vector.cpp.o.d": {
+      "bytes": 16236,
+      "sha256": "42a984800fcb734c257d4f892dbc28ba91ec3a8823f612272a4b1935e5f92ed2"
     },
-    "control/vector.cpp.o.d": {
-      "bytes": 16320,
-      "sha256": "28de4beb98c1f082e0edfd07d493a9e63bf3c927d02a3026a01bc2c44a7a264e"
+    "off/wal_changes.cpp.o.d": {
+      "bytes": 14014,
+      "sha256": "5ed1ab43749b0d1c378bc5a47328c1ea845a9cfe36ee9b2943774eaaac19eaaa"
     },
-    "control/wal_changes.cpp.o.d": {
-      "bytes": 14084,
-      "sha256": "c103c23906882bc636a778fb769ee1a16e7967f001525c3d162b1a8256c66cf0"
+    "off/wal_dictionary.cpp.o.d": {
+      "bytes": 14354,
+      "sha256": "e8df4865a9f377dafdc4bf2d542b82387c1b54b8c82cc2b8448924b4c901844c"
     },
-    "control/wal_dictionary.cpp.o.d": {
-      "bytes": 14424,
-      "sha256": "7c4b2b12855d02284bb5448b0fe7c90f4ec1d11d8f1afd3fd23f890f16c0e33e"
+    "on/algebra.cpp.o.d": {
+      "bytes": 17901,
+      "sha256": "b380bf6b53a55dbbc666a55e4bdf9d933c0df9adb650992175b8cc42d7c387cb"
     },
-    "manifest.json": {
-      "bytes": 14620,
-      "sha256": "0bf24fa65c14c5348b3cd9baa312dd63bcfcf83b1893bd66fdde55928b7152ab"
+    "on/compiler.log": {
+      "bytes": 13955,
+      "sha256": "8f1a1aef0b2b40c5d01ebd4d16c96d8271df3fc1afd80dcb051bf0eb827bd502"
+    },
+    "on/count-elf-dynamic.txt": {
+      "bytes": 1826,
+      "sha256": "26b4e30511fef7c18ad9c6b93fda395f575abde47e6bf237f1a41bc421a10eb8"
+    },
+    "on/count-elf-headers.txt": {
+      "bytes": 3080,
+      "sha256": "b878fd09cdca814a8900e6726a65aaf7ef69da960a6d7486157c2a347ca30989"
+    },
+    "on/count-link.log": {
+      "bytes": 390,
+      "sha256": "79efe14c3952617e965919fb9c67d21d3ccc76d5d2529f3067202dab386a9ea4"
+    },
+    "on/count-nm.txt": {
+      "bytes": 521763,
+      "sha256": "999d730dab068a06617bf72bbe6ecb12ee8e90b15f9420d2611d645ac5f412c2"
+    },
+    "on/dataset_backup.cpp.o.d": {
+      "bytes": 14885,
+      "sha256": "f4da7e74fb9b86fca7dc924c1bc2f227dc0e2eb8698117e63a6b01ffe27a632a"
+    },
+    "on/dataset_vacuum.cpp.o.d": {
+      "bytes": 16087,
+      "sha256": "77e1b7e84f7dc32b98e6781b8d10ed1b5a20c321aa4b412b3b0821d84e5c575b"
+    },
+    "on/digest.cpp.o.d": {
+      "bytes": 12930,
+      "sha256": "ee8c3bc4dd2cf1cc6039cc97ba0672d8a92bb243b2b8545c87353124c1c1567d"
+    },
+    "on/execution.cpp.o.d": {
+      "bytes": 17361,
+      "sha256": "bbf5a1f68c2e48c98c4ce8ef06b1adbfe66054acd5d84fd15626eee76b7b12f3"
+    },
+    "on/explore.cpp.o.d": {
+      "bytes": 14859,
+      "sha256": "595a034a7bb6581dae0f59750b6221502a58fe840b8ade89b0c18fbd0bb4eae5"
+    },
+    "on/hybrid.cpp.o.d": {
+      "bytes": 14864,
+      "sha256": "1804924f3727de96bce9b133821dd728fc8ad36b5b77f6498fcd76d9faf535d9"
+    },
+    "on/libtriplebit_core.a": {
+      "bytes": 5395914,
+      "sha256": "c57852256abd67fedb28d48342eba78d51f68dc174ab2f518c375069b162f901"
+    },
+    "on/parallel_scan.cpp.o.d": {
+      "bytes": 14712,
+      "sha256": "89e2b2db5b1e7c764ef610ad07b6a69ab416239ca4524d36b28c7becc1c71b91"
+    },
+    "on/query_workers.cpp.o.d": {
+      "bytes": 14261,
+      "sha256": "817352c165f450db2f0685d17ab5e5429fc7917c48a4b2fdec867701c72877e5"
+    },
+    "on/rdf_value.cpp.o.d": {
+      "bytes": 13980,
+      "sha256": "61b78b261f2b2ad5f5bf847e847e105ce0af286f1e96db4dfdc62811e77c0e2b"
+    },
+    "on/regex.cpp.o.d": {
+      "bytes": 11773,
+      "sha256": "e3413c210f99e096ceb4bd581274f9475d94b068b04f81b96e3fe5d768dec3c2"
+    },
+    "on/role.json": {
+      "bytes": 814635,
+      "sha256": "fd1cbaee11d651a15c92f727bb536813b557e78a8ffc242d9cbd48b4216137d6"
+    },
+    "on/scan.cpp.o.d": {
+      "bytes": 14646,
+      "sha256": "b077e9946f04d91e1e649ee0305815dec62b7b842ac1e6b15fdbd5a366e513e2"
+    },
+    "on/shacl.cpp.o.d": {
+      "bytes": 15284,
+      "sha256": "3f7c887beaa593ae3b7f9a542eac3c537efb624518dec630c47bc76f11f5451e"
+    },
+    "on/snapshot.cpp.o.d": {
+      "bytes": 20063,
+      "sha256": "ba4a7c1651d60a53db31d5058c9063a4c1d0df0fddba1d6c398b10c2a321257f"
+    },
+    "on/sparql_update.cpp.o.d": {
+      "bytes": 15639,
+      "sha256": "e28b71b0231f72e9120220c48b984a9cdcd8f3bc4a7b4ab7f0c38578499b33bf"
+    },
+    "on/storage.cpp.o.d": {
+      "bytes": 16027,
+      "sha256": "29c1b0b1f03a9c30cb5086b3cc7e4aaca1979cba6aca4ccb7b9b2272396aee9e"
+    },
+    "on/syntax.cpp.o.d": {
+      "bytes": 14657,
+      "sha256": "4ad3196809f77c8d93918fa05d2ed1c09e2fcc1cbdf1f198900adc921b283d4f"
+    },
+    "on/text.cpp.o.d": {
+      "bytes": 15956,
+      "sha256": "4ea8caa3e243bea8c6a9a2906720d1be9b90ca49a3a528f39e4bf239e4e9896d"
+    },
+    "on/uniprot-count-expanded": {
+      "bytes": 2873584,
+      "sha256": "1e00210f202eda0d4d6cfd3b85ab811adce35be481ce0b7fa13accde1da69a17"
+    },
+    "on/vector.cpp.o.d": {
+      "bytes": 16236,
+      "sha256": "42a984800fcb734c257d4f892dbc28ba91ec3a8823f612272a4b1935e5f92ed2"
+    },
+    "on/wal_changes.cpp.o.d": {
+      "bytes": 14014,
+      "sha256": "5ed1ab43749b0d1c378bc5a47328c1ea845a9cfe36ee9b2943774eaaac19eaaa"
+    },
+    "on/wal_dictionary.cpp.o.d": {
+      "bytes": 14354,
+      "sha256": "e8df4865a9f377dafdc4bf2d542b82387c1b54b8c82cc2b8448924b4c901844c"
     }
   },
   "binaries": {
     "control": {
-      "bytes": 2840576,
-      "sha256": "fade86a9102b1d3b702cde7f03759fcccddb64c4b8382df8a95128c38116c6c8"
+      "bytes": 2863224,
+      "sha256": "49985f4e4af4c282b6dba3630192c884b30d45b5922ef2469b3242628af798aa"
     },
     "candidate": {
-      "bytes": 2855032,
-      "sha256": "851dc59cf5064fb427bb4f75defc486f7561fc2ce8844b976dbbfde072d4470c"
+      "bytes": 2873584,
+      "sha256": "1e00210f202eda0d4d6cfd3b85ab811adce35be481ce0b7fa13accde1da69a17"
     }
   }
 }
@@ -387,7 +356,9 @@ def parse(b,cap=MEMBER_CAP):
             need(k not in d,'duplicate JSON key');d[k]=v
         return d
     def no_const(x):raise Hold('invalid JSON constant')
-    return json.loads(b,object_pairs_hook=unique,parse_constant=no_const)
+    def finite_float(token):
+        value=float(token);need(value==value and value not in (float('inf'),float('-inf')),'finite JSON number');return value
+    return json.loads(b.decode('utf-8','strict'),object_pairs_hook=unique,parse_constant=no_const,parse_float=finite_float)
 def canonical_read(b,cap=MIB):
     x=parse(b,cap);need(b==canonical(x),'canonical immutable record bytes')
     return x
@@ -398,7 +369,7 @@ def static_pins(p):
     need(type(p) is dict and set(p)=={'run','job','artifact_id','zip','independent_raw_proof_sha256','members','binaries'},'exact future static pin schema')
     need(all(integer(p[k],maximum=(1<<63)-1) for k in ('run','job','artifact_id')) and pin_info(p['zip'],TOTAL_CAP) and shape(p['independent_raw_proof_sha256']),'exact actual static provider/ZIP/proof pins')
     need(type(p['members']) is dict and set(p['members'])==MEMBERS and all(pin_info(v,member_cap(n)) for n,v in p['members'].items()) and sum(v['bytes'] for v in p['members'].values())<=TOTAL_CAP,'complete exact bounded successful member pin set')
-    need(type(p['binaries']) is dict and set(p['binaries'])==set(SOURCE) and all(p['binaries'][r]==p['members'][r+'/uniprot-count-path'] for r in SOURCE),'role exact binary pins')
+    need(type(p['binaries']) is dict and set(p['binaries'])==set(SOURCE) and all(p['binaries'][r]==p['members'][ROLE_FOLDER[r]+'/uniprot-count-expanded'] for r in SOURCE),'role exact binary pins')
     need(p['binaries']['control']['sha256']!=p['binaries']['candidate']['sha256'],'indistinguishable role executable HOLD')
     return p
 def runtime_pins(p):
@@ -407,36 +378,31 @@ def runtime_pins(p):
     return p
 def _verify_pair(raw,raw_proof,second_raw,p):
     static_pins(p)
-    need(type(raw) is bytes and len(raw)==p['zip']['bytes']<=TOTAL_CAP and sha(raw)==p['zip']['sha256'],'exact pinned actual compiler ZIP')
-    need(type(raw_proof) is bytes and 0<len(raw_proof)<=MIB and sha(raw_proof)==PRIMARY_PROJECTION_SHA,'exact independently audited raw proof bytes')
-    need(type(second_raw) is bytes and 0<len(second_raw)<=MIB and sha(second_raw)==SECOND_PROJECTION_SHA,'exact independent second raw proof bytes')
-    second=parse(second_raw)
-    need(second['kind']=='mandatory-count-sink-independent-second-static-proof-projection-v1' and second['raw_proof_sha256']==SECOND_STATIC_PROOF_SHA and second['raw_proof_bytes']==17653 and second['review_status']=='PASS_COMPILER_ONLY_NO_RUNTIME_NO_PERFORMANCE' and second['member_map_sha256']==sha(json.dumps(p['members'],sort_keys=True,separators=(',',':')).encode('ascii')) and second['run']==p['run'] and second['job']==p['job'] and second['head']==COMPILE_HEAD and second['tree']==COMPILE_TREE and second['parent']==DIAGNOSTIC_SOURCE and second['artifact']==p['artifact_id'] and second['zip']==p['zip'] and second['members']==75 and second['total_uncompressed_bytes']==29730846 and second['checksums_sha256']==p['members']['SHA256SUMS']['sha256'] and second['raw_manifest_sha256']==PRODUCER_MANIFEST_SHA and second['only_changed_core_object']=='algebra.cpp.o' and second['all_other_20_objects_identical'] is True and all(second[k] is False for k in ('native','data','timing')),'exact second independent public projection')
-    # The proof identity is bound, not generated by this adapter. Independent
-    # verifier must actually validate raw compiler, archive and ordinary stock.
+    need(type(raw) is bytes and len(raw)==p['zip']['bytes']<=TOTAL_CAP and sha(raw)==p['zip']['sha256'],'exact pinned actual expanded compiler ZIP')
+    need(type(raw_proof) is bytes and 0<len(raw_proof)<=MIB and sha(raw_proof)==PRIMARY_PROJECTION_SHA,'exact first independent static projection')
+    need(type(second_raw) is bytes and 0<len(second_raw)<=MIB and sha(second_raw)==SECOND_PROJECTION_SHA,'exact second independent static projection')
+    first=parse(raw_proof);second=parse(second_raw)
+    need(first['primary_raw_proof']['sha256']==p['independent_raw_proof_sha256'] and first['second_raw_proof']['sha256']==SECOND_STATIC_PROOF_SHA and second['raw']['sha256']==SECOND_STATIC_PROOF_SHA and first['stock'] is None,'exact prior dual static only; stock absent in hard source')
+    need(first['zip']==second['zip']==p['zip'] and first['artifact']==second['artifact']==p['artifact_id'] and first['raw_members']==second['members']==67 and first['raw_bytes']==second['raw_bytes']==20150022,'exact actual compiler proof identities')
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        rows=z.infolist();need(len(rows)==len(MEMBERS) and {i.filename for i in rows}==MEMBERS,'exact no duplicate/foreign successful ZIP member set')
-        need(sum(i.file_size for i in rows)<=TOTAL_CAP,'original total uncompressed cap')
+        rows=z.infolist();need(len(rows)==len(MEMBERS)==67 and {i.filename for i in rows}==MEMBERS,'exact no duplicate/foreign successful ZIP member set')
+        need(sum(i.file_size for i in rows)==20150022<=TOTAL_CAP,'original total uncompressed cap')
         for i in rows:
-            n=i.filename
-            cap=member_cap(n)
-            need(not i.is_dir() and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG) and not i.flag_bits&1 and i.compress_type in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED) and integer(i.file_size,maximum=cap) and i.file_size==p['members'][n]['bytes'],'exact regular bounded member before content read')
-        fs={i.filename:z.read(i) for i in rows} # zipfile verifies each member CRC
+            n=i.filename;cap=member_cap(n)
+            need(not i.is_dir() and stat.S_IFMT(i.external_attr>>16) in (0,stat.S_IFREG) and not i.flag_bits&1 and i.compress_type in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED) and integer(i.file_size,maximum=cap) and i.file_size==p['members'][n]['bytes'],'exact regular bounded member')
+        fs={i.filename:z.read(i) for i in rows}
     need(all(info(b)==p['members'][n] for n,b in fs.items()),'every exact actual raw member')
     checks=''.join(sha(fs[n])+'  '+n+'\n' for n in sorted(MEMBERS-{'SHA256SUMS'})).encode('ascii')
-    need(fs['SHA256SUMS']==checks,'exact raw canonical successful checksum inventory')
-    evidence=parse(raw_proof)
-    need(evidence['kind']=='mandatory-count-sink-independent-static-proof-projection-v1' and evidence['raw_proof_sha256']==p['independent_raw_proof_sha256'] and evidence['raw_proof_bytes']==19829 and evidence['review_status']=='ACTUAL_RAW_MATCHED_COMPILER_PASS_ONLY_STOCK_PENDING_NO_RUNTIME' and evidence['member_map_raw_sha256']=='3517a3e4191c0723b3ef81bd01da7ffa6511e4e10843faeaf2e21987163d5b08' and evidence['run']==p['run'] and evidence['job']==p['job'] and evidence['head']==COMPILE_HEAD and evidence['tree']==COMPILE_TREE and evidence['parent']==DIAGNOSTIC_SOURCE and evidence['artifact']==p['artifact_id'] and evidence['zip']==p['zip'] and evidence['total_uncompressed_bytes']==29730846 and evidence['members']==75 and evidence['checksums_sha256']==p['members']['SHA256SUMS']['sha256'] and evidence['raw_manifest']==p['members']['manifest.json'] and evidence['core_changed']==['algebra.cpp.o'] and all(evidence[k] is False for k in ('native','data','timing')),'exact independent first public static projection')
-    need(sha(fs['manifest.json'])==PRODUCER_MANIFEST_SHA,'exact compiler manifest')
-    need(info(fs['common/common.o'])=={'bytes':132080,'sha256':'4a3b72f8c775ffd457f1560d37f0a4d7a1f9fa019ad2979952049befb07b07aa'},'exact common matched helper')
+    need(fs['SHA256SUMS']==checks and sha(fs['manifest.json'])==PRODUCER_MANIFEST_SHA,'exact successful checksum inventory and manifest')
+    producer=parse(fs['manifest.json'])
+    need(producer['head']==COMPILE_HEAD and producer['parent']==CURRENT and all(producer[k] is False for k in ('native','real_data_used','timing','performance_claim')) and producer['helper']['executed'] is False and producer['helper']['same_helper_once'] is True and producer['helper']['schema']=='TBCNT003','static producer only, no generated helper execution')
+    need(info(fs['common/common.o'])==first['helper']==second['helper']==producer['helper']['common'],'exact common expanded helper')
     for role in SOURCE:
-        s=SOURCE[role];stage={'leaves':s['leaves'],'dirs':s['dirs'],'digest':s['canonical_leaf_inventory_sha256']}
-        receipt=parse(fs[role+'/role.json'])
-        need(type(receipt['mode']) is (type(None) if role=='control' else int) and receipt['mode']==SINK_MODE[role] and receipt['source_before']==receipt['source_after']==stage and set(receipt['objects'])==set(CORE) and len(receipt['recipes'])==25,'exact role source and compile receipt')
-        flags=[z for row in receipt['recipes'] for z in row if z.startswith('-D'+SINK_MACRO)]
-        need(flags==([] if role=='control' else ['-D'+SINK_MACRO+'=1']) and (role=='control' or any(row for row in receipt['recipes'] if '-D'+SINK_MACRO+'=1' in row and '/src/query/algebra.cpp' in row[row.index('-c')+1])),'sole algebra TU candidate definition')
-    need(evidence['helper']==p['members']['common/common.o'] and all(evidence['roles'][r]['archive']==p['members'][r+'/libtriplebit_core.a'] and evidence['roles'][r]['elf']==p['binaries'][r] for r in SOURCE),'exact role archives and common helper projection')
-    need(second['control_archive']==p['members']['control/libtriplebit_core.a'] and second['candidate_archive']==p['members']['candidate/libtriplebit_core.a'],'second raw archive projection')
+        folder=ROLE_FOLDER[role];r=parse(fs[folder+'/role.json']);stage={'leaves':1491,'dirs':52,'digest':SOURCE[role]['canonical_leaf_inventory_sha256']}
+        need(type(r['mode']) is int and r['mode']==SINK_MODE[role] and r['source']==stage and set(r['objects'])==set(CORE) and len(r['recipes'])==23,'exact source and role compile receipts')
+        flags=[v for row in r['recipes'] for v in row if v.startswith('-D'+SINK_MACRO)]
+        need(flags==['-D'+SINK_MACRO+'='+str(SINK_MODE[role])]*21,'uniform 21 core definitions exact role')
+        need(info(fs[folder+'/libtriplebit_core.a'])==r['archive']==second['archives'][role] and producer['helper']['roles'][folder]['binary']==p['binaries'][role] and producer['helper']['roles'][folder]['helper']==first['helper'],'exact role archive, ELF and common helper identity')
     return fs
 
 def _check_ci(ci,r):

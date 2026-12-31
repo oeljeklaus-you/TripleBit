@@ -1,0 +1,243 @@
+{
+  "kind": "Hard source-only predeclared expanded UniProt Mandatory COUNT U0-U5",
+  "status": "HARD_HOLD_NO_COMPILE_OR_RUNTIME_AUTHORITY",
+  "product": {
+    "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+    "clean_tree": "e3694cd03f4761e475f2ffd9981afa12ca1d9826",
+    "algebra_blob": "4a44fafd4ab443d8f2afbe080c50e82d08902298",
+    "algebra_sha256": "3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b",
+    "default_off": true,
+    "role_macro": "TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK",
+    "preserve_other_macros": true
+  },
+  "corpus": {
+    "name": "UniProt Diseases 2026-04 exact original sealed payload",
+    "payload_bytes": 14470954,
+    "payload_sha256": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b",
+    "lines": 98643,
+    "distinct_triples": 91174,
+    "original_graph_sha256": "fd5af7c19eda1a3dea6b02f37132638b4f3247dcc56342c2cbd027d37cb802d8",
+    "exact_prior_ordinal_prefix_bytes": 627844,
+    "prefix_sha256": "e57c44e2fff0f0a8106452ccb6889ded49b5bf96596026f99ccb1454f5f16179",
+    "predicate_counts": {
+      "database": 16488,
+      "mnemonic": 6990,
+      "type": 6991,
+      "comment": 13834,
+      "seeAlso": 28980,
+      "imports": 1,
+      "altLabel": 10900,
+      "prefLabel": 6990
+    },
+    "path_bag": {
+      "rows": 23811,
+      "sha256": "96d5b1be5c10625d238ddb77361605a5eaf35889531accae731e022c2b6a42d0"
+    },
+    "altLabel_bag": {
+      "rows": 11922,
+      "sha256": "40062d493345d47a3ef6821a023a70ab7fa40f19bca11434d28dadc524193ba9"
+    }
+  },
+  "classes": [
+    {
+      "id": 10,
+      "label": "U0",
+      "query": "SELECT (COUNT(*) AS ?count) WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+      "rows": 23811,
+      "route_off": 1,
+      "route_on": 1,
+      "target": false,
+      "logical_batches_off": 0,
+      "logical_batches_on": 0
+    },
+    {
+      "id": 11,
+      "label": "U1",
+      "query": "SELECT (COUNT(?d) AS ?count) WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+      "rows": 23811,
+      "route_off": 0,
+      "route_on": 2,
+      "target": true,
+      "logical_batches_off": 373,
+      "logical_batches_on": 0
+    },
+    {
+      "id": 12,
+      "label": "U2",
+      "query": "SELECT (COUNT(?xref) AS ?count) WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+      "rows": 23811,
+      "route_off": 0,
+      "route_on": 2,
+      "target": true,
+      "logical_batches_off": 373,
+      "logical_batches_on": 0
+    },
+    {
+      "id": 13,
+      "label": "U3",
+      "query": "SELECT (COUNT(?db) AS ?count) WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+      "rows": 23811,
+      "route_off": 0,
+      "route_on": 2,
+      "target": true,
+      "logical_batches_off": 373,
+      "logical_batches_on": 0
+    },
+    {
+      "id": 14,
+      "label": "U4",
+      "query": "SELECT (COUNT(?d) AS ?count) WHERE { ?d <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . ?z <http://www.w3.org/2004/02/skos/core#altLabel> ?alias . }",
+      "rows": 11922,
+      "route_off": 0,
+      "route_on": 0,
+      "target": false,
+      "logical_batches_off": 187,
+      "logical_batches_on": 187
+    },
+    {
+      "id": 15,
+      "label": "U5",
+      "query": "SELECT (COUNT(DISTINCT *) AS ?count) WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <http://purl.uniprot.org/core/database> ?db . }",
+      "rows": 23811,
+      "route_off": 0,
+      "route_on": 0,
+      "target": false,
+      "logical_batches_off": 0,
+      "logical_batches_on": 0
+    }
+  ],
+  "untimed": [
+    {
+      "id": 20,
+      "query": "SELECT (COUNT(DISTINCT ?d) AS ?count) WHERE { ?d <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://purl.uniprot.org/core/Disease> . }",
+      "scalar": 6990
+    },
+    {
+      "id": 21,
+      "query": "SELECT (COUNT(*) AS ?count) WHERE { ?s <http://www.w3.org/2002/07/owl#imports> ?o . }",
+      "scalar": 1
+    },
+    {
+      "id": 22,
+      "query": "SELECT (COUNT(?d) AS ?count) WHERE { ?d <http://www.w3.org/2000/01/rdf-schema#seeAlso> ?xref . ?xref <urn:triplebit:benchmark:absent> ?db . }",
+      "scalar": 0
+    }
+  ],
+  "schedule": {
+    "each_class_warmup": 16,
+    "each_class_measured": 768,
+    "preflight_each_class_exact_scalar_once_before_all_timing": true,
+    "parsed_once_per_class": true,
+    "exact_ordinal_timed_sample_order": true,
+    "arm_measured": 4608,
+    "arm_warmup": 96,
+    "batch_measured": 18432,
+    "batch_warmup": 384,
+    "order": [
+      "control",
+      "candidate",
+      "candidate",
+      "control"
+    ],
+    "adjacent_pairs": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "API_wall_floor_each_class_each_arm_ns": 100000000,
+    "underfloor_suppresses_all_ratios": true,
+    "no_retime_or_repeat_after_observation": true
+  },
+  "wire": {
+    "schema": "TBCNT003",
+    "mode": 0,
+    "old_prefix_exact": true,
+    "internal_timing_frame_cap_bytes": 49152,
+    "original_total_output_cap_bytes": 1048576,
+    "exact_pure_model_stdout_bytes": {
+      "control": 666933,
+      "candidate": 667017
+    },
+    "no_new_external_role_input": true,
+    "profile_exact_path": [
+      2,
+      45468,
+      46,
+      210446,
+      0,
+      0
+    ],
+    "new_control_physical_counters": "bounded actual within role, then exact cross-role comparison, not invented"
+  },
+  "limits": {
+    "body_seconds": 175,
+    "cleanup_seconds": 5,
+    "arm_seconds": 180,
+    "batch_seconds": 720,
+    "AS_soft": 268435456,
+    "AS_hard": 1073741824,
+    "charged_aggregate_RSS": 1073741824,
+    "original_one_corpus_GET_and_original_transport_guard_unchanged": true,
+    "original_sealed_fd": 198,
+    "original_protocol": "READY/R/D/C/close/G+EOF",
+    "no_corpus_acquisition_or_runtime_authority": true
+  },
+  "gates": {
+    "target_qps_min_both_clocks": [
+      110,
+      100
+    ],
+    "control_qps_min_both_clocks": [
+      95,
+      100
+    ],
+    "target_p95_max": [
+      90,
+      100
+    ],
+    "all_p50_p99_max": [
+      105,
+      100
+    ],
+    "control_p95_max": [
+      105,
+      100
+    ],
+    "charged_RSS_max": [
+      105,
+      100
+    ],
+    "no_global_throughput_or_write_claim": true
+  },
+  "prior": {
+    "actual_target_run": 53017016129,
+    "artifact": 18351297888,
+    "raw_sha256": "e30530bca43db22a436a8f5ff7e99f98a208f2cd5eec5cb5aea96eb9fbc071ec",
+    "independent_raw_proof_sha256": "774d271df2fb696b1537c8373ac5463d495ec68d8c4fbfb93bd80e5c0de5f4e0",
+    "actual_target_only": true,
+    "V5_historical_HOLD": {
+      "run": 52968652348,
+      "job": 163998930234,
+      "raw_proof_sha256": "63544c34b4742016e4b94f3b636dc10fc50db8b1604a374633896e1c3ea19f9b",
+      "physical_proof_sha256": "7b21f7edb5425d17f1f2fdf82c0c2595b5288855662e560f2d7e056320a0ce0e",
+      "decision": "HOLD_CONTROL_REGRESSION",
+      "control_p99_plus_percent": 7.4568,
+      "control_p50_plus_percent": 5.0577
+    },
+    "prior_underfloor_holds_preserved": true,
+    "prior_real_River_target_not_proven": true
+  },
+  "authority": {
+    "compiler": false,
+    "native": false,
+    "data": false,
+    "ref": false,
+    "performance_claim": false,
+    "root_external_approval": null
+  }
+}

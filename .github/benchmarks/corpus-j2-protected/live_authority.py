@@ -3,10 +3,10 @@ Historical old original and nested raw are separate, never live launch permissio
 from pathlib import Path
 import json,hashlib,datetime,time
 SOURCE=Path(__file__).resolve().parent
-PINS_SHA='4e4ae47fff0031ba8cbf7850f35f4e89af4ccac491b664862dd5911f3724c539'
-EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18348817233})
+PINS_SHA='8d1a1429169e5a776b6d798f59cf860e39e8deae36d5e0ea638cbbd841c01113'
+EXPECTED_LIVE_ARTIFACT_IDS=frozenset({17890916823,18261161685,18261531411,18261875814,18292570543,18294027193,18294164442,18294839941,18296255932,18297405093,18358369376})
 EARLIEST_LIVE_ARTIFACT_ID=18292570543
-ACTIVE_ROLE_ARTIFACT_ID=18348817233
+ACTIVE_ROLE_ARTIFACT_ID=18358369376
 HEADROOM={'batch':900,'arm':185,'finish':0}
 def need(x,m):
     if not x:raise ValueError(m)
@@ -18,7 +18,11 @@ def parse(b):
             if k in d:raise ValueError('duplicate JSON key')
             d[k]=v
         return d
-    return json.loads(b,object_pairs_hook=unique)
+    def no_const(_):raise ValueError('invalid JSON constant')
+    def finite_float(token):
+        value=float(token);need(value==value and value not in (float('inf'),float('-inf')),'finite JSON number');return value
+    need(type(b) is bytes and 0<len(b)<=1<<20,'bounded provider JSON')
+    return json.loads(b.decode('utf-8','strict'),object_pairs_hook=unique,parse_constant=no_const,parse_float=finite_float)
 def pins():
     need(PINS_SHA is not None,'HOLD: actual historical-version source/stock/live authority not frozen')
     b=(SOURCE/'MANDATORY-COUNT-CURRENT-PINS.json').read_bytes();need(sha(b)==PINS_SHA,'exact current provider source pins');return parse(b)

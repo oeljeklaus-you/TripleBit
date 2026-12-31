@@ -1,0 +1,84 @@
+{
+  "kind": "expanded UniProt U0-U5 protected runtime final source pending independent review and external first-ref authority",
+  "runtime_external_authority": null,
+  "current_stock": {
+    "run": 53035203157,
+    "raw_proof": {
+      "bytes": 43836,
+      "sha256": "d734b9465898a910600621e3a599c127100903885c4b785d5e601143d974f644"
+    },
+    "projection_sha256": "1be454220d19d033400dc97fbb9e42792cfcc902830e80d98fea37d2f997443e"
+  },
+  "live_provider_metadata": {
+    "sha256": "8d1a1429169e5a776b6d798f59cf860e39e8deae36d5e0ea638cbbd841c01113",
+    "earliest_artifact": 18292570543,
+    "earliest_expires": "2027-01-01T00:55:33Z",
+    "root_refresh_required": true
+  },
+  "compiled_pair": {
+    "run": 53035203332,
+    "artifact": 18358369376,
+    "sha256": "13e624ae7e4b9fb1ff10e081e5b6f2ce78e257dbf5318d1c1f3bad480b59d0d7",
+    "head": "30af855673c105e9a142fa717fb37f3e21bc546d",
+    "tree": "05e06c23abdb89e4d6596eb93d96af2e8ce4be70",
+    "first_raw_sha256": "35eb2303132ad7cbd1c0d7c156594691280c69647fab7a751eddf0f929b67ca7",
+    "second_raw_sha256": "516391ae4f8115ef14bd56d37b5cdf955800f303497eae3c891e033a19110154"
+  },
+  "old_actual_target_only": {
+    "run": 53017016129,
+    "class": 11,
+    "not_new_runtime": true
+  },
+  "prior_historical_V5_HOLD": {
+    "run": 52968652348,
+    "not_overwritten": true
+  },
+  "original_scan_HOLD": {
+    "run": 52993011757,
+    "not_overwritten": true
+  },
+  "new_scope": {
+    "arms": [
+      "control",
+      "candidate",
+      "candidate",
+      "control"
+    ],
+    "classes": [
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "targets": [
+      11,
+      12,
+      13
+    ],
+    "controls": [
+      10,
+      14,
+      15
+    ],
+    "warmups": 16,
+    "samples": 768,
+    "untimed": 3,
+    "wire": 0,
+    "body_seconds": 175,
+    "cleanup_seconds": 5,
+    "arm_seconds": 180,
+    "batch_seconds": 720,
+    "floor_ns_each_clock": 100000000,
+    "host_corpus_get_count": 1,
+    "FD198": true
+  },
+  "workflow_added": true,
+  "native": false,
+  "data": false,
+  "timing": false,
+  "compiler": false,
+  "merge": false,
+  "performance_claim": false
+}

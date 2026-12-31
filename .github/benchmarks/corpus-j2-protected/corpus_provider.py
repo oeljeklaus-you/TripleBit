@@ -70,25 +70,26 @@ def expected_stock():
     external.require_final_pins()
     prior=prior_historical_stock()
     current=g.unique_json(g.read_regular(CODE/'MANDATORY-COUNT-CURRENT-STOCK-PROOF.json',g.MIB,external.CURRENT_STOCK_SHA))
-    g.need(current['kind']=='mandatory-count-sink-active-stock-proof-projection-v1' and current['raw_proof_sha256']==external.CURRENT_STOCK_RAW_SHA and current['raw_proof_bytes']==39164 and current['review_status']=='PASS_ACTUAL_INHERITED_STOCK_ONLY' and current['run']=={'id':53011194828,'attempt':1,'conclusion':'success','event':'push'} and current['prior_stock_not_active'] is True and current['native_authority'] is False and current['performance_claim'] is False,'exact separately reviewed active stock projection')
+    g.need(current['kind']=='expanded-uniprot-active-stock-proof-projection-v1' and current['status']=='ACTUAL_STOCK_RAW_PASS' and current['raw_proof']=={'bytes':43836,'sha256':external.CURRENT_STOCK_RAW_SHA} and current['run']=={'id':53035203157,'attempt':1,'conclusion':'success','event':'push'} and current['prior_stock_not_active'] is True and current['native_authority'] is False and current['performance_claim'] is False,'exact independently audited expanded ordinary stock proof projection')
     src=current['source']
-    g.need(src['head']==external.identity.COMPILE_HEAD and src['tree']==external.identity.COMPILE_TREE and src['parent']==external.identity.DIAGNOSTIC_SOURCE and src['branch']=='validation/mandatory-count-sink-uniprot-compile-only-v2-20261231' and src['workflow']=={'size':43905,'sha256':'8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4','git_blob':'400d60f38585b653ba43669643e69bf5716bd361'} and src['inherited_workflows_equal'] is True and current['artifacts']=={'total_count':0,'artifacts':[]},'exact current source and ordinary stock, no release evidence')
-    provider=live.pins()['current_stock']
-    projection=json.dumps(provider,sort_keys=True,separators=(',',':')).encode('ascii')
-    g.need(g.sha(projection)==current['provider_projection_sha256'] and len(projection)==current['provider_projection_canonical_bytes'] and provider['run']['id']==53011194828 and provider['commit']=={'sha':src['head'],'tree':src['tree'],'parents':[src['parent']]} and provider['artifacts']==[],'exact refreshed active stock metadata matches independent projection')
-    expected={164141179264:('sanitizer',5),164141179505:('container',7),164141179530:('build (macos-latest)',72),164141179750:('build (ubuntu-latest)',75)}
-    skip={164141181333:'release-artifacts',164152785824:'publish-release'}
+    g.need(src['head']==external.identity.COMPILE_HEAD and src['tree']==external.identity.COMPILE_TREE and src['parent']==external.identity.CURRENT and src['parent_tree']=='109d22dd74be764bb604a05f738b98ec49ecacb1' and src['branch']=='validation/mandatory-count-sink-uniprot-expanded-compile-only-20270101' and src['workflow_actual']=='.github/workflows/ci.yml' and src['inherited_workflows_equal'] is True and current['artifacts']=={'total_count':0,'artifacts':[]},'exact expanded current source and ordinary stock, no release artifact')
+    g.need({'path':'.github/workflows/ci.yml','sha':'400d60f38585b653ba43669643e69bf5716bd361'} in src['inherited_workflows'] and len(src['inherited_workflows'])==6 and src['new_workflow']==[{'path':'.github/workflows/mandatory-count-sink-uniprot-expanded-compile-only.yml','sha':'2a14ae6dab8319ccaed8b2cbba3b6b7ba72ad9e9'}],'exact ordinary and separate dedicated compiler workflow')
+    provider=live.pins()['current_stock'];projection=json.dumps(provider,sort_keys=True,separators=(',',':')).encode('ascii')
+    g.need(g.sha(projection)==current['provider_projection_sha256'] and len(projection)==current['provider_projection_canonical_bytes'] and provider['run']['id']==53035203157 and provider['commit']=={'sha':src['head'],'tree':src['tree'],'parents':[src['parent']]} and provider['artifacts']==[],'exact current live provider projection and proof source')
+    expected={164221034426:('container',7),164221034706:('build (macos-latest)',72),164221034741:('build (ubuntu-latest)',75),164221034808:('sanitizer',5)}
+    skip={164221036177:'release-artifacts',164231067807:'publish-release'}
     jobs={j['id']:j for j in current['provider_jobs']};raw={j['id']:j for j in current['actual_jobs']};livejobs={j['id']:j for j in provider['jobs']}
     g.need(len(jobs)==6 and len(raw)==4 and len(livejobs)==6 and set(jobs)==set(livejobs)==set(expected)|set(skip) and set(raw)==set(expected),'exact four actual stock jobs and two release skips')
-    for k in expected:
-        n,c=expected[k];j=jobs[k];r=raw[k];l=livejobs[k]
-        g.need(j['name']==r['name']==l['name']==n and j['conclusion']==l['conclusion']=='success' and j['step_count']==len(l['steps'])==c and r['raw_checkout_head']==src['head'] and r['raw_error_count']==0 and external.identity.shape(r['raw_log']['sha256']) and external.identity.shape(j['steps_sha256']),'actual stock exact name, step count and raw proof identity')
-    for k,n in skip.items():
-        g.need(jobs[k]['name']==livejobs[k]['name']==n and jobs[k]['conclusion']==livejobs[k]['conclusion']=='skipped' and jobs[k]['step_count']==0 and livejobs[k]['steps']==[],'exact zero-step release/publish skip')
-    for k,c in ((164141179530,64),(164141179750,74)):
-        t=raw[k]['ctest'];g.need(t['count']==c and t['exact'] is True and t['ordered'] is True and external.identity.shape(t['names_sha256']),'exact ordered named CTest inventory projection')
-    g.need(raw[164141179264]['invocations']['count']==raw[164141179264]['invocations']['exact']==15 and raw[164141179264]['witnesses']['count']==11 and raw[164141179264]['witnesses']['exact'] is True and raw[164141179505]['witnesses']['count']==10 and raw[164141179505]['witnesses']['exact'] is True,'exact sanitizer15/11 and container10 projection')
-    return {'prior_historical_stock':prior,'current_run':53011194828,'current_proof_sha256':external.CURRENT_STOCK_SHA,'current_private_raw_proof_sha256':external.CURRENT_STOCK_RAW_SHA,'scope':'actual independently reviewed mandatory matched ordinary stock only; not native launch authority'}
+    for k,(name,count) in expected.items():
+        j,r,l=jobs[k],raw[k],livejobs[k]
+        g.need(j['name']==r['name']==l['name']==name and j['conclusion']==l['conclusion']=='success' and j['step_count']==len(l['steps'])==count and r['raw_checkout_head'] is True and type(r['errors']) is int and r['errors']==0 and external.identity.shape(r['raw_log']['sha256']),'actual exact stock step and source evidence')
+    for k,name in skip.items():
+        g.need(jobs[k]['name']==livejobs[k]['name']==name and jobs[k]['conclusion']==livejobs[k]['conclusion']=='skipped' and type(jobs[k]['step_count']) is int and jobs[k]['step_count']==0 and livejobs[k]['steps']==[],'exact zero-step release skip')
+    for k,count in ((164221034706,64),(164221034741,74)):
+        r=raw[k];g.need(type(r['ctest_count']) is int and r['ctest_count']==count and r['ctest_exact'] is r['ctest_ordinals_exact'] is True and external.identity.shape(r['ctest_names_sha256']),'exact ordered named CTest witness')
+    r=raw[164221034808];g.need(r['invocations']==15 and r['witnesses']==11 and r['exact_invocation_count'] is r['exact_prior_named_inventory'] is True and external.identity.shape(r['invocations_sha256']) and external.identity.shape(r['witnesses_sha256']),'exact sanitizer15+11 raw witness')
+    r=raw[164221034426];g.need(r['witnesses']==10 and r['exact_prior_named_inventory'] is True and external.identity.shape(r['witnesses_sha256']),'exact container10 raw witness')
+    return {'prior_historical_stock':prior,'current_run':53035203157,'current_proof_sha256':external.CURRENT_STOCK_SHA,'current_private_raw_proof_sha256':external.CURRENT_STOCK_RAW_SHA,'scope':'actual independently reviewed expanded ordinary stock only; not native launch authority'}
 
 def verify_compact_proof(raw):
     x=g.unique_json(raw);context=external.require_authenticated_review()
@@ -110,5 +111,5 @@ def verify_arm_provider(root,record,role,binary_path):
     x=verify_compact_proof(record);_,p,n=verify_artifacts(root);g.need(n==x['renewed'],'current exact renewed actual gate witness')
     g.need(type(role) is str and role in ('control','candidate'),'fixed admitted external role')
     expected=pair.PINS['binaries'][role];b=g.read_regular(binary_path,pair.MEMBER_CAP,expected['sha256'])
-    g.need(len(b)==expected['bytes'] and b==p[role+'/uniprot-count-path'],'exact external-role-bound product binary')
+    g.need(len(b)==expected['bytes'] and b==p[pair.identity.ROLE_FOLDER[role]+'/uniprot-count-expanded'],'exact external-role-bound product binary')
     return True

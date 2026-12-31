@@ -70,7 +70,7 @@ def receipts(stdout,stderr,role):
     # Role is fixed by reviewed external arm coordinate, never inferred from child bytes.
     need(type(role) is str and role in ('control','candidate'),'exact external COUNT role')
     result=receiver.verify(stdout,stderr,role)
-    need(result['actual_count']==1536 and type(result['mode']) is int and result['mode']==0 and result['role']==role and result['full_ordinal_correctness']['ordinal_total']==156897,'exact full correctness and both COUNT timing classes')
+    need(result['actual_count']==4608 and result['warmup_count']==96 and len(result['untimed_controls'])==3 and type(result['mode']) is int and result['mode']==0 and result['role']==role and result['full_ordinal_correctness']['ordinal_total']==156897,'exact full correctness and six COUNT timing classes and three untimed controls')
     return {'verified':True,'probe_only':False,'stdout_sha256':sha(stdout),'payload_sha256':PAYLOAD_SHA,'payload_bytes':PAYLOAD_SIZE,'product_native_executed':True,'count_timing_receipt':result,'mode':0,'role':role,'performance_claim':False}
 def record(x,offset,access):
     need(type(x) is dict and set(x)=={'dev','ino','mode','size','mtime_ns','ctime_ns','blocks','flags','fdflags','seals','offset','sha256'},'exact parent capability fields')

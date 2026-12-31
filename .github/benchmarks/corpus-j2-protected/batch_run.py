@@ -78,7 +78,7 @@ def main():
     files,_,current=provider.verify_artifacts(raw);need(current==prov['renewed'],'exact current raw new harmless qualification recheck')
     for n in ('corpus-provider.json','corpus-provider-sha.txt'):copy_immutable(work/n,evidence/n)
     need(copy_immutable(external.path(),evidence/external.NAME,g.MIB,context['sha256'])==context['sha256'],'exact actual root runtime source receipt')
-    intent=None;arms=[];previous=None;batch_begin=None
+    intent=None;arms=[];previous=None;batch_begin=None;seen_cids=set()
     try:
         expiry.record(work,'expiry-host-before-transport.json')
         subprocess.run([sys.executable,'-B',str(CODE/'host_transport.py'),'--workspace',str(work)],timeout=120,check=True) # exact sole fixed opaque GET; external cap
@@ -98,22 +98,24 @@ def main():
             # Original exact isolation, plus reviewed source and nested genuinely RO provider+same transport.
             cmd=['docker','run','--rm','--cidfile',str(cidfile),'--label','triplebit.j2.arm='+label,'--network','none','--cap-drop','ALL','--security-opt','no-new-privileges','--user',str(os.getuid())+':'+str(os.getgid()),'--read-only','--tmpfs','/tmp:rw,nosuid,nodev,size=3221225472','--mount',f'type=bind,src={RENEWED},dst=/bench-code,readonly','--mount',f'type=bind,src={CODE},dst=/bench-db,readonly','--mount',f'type=bind,src={aroot},dst=/bench','--mount',f'type=bind,src={raw},dst=/bench/provider-raw,readonly','--mount',f'type=bind,src={shared},dst=/bench/real-transport,readonly',*sum([['-e',k] for k in ('GITHUB_ACTIONS','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_SHA','GITHUB_JOB','GITHUB_REF')],[]),image_id(),'/bin/bash','/bench-db/run_arm.sh']
             need(os.getuid()!=0 and os.getgid()!=0,'unprivileged host UID/GID')
-            t=time.monotonic_ns();outer_start=provider.all_live('arm');a_evidence=evidence/('arm'+str(i))
+            outer_start=provider.all_live('arm');a_evidence=evidence/('arm'+str(i))
+            t=time.monotonic_ns();need(0<=t-batch_begin<=CAP_NS-180_000_000_000,'full original 175+5-second arm budget before launch')
             # A whole container (including its standalone harmless) also may not exceed 180s.
             try:
-                timeout=min(180.0,(CAP_NS-(t-batch_begin))/1e9);need(timeout>0,'remaining aggregate deadline')
-                result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+                result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180,check=False)
             except subprocess.TimeoutExpired as ex:
                 result=subprocess.CompletedProcess(cmd,124,ex.stdout or b'',ex.stderr or b'')
             finally:
                 cleanup_witness=docker_cleanup(cidfile,label)
                 armfiles=publish_bounded_arm(aroot,a_evidence,shared)
-            elapsed=time.monotonic_ns()-t;outer_finish=provider.all_live('finish')
+            finished=time.monotonic_ns();elapsed=finished-t;outer_finish=provider.all_live('finish')
+            need(0<elapsed<180_000_000_000 and finished-batch_begin<CAP_NS,'strict arm and aggregate completion bounds')
             need(len(result.stdout)<=g.MIB and len(result.stderr)<=g.MIB,'bounded actual external container streams')
             expiry.write_immutable(a_evidence/'container.stdout',result.stdout,allow_empty=True);expiry.write_immutable(a_evidence/'container.stderr',result.stderr,allow_empty=True)
-            rec={'kind':'fixed-j2-external-container-return-v1','coordinate':coord,'returncode':result.returncode,'stdout_sha256':g.sha(result.stdout),'stderr_sha256':g.sha(result.stderr),'elapsed_ns':elapsed,'start_utc':outer_start,'finish_utc':outer_finish,'container_owned_cleanup':cleanup_witness}
+            rec={'kind':'fixed-j2-external-container-return-v1','coordinate':coord,'returncode':result.returncode,'stdout_sha256':g.sha(result.stdout),'stderr_sha256':g.sha(result.stderr),'elapsed_ns':elapsed,'arm_start_monotonic_ns':t,'arm_finish_monotonic_ns':finished,'start_utc':outer_start,'finish_utc':outer_finish,'container_owned_cleanup':cleanup_witness}
             write(a_evidence/'container-return.json',rec)
             need(result.returncode==0 and result.stderr==b'' and result.stdout==armfiles['corpus-controller-normal-return.json'] and 0<elapsed<180_000_000_000,'actual external normal bounded container return')
+            cid=cleanup_witness['cid'];need(type(cid) is str and re.fullmatch(r'[0-9a-f]{64}',cid) is not None and cid not in seen_cids,'fresh distinct actual normal container CID');seen_cids.add(cid)
             v=offline.verify_files(armfiles,ci,coord,raw)
             need(v['actual_normal_return_sha256']==g.sha(result.stdout) and 0<v['guard_elapsed_s']<=v['launcher_elapsed_s'] and math.ceil(v['launcher_elapsed_s']*1e9)<=elapsed,'external actual same coordinate normal proof and guard/launcher/container elapsed nesting')
             expiry.ordered(expiry.epoch('arm',outer_start),[('finish',v['final_expiry']),('finish',outer_finish)])

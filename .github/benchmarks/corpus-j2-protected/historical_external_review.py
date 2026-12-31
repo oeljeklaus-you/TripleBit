@@ -10,11 +10,11 @@ import historical_role_identity as identity
 CODE=pathlib.Path(__file__).resolve(strict=True).parent
 ROOT=CODE.parents[2] if CODE!=pathlib.Path('/bench-db') else None
 NAME='historical-runtime-source.json'
-PARENT='07c031d405e1505e9a881e982142bda71d100397'
-PARENT_TREE='a78b35661b767fd8d47476ae9d4f77d8497ab939'
-PROVIDER_SET_SHA='4e4ae47fff0031ba8cbf7850f35f4e89af4ccac491b664862dd5911f3724c539'
-CURRENT_STOCK_SHA='456d5d9dbab8b70436cebf5021d46bdceaa3788be300dd936d0fa7136c57f082'
-CURRENT_STOCK_RAW_SHA='203791c639cb0d6e5beaf71cd59fbe81b732f62090dbef411d65acb07a4e1a6f'
+PARENT='aea45198ad7c68059638d305624610d0316333d9'
+PARENT_TREE='19f52bba40732f7d6fa12003f1b682a459c13cd4'
+PROVIDER_SET_SHA='8d1a1429169e5a776b6d798f59cf860e39e8deae36d5e0ea638cbbd841c01113'
+CURRENT_STOCK_SHA='1be454220d19d033400dc97fbb9e42792cfcc902830e80d98fea37d2f997443e'
+CURRENT_STOCK_RAW_SHA='d734b9465898a910600621e3a599c127100903885c4b785d5e601143d974f644'
 RENEWED_SHA='c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8'
 def require_final_pins():
     # These are source/proof identities only. They are not an authorization
@@ -55,7 +55,7 @@ def _host_identity():
     g.need(ROOT is not None and os.environ.get('GITHUB_EVENT_NAME')=='push','reviewed first push host only')
     ci=ci_context();head=git('rev-parse','HEAD').decode().strip();tree=git('rev-parse','HEAD^{tree}').decode().strip()
     g.need(head==ci['head_sha'] and g.shape(tree,40) and git('show','-s','--format=%P','HEAD').decode().strip()==PARENT and git('rev-parse',PARENT+'^{tree}').decode().strip()==PARENT_TREE,'actual exact checkout and one reviewed historical parent')
-    first_created(g.unique_json(g.read_regular(pathlib.Path(os.environ['GITHUB_EVENT_PATH']),g.MIB)),head)
+    first_created(identity.parse(g.read_regular(pathlib.Path(os.environ['GITHUB_EVENT_PATH']),g.MIB),g.MIB),head)
     g.need(not git('status','--porcelain'),'clean exact actual source checkout')
     want=g.read_regular(CODE/'reviewed-paths.txt',g.MIB)
     actual=('\n'.join(sorted(git('diff','--name-only','--no-renames',PARENT,head).decode('ascii').splitlines()))+'\n').encode('ascii')
@@ -69,6 +69,7 @@ def prepare_host():
     g.need(ROOT is not None,'host source context only')
     ci,tree,paths_sha=_host_identity()
     source=source_set(full=True)
+    g.read_regular(CODE/'EXPANDED-WORKLOAD.json',g.MIB,identity.PLAN_SHA)
     g.read_regular(CODE/'MANDATORY-COUNT-CURRENT-PINS.json',g.MIB,PROVIDER_SET_SHA)
     g.read_regular(CODE/'MANDATORY-COUNT-PAIR-STATIC-PROOF.json',g.MIB,identity.PRIMARY_PROJECTION_SHA)
     g.read_regular(CODE/'MANDATORY-COUNT-SECOND-STATIC-PROOF.json',g.MIB,identity.SECOND_PROJECTION_SHA)

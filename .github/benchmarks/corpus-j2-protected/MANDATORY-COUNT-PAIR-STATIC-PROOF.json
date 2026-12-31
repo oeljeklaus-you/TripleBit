@@ -1,56 +1,52 @@
 {
-  "artifact": 18348817233,
-  "checksums_sha256": "0b47b2488a438afbde657916acc750f6fae614eb81e3a4f460a5aa10c82d9907",
-  "core_changed": [
-    "algebra.cpp.o"
-  ],
-  "data": false,
-  "head": "b8450eecf840dc03b2d32d60a13a5a6580c1e7fe",
+  "kind": "expanded-uniprot-compile-only-static-proof-projection-v1",
+  "static_head": "30af855673c105e9a142fa717fb37f3e21bc546d",
+  "static_tree": "05e06c23abdb89e4d6596eb93d96af2e8ce4be70",
+  "source_parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "clean_tree": "e3694cd03f4761e475f2ffd9981afa12ca1d9826",
+  "run": 53035203332,
+  "job": 164221035165,
+  "artifact": 18358369376,
+  "zip": {
+    "bytes": 6477311,
+    "sha256": "13e624ae7e4b9fb1ff10e081e5b6f2ce78e257dbf5318d1c1f3bad480b59d0d7"
+  },
+  "raw_members": 67,
+  "raw_bytes": 20150022,
+  "member_map_sha256": "0a3e68617a6b6fbc00ca3749423dc6f381b3fb7df5d08e2590f43443a1565e90",
+  "manifest": {
+    "bytes": 18712,
+    "sha256": "0d37b254830d4534e76af6b1bd5b61abfddf767d067a7001196ef759a86aade1"
+  },
+  "checksums": {
+    "bytes": 5735,
+    "sha256": "e3ceba15b734e4ee8441a9fff86851d08104dffb815c565f0898189fbdc0712e"
+  },
   "helper": {
-    "bytes": 132080,
-    "sha256": "4a3b72f8c775ffd457f1560d37f0a4d7a1f9fa019ad2979952049befb07b07aa"
+    "bytes": 161792,
+    "sha256": "cdb273892fcd87a0e4583c83734f003bc32251c99c83e623bdbbaff6c59c9eb0"
   },
-  "job": 164141179815,
-  "kind": "mandatory-count-sink-independent-static-proof-projection-v1",
-  "member_map_raw_sha256": "3517a3e4191c0723b3ef81bd01da7ffa6511e4e10843faeaf2e21987163d5b08",
-  "members": 75,
-  "native": false,
-  "parent": "6f609384cd3b3f972b6132eb16f86cc57f5aa775",
-  "raw_manifest": {
-    "bytes": 14620,
-    "sha256": "0bf24fa65c14c5348b3cd9baa312dd63bcfcf83b1893bd66fdde55928b7152ab"
-  },
-  "raw_proof_bytes": 19829,
-  "raw_proof_sha256": "3a746aa8ad20508656f82e1dbafc2ff901c95cb7d3e299affea90d94d9af5c82",
-  "review_status": "ACTUAL_RAW_MATCHED_COMPILER_PASS_ONLY_STOCK_PENDING_NO_RUNTIME",
-  "roles": {
-    "candidate": {
-      "archive": {
-        "bytes": 5395914,
-        "sha256": "c57852256abd67fedb28d48342eba78d51f68dc174ab2f518c375069b162f901"
-      },
-      "elf": {
-        "bytes": 2855032,
-        "sha256": "851dc59cf5064fb427bb4f75defc486f7561fc2ce8844b976dbbfde072d4470c"
-      }
-    },
+  "role_binaries": {
     "control": {
-      "archive": {
-        "bytes": 5379290,
-        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
-      },
-      "elf": {
-        "bytes": 2840576,
-        "sha256": "fade86a9102b1d3b702cde7f03759fcccddb64c4b8382df8a95128c38116c6c8"
-      }
+      "bytes": 2863224,
+      "sha256": "49985f4e4af4c282b6dba3630192c884b30d45b5922ef2469b3242628af798aa"
+    },
+    "candidate": {
+      "bytes": 2873584,
+      "sha256": "1e00210f202eda0d4d6cfd3b85ab811adce35be481ce0b7fa13accde1da69a17"
     }
   },
-  "run": 53011195026,
+  "primary_raw_proof": {
+    "bytes": 5821,
+    "sha256": "35eb2303132ad7cbd1c0d7c156594691280c69647fab7a751eddf0f929b67ca7"
+  },
+  "second_raw_proof": {
+    "bytes": 24130,
+    "sha256": "516391ae4f8115ef14bd56d37b5cdf955800f303497eae3c891e033a19110154"
+  },
+  "stock": null,
+  "native": false,
+  "data": false,
   "timing": false,
-  "total_uncompressed_bytes": 29730846,
-  "tree": "4d6a175d170834182b71737321de1eba86a2ac7d",
-  "zip": {
-    "bytes": 10131945,
-    "sha256": "3a32a41ca33ba82a1a5df9f78dfadb4e59c3e257d5fa9e331b3e4eea021df3be"
-  }
+  "performance_claim": false
 }
