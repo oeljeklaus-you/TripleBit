@@ -1,0 +1,157 @@
+{
+  "kind": "umpc-resident-kernel-exit-reviewed-group-plan-v1",
+  "authorization_ref": "independent-linux-ci-tps-resident-protected-kernel-exit-group-v1",
+  "scope": "Distinct TPS two-pattern statistics reuse ABC000, UMPC+bypass ON both, six fixed genuine resident Explain and SELECT groups; 4096 sampled individual P50/P95/P99; prior old benchmark HOLD; no disk/HTTP/durable/merge claim",
+  "source": "9f16735be44805b1ead275ca612aa30c162226d7",
+  "source_tree": "b2f31883b0cf57b3e22700d7923ffbd2dd22e930",
+  "pair_commit": "72d646726095a869cce55fa912abe5d99886d808",
+  "pair_tree": "34bf62081114ba1b84eb3f944339e2c2347754b0",
+  "pair_pins_sha256": "78571c1dbf4235617055e308489f88fdcd72a9c1b928391e26cd1c755fddfd50",
+  "allocator": "single-arena",
+  "groups": {
+    "0": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "1": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "2": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "3": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "4": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ],
+    "5": [
+      "off",
+      "on",
+      "on",
+      "off"
+    ]
+  },
+  "stacks": [
+    "default"
+  ],
+  "synthetic_only": true,
+  "no_merge_or_release": true,
+  "first_attempt_only": true,
+  "limits": {
+    "aggregate_rss": 1073741824,
+    "as_hard": 1073741824,
+    "as_soft": 268435456,
+    "cleanup_reserve_s": 5,
+    "deadline_s": 180,
+    "output_max": 1048576,
+    "quiet_each_cpu_max_pct": 25,
+    "quiet_samples": 5,
+    "scratch_max": 1342177280,
+    "tmp_min": 2147483648,
+    "workspace_min": 5368709120
+  },
+  "prework_protocol": "b1-main-entry-grant-eof-v1",
+  "same_job_standalone_prework_required": true,
+  "performance_decision": {
+    "floor_ns": 100000000,
+    "adverse_max_pct": 5,
+    "target_min_pct": 10,
+    "all_four_class_floor_before_ratio": true,
+    "pair_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "sampled_individual_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "samples_per_class": 4096,
+    "primary_groups": [
+      0,
+      3
+    ],
+    "primary_classes": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "explain_groups_diagnostic_only": [
+      0,
+      1,
+      2
+    ],
+    "primary_metrics": "API/call-wall QPS >=1.10 and sampled P95 <=0.90; direct QPS >=1.10",
+    "all_classes_max_regression": "all three QPS >=0.95; API/call-wall sampled P50/P95/P99 <=1.05",
+    "child_memory_max_ratio": 1.05,
+    "aggregate_peak_max_ratio": 1.05,
+    "whole_native_and_outer_max_ratio": 1.05,
+    "whole_native_wall_inside_guard": true,
+    "no_automatic_merge": true,
+    "old_budget8_performance_hold": true
+  },
+  "ptrace_revision": "owned-kernel-exit-stop-v1",
+  "prior_kernel_qualification_sha256": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+  "kernel_compact_proof_sha256": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+  "resident_workload_receipt_blob": "64be344a0e612f0c9e5527c4cdc1966d3b86311e",
+  "prior_full_correctness_run": 52866781450,
+  "prior_static_pair_build_run": 52871246478,
+  "old_budget8_performance_hold": true,
+  "earliest_artifact_expiry": {
+    "arm_headroom_s": 185,
+    "artifact_id": 18205206873,
+    "batch_headroom_s": 900,
+    "created_utc": "2026-12-30T02:46:11Z",
+    "expires_utc": "2026-12-31T02:46:10Z"
+  },
+  "files": {
+    "arm_runner.py": "0f7e5ef33dd97b8ef02da68e8bc24c39d42bdf59a863c0bab4432dc351c23ad0",
+    "benign_prework.cpp": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890",
+    "benign_probe.py": "e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4",
+    "kernel-proof-summary.json": "9ff1905c3c1ff2ae18aad4f91d96ea40714997e7068a139beee63bfa6c12d89c",
+    "kernel-qualification-pins.json": "315957d557544386cb516665ee73c590b89f3d6efb70dda5866fce89e5261c9b",
+    "kernel_exit_observer.py": "adef82c308ecf3c3ae9c898d9ae936121bac1cbed7ee79348710ce17f689e0bc",
+    "live_expiry.py": "f1e5035744139b57520ddb1fd802d1691a6a1e251eb8548a9894962615529077",
+    "observe_prework_probe.py": "5e49df8fde9e95603da5ed11a0eef50e363b58cb6220f4045b897e14a48c033f",
+    "paired_batch.py": "f877edfca2cf60588ad6ea43489979f3d3be6b3507ec3b041c6654e994cf52b5",
+    "prepare_approval.py": "9338a9b495b91501f815bf1bb271217028147fcb1d3dfa71bee70607f3acde07",
+    "prepare_benign_input.py": "4f58670594a7524549cbe3588908fbf3371d203675a6e11424a2d4c8516f2d36",
+    "prework_guard.py": "614349d5284c5e1cb0335d86b887f619c8a37c7dbb90494b1335437373f6f16d",
+    "prework_probe.py": "73b879d288d59710050583b526abafe3aa92669ead734469ead20ab8808803b1",
+    "recovery_guard.py": "1d750c5428655ecdbb38b92d3bfaf441d81297abaa8305c0622cd046c29b5ef0",
+    "trace_prework_guard.py": "d2cb783bf51910747e6cce79c39da5be6ac497f8846fea63165c61119951adcb",
+    "umpc_resident_receipts.py": "7a3042aafc88b92a17d42d98dc4a8235e7e867abc9b6e918035f2be084cbb1f1",
+    "umpc-build-pins.json": "78571c1dbf4235617055e308489f88fdcd72a9c1b928391e26cd1c755fddfd50",
+    "umpc_adapter.py": "6b32661f2d14c7c3e012765ee2faf5497a64a3fbde19793c39a97f6f4e5b8e02",
+    "umpc_admission.py": "78f5839c287e8c521f4556985524e1ffee386a1a9e49a1d158793d68054457ae",
+    "umpc_kernel_exit_observer.py": "fd62ba527915cf41b69a23e9fff67421c0f0b5d90e4381205ce18e7086e4c683",
+    "umpc_observe.py": "f529066ca1bdfc47bee411867389b65390bdce6f5154f9ae00aa1a5a6dc99b43",
+    "umpc_provider.py": "7ef48d7ab3dda9fde18c5d84573adb730f78c9ccefaebb9628a520aa3931c5b1",
+    "umpc_scope.py": "766b053db0a4852315300f4d15af9d9d399574845756b7976c638de128be93bf",
+    "umpc_trace_prework_guard.py": "3204fa85693b2a92109d9d339edfab05278ba2ab873e268b992e3883a08ecd6f",
+    "umpc_observation.py": "15e80cf1ffcfe4785ca58865622f4567735d59027b9b5809fab81b3fedd296de"
+  },
+  "prior_focused_correctness_run": 52865074621
+}
