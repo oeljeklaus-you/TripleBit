@@ -1,0 +1,201 @@
+name: TPS two-pattern planner stats reuse full Linux Release correctness
+on:
+  push:
+    branches: ['validation/two-pattern-stats-reuse-full-linux-20261231']
+permissions:
+  contents: read
+concurrency:
+  group: two-pattern-stats-reuse-full-linux-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  full-correctness:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/two-pattern-stats-reuse-full-linux-20261231' && github.run_attempt == 1 }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linux-default-pair
+            os: ubuntu-24.04
+            schedule: default-pair
+          - lane: linux-b1-pair
+            os: ubuntu-24.04
+            schedule: b1-pair
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Exact previously qualified focused source and no product changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c74398b31b4e20db9828e43ba98fed10da3f63c7
+          test "$(git rev-parse HEAD^^{tree})" = 6e913974cd6863ab7a9ea6bac9d29047527be47a
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:tests/two_pattern_stats_reuse_full_verify.py)" = 666587d4a90501163576d3e9e5df7685ef4ca70a
+          test "$(git rev-parse HEAD:tests/physical_plan_combined_expected.json)" = 65ad8209449472ab0eda5f262ed84a6613c4cd83
+          python3 -B tests/two_pattern_stats_reuse_full_verify.py source --full --umpc 1 --bypass 1 --hook 0 --reuse 0 --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+          sha256sum CMakeLists.txt > evidence/cmake.original.sha256
+          cat >> CMakeLists.txt <<'CMAKE_UMPC'
+          # Isolated full correctness target; temporary CI source only.
+          add_executable(triplebit_unmatched_modal_peak_test tests/unmatched_modal_peak.cpp)
+          target_link_libraries(triplebit_unmatched_modal_peak_test PRIVATE triplebit_core)
+          target_include_directories(triplebit_unmatched_modal_peak_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+          add_test(NAME unmatched_modal_peak COMMAND triplebit_unmatched_modal_peak_test)
+          CMAKE_UMPC
+          sha256sum CMakeLists.txt > evidence/cmake.focused.sha256
+      - name: Full no-hook matrix, exact named native inventory and maintenance
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          test "$RUNNER_OS" = Linux
+          case "$SCHEDULE" in
+            default-pair) modes=(off on) ;;
+            b1-pair) modes=(b1 combo) ;;
+            *) exit 1 ;;
+          esac
+
+          combo='-DTRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY=1 -DTRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA=1 -DTRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION=1'
+          sanregex='^(physical_ordered_pair_exact|physical_basic_root|aggregate_producer_exact|resident_analyzed_build|unmatched_modal_peak|engine|checked_cursor_interior|exact_pair_replay|eager_factorized_star|frozen_dictionary_generations|memory_session_generations|memory_generation_owner|swar_decode_default|swar_decode_scalar)$'
+          for mode in "${modes[@]}"; do
+            build="build-$mode"
+            out="evidence/$mode"
+            mkdir "$out"
+            test ! -e "$build"
+            flags=''; linker=''; typ=Release; a=OFF; bits=000; san=0; umpc=1; bypass=1; reuse=0
+            stack=(); select=(--full); options=(--parallel 1)
+            compiler="$(readlink -f /usr/bin/c++)"
+            case "$mode" in
+              off) ;;
+              on) reuse=1 ;;
+              b1) bits=111; stack=(--max-stack) ;;
+              combo) bits=111; reuse=1; stack=(--max-stack) ;;
+              *) exit 1 ;;
+            esac
+            if [[ "$bits" == 111 ]]; then
+              a=ON; flags="$flags -DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_BASIC_ROOT=1 -DTRIPLEBIT_EXPERIMENTAL_AGGREGATE_PRODUCER=1 $combo"
+            fi
+            flags="$flags -DTRIPLEBIT_EXPERIMENTAL_UNMATCHED_MODAL_PEAK=1"
+            flags="$flags -DTRIPLEBIT_EXPERIMENTAL_UMPC_PROBE_BYPASS=1"
+            if [[ "$reuse" == 1 ]]; then flags="$flags -DTRIPLEBIT_EXPERIMENTAL_TWO_PATTERN_STATS_REUSE=1"; fi
+            test -x "$compiler"
+            "$compiler" --version > "$out/compiler.version"
+            sha256sum "$compiler" > "$out/compiler.sha256"
+            resolved="$(readlink -f "$compiler")"
+            printf '%s\n' "$compiler" > "$out/compiler.driver"
+            printf '%s\n' "$resolved" > "$out/compiler.resolved"
+            sha256sum "$resolved" > "$out/compiler.resolved.sha256"
+            cmake -S . -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE="$typ" -DBUILD_TESTING=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "-DCMAKE_CXX_FLAGS=$flags" "-DCMAKE_EXE_LINKER_FLAGS=$linker" "-DCMAKE_CXX_COMPILER=$compiler" "-DTRIPLEBIT_EXPERIMENTAL_PHYSICAL_ORDERED_PAIR=$a"
+            cp "$build/compile_commands.json" "$out/"
+            cp "$build"/CMakeFiles/*/CMakeCXXCompiler.cmake "$out/"
+            mkdir "$out/target-link-recipes"
+            while IFS= read -r -d '' recipe; do
+              target="$(basename "$(dirname "$recipe")" .dir)"
+              test ! -e "$out/target-link-recipes/$target.link.txt"
+              cp "$recipe" "$out/target-link-recipes/$target.link.txt"
+              printf '%s available\n' "$target"
+            done < <(find "$build/CMakeFiles" -mindepth 2 -maxdepth 2 -type f -name link.txt -print0) | sort > "$out/target-link-recipes.inventory"
+            test -s "$out/target-link-recipes.inventory"
+            python3 -B tests/two_pattern_stats_reuse_full_verify.py abi --bits "$bits" --san "$san" --diag 0 --umpc "$umpc" --bypass "$bypass" --hook 0 --reuse "$reuse" --full --compiler "$compiler" --out "$out" "${stack[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+            set +e
+            cmake --build "$build" --parallel 2 --verbose 2>&1 | tee "$out/build.log"
+            build_statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${build_statuses[@]}" > "$out/build.pipe-status"
+            test "${#build_statuses[@]}" = 2
+            test "${build_statuses[0]}" = 0
+            test "${build_statuses[1]}" = 0
+            ctest --test-dir "$build" --show-only=json-v1 > "$out/ctest-inventory.json"
+            set +e
+            ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$PWD/$out/ctest.junit.xml" "${options[@]}" 2>&1 | tee "$out/ctest.txt"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/ctest.pipe-status"
+            if [[ -f "$build/Testing/Temporary/LastTest.log" ]]; then cp "$build/Testing/Temporary/LastTest.log" "$out/last-test.log"; fi
+            test "${#statuses[@]}" = 2
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            test -f "$out/last-test.log"
+            python3 -B tests/two_pattern_stats_reuse_full_verify.py receipt --bits "$bits" --san "$san" --diag 0 --umpc "$umpc" --bypass "$bypass" --hook 0 --reuse "$reuse" --out "$out" "${stack[@]}" "${select[@]}" --expected-sha256 ea98b5aa24ea84dbabdc23845703eefb944dcd6d59d58b8759d8ce4804248d1c
+            sha256sum -c "$out/compiler.sha256"
+            sha256sum -c "$out/compiler.resolved.sha256"
+            if [[ "$mode" != sanitize ]]; then
+              (
+                set -x
+                python3 -B tests/pilot_input_test.py
+                python3 -B -O tests/pilot_input_test.py
+                python3 -B tests/pilot_run_test.py
+                python3 -B -O tests/pilot_run_test.py
+                if [[ "$RUNNER_OS" == Linux ]]; then
+                  python3 tests/p0_managed_maintenance_resources.py "$build/triplebit" --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+                  python3 tests/p0_maintenance_restricted_procfs.py "$build/triplebit"
+                fi
+                cmake --install "$build" --prefix "$RUNNER_TEMP/triplebit-physical-triple-$mode"
+                cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-physical-triple-$mode/share/triplebit/licenses/UNICODE-LICENSE.txt"
+                python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-physical-triple-$mode/bin/triplebit"
+                python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-physical-triple-$mode/bin/triplebit"
+                printf '%s\n' "RESIDENT_ANALYZED_STOCK_MAINTENANCE_PASS $mode"
+              ) 2>&1 | tee "$out/maintenance.txt"
+              grep -Fxq "RESIDENT_ANALYZED_STOCK_MAINTENANCE_PASS $mode" "$out/maintenance.txt"
+            fi
+          done
+      - name: Opposite build legacy checkpoint compatibility
+        if: ${{ matrix.schedule == 'default-pair' || matrix.schedule == 'b1-pair' }}
+        shell: bash
+        env:
+          SCHEDULE: ${{ matrix.schedule }}
+        run: |
+          set -euo pipefail
+          case "$SCHEDULE" in
+            default-pair) before=off; after=on ;;
+            b1-pair) before=b1; after=combo ;;
+            *) exit 1 ;;
+          esac
+          mkdir cross
+          python3 - "$before" "$after" <<'PY_CROSS' | tee evidence/cross.txt
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          before,after=sys.argv[1:]
+          old=json.loads((Path('evidence')/before/'result.json').read_text())
+          new=json.loads((Path('evidence')/after/'result.json').read_text())
+          assert all(old[k]==new[k] for k in ("a","b","c","names","no_timing","umpc_work"))
+          assert old["umpc"] is True and new["umpc"] is True and old["bypass"] is True and new["bypass"] is True
+          assert not old["reuse_stats"] and new["reuse_stats"] and not old["diagnostic_stats_counters_present"] and not new["diagnostic_stats_counters_present"]
+          seed=1024;target=4096
+          data=(''.join(f'<urn:k:{i}> <urn:target> <urn:v:{i}> .\n' for i in range(target) if i%7)
+                +''.join(f'<urn:k:{i}> <urn:seed> <urn:hub> .\n' for i in range(seed))).encode()
+          expected=sorted(f'<urn:k:{i}>\t<urn:v:{i}>'.encode() for i in range(seed) if i%7)
+          query=b'SELECT ?k ?v { ?k <urn:seed> <urn:hub> . ?k <urn:target> ?v }'
+          def invoke(mode,*args,data):
+              p=subprocess.run([f'build-{mode}/triplebit',*args],input=data,capture_output=True,check=True,timeout=120)
+              return p.stdout
+          records={}
+          for mode in (before,after):
+              path=Path('cross')/(mode+'.tb')
+              invoke(mode,'build','-',str(path),data=data)
+              assert path.is_file() and not path.is_symlink()
+              records[mode]=hashlib.sha256(path.read_bytes()).hexdigest()
+          for writer,reader in ((before,after),(after,before)):
+              path=Path('cross')/(writer+'.tb')
+              actual=invoke(reader,'query',str(path),'-','--memory-mib','1',data=query)
+              assert sorted(actual.splitlines())==expected
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==records[writer]
+          print('RESIDENT_ANALYZED_CROSS_EXACT',before+'->'+after,after+'->'+before,len(expected),hashlib.sha256(b'\n'.join(expected)+b'\n').hexdigest(),records)
+          PY_CROSS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: two-pattern-stats-reuse-full-linux-${{ matrix.lane }}-${{ github.sha }}
+          path: evidence/
+          retention-days: 14

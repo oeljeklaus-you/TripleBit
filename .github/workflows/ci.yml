@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [validation/resident-analyzed-build-full-linux-20261231, validation/resident-analyzed-budgeted-focused-20261231, validation/resident-analyzed-budgeted-full-linux-20261231, validation/unmatched-modal-peak-focused-20261231, validation/unmatched-modal-peak-full-linux-20261231, validation/unmatched-modal-peak-full-linux-link-output-fix-20261231, validation/umpc-resident-retained-matched-compile-20261231, validation/umpc-probe-necessity-focused-20261231, validation/two-pattern-stats-reuse-focused-20261231]
+    branches-ignore: [validation/resident-analyzed-build-full-linux-20261231, validation/resident-analyzed-budgeted-focused-20261231, validation/resident-analyzed-budgeted-full-linux-20261231, validation/unmatched-modal-peak-focused-20261231, validation/unmatched-modal-peak-full-linux-20261231, validation/unmatched-modal-peak-full-linux-link-output-fix-20261231, validation/umpc-resident-retained-matched-compile-20261231, validation/umpc-probe-necessity-focused-20261231, validation/two-pattern-stats-reuse-focused-20261231, validation/two-pattern-stats-reuse-full-linux-20261231]
   pull_request:
 
 jobs:
