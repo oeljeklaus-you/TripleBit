@@ -1,0 +1,45 @@
+{
+  "kind": "private-exact-noop-clean-matched-compile-only-source-gate-v1",
+  "parent": "05251c98d8967d5db6cbcad6f75426ea8000b855",
+  "parent_tree": "8767902f02dc367844d6c7e9c523a1a2671775cd",
+  "main_source": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "main_source_tree": "109d22dd74be764bb604a05f738b98ec49ecacb1",
+  "clean_product_blob": "c7d0b9f8990c8e1fb7b6cf7fa124b61f83ca5ef4",
+  "clean_product_sha256": "1e4851fd5e4bb4733a05fa42819055c8a72151bce39d6358225c5e96779fb165",
+  "actual_focused_correctness": {
+    "run": 53014754490,
+    "job": 164153063499,
+    "artifact": 18349869738,
+    "zip_bytes": 6427076,
+    "zip_sha256": "29a500b057e46a68be2af9af05640372afd04ea0f4127ea07a3df5eb6fbcec2c",
+    "proof_sha256": ["86cbd2fc0ae5b1ded6fc705690e9d46c9cc4c47fdd8630d0628b1333f5db06d1", "49798f1c60694f9fa62db6df1d4340dc23ed90b8c6c241a401ed076c696618c5"],
+    "cases_per_role": 30,
+    "routes_per_role": 240,
+    "diagnostic_only": true
+  },
+  "actual_inherited_stock": {
+    "run": 53014754309,
+    "proof_bytes": 14784,
+    "proof_sha256": "31333697f0b361192e2b28b4c0760ca712ee5e18fdca80956b9faee23e0864f3",
+    "all_required_actual_success": true,
+    "artifact_count": 0,
+    "release_skipped": true
+  },
+  "clean_helper": {
+    "bytes": 20625,
+    "sha256": "255c82aa6c914635f1486fe4511ceb92d2d8142a59692db990b470a7fc64c120",
+    "attempts_per_arm": 114688,
+    "classes": 8,
+    "samples_per_class": 5000,
+    "owner_single_writer": true,
+    "hook": false,
+    "workload_model_sha256": "bc4cfe82eddf64a79c3b8597c94a53e5b0278cf8f40cae02154ee9b1f77576bc",
+    "expected_manifest_sha256": "cb4ab2cc398a7e32bc7c2d13f3578e6b6bbfbd22268430d01da8940e7fa0eb2f"
+  },
+  "source_only_root_approval_external": true,
+  "native_authority": null,
+  "native_executed": false,
+  "data_acquired": false,
+  "timing_executed": false,
+  "performance_claim": false
+}

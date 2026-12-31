@@ -1,0 +1,56 @@
+name: Private exact no-op clean matched compiler only
+on:
+  push:
+    branches: [validation/private-exact-noop-clean-matched-compile-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: private-exact-noop-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  matched-compile-only:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/private-exact-noop-clean-matched-compile-20270101' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact reviewed clean matched compilation only (never execute binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          P=.github/benchmarks/private-exact-noop-perf
+          test "$(git rev-parse HEAD^)" = 05251c98d8967d5db6cbcad6f75426ea8000b855
+          test "$(git rev-parse HEAD^^{tree})" = 8767902f02dc367844d6c7e9c523a1a2671775cd
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 1e4851fd5e4bb4733a05fa42819055c8a72151bce39d6358225c5e96779fb165 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 255c82aa6c914635f1486fe4511ceb92d2d8142a59692db990b470a7fc64c120 "$P/owner_perf.cpp" | sha256sum -c -
+          printf '%s  %s\n' 3d05cd3e77252d6b88d3e987612b714d50b335d0a580f3a2193bd3464637f851 "$P/compile.py" | sha256sum -c -
+          printf '%s  %s\n' 2192b4f3201b275321ddf3b7f2eee2c317a45be47b1ad4a6fd1bb7849507cb31 "$P/SOURCE-GATE.json" | sha256sum -c -
+          printf '%s  %s\n' 9e7a2cd20b1fceddf790d6d4aadf1069444ec49c8e5d52c4cec3ed0ff73b6c5e "$P/compile_pair.py" | sha256sum -c -
+          python3 -B "$P/compile_pair.py" --selftest
+          python3 -B "$P/compile_pair.py"
+          (cd "$RUNNER_TEMP/private-exact-noop-clean-compile" && sha256sum -c SHA256SUMS)
+      - name: Verify exact bounded compiler-only artifact
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          P=.github/benchmarks/private-exact-noop-perf
+          printf '%s  %s\n' 9e7a2cd20b1fceddf790d6d4aadf1069444ec49c8e5d52c4cec3ed0ff73b6c5e "$P/compile_pair.py" | sha256sum -c -
+          python3 -B "$P/compile_pair.py" --artifact-gate "$RUNNER_TEMP/private-exact-noop-clean-compile"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: private-exact-noop-clean-matched-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/private-exact-noop-clean-compile
+          if-no-files-found: error
+          retention-days: 1
