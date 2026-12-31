@@ -1,0 +1,799 @@
+{
+  "build_run": 52899746065,
+  "candidate_stock_run": 52899745951,
+  "earlier_focused_actual": {
+    "focused": {
+      "actual_named_tests": 12,
+      "actual_raw_independent": true,
+      "artifacts": 3,
+      "raw_proof_sha256": "131b2059874df8ff9a371d5879696e9e39dd9f2943aa99b5817fc683c803f97f"
+    },
+    "negative": {
+      "actual_named_tests": 10,
+      "actual_raw_independent": true,
+      "artifacts": 2,
+      "raw_proof_sha256": "a49773c0e6534319766ab0c6f26ec3bd24cf89acf4a478b32b8a36bebedc19db"
+    }
+  },
+  "fixed_plan_sha256": "6e7cba07d76f9412349d5adc029d121dd1fa437d2bb94da5f952574725f3af68",
+  "full_run": 52892935746,
+  "kind": "ast-public-api-exact-static-binary-runtime-pins-v1",
+  "negative_focused_run": 52894608450,
+  "negative_full_run": 52894608073,
+  "prior_focused_run": 52892935796,
+  "receipt_blob": "3c5f38da2e93570d707ecc11f45a66d7f8b508fe",
+  "runs": {
+    "build": {
+      "artifacts": [
+        {
+          "created_at": "2026-12-31T04:17:03Z",
+          "digest": "sha256:b410291971cadea86044b3f15cbe260a8dc52f7c900ec296cdf33205bf8ee473",
+          "expired": false,
+          "expires_at": "2027-01-14T04:17:01Z",
+          "id": 18303261060,
+          "name": "ast-public-api-memo-compile-only-669b59b888e77efe1da342df2d24eef7d19c3369",
+          "size_in_bytes": 4526467,
+          "workflow_run": {
+            "head_branch": "validation/ast-public-api-memo-compile-only-20261231",
+            "head_repository_id": 1478038091,
+            "head_sha": "669b59b888e77efe1da342df2d24eef7d19c3369",
+            "id": 52899746065,
+            "repository_id": 1478038091
+          }
+        }
+      ],
+      "attempt": 1,
+      "branch": "validation/ast-public-api-memo-compile-only-20261231",
+      "conclusion": "success",
+      "event": "push",
+      "head": "669b59b888e77efe1da342df2d24eef7d19c3369",
+      "id": 52899746065,
+      "jobs": {
+        "compiler-only": {
+          "conclusion": "success",
+          "id": 163771369327,
+          "status": "completed",
+          "step_count": 8
+        }
+      },
+      "status": "completed"
+    },
+    "correct": {
+      "artifacts": [],
+      "attempt": 1,
+      "branch": "validation/ast-public-api-memo-compile-only-20261231",
+      "conclusion": "success",
+      "event": "push",
+      "head": "669b59b888e77efe1da342df2d24eef7d19c3369",
+      "id": 52899745951,
+      "jobs": {
+        "build (macos-latest)": {
+          "conclusion": "success",
+          "id": 163771368824,
+          "status": "completed",
+          "step_count": 72
+        },
+        "build (ubuntu-latest)": {
+          "conclusion": "success",
+          "id": 163771369304,
+          "status": "completed",
+          "step_count": 75
+        },
+        "container": {
+          "conclusion": "success",
+          "id": 163771369191,
+          "status": "completed",
+          "step_count": 7
+        },
+        "publish-release": {
+          "conclusion": "skipped",
+          "id": 163781763258,
+          "status": "completed",
+          "step_count": 0
+        },
+        "release-artifacts": {
+          "conclusion": "skipped",
+          "id": 163771372047,
+          "status": "completed",
+          "step_count": 0
+        },
+        "sanitizer": {
+          "conclusion": "success",
+          "id": 163771369101,
+          "status": "completed",
+          "step_count": 5
+        }
+      },
+      "status": "completed"
+    },
+    "focused": {
+      "artifacts": [
+        {
+          "created_at": "2026-12-31T03:20:36Z",
+          "digest": "sha256:39fe672b612062b2335ca3d9e5c58acf5521487a223f415d943d5cdce220438d",
+          "expired": false,
+          "expires_at": "2027-01-07T03:20:36Z",
+          "id": 18299989304,
+          "name": "volatile-ast-focused-diag",
+          "size_in_bytes": 17314,
+          "workflow_run": {
+            "head_branch": "validation/volatile-query-ast-private-focused-20261231",
+            "head_repository_id": 1478038091,
+            "head_sha": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+            "id": 52892935796,
+            "repository_id": 1478038091
+          }
+        },
+        {
+          "created_at": "2026-12-31T03:20:51Z",
+          "digest": "sha256:979491e58a1fd4108f9f28d2e608f8b244dd0fdc6a47600aa3a94a31ee6ae0fd",
+          "expired": false,
+          "expires_at": "2027-01-07T03:20:50Z",
+          "id": 18299652751,
+          "name": "volatile-ast-focused-on",
+          "size_in_bytes": 17212,
+          "workflow_run": {
+            "head_branch": "validation/volatile-query-ast-private-focused-20261231",
+            "head_repository_id": 1478038091,
+            "head_sha": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+            "id": 52892935796,
+            "repository_id": 1478038091
+          }
+        },
+        {
+          "created_at": "2026-12-31T03:20:21Z",
+          "digest": "sha256:90916c547c30b1a066f9599b2bda11553008b8e0bf06dcd19a5468469dee64bc",
+          "expired": false,
+          "expires_at": "2027-01-07T03:20:21Z",
+          "id": 18298804858,
+          "name": "volatile-ast-focused-off",
+          "size_in_bytes": 16933,
+          "workflow_run": {
+            "head_branch": "validation/volatile-query-ast-private-focused-20261231",
+            "head_repository_id": 1478038091,
+            "head_sha": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+            "id": 52892935796,
+            "repository_id": 1478038091
+          }
+        }
+      ],
+      "attempt": 1,
+      "branch": "validation/volatile-query-ast-private-focused-20261231",
+      "conclusion": "success",
+      "event": "push",
+      "head": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+      "id": 52892935796,
+      "jobs": {
+        "focused (diag)": {
+          "conclusion": "success",
+          "id": 163749108990,
+          "status": "completed",
+          "step_count": 8
+        },
+        "focused (off)": {
+          "conclusion": "success",
+          "id": 163749109312,
+          "status": "completed",
+          "step_count": 8
+        },
+        "focused (on)": {
+          "conclusion": "success",
+          "id": 163749109292,
+          "status": "completed",
+          "step_count": 8
+        }
+      },
+      "status": "completed"
+    },
+    "negative": {
+      "artifacts": [
+        {
+          "created_at": "2026-12-31T03:33:59Z",
+          "digest": "sha256:2134416ba6713e3f9b3349f9fd02103e36a38b89d222ee5988b33ecaadcb2432",
+          "expired": false,
+          "expires_at": "2027-01-07T03:33:59Z",
+          "id": 18300722083,
+          "name": "volatile-ast-failure-focused-diag",
+          "size_in_bytes": 17801,
+          "workflow_run": {
+            "head_branch": "validation/volatile-query-ast-private-failure-focused-20261231",
+            "head_repository_id": 1478038091,
+            "head_sha": "a7ca8ef283628e8dc6dff63ff097576be07549c3",
+            "id": 52894608450,
+            "repository_id": 1478038091
+          }
+        },
+        {
+          "created_at": "2026-12-31T03:34:15Z",
+          "digest": "sha256:7d307fb79cc9e10e8b956fe10e7d27740f2d1ba0aafd69db512b15425769bd27",
+          "expired": false,
+          "expires_at": "2027-01-07T03:34:14Z",
+          "id": 18300654025,
+          "name": "volatile-ast-failure-focused-on",
+          "size_in_bytes": 17515,
+          "workflow_run": {
+            "head_branch": "validation/volatile-query-ast-private-failure-focused-20261231",
+            "head_repository_id": 1478038091,
+            "head_sha": "a7ca8ef283628e8dc6dff63ff097576be07549c3",
+            "id": 52894608450,
+            "repository_id": 1478038091
+          }
+        }
+      ],
+      "attempt": 1,
+      "branch": "validation/volatile-query-ast-private-failure-focused-20261231",
+      "conclusion": "success",
+      "event": "push",
+      "head": "a7ca8ef283628e8dc6dff63ff097576be07549c3",
+      "id": 52894608450,
+      "jobs": {
+        "focused (diag)": {
+          "conclusion": "success",
+          "id": 163754635282,
+          "status": "completed",
+          "step_count": 8
+        },
+        "focused (on)": {
+          "conclusion": "success",
+          "id": 163754635806,
+          "status": "completed",
+          "step_count": 8
+        }
+      },
+      "status": "completed"
+    },
+    "negative-full": {
+      "artifacts": [],
+      "attempt": 1,
+      "branch": "validation/volatile-query-ast-private-failure-focused-20261231",
+      "conclusion": "success",
+      "event": "push",
+      "head": "a7ca8ef283628e8dc6dff63ff097576be07549c3",
+      "id": 52894608073,
+      "jobs": {
+        "build (macos-latest)": {
+          "conclusion": "success",
+          "id": 163754635751,
+          "status": "completed",
+          "step_count": 72
+        },
+        "build (ubuntu-latest)": {
+          "conclusion": "success",
+          "id": 163754635746,
+          "status": "completed",
+          "step_count": 75
+        },
+        "container": {
+          "conclusion": "success",
+          "id": 163754635266,
+          "status": "completed",
+          "step_count": 7
+        },
+        "publish-release": {
+          "conclusion": "skipped",
+          "id": 163769854603,
+          "status": "completed",
+          "step_count": 0
+        },
+        "release-artifacts": {
+          "conclusion": "skipped",
+          "id": 163754637941,
+          "status": "completed",
+          "step_count": 0
+        },
+        "sanitizer": {
+          "conclusion": "success",
+          "id": 163754635465,
+          "status": "completed",
+          "step_count": 5
+        }
+      },
+      "status": "completed"
+    },
+    "prior-full": {
+      "artifacts": [],
+      "attempt": 1,
+      "branch": "validation/volatile-query-ast-private-focused-20261231",
+      "conclusion": "success",
+      "event": "push",
+      "head": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+      "id": 52892935746,
+      "jobs": {
+        "build (macos-latest)": {
+          "conclusion": "success",
+          "id": 163749109375,
+          "status": "completed",
+          "step_count": 72
+        },
+        "build (ubuntu-latest)": {
+          "conclusion": "success",
+          "id": 163749109153,
+          "status": "completed",
+          "step_count": 75
+        },
+        "container": {
+          "conclusion": "success",
+          "id": 163749109414,
+          "status": "completed",
+          "step_count": 7
+        },
+        "publish-release": {
+          "conclusion": "skipped",
+          "id": 163766356112,
+          "status": "completed",
+          "step_count": 0
+        },
+        "release-artifacts": {
+          "conclusion": "skipped",
+          "id": 163749110951,
+          "status": "completed",
+          "step_count": 0
+        },
+        "sanitizer": {
+          "conclusion": "success",
+          "id": 163749109368,
+          "status": "completed",
+          "step_count": 5
+        }
+      },
+      "status": "completed"
+    }
+  },
+  "source_commits": {
+    "build-commit": {
+      "parent": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+      "sha": "669b59b888e77efe1da342df2d24eef7d19c3369",
+      "tree": "151425ed5972c6e7a6b9d9729c9174cd169fcd3e"
+    },
+    "negative-commit": {
+      "parent": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+      "sha": "a7ca8ef283628e8dc6dff63ff097576be07549c3",
+      "tree": "2be2bda07b2cc56650c9c1508c811b3e11b46897"
+    },
+    "source-commit": {
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "sha": "d9f07e96d0e9422614f5dd3d222c769992e588a3",
+      "tree": "cf91c3465da44430695f34b25f969b3b57da78fe"
+    }
+  },
+  "stacks": {
+    "default": {
+      "binaries": {
+        "off": {
+          "sha256": "9dc8108218d5bc6f84a54b73f7cc45d0ff7347f76c8ad91d06c6347e1748eff3",
+          "size": 2829000
+        },
+        "on": {
+          "sha256": "9dc8108218d5bc6f84a54b73f7cc45d0ff7347f76c8ad91d06c6347e1748eff3",
+          "size": 2829000
+        }
+      },
+      "created_utc": "2026-12-31T04:17:03Z",
+      "digest": "sha256:b410291971cadea86044b3f15cbe260a8dc52f7c900ec296cdf33205bf8ee473",
+      "expires_utc": "2027-01-14T04:17:01Z",
+      "id": 18303261060,
+      "members": {
+        "ast_api_timing": {
+          "mode": 33261,
+          "sha256": "9dc8108218d5bc6f84a54b73f7cc45d0ff7347f76c8ad91d06c6347e1748eff3",
+          "size": 2829000
+        },
+        "ast_extracted/admit.inc": {
+          "mode": 33188,
+          "sha256": "12ae651bf73162a52f9caa266c270337ad2adf47bb063976d32e3bd54ca40e90",
+          "size": 66
+        },
+        "ast_extracted/lookup.inc": {
+          "mode": 33188,
+          "sha256": "263b5a81c58a4fcd34ecf9750022015e91d23c224457e1b939bceaa354b9d2a8",
+          "size": 446
+        },
+        "ast_extracted/off_parse.inc": {
+          "mode": 33188,
+          "sha256": "55404e56c2cdb87022223534fa514da1ff536f938ff92a96d8e0bdef4d4ee9f6",
+          "size": 72
+        },
+        "ast_extracted/preclear.inc": {
+          "mode": 33188,
+          "sha256": "852f906025b34b413f9a5b3a0c6e4cf83824c1ebd54937c317e0eeac7cd5ec00",
+          "size": 97
+        },
+        "ast_extracted/scope.inc": {
+          "mode": 33188,
+          "sha256": "d1ddf3761413690e697e0821c9fe0361e0b3805c4334f0c631e75e017a9d9138",
+          "size": 1820
+        },
+        "ast_helper.d": {
+          "mode": 33188,
+          "sha256": "1f8f7604b17415a6098804cd8b28622681b630fb71e76aa79b15d8ad474853cc",
+          "size": 1556
+        },
+        "ast_helper.o": {
+          "mode": 33188,
+          "sha256": "5c5da24de362ba642471147026fa5b8bb89d048d1f6bad9e38204390eab96009",
+          "size": 125208
+        },
+        "candidate/build-pipestatus.txt": {
+          "mode": 33188,
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "candidate/build.log": {
+          "mode": 33188,
+          "sha256": "10241c0c71b8eb63debeec941ae6a487b1fd9ce85aa2d90bfa69d1df6303588b",
+          "size": 18542
+        },
+        "candidate/compile_commands.json": {
+          "mode": 33188,
+          "sha256": "ea217a7d0d5e4520584947acc1f1a871a655a19f7998f5adc8f7993764403bd1",
+          "size": 16084
+        },
+        "candidate/deps/src/query/algebra.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "aa6c1595a7ca72275402e3ef72d52ac402ee9ab0aff8c408e9e5d80b878f76d0",
+          "size": 18051
+        },
+        "candidate/deps/src/query/execution.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "81cda1c793c0d6be9e82a7abda9e02a2e370006f9244fdb93d40ef979493485e",
+          "size": 17476
+        },
+        "candidate/deps/src/query/explore.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "e8cc1a10d78db8dcbd6f78cc78f02782ff2790451d33394489a3a39a18e2fa1f",
+          "size": 14918
+        },
+        "candidate/deps/src/query/parallel/parallel_scan.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "c9ad698ea91f64c158dc140492086124cc5fb2e5eb2b80a819be7e41df7fcfad",
+          "size": 14773
+        },
+        "candidate/deps/src/query/parallel/query_workers.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "84635cd74b273beec1c25206d12c5a4bf2caa73ea574f30ce05ca34e8534d491",
+          "size": 14280
+        },
+        "candidate/deps/src/rdf/digest.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "0b460ac9eb9f0576fca4c1ee9e371917a59a5b87d0913e29488ead74d93a20d8",
+          "size": 12931
+        },
+        "candidate/deps/src/rdf/rdf_value.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "b4f14a164ab92d174229066a784eb6ca4fdaf7afbb1bfade140bb1c48af76acd",
+          "size": 13988
+        },
+        "candidate/deps/src/rdf/regex.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "20bcb735acca74063d40a51b6b9b8cc745569c360da397d58f9fef893b6667cf",
+          "size": 11774
+        },
+        "candidate/deps/src/rdf/shacl.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "b2577ee9e09f1a0248e34be7743b100891da379ca5b5676435a9f9a89c6ae965",
+          "size": 15299
+        },
+        "candidate/deps/src/retrieval/hybrid.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "2fa336e5aa4163eb68ff5b98bb237082b5fe71e33d022b63db6339661db1ed5d",
+          "size": 14892
+        },
+        "candidate/deps/src/retrieval/text.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "b462bb4fa9c6261fef366da3bdd9305cf5bdcd64a15ac201ce53bccf97faf5f8",
+          "size": 15984
+        },
+        "candidate/deps/src/retrieval/vector.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "4f4b530d990aecf58470764ff19eab2cdae6d671723f1f0dba52cbac10f26b4a",
+          "size": 16264
+        },
+        "candidate/deps/src/sparql/sparql_update.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "4bde683206de7e5a5d44320cf017df3316c0011ee012d04786e2938627bb36d5",
+          "size": 15671
+        },
+        "candidate/deps/src/sparql/syntax.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "9e02b35c12911f1b031d3dfcfb5eb4dc45f0efac2894bf3268cccfa828148860",
+          "size": 14710
+        },
+        "candidate/deps/src/storage/dataset_backup.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "fd94226391e05d134d10d954e6ebc64ce43344b91142eb2b5e34ae1dfb3a2408",
+          "size": 14904
+        },
+        "candidate/deps/src/storage/dataset_vacuum.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "55c6fe6d27af374f989a2e2afdd13cb30a41c678a9264d3b4aad4c44f764abf9",
+          "size": 16141
+        },
+        "candidate/deps/src/storage/scan.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "3b1d6d1e02c86afac1851d9c34f4458f44b36036739f945919eeeba804d5b934",
+          "size": 14707
+        },
+        "candidate/deps/src/storage/snapshot.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "67e94ee13381380c284fc4c960f70648b41fdee38b9b773bf5dbbe8c383f33d7",
+          "size": 20236
+        },
+        "candidate/deps/src/storage/storage.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "8825a76c18e439be05a5b91a09220e06e9c2fa9ea3401f179c1817693640a61f",
+          "size": 16095
+        },
+        "candidate/deps/src/storage/wal_changes.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "fe9e5c985c418f3c2e3be52e7fa6def3a2316829509e9c24f8d27d8a23335f64",
+          "size": 14033
+        },
+        "candidate/deps/src/storage/wal_dictionary.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "6b8ab77fdc6f0ce2e7f7e0fa29969defb297dcf75323c5b4015f1472fce54eb6",
+          "size": 14373
+        },
+        "candidate/libtriplebit_core.a": {
+          "mode": 33188,
+          "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde",
+          "size": 5379290
+        },
+        "candidate/link.txt": {
+          "mode": 33188,
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "size": 1311
+        },
+        "candidate/proof.json": {
+          "mode": 33188,
+          "sha256": "9387aac38c349c51348b4da6e54c8e7ce94d3e43a30f4e62906550d46db5ad41",
+          "size": 41975
+        },
+        "compiler.version": {
+          "mode": 33188,
+          "sha256": "39553616934606f58b27c04bed0cdbbe5b00c92c831a9aaadebd7ceda61d1334",
+          "size": 266
+        },
+        "elf-dynamic.txt": {
+          "mode": 33188,
+          "sha256": "2315286fd6181e6cff0f71e91015a0db06d1605d1b1b4d6a6f46a1d3dbbe8731",
+          "size": 1826
+        },
+        "elf-header.txt": {
+          "mode": 33188,
+          "sha256": "ce37fa9163e586da47916ace956901b20a3807dbdb09bf2170c8bdb6bf7ffd79",
+          "size": 977
+        },
+        "elf-program.txt": {
+          "mode": 33188,
+          "sha256": "80ddb7a014ede570f798ea6f484a3a1ae0a3b0bacb2ba9bf35a6fd22beb9ccf2",
+          "size": 2236
+        },
+        "exact.txt": {
+          "mode": 33188,
+          "sha256": "2fdae04237b71eed6858689c619467f24ec54fe6cb49f0afebb211e6372630d5",
+          "size": 65
+        },
+        "extract.py": {
+          "mode": 33188,
+          "sha256": "ecb2f71fc11e15bee49d8704ededb9be6d2d91ad833f168b7d96e122dec9ecc8",
+          "size": 2162
+        },
+        "extracted.json": {
+          "mode": 33188,
+          "sha256": "53b5bb46a562db859ee2187271e5cc0afcb14bba077fa7e340f2ff6cb5a47d21",
+          "size": 518
+        },
+        "helper-build-pipestatus.txt": {
+          "mode": 33188,
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "helper-build.log": {
+          "mode": 33188,
+          "sha256": "ef6de476d24616b130881d89421e4768c9229caacc6da1f3af1945408a1cb10c",
+          "size": 858
+        },
+        "helper-compile.json": {
+          "mode": 33188,
+          "sha256": "b1f6c233665919be593e9eb95bdd6369cecc8eb62ad521785873e390e9d88111",
+          "size": 624
+        },
+        "helper-link.json": {
+          "mode": 33188,
+          "sha256": "d583c7097c1931475f5e4d62e432f1d89eff036d0822c40c56ce38c6707a14fb",
+          "size": 311
+        },
+        "helper-proof.json": {
+          "mode": 33188,
+          "sha256": "48a22051fdf1680d7b333f8f3e685661985259003cb69281b97528e888aa21b4",
+          "size": 4338
+        },
+        "helper.cpp": {
+          "mode": 33188,
+          "sha256": "d87aaad0cb97a687384e3fbca952cb67597bfd350595d01c0c0716a997ef25e3",
+          "size": 11783
+        },
+        "helper.nm.raw.txt": {
+          "mode": 33188,
+          "sha256": "8b89f6089dd68b0bd3abdbe2ce830eebcae93455a8ddfc0c493feb1f2c29662a",
+          "size": 2965
+        },
+        "helper.nm.txt": {
+          "mode": 33188,
+          "sha256": "1bc5e72c558f9e653ad65e40aab4a546027d2d946e1b09951c3e93c34fbcb037",
+          "size": 4031
+        },
+        "old/build-pipestatus.txt": {
+          "mode": 33188,
+          "sha256": "52f96c26a39ed25108a6db43d6e11c6051eba8a498a5baab1891adfa7ac7c262",
+          "size": 4
+        },
+        "old/build.log": {
+          "mode": 33188,
+          "sha256": "f43795cc2ea8f187c5b4eb052ff750d657a9c86343b38c1dd84650142704d23f",
+          "size": 18542
+        },
+        "old/compile_commands.json": {
+          "mode": 33188,
+          "sha256": "ea217a7d0d5e4520584947acc1f1a871a655a19f7998f5adc8f7993764403bd1",
+          "size": 16084
+        },
+        "old/deps/src/query/algebra.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "aa6c1595a7ca72275402e3ef72d52ac402ee9ab0aff8c408e9e5d80b878f76d0",
+          "size": 18051
+        },
+        "old/deps/src/query/execution.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "81cda1c793c0d6be9e82a7abda9e02a2e370006f9244fdb93d40ef979493485e",
+          "size": 17476
+        },
+        "old/deps/src/query/explore.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "e8cc1a10d78db8dcbd6f78cc78f02782ff2790451d33394489a3a39a18e2fa1f",
+          "size": 14918
+        },
+        "old/deps/src/query/parallel/parallel_scan.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "c9ad698ea91f64c158dc140492086124cc5fb2e5eb2b80a819be7e41df7fcfad",
+          "size": 14773
+        },
+        "old/deps/src/query/parallel/query_workers.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "84635cd74b273beec1c25206d12c5a4bf2caa73ea574f30ce05ca34e8534d491",
+          "size": 14280
+        },
+        "old/deps/src/rdf/digest.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "0b460ac9eb9f0576fca4c1ee9e371917a59a5b87d0913e29488ead74d93a20d8",
+          "size": 12931
+        },
+        "old/deps/src/rdf/rdf_value.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "b4f14a164ab92d174229066a784eb6ca4fdaf7afbb1bfade140bb1c48af76acd",
+          "size": 13988
+        },
+        "old/deps/src/rdf/regex.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "20bcb735acca74063d40a51b6b9b8cc745569c360da397d58f9fef893b6667cf",
+          "size": 11774
+        },
+        "old/deps/src/rdf/shacl.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "b2577ee9e09f1a0248e34be7743b100891da379ca5b5676435a9f9a89c6ae965",
+          "size": 15299
+        },
+        "old/deps/src/retrieval/hybrid.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "2fa336e5aa4163eb68ff5b98bb237082b5fe71e33d022b63db6339661db1ed5d",
+          "size": 14892
+        },
+        "old/deps/src/retrieval/text.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "b462bb4fa9c6261fef366da3bdd9305cf5bdcd64a15ac201ce53bccf97faf5f8",
+          "size": 15984
+        },
+        "old/deps/src/retrieval/vector.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "4f4b530d990aecf58470764ff19eab2cdae6d671723f1f0dba52cbac10f26b4a",
+          "size": 16264
+        },
+        "old/deps/src/sparql/sparql_update.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "4bde683206de7e5a5d44320cf017df3316c0011ee012d04786e2938627bb36d5",
+          "size": 15671
+        },
+        "old/deps/src/sparql/syntax.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "9e02b35c12911f1b031d3dfcfb5eb4dc45f0efac2894bf3268cccfa828148860",
+          "size": 14710
+        },
+        "old/deps/src/storage/dataset_backup.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "fd94226391e05d134d10d954e6ebc64ce43344b91142eb2b5e34ae1dfb3a2408",
+          "size": 14904
+        },
+        "old/deps/src/storage/dataset_vacuum.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "55c6fe6d27af374f989a2e2afdd13cb30a41c678a9264d3b4aad4c44f764abf9",
+          "size": 16141
+        },
+        "old/deps/src/storage/scan.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "3b1d6d1e02c86afac1851d9c34f4458f44b36036739f945919eeeba804d5b934",
+          "size": 14707
+        },
+        "old/deps/src/storage/snapshot.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "67e94ee13381380c284fc4c960f70648b41fdee38b9b773bf5dbbe8c383f33d7",
+          "size": 20236
+        },
+        "old/deps/src/storage/storage.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "8825a76c18e439be05a5b91a09220e06e9c2fa9ea3401f179c1817693640a61f",
+          "size": 16095
+        },
+        "old/deps/src/storage/wal_changes.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "fe9e5c985c418f3c2e3be52e7fa6def3a2316829509e9c24f8d27d8a23335f64",
+          "size": 14033
+        },
+        "old/deps/src/storage/wal_dictionary.cpp.o.d": {
+          "mode": 33188,
+          "sha256": "6b8ab77fdc6f0ce2e7f7e0fa29969defb297dcf75323c5b4015f1472fce54eb6",
+          "size": 14373
+        },
+        "old/libtriplebit_core.a": {
+          "mode": 33188,
+          "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde",
+          "size": 5379290
+        },
+        "old/link.txt": {
+          "mode": 33188,
+          "sha256": "cc8f3885f7f8c65d17cf3139a07e7a0843b5db72510b695bc8b6be122235a6e8",
+          "size": 1311
+        },
+        "old/proof.json": {
+          "mode": 33188,
+          "sha256": "9387aac38c349c51348b4da6e54c8e7ce94d3e43a30f4e62906550d46db5ad41",
+          "size": 41975
+        },
+        "pair-proof.json": {
+          "mode": 33188,
+          "sha256": "feea8b7b14f396cc6a87fabe6190e5a259a4bde4e49ef7b48afe9516a11c5d3b",
+          "size": 298
+        },
+        "plan.json": {
+          "mode": 33188,
+          "sha256": "6e7cba07d76f9412349d5adc029d121dd1fa437d2bb94da5f952574725f3af68",
+          "size": 2971
+        },
+        "pure-receiver.json": {
+          "mode": 33188,
+          "sha256": "56b99c22e9ec004a14e4b0c750636575b5095968ca5558b6aba438a06cdcc87f",
+          "size": 79
+        },
+        "receipts.py": {
+          "mode": 33188,
+          "sha256": "e01b3d0e8cbf887d07657c02cc4dc1abc8c35e6b979caeccc14a5cfe5f86047f",
+          "size": 10010
+        },
+        "source.json": {
+          "mode": 33188,
+          "sha256": "de404847df920e4510162c565cf7cc7e64299b2eedcddd9fa124a96d039fc0e3",
+          "size": 1993
+        },
+        "tools.sha256": {
+          "mode": 33188,
+          "sha256": "faf570ca17bb827345e0738f5157907a6b51c6d4e02051690593d5c5b6d0c389",
+          "size": 488
+        }
+      },
+      "name": "ast-public-api-memo-compile-only-669b59b888e77efe1da342df2d24eef7d19c3369",
+      "pair_manifest_sha256": "feea8b7b14f396cc6a87fabe6190e5a259a4bde4e49ef7b48afe9516a11c5d3b",
+      "size": 4526467,
+      "total": 14564480
+    }
+  },
+  "static_raw_proof_sha256": "ffdf5d1a4fd40a6139869ba951e8b599787a994cd58b60c4959164a6be048e3d"
+}
