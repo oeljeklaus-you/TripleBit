@@ -537,21 +537,35 @@ struct ApcResidentBlockViewTestAccess {
             std::mutex mu;std::condition_variable cv;bool held=false,finish=false,abort=false,won=false;
             std::array<bool,2> ready{},stale{};std::array<std::thread::id,2> ids{};
             std::array<std::exception_ptr,3> errors{};
-            const auto fail=[&](unsigned i){std::lock_guard lock(mu);errors[i]=std::current_exception();abort=true;cv.notify_all();};
+            std::exception_ptr first_concrete;
+            unsigned first_actor=3;const char* first_stage=nullptr;
+            const auto fail=[&](unsigned i,const char* stage){
+                const auto error=std::current_exception();bool peer=false;
+                try{std::rethrow_exception(error);}catch(const std::runtime_error& e){
+                    peer=std::string_view(e.what())=="APC typed owner peer aborted";
+                }catch(...){}
+                std::lock_guard lock(mu);errors[i]=error;
+                if(!peer&&!first_concrete){first_concrete=error;first_actor=i;first_stage=stage;}
+                abort=true;cv.notify_all();
+            };
             const auto wait=[&](std::unique_lock<std::mutex>& lock,auto pred){
-                if(!cv.wait_for(lock,std::chrono::seconds(10),[&]{return abort||pred();})||abort)
-                    throw std::runtime_error("APC typed owner barrier aborted");
+                if(!cv.wait_for(lock,std::chrono::seconds(10),[&]{return abort||pred();}))
+                    throw std::runtime_error("APC typed owner barrier timeout");
+                if(abort)throw std::runtime_error("APC typed owner peer aborted");
             };
             std::jthread reader([&]{
+                const char* stage="reader-open";
                 try{
                     const auto& g=owner_read_pin(old_pin);Graph::Cursor cursor;const auto p=g.lookup(owner_pred(0));
                     cursor.reset(g,{0,p,0});Triple row{};std::vector<Triple> rows;
                     need(cursor.next(row),"APC typed old reader first row");rows.push_back(row);
+                    stage="reader-wait";
                     {std::unique_lock lock(mu);held=true;cv.notify_all();wait(lock,[&]{return finish;});}
+                    stage="reader-drain";
                     while(cursor.next(row)){rows.push_back(row);need(rows.size()<=1029,"APC typed old reader cap");}
                     Rows expected_rows;for(const auto& x:owner_oracle(0))if(std::get<1>(x)==owner_pred(0))expected_rows.insert(x);
                     need(lexical(g,rows)==expected_rows,"APC typed held old reader exact");
-                }catch(...){fail(2);}
+                }catch(...){fail(2,stage);}
             });
             std::optional<TypedOwner::ReadPin> first_pin,final_pin;
             std::shared_ptr<const OwnerRoot> first_root,final_root;
@@ -563,10 +577,13 @@ struct ApcResidentBlockViewTestAccess {
                     std::array<TypedOwner::BridgeTicket*,2> tickets{&t0,&t1};
                     std::array<OwnerCandidate,2> candidates;
                     const auto worker=[&](unsigned i){
+                        const char* stage="writer-build";
                         try{
                             ids[i]=std::this_thread::get_id();auto& ticket=*tickets[i];
                             candidates[i]=owner_build(*owner,ticket,anchor,pool,{});
+                            stage="writer-wait";
                             {std::unique_lock lock(mu);ready[i]=true;cv.notify_all();wait(lock,[&]{return ready[0]&&ready[1]&&(i==winner||won);});}
+                            stage="writer-publish";
                             if(i==winner){
                                 const auto result=owner->bridge_publish(ticket,candidates[i].image,candidates[i].lease,{});
                                 need(result.previous==initial&&result.current.revision==1&&result.current.epoch==initial.epoch&&
@@ -576,13 +593,14 @@ struct ApcResidentBlockViewTestAccess {
                                 std::stop_source stop;stop.request_stop();
                                 try{(void)owner->bridge_publish(ticket,candidates[i].image,candidates[i].lease,stop.get_token());}
                                 catch(const TypedOwner::Stale&){stale[i]=true;}
-                                need(stale[i],"APC typed stale before cancellation");owner->bridge_retire(ticket);
+                                need(stale[i],"APC typed stale before cancellation");stage="writer-retire";owner->bridge_retire(ticket);
                             }
-                        }catch(...){fail(i);}
+                        }catch(...){fail(i,stage);}
                     };
                     std::jthread a,b;
                     try{a=std::jthread(worker,0);b=std::jthread(worker,1);a.join();b.join();}
                     catch(...){std::lock_guard lock(mu);abort=true;cv.notify_all();throw;}
+                    {std::exception_ptr error;{std::lock_guard lock(mu);error=first_concrete;}if(error)std::rethrow_exception(error);}
                     for(unsigned i:{winner,loser})if(errors[i])std::rethrow_exception(errors[i]);
                     need(ids[0]!=ids[1]&&ready[0]&&ready[1]&&won&&stale[loser]&&pool->snapshot().retained==2,
                          "APC typed actual simultaneous private candidates, one V1 winner");
@@ -645,8 +663,16 @@ struct ApcResidentBlockViewTestAccess {
                 {std::lock_guard lock(mu);finish=true;cv.notify_all();}
                 reader.join();if(errors[2])std::rethrow_exception(errors[2]);++read_checks;
             }catch(...){
+                const auto own=std::current_exception();
                 {std::lock_guard lock(mu);abort=true;cv.notify_all();}
-                if(reader.joinable())reader.join();throw;
+                if(reader.joinable())reader.join();
+                std::exception_ptr error;unsigned actor=3;const char* stage=nullptr;
+                {std::lock_guard lock(mu);error=first_concrete;actor=first_actor;stage=first_stage;}
+                if(error){
+                    std::cerr<<"APC_TYPED_OWNER_FIRST_CONCRETE "<<actor<<' '<<stage<<'\n';
+                    std::rethrow_exception(error);
+                }
+                std::rethrow_exception(own);
             }
             // The current V2 itself owns BOTH patches; old-reader retirement alone
             // cannot make capacity reusable. Detached unchanged chunk retains both.
