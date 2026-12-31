@@ -1,0 +1,178 @@
+{
+  "scenes": [
+    {
+      "n": 128,
+      "m": 128,
+      "count": 16384,
+      "eligible": true,
+      "triples": 8448
+    },
+    {
+      "n": 128,
+      "m": 128,
+      "count": 16384,
+      "eligible": true,
+      "triples": 8449
+    },
+    {
+      "n": 129,
+      "m": 128,
+      "count": 16512,
+      "eligible": true,
+      "triples": 8450
+    },
+    {
+      "n": 129,
+      "m": 127,
+      "count": 16383,
+      "eligible": false,
+      "triples": 8449
+    },
+    {
+      "n": 129,
+      "m": 128,
+      "count": 16512,
+      "eligible": true,
+      "triples": 8450
+    },
+    {
+      "n": 130,
+      "m": 128,
+      "count": 16640,
+      "eligible": true,
+      "triples": 8451
+    },
+    {
+      "n": 130,
+      "m": 129,
+      "count": 16770,
+      "eligible": true,
+      "triples": 8452
+    },
+    {
+      "n": 129,
+      "m": 129,
+      "count": 16641,
+      "eligible": true,
+      "triples": 8451
+    },
+    {
+      "n": 129,
+      "m": 129,
+      "count": 16641,
+      "eligible": true,
+      "triples": 8451
+    },
+    {
+      "n": 129,
+      "m": 129,
+      "count": 16641,
+      "eligible": true,
+      "triples": 8451
+    },
+    {
+      "n": 130,
+      "m": 129,
+      "count": 16770,
+      "eligible": true,
+      "triples": 8452
+    }
+  ],
+  "stages": [
+    {
+      "index": 1,
+      "inserted": 1,
+      "deleted": 0,
+      "triples": 8449,
+      "dictionary_slots": 16645,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "freeze-inline"
+    },
+    {
+      "index": 2,
+      "inserted": 1,
+      "deleted": 0,
+      "triples": 8450,
+      "dictionary_slots": 16645,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "share-existing"
+    },
+    {
+      "index": 3,
+      "inserted": 0,
+      "deleted": 1,
+      "triples": 8449,
+      "dictionary_slots": 16645,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "share-existing"
+    },
+    {
+      "index": 4,
+      "inserted": 1,
+      "deleted": 0,
+      "triples": 8450,
+      "dictionary_slots": 16645,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "share-existing"
+    },
+    {
+      "index": 5,
+      "inserted": 1,
+      "deleted": 0,
+      "triples": 8451,
+      "dictionary_slots": 16646,
+      "all_request_terms_known_before": false,
+      "source_predicted_s2_route": "materialize-re-freeze"
+    },
+    {
+      "index": 6,
+      "inserted": 1,
+      "deleted": 0,
+      "triples": 8452,
+      "dictionary_slots": 16647,
+      "all_request_terms_known_before": false,
+      "source_predicted_s2_route": "materialize-re-freeze"
+    },
+    {
+      "index": 7,
+      "inserted": 0,
+      "deleted": 1,
+      "triples": 8451,
+      "dictionary_slots": 16647,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "share-existing"
+    },
+    {
+      "index": 8,
+      "inserted": 0,
+      "deleted": 0,
+      "triples": 8451,
+      "dictionary_slots": 16647,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "return-original"
+    },
+    {
+      "index": 9,
+      "inserted": 0,
+      "deleted": 0,
+      "triples": 8451,
+      "dictionary_slots": 16647,
+      "all_request_terms_known_before": false,
+      "source_predicted_s2_route": "return-original"
+    },
+    {
+      "index": 10,
+      "inserted": 1,
+      "deleted": 0,
+      "triples": 8452,
+      "dictionary_slots": 16647,
+      "all_request_terms_known_before": true,
+      "source_predicted_s2_route": "share-existing"
+    }
+  ],
+  "generation_reads": 22,
+  "count_receipts": 110,
+  "stage_receipts": 10,
+  "full_graph_bag_checks": 32,
+  "predicted_not_instrumented": true
+}

@@ -1,0 +1,140 @@
+{
+  "kind": "Exact hash-only independently audited prerequisites; source alone grants no launch authority",
+  "broad_v2_run": 53023326293,
+  "broad_v2_manifest_sha256": "1427bb600f4b28a0a7ec0fc13045345452ca47175a6f8b34d0f62acb978af3db",
+  "broad_dual_raw_sha256": [
+    "f1d723000d94b5d45588649e429e8575f8e6ffb9922bf69959ce74d7f9c8081d",
+    "98e941696e93871ab60c138d75f2564bb21ec881e0488b38126dfd49e03b71bd"
+  ],
+  "hard_v2_manifest_sha256": "46193de02103b7ab0f1d905cac083900d6d3ed3d302e75f4b217a5bb97f853da",
+  "hard_v2_source_reviews_sha256": [
+    "3c8856d547a76561ecb90ef104eb83bbbbd02192db5efc50da3a70c3a881e9db",
+    "9e5a60764ab058970ccae99136fac1e79f006135512721c580507f979272d4a5"
+  ],
+  "guard_donor_sha256": "fbbbe68d2974aebe0fbc4091ab653f3cd425f9bff321fd5a5d4dd8edd46abbaa",
+  "broad_stock_proof_sha256": "e4c7aca1425e989e0927d90aa4ad58375702abab54e5f456cd54feb3a0462d0d",
+  "broad_stock_provider": {
+    "run": 53023326329,
+    "head": "fe16a7115c9293bb566fce2a11fb169e284c1e51",
+    "tree": "cef17909af24ee70219586739d470edad71edef5",
+    "attempt": 1,
+    "status": "PASS_STOCK_ACTUAL_ALL4_FIRST_ATTEMPT",
+    "all_four_exact_actual": true,
+    "inherited_workflows_equal": true,
+    "artifact_count": 0,
+    "jobs": [
+      {
+        "id": 164181633579,
+        "name": "build (ubuntu-latest)",
+        "attempt": 1,
+        "conclusion": "success",
+        "steps": 75
+      },
+      {
+        "id": 164181633860,
+        "name": "container",
+        "attempt": 1,
+        "conclusion": "success",
+        "steps": 7
+      },
+      {
+        "id": 164181633917,
+        "name": "build (macos-latest)",
+        "attempt": 1,
+        "conclusion": "success",
+        "steps": 72
+      },
+      {
+        "id": 164181633969,
+        "name": "sanitizer",
+        "attempt": 1,
+        "conclusion": "success",
+        "steps": 5
+      },
+      {
+        "id": 164181635536,
+        "name": "release-artifacts",
+        "attempt": 1,
+        "conclusion": "skipped",
+        "steps": 0
+      },
+      {
+        "id": 164191790560,
+        "name": "publish-release",
+        "attempt": 1,
+        "conclusion": "skipped",
+        "steps": 0
+      }
+    ],
+    "raw_logs": [
+      {
+        "id": 164181633860,
+        "name": "container",
+        "bytes": 43420,
+        "sha256": "8afaa39b92727054bd216634326dc8e3372f6460bcad4f71fb2c802d6cd1c3b9"
+      },
+      {
+        "id": 164181633969,
+        "name": "sanitizer",
+        "bytes": 54550,
+        "sha256": "53815275d286adf25311f9f79217e7c5de4778867f3e752a067864c9f039d32c"
+      },
+      {
+        "id": 164181633917,
+        "name": "build (macos-latest)",
+        "bytes": 1481925,
+        "sha256": "03ed67479458b182c767914e3fd57db4c70bf3734f72adf949425da0744bc660"
+      },
+      {
+        "id": 164181633579,
+        "name": "build (ubuntu-latest)",
+        "bytes": 1768963,
+        "sha256": "5869305787f18d4b4e90100367429cfddd0720226980067afece431c84eaacb3"
+      }
+    ]
+  },
+  "first_ref_authority": null,
+  "compiler": false,
+  "native": false,
+  "data": false,
+  "timing": false,
+  "performance_claim": false,
+  "integration_hard_manifest_sha256": "0fdb0d4ad26321a83e163652c1b9ac4154332a017e179e357889754a84f71041",
+  "integration_hard_dual_source_reviews_sha256": [
+    "5dc03a1ba2da41e112ddfb5bbf2803806ffcb7034739443e1f7b7d277b6a35e5",
+    "abcfe7692cc5e50c2bdbce3c2eae69fcba87b6209cad611eabc2bd30e29c3bee"
+  ],
+  "broad_actual": {
+    "run": 53023326293,
+    "job": 164181633556,
+    "artifact": 18354910319,
+    "head": "fe16a7115c9293bb566fce2a11fb169e284c1e51",
+    "tree": "cef17909af24ee70219586739d470edad71edef5",
+    "archive_bytes": 6441875,
+    "archive_sha256": "4663028fcefbabf276561628c099638c64cfb4e4da4e2ef20603c7a62f73f44a",
+    "raw_bytes": 19392127,
+    "members": 83,
+    "repository_id": 1478038091,
+    "branch": "validation/mandatory-count-sink-broad-correctness-v2-20270101",
+    "created_at": "2026-12-31T19:16:15Z",
+    "updated_at": "2026-12-31T19:16:15Z",
+    "expires_at": "2027-01-01T19:16:14Z",
+    "expired_at_verified_projection": false,
+    "provider_conclusion": "success",
+    "run_attempt": 1,
+    "exact_cases": 282
+  },
+  "first_ref_gate_ready": true,
+  "first_ref_scope": {
+    "branches": [
+      "validation/mandatory-count-sink-s2-off-combination-20270101",
+      "validation/mandatory-count-sink-s2-on-combination-20270101"
+    ],
+    "same_commit": true,
+    "first_created_only": true,
+    "run_attempt": 1,
+    "zero_before": true,
+    "root_external_authority_required": true,
+    "root_live_provider_expiry_recheck_before_each_ref": true
+  }
+}

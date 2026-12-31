@@ -1,0 +1,57 @@
+name: Mandatory COUNT sink × S2 protected correctness only
+on:
+  push:
+    branches: [validation/mandatory-count-sink-s2-off-combination-20270101, validation/mandatory-count-sink-s2-on-combination-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: mandatory-count-s2-combination-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    # Only external-root-approved first-created exact refs are in scope.
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/validation/mandatory-count-sink-s2-off-combination-20270101' || github.ref == 'refs/heads/validation/mandatory-count-sink-s2-on-combination-20270101') && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact S2-fixed pair source and matched compiler / guarded correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' cd87deefaaf75bdf6eff65ad2d1007f085c570305c50040215bdf285df4e19f0 .github/benchmarks/mandatory-count-sink-s2-combination/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' c5a7a128cb709588d46ca5ac7d702e99304fa1fe6cc115e70d393a3a5964a5fa .github/benchmarks/mandatory-count-sink-s2-combination/receive.py | sha256sum -c -
+          printf '%s  %s\n' 32e8d1349f4d22fc13d0af02eda4206524df272b6a648813fc8fe1622183555f .github/benchmarks/mandatory-count-sink-s2-combination/EXPECTED.json | sha256sum -c -
+          printf '%s  %s\n' 37b0ee89ed46156f8eeb243302952bf1b4990a4b0a642eb1fa8be6f5f247a7d4 .github/benchmarks/mandatory-count-sink-s2-combination/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1ad3f578b474c344715ed54f89e50ab59b6221ff5279da2bf61fdb99b87277a6 .github/benchmarks/mandatory-count-sink-s2-combination/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' abb64fa0b758c73b76bef8d4b02f9ef6dab2711e4e856338eee4663c05b8398a .github/benchmarks/mandatory-count-sink-s2-combination/cross_pair.py | sha256sum -c -
+          printf '%s  %s\n' e663ecbb28a206f6dc6fe74b2ed64c9ddcff8c634dc730845f0b30a8aa4de2ff .github/benchmarks/mandatory-count-sink-s2-combination/PRIOR-RAW-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 7ea1a6c478d5a63e1f45e6d3b09ba51d03a80281353df28902a9f03f9a0580aa .github/benchmarks/mandatory-count-sink-s2-combination/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-s2-combination/focused.py
+          (cd "$RUNNER_TEMP/mandatory-s2-combination-correctness" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw same-job pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 7ea1a6c478d5a63e1f45e6d3b09ba51d03a80281353df28902a9f03f9a0580aa .github/benchmarks/mandatory-count-sink-s2-combination/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-s2-combination/focused.py --artifact-gate "$RUNNER_TEMP/mandatory-s2-combination-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-s2-combination-${{ github.ref_name == 'validation/mandatory-count-sink-s2-on-combination-20270101' && 's2-on' || 's2-off' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-s2-combination-correctness
+          if-no-files-found: error
+          retention-days: 1
