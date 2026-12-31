@@ -216,7 +216,7 @@ def run_prework_arm(workspace,output,spec,coordination_lock):
     m=scope.ROLES[spec.mode];work=selected['group'];need(spec.bundle==int(work),'exact frozen bundle')
     expected=pathlib.Path('/bench/umpc-artifacts')/(m+'-binary')
     pin=provider.pins()['stacks'][selected['stack']]['binaries'][spec.mode]
-    need(spec.binary==expected and spec.argv==[str(expected),work,spec.mode] and spec.artifact_roots==spec.expected_artifact_roots() and spec.binary_sha==pin['sha256'] and spec.binary_size==pin['size'] and spec.allocator=='single-arena','exact resident binary, pin, argv and allocator')
+    need(spec.binary==expected and spec.argv==[str(expected),work] and spec.artifact_roots==spec.expected_artifact_roots() and spec.binary_sha==pin['sha256'] and spec.binary_size==pin['size'] and spec.allocator=='single-arena','exact resident binary, pin, argv and allocator')
     workspace=pathlib.Path(workspace).resolve(strict=True);output=pathlib.Path(output)
     need(output==workspace/f'umpc-arm-{spec.index}' and coordination_lock==workspace/'umpc-exclusive.lock','exact reviewed sequential output and lock')
     need(not output.exists() and not output.is_symlink() and output.parent.resolve(strict=True).is_relative_to(workspace),'fresh output under workspace')

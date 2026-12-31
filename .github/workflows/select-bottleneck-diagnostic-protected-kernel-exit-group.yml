@@ -1,16 +1,16 @@
-name: Natural SELECT private tracer diagnostic fixed bounded kernel-exit groups
+name: Natural SELECT private tracer diagnostic renewed bounded kernel-exit groups
 on:
   push:
-    branches: [validation/select-bottleneck-diagnostic-protected-kernel-exit-group-20261231]
+    branches: [validation/select-bottleneck-diagnostic-protected-renewed-20261231]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-select-bottleneck-diagnostic-protected-kernel-exit-group-20261231
+  group: validation-select-bottleneck-diagnostic-protected-renewed-20261231
   cancel-in-progress: false
 jobs:
   umpc-resident-kernel-exit-group:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/select-bottleneck-diagnostic-protected-kernel-exit-group-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/select-bottleneck-diagnostic-protected-renewed-20261231' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -31,14 +31,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=3988a81eb6ac817c1d2fe615b55b5f927f28afec
+          BASE=98b2ac877e326c5e026dbe9d5fc7598481b0529f
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = 849c01837b7a66d93ca69355825a90dd54f6ec1f
+          test "$(git rev-parse "$BASE^{tree}")" = bcd8c225ef31ab8f819e9bebb4339e10eb7c8738
           CODE=.github/benchmarks/umpc-resident-kernel-exit-group
-          printf '%s  %s\n' 7c1efe5d492a1772f20568c53e39de6a3c95f758ec3db0df4f86857ad7e6cdbd "$CODE/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' 01084e37cbf5bc6592ed6338e76433cafc58ccf52f66a10cd05f009bd784c66a "$CODE/reviewed-paths.txt" | sha256sum --check
+          printf '%s  %s\n' 4abd0f4cd22ab99b399bc6feefbd1750ad62fa4628e74920c33be486dec004f5 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 6df4c5efbb28ed0ee0fe02d3f3a345d5f2faf1321050ea9519b66750aa89864d "$CODE/reviewed-paths.txt" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           git diff --check "$BASE" "$GITHUB_SHA"
           git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
@@ -81,18 +81,18 @@ jobs:
           fetch "$API/actions/runs/52688103675/artifacts?per_page=100" "$META/prior-full-artifacts.json"
           pair_id=18294814905
           fetch "$API/actions/artifacts/$pair_id/zip" "$ZIP_PAIR"
-          fetch "$API/actions/runs/52665442608" "$BENIGN_META/run.json"
-          fetch "$API/actions/runs/52665442608/jobs?per_page=100" "$BENIGN_META/jobs.json"
-          fetch "$API/actions/runs/52665442608/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
-          fetch "$API/git/commits/e99a05861144e15dfca458d19d52655bb84757f0" "$BENIGN_META/commit.json"
+          fetch "$API/actions/runs/52883470375" "$BENIGN_META/run.json"
+          fetch "$API/actions/runs/52883470375/jobs?per_page=100" "$BENIGN_META/jobs.json"
+          fetch "$API/actions/runs/52883470375/artifacts?per_page=100" "$BENIGN_META/artifacts.json"
+          fetch "$API/git/commits/a30caf61ef15fb8a60347f24b99ade0a9108ea71" "$BENIGN_META/commit.json"
           (set -C; python3 -B "$CODE/live_expiry.py" --stage batch > "$BENCH/expiry-host-before-benign-zip.json")
           chmod 0400 "$BENCH/expiry-host-before-benign-zip.json"
-          fetch "$API/actions/artifacts/18205206873/zip" "$ZIP_BENIGN"
-          fetch "$API/actions/runs/52681428756" "$META/kernel-run.json"
-          fetch "$API/actions/runs/52681428756/jobs?per_page=100" "$META/kernel-jobs.json"
-          fetch "$API/actions/runs/52681428756/artifacts?per_page=100" "$META/kernel-artifacts.json"
-          fetch "$API/git/commits/5d3d3e7f4203b77970ab885345fab9d8764ec265" "$META/kernel-commit.json"
-          fetch "$API/actions/artifacts/18210983345/zip" "$ZIP_KERNEL"
+          fetch "$API/actions/artifacts/18296255932/zip" "$ZIP_BENIGN"
+          fetch "$API/actions/runs/52884868222" "$META/kernel-run.json"
+          fetch "$API/actions/runs/52884868222/jobs?per_page=100" "$META/kernel-jobs.json"
+          fetch "$API/actions/runs/52884868222/artifacts?per_page=100" "$META/kernel-artifacts.json"
+          fetch "$API/git/commits/48a0a4b17a737180743514a4b3224399eee0ab61" "$META/kernel-commit.json"
+          fetch "$API/actions/artifacts/18297405093/zip" "$ZIP_KERNEL"
           unset GH_TOKEN
           (set -C; python3 -B "$CODE/umpc_provider.py" --workspace "$BENCH" --metadata "$META" --zip "$ZIP_PAIR" --kernel-zip "$ZIP_KERNEL" --stack "$UMPC_STACK" --group "$UMPC_GROUP" > "$BENCH/umpc-provider-sha.txt")
           chmod 0400 "$BENCH/umpc-provider-sha.txt" "$BENCH/umpc-provider.json" "$BENCH/umpc-group.json"
@@ -128,7 +128,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: select-bottleneck-diagnostic-protected-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
+          name: select-bottleneck-diagnostic-protected-renewed-group-${{ matrix.stack }}-${{ matrix.group }}-${{ github.sha }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/umpc-benign-provider/verification.json
             ${{ runner.temp }}/umpc-bounded/expiry-*.json
