@@ -1,0 +1,69 @@
+"""J2 separate current provider authority. Historic raw proof replay never grants current authority."""
+from pathlib import Path
+import json,sys,time,subprocess,os
+import recovery_guard as g
+import live_authority as live
+import pair_archive as pair
+import verify_history as history
+CODE=Path(__file__).resolve(strict=True).parent
+RENEWED=Path('/bench-code') if CODE==Path('/bench-db') else CODE.parent/'corpus-j2-renewed'
+RENEWED_BUILD_PIN='8a445150acfc815dc2fc6f7ff16af1acdc21e82989d6426fbb7ec0a5c8eb0fbe'
+RENEWED_KERNEL_PIN='c1b7700b309e66917d47e8f71280b5e16797edaac1d358db6881c2d635787ef8'
+def expected_files():
+    p=live.pins()
+    return {k+'.zip':{**{n:x[n] for n in ('id','digest','size_in_bytes')}} for k,v in p.items() if k!='full_source' for x in v['artifacts']}
+def evaluate_all(stage,moment):
+    r=live.evaluate(stage,moment);a=[x for x in r['artifacts'] if x['id']==r['earliest_live_container']][0]
+    return {'earliest':{'artifact_id':a['id'],'created_utc':a['created_utc'],'expires_utc':a['expires_utc'],'stage':stage,'observed_utc_epoch_ns':moment,'remaining_ns':a['remaining_ns'],'required_headroom_s':r['required_headroom_s']},'later_artifacts':[{'id':x['id'],'created':x['created_utc'],'expires':x['expires_utc']} for x in r['artifacts'] if x['id']!=a['id']], 'current_benign_authority':r['current_benign_authority'],'current_kernel_qualification':r['current_kernel_qualification'],'historical_original_not_current_authority':r['historical_original_not_current_authority']}
+def all_live(stage):return evaluate_all(stage,time.time_ns())
+def raw_files(root):
+    root=Path(root);g.need(root.resolve(strict=True)==root and not root.is_symlink() and root.is_dir(),'canonical fixed verified provider workspace')
+    names=expected_files();g.need({x.name for x in root.iterdir()}==set(names),'exact all current raw artifact containers')
+    out={}
+    for n,v in names.items():
+        b=g.read_regular(root/n,32*g.MIB,v['digest'].split(':')[1]);g.need(len(b)==v['size_in_bytes'],'exact pinned provider ZIP length');out[n]=b
+    return out
+def renewed_python(script):
+    r=subprocess.run([sys.executable,'-B','-c',script],cwd=RENEWED,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120,check=True)
+    g.need(r.stderr==b'' and 0<len(r.stdout)<=g.MIB,'exact pure renewed observer independent recheck');return g.unique_json(r.stdout)
+def renewed_raw(root):
+    # New exact verifier in separate source module process; common historical old verifier untouched.
+    text='from pathlib import Path; import json,sys,verify_renewed_raw as p; print(json.dumps(p.verify(*(Path(x).read_bytes() for x in sys.argv[1:]))))'
+    paths=[str(root/'renewed_kernel.zip'),str(root/'renewed_build.zip'),str(CODE/'RENEWED-KERNEL-PROOF.json')]
+    r=subprocess.run([sys.executable,'-B','-c',text,*paths],cwd=RENEWED,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120,check=True)
+    g.need(r.stderr==b'' and 0<len(r.stdout)<=65536,'exact pure renewed kernel revalidation actual evidence')
+    return g.unique_json(r.stdout)
+def verify_artifacts(root):
+    files=raw_files(root);pairfiles=pair.verify_pair(files['pair.zip'],g.read_regular(CODE/'PAIR-STATIC-PROOF.json',g.MIB,pair.PROOF_SHA))
+    nr=renewed_raw(root);g.need(nr['artifact']==18297405093 and nr['actual_renewed_benign_only'] is True and nr['actual_native_product_executed'] is False,'actual renewed current harmless qualification only')
+    return files,pairfiles,nr
+def expected_history():
+    on=g.unique_json(g.read_regular(CODE/'ON-ACTUAL-PROOF.json',g.MIB,history.PINS['on']['prior_proof']))
+    off=g.unique_json(g.read_regular(CODE/'OFF-ACTUAL-PROOF.json',g.MIB,history.PINS['off']['prior_proof']))
+    g.need(on['offline_verifier']['db_receipt']['classes']==off['offline_verifier']['db_receipt']['classes'] and off['same_analyzed_actual_full_ordinal_class_stream_hashes'] is True,'actual prior exact historical class streams')
+    return {'actual_historical_ordinary_and_analyzed_correctness_only':True,'current_launch_authority':False,'on':on['offline_verifier'],'off':off['offline_verifier']}
+def verify_history_host(root,on_source,off_source):
+    h=history.both({'on':(on_source,root/'on_actual.zip',root/'on_static.zip',CODE/'ON-ACTUAL-PROOF.json'),'off':(off_source,root/'off_actual.zip',root/'off_static.zip',CODE/'OFF-ACTUAL-PROOF.json')})
+    g.need(h==expected_history(),'exact full independent historical OFF/ON raw proof replay')
+    return h
+def verify_compact_proof(raw):
+    x=g.unique_json(raw)
+    g.need(raw==g.canon(x)+b'\n' and set(x)=={'kind','provider','expiry_before','expiry_after','renewed','historical','new_native_executed','real_corpus_used'} and x['kind']=='fixed-j2-current-provider-v1' and x['provider']==live.compact() and x['historical']==expected_history() and x['new_native_executed'] is False and x['real_corpus_used'] is False,'exact distinct current provider and historical evidence')
+    b=x['expiry_before']['earliest']['observed_utc_epoch_ns'];a=x['expiry_after']['earliest']['observed_utc_epoch_ns']
+    g.need(x['expiry_before']==evaluate_all('batch',b) and x['expiry_after']==evaluate_all('batch',a) and b<=a,'provider exact current UTC')
+    return x
+def prepare_host(root,meta,proof_path,on_source,off_source):
+    root=Path(root).resolve(strict=True);meta=Path(meta).resolve(strict=True);proof_path=Path(proof_path)
+    before=all_live('batch')
+    m={k:{n:g.unique_json(g.read_regular(meta/(k+'-'+n+'.json'),g.MIB)) for n in ('run','jobs','artifacts','commit')} for k in live.pins()}
+    prov=live.verify_meta(m);files,pairfiles,nr=verify_artifacts(root);historical=verify_history_host(root,on_source,off_source)
+    result={'kind':'fixed-j2-current-provider-v1','provider':prov,'expiry_before':before,'expiry_after':all_live('batch'),'renewed':nr,'historical':historical,'new_native_executed':False,'real_corpus_used':False}
+    b=g.canon(result)+b'\n';g.need(verify_compact_proof(b)==result,'exact issued current provider proof');g.write_new(proof_path,b);proof_path.chmod(0o400)
+    return g.sha(b)
+def verify_arm_provider(root,record,mode,binary_path):
+    # Arm repeats exact static+current renewed raw and binds all historical raw bytes by full ZIP hash.
+    # Historical raw replay was observed on host and exact result compared to independent prior proof.
+    x=verify_compact_proof(record);_,p,n=verify_artifacts(root);g.need(n==x['renewed'],'current exact renewed actual gate witness')
+    name=('off','on')[mode];expected=pair.PINS[name];b=g.read_regular(binary_path,pair.MEMBER_CAP,expected['sha256'])
+    g.need(len(b)==expected['bytes'] and b==p['uniprot-j2-'+name],'exact mode-bound product binary')
+    return True

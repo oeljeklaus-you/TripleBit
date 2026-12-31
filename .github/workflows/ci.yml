@@ -16,6 +16,7 @@ on:
       - validation/corpus-real-dc-qualify-v3-20261231
       - validation/corpus-uniprot-db-qualify-20261231
       - validation/corpus-uniprot-db-off-qualify-20261231
+      - validation/corpus-uniprot-j2-protected-abba-20261231
   pull_request:
 
 jobs:

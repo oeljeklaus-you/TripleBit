@@ -1,0 +1,64 @@
+{
+  "actual_compile_only": true,
+  "artifact": 18296255932,
+  "build_proof": {
+    "benchmark_executed": false,
+    "binary": {
+      "sha256": "c34fcbb31861303a09025bc2ec8411770c0a17e610ac7970d3e6f824ec70f445",
+      "size": 16352
+    },
+    "ci": {
+      "head_sha": "a30caf61ef15fb8a60347f24b99ade0a9108ea71",
+      "job": "benign-build-only",
+      "run_attempt": "1",
+      "run_id": "52883470375"
+    },
+    "compiler": {
+      "sha256": "fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b",
+      "version": "x86_64-linux-gnu-g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+    },
+    "flags": [
+      "-O2",
+      "-std=c++20",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-fno-lto"
+    ],
+    "kind": "b1-prework-benign-build-only-v1",
+    "native_executed": false,
+    "product_native_executed": false,
+    "protocol": "b1-main-entry-grant-eof-v1",
+    "source_sha256": "251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890"
+  },
+  "created_at": "2026-12-31T02:04:51Z",
+  "expires_at": "2027-01-01T02:04:50Z",
+  "head": "a30caf61ef15fb8a60347f24b99ade0a9108ea71",
+  "identical_original_binary": true,
+  "identical_original_build_proof_except_new_ci": true,
+  "job": 163717615753,
+  "kind": "independent-original-harmless-renewal-static-actual-v1",
+  "members": {
+    "SHA256SUMS": {
+      "bytes": 164,
+      "sha256": "fac6c758f4ced16db44b23623ec3e9b87096d07a0f8a5f98b284ec67a95a6548"
+    },
+    "benign_prework": {
+      "bytes": 16352,
+      "sha256": "c34fcbb31861303a09025bc2ec8411770c0a17e610ac7970d3e6f824ec70f445"
+    },
+    "build-proof.json": {
+      "bytes": 834,
+      "sha256": "cc5fcf9437e6ef7f34cb5853a59b3ba0aed3cfa7c9ba4ba436d8f54c74ec231d"
+    }
+  },
+  "native_executed": false,
+  "original_prior_artifact": 18205206873,
+  "original_prior_zip_sha256": "301eb0a05aaf29b11a2de477bf1f3d8dc55cdb11f71f06a5fe8ab244c8ba2a13",
+  "parent": "e99a05861144e15dfca458d19d52655bb84757f0",
+  "product_executed": false,
+  "run": 52883470375,
+  "tree": "9b17f9722f4326b67bb1f970d878cd9246676b58",
+  "zip_bytes": 3871,
+  "zip_sha256": "5ae3e003d24c7019a8fc982a2fb4326c9133125eeceb9c5983732a4673519087"
+}

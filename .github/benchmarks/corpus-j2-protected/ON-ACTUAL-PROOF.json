@@ -1,0 +1,186 @@
+{
+  "kind": "independent-actual-fixed-uniprot-db-correctness-proof-v1",
+  "offline_verifier": {
+    "actual_blocks": 28264,
+    "actual_charge_bytes": 14471168,
+    "actual_page_size": 4096,
+    "actual_positive": true,
+    "ci": {
+      "head_sha": "4b02e783cefe4bd781eca72ff2a572fe0d0cfa6d",
+      "job": "corpus-input-benign-qualify",
+      "run_attempt": "1",
+      "run_id": "52878029245"
+    },
+    "db_receipt": {
+      "classes": [
+        {
+          "count": 91174,
+          "id": 0,
+          "ordinal_bytes": 364696,
+          "ordinal_sha256": "978b2d9878a40faaf6755f563e07b28a68372255c3bd4edc42c80ded402fa779",
+          "partition_counts": [
+            22793,
+            22794,
+            22793,
+            22794
+          ]
+        },
+        {
+          "count": 6990,
+          "id": 1,
+          "ordinal_bytes": 27960,
+          "ordinal_sha256": "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "partition_counts": null
+        },
+        {
+          "count": 8,
+          "id": 2,
+          "ordinal_bytes": 32,
+          "ordinal_sha256": "ececf06644be9888120c849c9a3a398e880332d44fc1371039051f051ebdaa0f",
+          "partition_counts": null
+        },
+        {
+          "count": 6841,
+          "id": 3,
+          "ordinal_bytes": 27364,
+          "ordinal_sha256": "991861d30edfc2d3db3c26f5ede2c20f62c4f5c5f3d29f5e361deeee76044b3c",
+          "partition_counts": null
+        },
+        {
+          "count": 6990,
+          "id": 4,
+          "ordinal_bytes": 27960,
+          "ordinal_sha256": "85c554af0ec91d8c96d1e12960d9d528b3994be53fc88b6392b4c2478de9081f",
+          "partition_counts": null
+        },
+        {
+          "count": 23811,
+          "id": 5,
+          "ordinal_bytes": 95244,
+          "ordinal_sha256": "0166861a43c5a642790c80c59c4aef12b5d718ddc8ffbb28bbc7215e8137bf96",
+          "partition_counts": null
+        },
+        {
+          "count": 8569,
+          "id": 6,
+          "ordinal_bytes": 34276,
+          "ordinal_sha256": "e4ce4039612494e2864b52b80fb9c591bb1c60bdfbe16d40d60d0f984830da60",
+          "partition_counts": null
+        },
+        {
+          "count": 592,
+          "id": 7,
+          "ordinal_bytes": 2368,
+          "ordinal_sha256": "e67934063696f9ab4cf262b0f3f05a88594a751d0257af2692a817f6b2bd67f9",
+          "partition_counts": null
+        },
+        {
+          "count": 11922,
+          "id": 8,
+          "ordinal_bytes": 47688,
+          "ordinal_sha256": "b9505ae99e7002446d0c93748c714f97ef07eaebaaebc2c73f24fd54048cc25a",
+          "partition_counts": null
+        },
+        {
+          "count": 0,
+          "id": 9,
+          "ordinal_bytes": 0,
+          "ordinal_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "partition_counts": null
+        }
+      ],
+      "count_lexical": "\"91174\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+      "counts": [
+        91174,
+        6990,
+        8,
+        6841,
+        6990,
+        23811,
+        8569,
+        592,
+        11922,
+        0
+      ],
+      "external_full_lexical_payload": false,
+      "fixed_restricted_reference_only": true,
+      "full_lexical_graph_rows": 91174,
+      "kind": "fixed-uniprot-db-ordinal-correctness-v1",
+      "ordinal_total": 156897,
+      "stdout_bytes": 627840,
+      "stdout_sha256": "fa2b074f60e26cb369e2aba6880e85b34ba8db1fffad4e44926f66f5be8f14b5",
+      "timing": false,
+      "wire_bytes": 627658
+    },
+    "db_static_zip_sha256": "29d31ae4f2fa27e7ba319be9eca2390941f73e3e589de19d55b72ed417a85119",
+    "fixed_real_corpus_db_scope": true,
+    "kind": "independent-fixed-uniprot-db-correctness-actual-audit-v1",
+    "negative_handshake_qualified": false,
+    "performance_claim": false,
+    "prior_actual_prefork_refusals": 3,
+    "product_native_executed": true,
+    "real_corpus_database_qualified": true,
+    "zip_sha256": "b4df5392bf9cda7e1bd8cac7d715417c0ba427d557d5573d5ec23e1b76385f5c"
+  },
+  "performance_claim": false,
+  "provider": {
+    "artifact": 18294027193,
+    "crc_members": 67,
+    "expires_at": "2027-01-07T01:23:30Z",
+    "head": "4b02e783cefe4bd781eca72ff2a572fe0d0cfa6d",
+    "job": 163699595917,
+    "parent": "4ea1e5f86477bce9062018011803721bf2f9792d",
+    "run": 52878029245,
+    "tree": "f6e33f602c00d19a67c24fb30acbdf020d38f5fd",
+    "zip_bytes": 1163911,
+    "zip_sha256": "b4df5392bf9cda7e1bd8cac7d715417c0ba427d557d5573d5ec23e1b76385f5c"
+  },
+  "raw": {
+    "C_full_sample_completion_delta_ms": 1.9706770000027518,
+    "C_pump_count": 1,
+    "C_pump_delta_ms": 0.02492699999834258,
+    "charged_samples": 151,
+    "child_VmSize_bytes": 44515328,
+    "child_read_samples": 18,
+    "cleanup_errors": [],
+    "compressed_bytes": 1256175,
+    "exit_stop_raw": 394623,
+    "guard_elapsed_s": 15.218901607999996,
+    "gzip_crc32": "e0466212",
+    "host_cleanup": true,
+    "immutable_prechain_records": 23,
+    "materialization_max_sample_interval_ms": 3.7472799999989093,
+    "materialization_steps": 249,
+    "native_stderr_bytes": 0,
+    "native_wait_exit": 0,
+    "observer_sha256": "eabf527295576d418051edc521932aab1c11d8cfc0090460462bf81d534195c1",
+    "original_probe_exit": 0,
+    "outer_elapsed_s": 20.33089242599999,
+    "outer_returncode": 0,
+    "parent_EBADF": 9,
+    "parent_hash_max_sample_interval_ms": 3.171283000000358,
+    "parent_hash_passes": 6,
+    "peak_aggregate_RSS_bytes": 102973440,
+    "peak_scratch_bytes": 22247703,
+    "ptrace_ops": [
+      16902,
+      16898,
+      16897,
+      7
+    ],
+    "raw_bytes": 14470954,
+    "raw_lf": 98643,
+    "readonly_mount_flags": [
+      4097,
+      4097,
+      4097
+    ],
+    "remaining_owned_children": [],
+    "source": "8d3572ccb85c21ba5916ec224b9717c1cff08f43876ebd441c74d106be93e01b",
+    "supervisor_AS_bytes": [
+      1029226496,
+      1029226496
+    ],
+    "terminal_sha256": "cf0b10897c819a3424e4dd570b3d69fb480311ddeb9f69759c88f7b1865c5219"
+  }
+}
