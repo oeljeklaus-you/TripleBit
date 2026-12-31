@@ -1,32 +1,47 @@
-name: B1 prework harmless probe build only
+name: Original unchanged harmless witness renewal compiler only
 on:
   push:
-    branches: [validation/b1-prework-benign-build-20261230]
+    branches: [validation/original-benign-renewal-build-only-20261231]
 permissions:
   contents: read
 jobs:
   benign-build-only:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-prework-benign-build-20261230' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/original-benign-renewal-build-only-20261231' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
       - name: Build fixed harmless source (never execute helper)
         shell: bash
         run: |
           set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = e99a05861144e15dfca458d19d52655bb84757f0
+          test "$(git rev-parse HEAD^^{tree})" = 3329b9647cd8a61d404a716a7e8d2bd5ff92a154
+          git diff --check HEAD^ HEAD
+          printf '%s\n' .github/workflows/b1-prework-benign-build.yml .github/workflows/ci.yml tests/private_b1_prework_guard/build_prework_benign.py > "$RUNNER_TEMP/original-renewal-paths.expected"
+          git diff --name-only HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/original-renewal-paths.actual"
+          cmp "$RUNNER_TEMP/original-renewal-paths.expected" "$RUNNER_TEMP/original-renewal-paths.actual"
           cd tests/private_b1_prework_guard
+          printf '%s  %s\n' ed533a8c7cd631be49cb52035894aa792da731b3bc6bd0c1a15ea90666f0e260 build_prework_benign.py | sha256sum -c -
           echo '251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890  benign_prework.cpp' | sha256sum -c -
           compiler="$(readlink -f /usr/bin/g++)"
           compiler_sha="$(sha256sum "$compiler" | awk '{print $1}')"
+          test "$compiler_sha" = fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b
+          test "$("$compiler" --version | sed -n '1p')" = 'x86_64-linux-gnu-g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0'
           python3 -B build_prework_benign.py --compiler-sha256 "$compiler_sha"
+          test "$(wc -c < "$RUNNER_TEMP/prework-benign-build/benign_prework")" -eq 16352
+          printf '%s  %s\n' c34fcbb31861303a09025bc2ec8411770c0a17e610ac7970d3e6f824ec70f445 "$RUNNER_TEMP/prework-benign-build/benign_prework" | sha256sum -c -
           (cd "$RUNNER_TEMP/prework-benign-build" && sha256sum -c SHA256SUMS)
       - name: Upload exact benign build-only artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: b1-prework-benign-build-only-${{ github.sha }}
+          name: original-benign-renewal-build-only-${{ github.sha }}
           path: ${{ runner.temp }}/prework-benign-build/
           retention-days: 1
           if-no-files-found: error
