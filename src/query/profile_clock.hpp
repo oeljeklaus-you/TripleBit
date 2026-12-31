@@ -3,6 +3,7 @@
 #include <triplebit.hpp>
 
 #include <chrono>
+#include "select_trace.hpp"
 
 namespace triplebit::detail {
 
@@ -29,7 +30,11 @@ public:
     class Scope {
     public:
         Scope(ProfileClock& clock, Phase phase)
-            : clock_(clock.timing_ && phase != clock.phase_ ? &clock : nullptr), previous_(clock.phase_) {
+            : clock_(clock.timing_ && phase != clock.phase_ ? &clock : nullptr), previous_(clock.phase_)
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+            , traced_(select_trace::from_profile(phase))
+#endif
+        {
             if (clock_) clock_->switch_to(phase);
         }
         ~Scope() { finish(); }
@@ -37,6 +42,9 @@ public:
         Scope& operator=(const Scope&) = delete;
 
         void finish() {
+ #if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+            traced_.finish();
+#endif
             if (!clock_) return;
             clock_->switch_to(previous_);
             clock_ = nullptr;
@@ -45,6 +53,9 @@ public:
     private:
         ProfileClock* clock_;
         Phase previous_;
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+        select_trace::Scope traced_;
+#endif
     };
 
     Scope measure(Phase phase) { return Scope(*this, phase); }

@@ -82,6 +82,9 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
 }
 
 std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::PairCost);
+#endif
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
     if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
@@ -128,6 +131,9 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
                          const std::vector<std::vector<Triple>>* groups,
                          std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
                          Graph::DegreeCache* degrees = nullptr) {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::Replan);
+#endif
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -730,6 +736,9 @@ void execute_query(const Graph& storage, const Query& query,
     detail::ConstantLookup lookups;
     const bool reuse_constants = storage.on_disk() && query.patterns.size() > 1;
     const auto constant_id = [&](std::string_view key) {
+#if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::ConstantLookup);
+#endif
         return lookups.get(key, reuse_constants, [&](std::string_view term) { return storage.lookup(term); });
     };
     bool missing_constant = false;
@@ -1055,7 +1064,14 @@ void execute_query(const Graph& storage, const Query& query,
             group.clear();
             while (scan.key() == target && group.size() < per_input) {
                 check_cancelled(cancellation);
+                #if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+                {
+                    detail::select_trace::Scope select_trace_scope(detail::select_trace::Stage::Materialize);
+                #endif
                 group.push_back(scan.triple);
+                #if defined(TRIPLEBIT_PRIVATE_SELECT_TRACE) && TRIPLEBIT_PRIVATE_SELECT_TRACE
+                }
+                #endif
                 scan.advance();
             }
             buffered_rows += group.size();

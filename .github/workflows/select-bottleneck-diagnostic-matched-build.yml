@@ -1,0 +1,142 @@
+name: Genuine analyzed natural SELECT diagnostic matched compile-only
+on:
+  push:
+    branches: [validation/select-bottleneck-analyzed-diagnostic-matched-build-isolated-20261231]
+permissions:
+  contents: read
+jobs:
+  matched-compile:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/select-bottleneck-analyzed-diagnostic-matched-build-isolated-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 6
+          persist-credentials: false
+      - name: Exact reviewed tracer and compile-only change scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          expected="$(printf '%s\n' .github/workflows/select-bottleneck-diagnostic-matched-build.yml include/triplebit.hpp src/query/execution.cpp src/query/profile_clock.hpp src/query/select_trace.hpp src/storage/graph.hpp src/storage/scan.cpp src/storage/storage.cpp tests/select_bottleneck_compile_verify.py tests/select_bottleneck_diagnostic.cpp tests/select_bottleneck_verify.py)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+          test "$(git rev-parse HEAD:.github/workflows/java-sdk.yml)" = 9167e2a3b4fcc52b9aab5001d89428b377767623
+          test "$(git rev-parse HEAD:.github/workflows/macos-package.yml)" = c33958a666d0c9c430274b0f22d99f54e1f3e910
+          test "$(git rev-parse HEAD:.github/workflows/s3-patents.yml)" = e2e3472494acde977d0208a833eee6ee66cb5b8d
+          test "$(git rev-parse HEAD:.github/workflows/s4-retrieval.yml)" = 49d9749e6fbcc73838f270c4d48aa62a7c78216d
+          test "$(git rev-parse HEAD:.github/workflows/volatile-endpoint.yml)" = 7cd38d8d681b2e5dcf954777633f92493408442d
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 8fea4c10fa393de31f7faedfe8ec6c9a42ed9096
+          test "$(git rev-parse HEAD:src/query/profile_clock.hpp)" = ed344c136f76e32801bf8df5beb08ee5598d7849
+          test "$(git rev-parse HEAD:src/query/select_trace.hpp)" = b714b90f878fe0ed5a66d6a762032fcdd003019e
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = f072135e94137736468c6f93c22979cfd2e4ce96
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = 8977c215dbc4b8a4a6c484dd81505a04622793ce
+          test "$(git rev-parse HEAD:tests/select_bottleneck_compile_verify.py)" = b46cc79e41e367d0dad4c5c3dbc0ab5fa81d078e
+          test "$(git rev-parse HEAD:tests/select_bottleneck_diagnostic.cpp)" = e4bcbe9237878168c7ccb3d92f7e772e24d9c795
+          test "$(git rev-parse HEAD:tests/select_bottleneck_verify.py)" = 0cf38f2aeb7018c0167a9df85fea6ba9e2ef5505
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 34ee19e6802b36a2e9751f0716960ce46bd51ab9
+          test "$(git rev-parse HEAD:include/triplebit.hpp)" = e4b41cc442c6c1fcf1a9fe2d36f087c22d4bf212
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = 39da06bdff6c13ba880b81d18180640d67d9c736
+          test "$(git rev-parse HEAD:src/query/algebra.cpp)" = 75e0698d0219202fc8224f30b7c150a4bb46d258
+          test -z "$(git status --porcelain)"
+          mkdir evidence
+          git rev-parse HEAD HEAD^ HEAD^{tree} HEAD^^{tree} > evidence/source.txt
+      - name: Same-host same-path tracer OFF versus DIAG compile, static proof only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          scratch="$(mktemp -d "$RUNNER_TEMP/trace-diagnostic-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler="/usr/bin/x86_64-linux-gnu-g++-13"
+          ar="$(readlink -f "$(command -v ar)")"
+          ranlib="$(readlink -f "$(command -v ranlib)")"
+          nm="$(readlink -f "$(command -v nm)")"
+          readelf="$(readlink -f "$(command -v readelf)")"
+          test -x "$compiler"
+          test -x "$ar"
+          test -x "$ranlib"
+          test -x "$nm"
+          test -x "$readelf"
+          sha256sum "$(readlink -f "$compiler")" "$ar" "$ranlib" "$nm" "$readelf" | tee evidence/tools.sha256
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib' '2d9ac0fb1f41351fcb82b6b50ed16fd1ff96cc75fca505f89691eafec3548784  /usr/bin/x86_64-linux-gnu-nm' 'b48f244581a13e9dc20f2a4760a3e4236e9752e251553b6b33e566809fd469c9  /usr/bin/x86_64-linux-gnu-readelf') evidence/tools.sha256
+          "$compiler" --version | tee evidence/compiler.version
+          test "$(head -n1 evidence/compiler.version)" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          printf '%s\n' "$compiler" > evidence/compiler.driver.txt
+          test "$(sha256sum "$(readlink -f "$compiler")" | cut -d' ' -f1)" = 1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769
+          for mode in off on; do
+            out="$PWD/evidence/$mode"
+            mkdir "$out" "$src"
+            tree="$(git rev-parse HEAD^{tree})"
+            printf '%s\n' "$tree" > "$out/clean-tree.txt"
+            git archive "$tree" | tar -xf - -C "$src"
+            test "$(git hash-object "$src/src/query/execution.cpp")" = 8fea4c10fa393de31f7faedfe8ec6c9a42ed9096
+            test "$(git hash-object "$src/src/query/profile_clock.hpp")" = ed344c136f76e32801bf8df5beb08ee5598d7849
+            test "$(git hash-object "$src/src/query/select_trace.hpp")" = b714b90f878fe0ed5a66d6a762032fcdd003019e
+            test "$(git hash-object "$src/src/storage/scan.cpp")" = f072135e94137736468c6f93c22979cfd2e4ce96
+            test "$(git hash-object "$src/src/storage/storage.cpp")" = 8977c215dbc4b8a4a6c484dd81505a04622793ce
+            test "$(git hash-object "$src/tests/select_bottleneck_diagnostic.cpp")" = e4bcbe9237878168c7ccb3d92f7e772e24d9c795
+            test "$(git hash-object "$src/tests/select_bottleneck_verify.py")" = 0cf38f2aeb7018c0167a9df85fea6ba9e2ef5505
+            test "$(git hash-object "$src/include/triplebit.hpp")" = e4b41cc442c6c1fcf1a9fe2d36f087c22d4bf212
+            test "$(git hash-object "$src/src/storage/graph.hpp")" = 39da06bdff6c13ba880b81d18180640d67d9c736
+            modeflags=""
+            if [[ "$mode" == on ]]; then modeflags="-DTRIPLEBIT_PRIVATE_SELECT_TRACE=1"; fi
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$modeflags" 2>&1 | tee "$out/configure.log"
+            cp "$build/compile_commands.json" "$out/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$out/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$out/"; fi
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            set +e
+            python3 - "$src" "$build" "$out" "$compiler" "$mode" <<'PY_HELPER' 2>&1 | tee "$out/helper-build.log"
+          import json,shlex,subprocess,sys
+          from pathlib import Path
+          src,build,out,compiler,mode=sys.argv[1:];src,build,out=map(Path,(src,build,out))
+          obj=build/'trace_helper.o';binary=build/'trace_diagnostic'
+          cc=[compiler,'-std=c++20','-O3','-DNDEBUG','-pthread','-I'+str(src/'include'),'-I'+str(src/'src')]+(['-DTRIPLEBIT_PRIVATE_SELECT_TRACE=1'] if mode=='on' else [])+['-MMD','-MP','-MF',str(build/'trace_helper.d'),'-c',str(src/'tests/select_bottleneck_diagnostic.cpp'),'-o',str(obj)]
+          link=[compiler,'-pthread',str(obj),str(build/'libtriplebit_core.a'),'-lcrypto','-lpcre2-8','-o',str(binary)]
+          for name,argv in (('helper-compile',cc),('helper-link',link)):
+              (out/(name+'.json')).write_text(json.dumps(argv)+'\n')
+              print(shlex.join(argv),flush=True)
+              subprocess.run(argv,check=True)
+          # Compile and link only. Never invoke the resulting executable.
+          PY_HELPER
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$out/helper-build-pipestatus.txt"
+            test "${statuses[0]}" = 0
+            test "${statuses[1]}" = 0
+            cp "$build/trace_helper.d" "$out/"
+            python3 -B tests/select_bottleneck_compile_verify.py mode --mode "$mode" --src "$src" --build "$build" --out "$out" --compiler "$compiler" --ar "$ar" --ranlib "$ranlib" --nm "$nm" --readelf "$readelf"
+            cp "$build/trace_diagnostic" "$build/trace_helper.o" "$build/libtriplebit_core.a" "$out/"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          python3 -B tests/select_bottleneck_compile_verify.py compare --out "$PWD/evidence"
+          sha256sum -c evidence/tools.sha256
+          cp tests/select_bottleneck_verify.py evidence/
+          cp tests/select_bottleneck_diagnostic.cpp evidence/
+          python3 -B - <<'PY_CAP'
+          from pathlib import Path
+          assert sum(p.stat().st_size for p in Path('evidence').rglob('*') if p.is_file())+256<=28*1024**2
+          PY_CAP
+          # No product helper, executable, probe, or benchmark is executed.
+          printf '%s\n' "TRACE_MATCHED_BUILD_ONLY_STATIC_PASS OFF_DIAG" | tee evidence/exact.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: select-bottleneck-analyzed-diagnostic-matched-build-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
