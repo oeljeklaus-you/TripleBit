@@ -1,0 +1,94 @@
+name: Winning strict pair route matched core compile only
+on:
+  push:
+    branches: [validation/wprd-matched-core-compile-only-20261231]
+permissions:
+  contents: read
+jobs:
+  compiler-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/wprd-matched-core-compile-only-20261231' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact qualified WPR source and immutable nohook core scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:tests/wprd_matched_core_compile_verify.py)" = afeaef2b3bf9ffaef937b44870c7d9ca1291b11b
+          out="$RUNNER_TEMP/wprd-core-compile-evidence"
+          test ! -e "$out"
+          mkdir "$out"
+          python3 -B tests/wprd_matched_core_compile_verify.py source --out "$out"
+      - name: Compile exact old OFF ON core archives only, no helper or native invocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          export LC_ALL=C.UTF-8
+          out="$RUNNER_TEMP/wprd-core-compile-evidence"
+          test -f "$out/source.json"
+          scratch="$(mktemp -d "$RUNNER_TEMP/wprd-core-build.XXXXXX")"
+          src="$scratch/source"; build="$scratch/build"
+          compiler=/usr/bin/x86_64-linux-gnu-g++-13
+          ar=/usr/bin/x86_64-linux-gnu-ar
+          ranlib=/usr/bin/x86_64-linux-gnu-ranlib
+          sha256sum "$compiler" "$ar" "$ranlib" > "$out/tools.sha256"
+          diff -u <(printf '%s\n' '1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769  /usr/bin/x86_64-linux-gnu-g++-13' 'b915d4505160f07a77be56ae2a8d50b9df4a4a8b2875c81fc00ec79470054eac  /usr/bin/x86_64-linux-gnu-ar' '0593498945113466892cff38f6a2b5b63357579202cc1ddcc3d230f5872200a8  /usr/bin/x86_64-linux-gnu-ranlib') "$out/tools.sha256"
+          "$compiler" --version > "$out/compiler.version"
+          test "$(head -n1 "$out/compiler.version")" = "x86_64-linux-gnu-g++-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+          for mode in old off on; do
+            commit=c488ccf8c06819e51d739878225f368909c0ad56
+            flags=
+            if [[ "$mode" != old ]]; then commit="$GITHUB_SHA"; fi
+            if [[ "$mode" == on ]]; then flags=-DTRIPLEBIT_EXPERIMENTAL_WINNING_PAIR_ROUTE=1; fi
+            d="$out/$mode"
+            test ! -e "$src" && test ! -e "$build"
+            mkdir "$d" "$src"
+            git archive "$commit" | tar -xf - -C "$src"
+            cmake -S "$src" -B "$build" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" "-DCMAKE_CXX_FLAGS=$flags" -DCMAKE_EXE_LINKER_FLAGS=
+            cp "$build/compile_commands.json" "$d/"
+            set +e
+            cmake --build "$build" --parallel 2 --target triplebit_core --verbose 2>&1 | tee "$d/build.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            printf '%s\n' "${statuses[@]}" > "$d/build-pipestatus.txt"
+            if [[ -f "$build/CMakeFiles/triplebit_core.dir/link.txt" ]]; then cp "$build/CMakeFiles/triplebit_core.dir/link.txt" "$d/"; fi
+            test "${#statuses[@]}" = 2 && test "${statuses[0]}" = 0 && test "${statuses[1]}" = 0
+            python3 -B tests/wprd_matched_core_compile_verify.py core --mode "$mode" --src "$src" --build "$build" --out "$d"
+            cp "$build/libtriplebit_core.a" "$d/"
+            mv "$src" "$scratch/source-$mode"
+            mv "$build" "$scratch/build-$mode"
+          done
+          sha256sum -c "$out/tools.sha256"
+          python3 -B tests/wprd_matched_core_compile_verify.py compare --out "$out"
+          printf '%s\n' 'WPRD_CORE_BUILD_ONLY_STATIC_PASS NO_HELPER_NO_NATIVE_NO_TIMING' > "$out/exact.txt"
+      - name: Bound static evidence including failure
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/wprd-core-compile-evidence"
+          test -d "$out"
+          python3 -B - "$out" <<'PY_BOUND'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          files=[p for p in root.rglob('*') if not p.is_dir()]
+          assert files and all(p.is_file() and not p.is_symlink() for p in files)
+          assert sum(p.stat().st_size for p in files)<=28*1024**2
+          PY_BOUND
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.bounded.outcome == 'success'
+        with:
+          name: wprd-matched-core-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/wprd-core-compile-evidence/
+          if-no-files-found: error
+          retention-days: 14
