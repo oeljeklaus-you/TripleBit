@@ -1,0 +1,55 @@
+name: ECAW exact one pair protected correctness HARD source only
+on:
+  push:
+    branches: [validation/ecaw-focused-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: ecaw-focused-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/ecaw-focused-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact S2-fixed pair source, matched compiler and no-file correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 13b01874fde2419b08b3962a058249a26e64afaedeb95dfdd583980c4603e6d8 .github/benchmarks/ecaw-focused/focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 3de89f0cca60364b29056deca3d8251f28e1c4df5f0b39d229184cc7682e1d61 .github/benchmarks/ecaw-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' f0453381e3f2f89140b9ff0c469ebdf4015fdd74cb7da1ffa5a99c56a393ad54 .github/benchmarks/ecaw-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' deabe7df558c0e16fa0866cd767bd3d99bfdfef35a10af1234159e16f4d501a1 .github/benchmarks/ecaw-focused/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/ecaw-focused/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' 91794b1ed8a0e60f61b5a56e7d764903c50cd20d807186cf58b2b68fb1925a7c src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 24f48d1395f64a0dd26ce11076add7748229e073ba126e256b6e983e07c1cd2f .github/benchmarks/ecaw-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 56ca257ce70fec6f338078bf9a0bcd55f04b190a68ab4f23a5731539265eb00a .github/benchmarks/ecaw-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          python3 -B .github/benchmarks/ecaw-focused/focused.py
+          (cd "$RUNNER_TEMP/ecaw-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw same-job pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 24f48d1395f64a0dd26ce11076add7748229e073ba126e256b6e983e07c1cd2f .github/benchmarks/ecaw-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecaw-focused/focused.py --artifact-gate "$RUNNER_TEMP/ecaw-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: ecaw-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/ecaw-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
