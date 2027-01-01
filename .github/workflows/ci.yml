@@ -5,6 +5,7 @@ on:
     branches-ignore:
       - validation/b1-prework-benign-build-20261230
       - validation/original-benign-renewal-build-only-20261231
+      - validation/original-benign-renewal-build-only-20270101-v2
   pull_request:
 
 jobs:

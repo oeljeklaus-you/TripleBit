@@ -1,12 +1,12 @@
 name: Original unchanged harmless witness renewal compiler only
 on:
   push:
-    branches: [validation/original-benign-renewal-build-only-20261231]
+    branches: [validation/original-benign-renewal-build-only-20270101-v2]
 permissions:
   contents: read
 jobs:
   benign-build-only:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/original-benign-renewal-build-only-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/original-benign-renewal-build-only-20270101-v2' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -21,14 +21,14 @@ jobs:
           set -euo pipefail
           export LC_ALL=C.UTF-8
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = e99a05861144e15dfca458d19d52655bb84757f0
-          test "$(git rev-parse HEAD^^{tree})" = 3329b9647cd8a61d404a716a7e8d2bd5ff92a154
+          test "$(git rev-parse HEAD^)" = a30caf61ef15fb8a60347f24b99ade0a9108ea71
+          test "$(git rev-parse HEAD^^{tree})" = 9b17f9722f4326b67bb1f970d878cd9246676b58
           git diff --check HEAD^ HEAD
           printf '%s\n' .github/workflows/b1-prework-benign-build.yml .github/workflows/ci.yml tests/private_b1_prework_guard/build_prework_benign.py > "$RUNNER_TEMP/original-renewal-paths.expected"
           git diff --name-only HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/original-renewal-paths.actual"
           cmp "$RUNNER_TEMP/original-renewal-paths.expected" "$RUNNER_TEMP/original-renewal-paths.actual"
           cd tests/private_b1_prework_guard
-          printf '%s  %s\n' ed533a8c7cd631be49cb52035894aa792da731b3bc6bd0c1a15ea90666f0e260 build_prework_benign.py | sha256sum -c -
+          printf '%s  %s\n' d8b82600254cc15c3204cbded3378614f0824abbd1775b5599ce155a6aed46c6 build_prework_benign.py | sha256sum -c -
           echo '251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890  benign_prework.cpp' | sha256sum -c -
           compiler="$(readlink -f /usr/bin/g++)"
           compiler_sha="$(sha256sum "$compiler" | awk '{print $1}')"

@@ -6,7 +6,7 @@ import argparse, hashlib, json, os, pathlib, re, stat, struct, subprocess
 SOURCE_SHA='251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890'
 PROTOCOL='b1-main-entry-grant-eof-v1'
 FLAGS=['-O2','-std=c++20','-Wall','-Wextra','-Werror','-fno-lto']
-BRANCH='refs/heads/validation/original-benign-renewal-build-only-20261231'
+BRANCH='refs/heads/validation/original-benign-renewal-build-only-20270101-v2'
 def need(x,m):
     if not x:raise ValueError(m)
 def sha(b):return hashlib.sha256(b).hexdigest()
