@@ -1,0 +1,91 @@
+{
+  "parent_tree": "b5f51201d83ceb90c35f44caa4166c0dc19113b3",
+  "scope": "diagnostic-only temporary compiler overlay, not product leaf; exact inverse required",
+  "edits": [
+    {
+      "file": "triplebit.hpp",
+      "old": "    static Store build(std::istream& triples);",
+      "replacement": "    static Store build(std::istream& triples);\n    static Store seed_score_focus_build(std::istream& triples, bool partial = false);"
+    },
+    {
+      "file": "graph.hpp",
+      "old": "    static Graph build(std::istream& triples);",
+      "replacement": "    static Graph build(std::istream& triples);\n    void seed_score_focus_analyze(bool partial) {\n        statistics_ = collect_statistics();\n        if (partial && !statistics_.empty()) statistics_.pop_back();\n    }"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "#include <span>",
+      "replacement": "#include <span>\n#include <sstream>\n#include <iomanip>"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "struct CostedPair {",
+      "replacement": "struct SeedScoreFocus {\n    std::size_t calls = 0, validation = 0, topology = 0, joined = 0, route = 0, score = 0, hub = 0, stats = 0, scope = 0;\n    std::string events;\n};\nthread_local SeedScoreFocus seed_focus;\nstruct CostedPair {"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "    // Bound planning work for long machine-generated BGPs.",
+      "replacement": "    ++seed_focus.calls;\n    // Bound planning work for long machine-generated BGPs."
+    },
+    {
+      "file": "execution.cpp",
+      "old": "(!statistics_known && !graph.has_statistics())",
+      "replacement": "(!statistics_known && (++seed_focus.stats, !graph.has_statistics()))"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "    if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};",
+      "replacement": "    if ((++seed_focus.stats, !graph.has_statistics()) || patterns.size() < 2 || patterns.size() > 32) return {};"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "    for (const auto& p : patterns) {\n        if (p[1].variable",
+      "replacement": "    for (const auto& p : patterns) {\n        ++seed_focus.validation;\n        if (p[1].variable"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "        for (std::size_t j = i + 1; j < patterns.size(); ++j) {\n            const auto& a",
+      "replacement": "        for (std::size_t j = i + 1; j < patterns.size(); ++j) {\n            ++seed_focus.topology;\n            const auto& a"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "            const auto rows = joined_rows(graph, left, ao, right, bo);",
+      "replacement": "            ++seed_focus.joined;\n            const auto rows = joined_rows(graph, left, ao, right, bo);"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "            if constexpr (seed_only) {",
+      "replacement": "            if constexpr (seed_only) {\n                ++seed_focus.score;"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "            const auto target_keys = reverse ? le.distinct : re.distinct;",
+      "replacement": "            ++seed_focus.route;\n            const auto target_keys = reverse ? le.distinct : re.distinct;"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {",
+      "replacement": "std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {\n    ++seed_focus.hub;"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "            const bool analyzed = storage.has_statistics();",
+      "replacement": "            ++seed_focus.scope;\n            ++seed_focus.stats;\n            const bool analyzed = storage.has_statistics();"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;",
+      "replacement": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n    {\n        std::ostringstream s;\n        s << \"P,\" << patterns.size() << ',' << static_cast<unsigned>(runtime_strategy) << ',' << selected_workers << ',';\n        if (pair) {\n            s << pair->first << ',' << pair->second << ',' << pair->slot << ',' << std::hexfloat << pair->rows\n              << ',' << pair->cost << std::defaultfloat << ',';\n            if (hub && patterns.size() == 2) s << pair->prefer_index;\n            else s << '-';\n        } else s << \"-,-,-,-,-,-\";\n        s << ',' << seed.pattern << ',' << seed.values[0] << ',' << seed.values[1] << ',' << seed.values[2] << ';';\n        seed_focus.events += s.str();\n    }"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "        if (!start(frames_[first], groups, first_pattern)) return false;\n        auto depth = first;",
+      "replacement": "        if (!start(frames_[first], groups, first_pattern)) return false;\n        if (first == 0) seed_focus.events += \"R,\" + std::to_string(frames_[first].pattern) + ';';\n        auto depth = first;"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "void Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {",
+      "replacement": "void seed_score_focus_reset() { seed_focus = {}; }\nstd::string seed_score_focus_result() {\n    std::ostringstream s;\n    s << seed_focus.calls << ',' << seed_focus.validation << ',' << seed_focus.topology << ',' << seed_focus.joined\n      << ',' << seed_focus.route << ',' << seed_focus.score << ',' << seed_focus.hub << ',' << seed_focus.stats\n      << ',' << seed_focus.scope << '|' << seed_focus.events;\n    return s.str();\n}\nStore Store::seed_score_focus_build(std::istream& triples, bool partial) {\n    auto graph = std::make_shared<detail::Graph>(detail::Graph::build(triples));\n    graph->seed_score_focus_analyze(partial);\n    return Store(std::move(graph));\n}\n\nvoid Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {"
+    }
+  ]
+}
