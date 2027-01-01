@@ -399,6 +399,62 @@ bool Graph::coalesce_domain_clusters(Id predicate, bool incoming,
         observe_domain_chunk(DomainChunkStage::BoundarySeekRows, seek_rows);
         if (end - begin > max_span_per_candidate * clusters) {
             observe_domain_chunk(DomainChunkStage::RejectedCluster, clusters);
+#if defined(TRIPLEBIT_EXPERIMENTAL_DCC_PAID_SPAN_RESIDUAL) && TRIPLEBIT_EXPERIMENTAL_DCC_PAID_SPAN_RESIDUAL == 1
+            // This exact single-block interior run has already paid both
+            // lower/upper seeks. Never resurvey a key or compare a witness
+            // outside the exact candidate/row interval. Original lower-anchor
+            // probes and restart-prefix decoding may precede begin.
+            // A conservative fixed cap keeps large rejected spans on the
+            // original unresolved point path.
+            if (clusters <= minimum_domain) {
+                observe_domain_chunk(DomainChunkStage::PaidSpanRun, 1);
+                constexpr auto interval = Block::restart_interval;
+                for (auto i = first; i < finish; ++i) {
+                    observe_domain_chunk(DomainChunkStage::PaidSpanKey, 1);
+                    check();
+                    const auto key = keys[i];
+                    std::size_t row = begin;
+                    if (i == first) {
+                        observe_domain_chunk(DomainChunkStage::PaidSpanFirstAnchorAvoid, 1);
+                    } else {
+                        const auto anchor = partition_point(std::size_t{0},
+                                (block.size + interval - 1) / interval, [&](std::size_t a) {
+                            observe_domain_chunk(DomainChunkStage::PaidSpanAnchor, 1);
+                            check();
+                            return block.at(a * interval, stats).first < key;
+                        });
+                        // Original RWC lower-anchor rule; clamping to the
+                        // authoritative lower bound never excludes a witness.
+                        row = std::max(begin, anchor == 0 ? std::size_t{0} : (anchor - 1) * interval);
+                    }
+                    if (stats) { ++stats->opens; ++stats->chunks; }
+                    bool witness = false;
+                    if (row < end) {
+                        const auto start = block.restarts[row / interval];
+                        auto offset = static_cast<std::size_t>(start);
+                        for (std::size_t skip = 0; skip < row % interval; ++skip) {
+                            observe_domain_chunk(DomainChunkStage::PaidSpanPrefix, 1);
+                            check(); block.decode(offset);
+                        }
+                        for (; row < end; ++row) {
+                            observe_domain_chunk(DomainChunkStage::PaidSpanRow, 1);
+                            check(); const auto pair = block.decode(offset);
+                            if (pair.first < key) continue;
+                            if (pair.first > key) break;
+                            if (stats) ++stats->rows;
+                            observe_domain_chunk(DomainChunkStage::PaidSpanMembership, 1);
+#ifdef TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS
+                            check(); // Diagnostic injection at exact membership boundary.
+#endif
+                            if (opposite.contains(pair.second)) { witness = true; break; }
+                        }
+                        if (stats) stats->decoded_bytes += offset - start;
+                    }
+                    decisions[i] = witness ? D::Witness : D::Absent;
+                    admitted = true;
+                }
+            }
+#endif
             first = finish; continue;
         }
 

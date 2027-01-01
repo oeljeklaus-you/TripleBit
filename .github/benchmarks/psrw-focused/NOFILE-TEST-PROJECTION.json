@@ -1,0 +1,42 @@
+[
+  {
+    "before": "        // Disk overlay read: use actual WAL insertion instead of a clean-only base.\n        struct Temp{\n            std::filesystem::path p;\n            Temp(){auto root=std::filesystem::temp_directory_path();std::random_device rd;\n                for(unsigned i=0;i<16;++i){auto t=root/(\"triplebit-dcc-audit-\"+std::to_string(rd())+\"-\"+std::to_string(rd()));\n                    if(std::filesystem::create_directory(t)){p=std::move(t);return;}}\n                throw std::runtime_error(\"scratch directory creation\");}\n            ~Temp(){std::error_code e;std::filesystem::remove_all(p,e);}\n        } temp;\n        auto path=temp.p/\"graph.tb\";store.save(path);\n        std::istringstream change(\"<urn:b0> <urn:join> <urn:a1> .\\n\");\n        require(Store::edit_snapshot(path,change,Store::Edit::Insert,64*1024*1024)==1,\"actual overlay insertion\");\n        f.add(\"<urn:b0>\",\"<urn:join>\",\"<urn:a1>\");\n        const auto disk=Store::open_disk(path,64*1024*1024);\n        fallback_check(disk,f,\"SELECT ?a { ?a <urn:a-seed> <urn:yes> . ?b <urn:b-seed> <urn:yes> . ?b <urn:join> ?a }\",true);\n",
+    "after": "        // No-file focused projection: exact old snapshot/WAL case deliberately omitted.\n"
+  },
+  {
+    "before": "    try{\n        for(bool incoming",
+    "after": "    try{\n        std::cout<<\"PSRW_MODE \"<<paid_enabled<<'\\n';\n        for(bool incoming"
+  },
+  {
+    "before": "    require(c(S::PlanningLookup)==32&&c(S::PointProbe)==264,\"actual old point probes for all256 plus8 opposite\");\n    no_paid();no_coalesced();",
+    "after": "    require(c(S::PlanningLookup)==32&&c(S::PointProbe)==264,\"actual old point probes for all256 plus8 opposite\");\n    no_paid();no_coalesced();\n    std::cout<<\"PSRW_BUDGET \"<<incoming<<\" 256 \"<<c(S::PlanningLookup)<<' '<<c(S::PointProbe)<<\" 0\\n\";"
+  },
+  {
+    "before": "    require(rows==f.expected()&&c(S::PaidSpanKey)==64,\"fresh completion after partial scratch stop\");",
+    "after": "    require(rows==f.expected()&&c(S::PaidSpanKey)==64,\"fresh completion after partial scratch stop\");\n    std::cout<<\"PSRW_PARTIAL \"<<f.incoming<<\" 17 16 0 \"<<c(S::PaidSpanKey)<<'\\n';"
+  },
+  {
+    "before": "    std::sort(newer_rows.begin(),newer_rows.end());require(newer_rows==other.expected(),\"new graph exact bag, no cached old witness\");",
+    "after": "    std::sort(newer_rows.begin(),newer_rows.end());require(newer_rows==other.expected(),\"new graph exact bag, no cached old witness\");\n    std::cout<<\"PSRW_LIFETIME \"<<incoming<<' '<<newer_rows.size()<<'\\n';"
+  },
+  {
+    "before": "            require(cancelled&&output==0&&c(stage)>0,\"each planner/paid cursor cancellation boundary, no output\");",
+    "after": "            require(cancelled&&output==0&&c(stage)>0,\"each planner/paid cursor cancellation boundary, no output\");\n            std::cout<<\"PSRW_CANCEL_STAGE \"<<incoming<<' '<<static_cast<unsigned>(stage)<<\" 0\\n\";"
+  },
+  {
+    "before": "        require(c(S::PaidSpanRun)==4&&c(S::PaidSpanKey)==64&&c(S::PaidSpanFirstAnchorAvoid)==4&&c(S::PaidSpanAnchor)==420&&c(S::PaidSpanPrefix)==4&&c(S::PaidSpanRow)==380&&c(S::PaidSpanMembership)==64,\"shifted exact real decode counters\");",
+    "after": "        require(c(S::PaidSpanRun)==4&&c(S::PaidSpanKey)==64&&c(S::PaidSpanFirstAnchorAvoid)==4&&c(S::PaidSpanAnchor)==420&&c(S::PaidSpanPrefix)==4&&c(S::PaidSpanRow)==380&&c(S::PaidSpanMembership)==64,\"shifted exact real decode counters\");\n        std::cout<<\"PSRW_SHIFT \"<<incoming<<' '<<rows.size()<<' '<<c(S::PaidSpanAnchor)<<' '<<c(S::PaidSpanPrefix)<<' '<<c(S::PaidSpanRow)<<' '<<c(S::PaidSpanMembership)<<'\\n';"
+  },
+  {
+    "before": "        fallback_check(store,f,\"SELECT ?b { ?b <urn:b-seed> <urn:yes> . ?b ?p ?a }\");",
+    "after": "        fallback_check(store,f,\"SELECT ?b { ?b <urn:b-seed> <urn:yes> . ?b ?p ?a }\");\n        std::cout<<\"PSRW_NEGATIVE 4\\n\";"
+  },
+  {
+    "before": "                require(cancelled&&output==0&&c(S::PlanningLookup)==1,\"during DCC cancellation no output\");",
+    "after": "                require(cancelled&&output==0&&c(S::PlanningLookup)==1,\"during DCC cancellation no output\");\n                std::cout<<\"PSRW_OLD_CANCEL 2 0\\n\";"
+  },
+  {
+    "before": "        std::cout<<\"domain-chunk exact qualification passed (no latency assertion)\\n\";return 0;",
+    "after": "        std::cout<<\"PSRW_TERMINAL \"<<paid_enabled<<\" 1\\n\";return 0;"
+  }
+]
