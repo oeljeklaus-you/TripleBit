@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/psrw-focused-nofile-v6-20270101]
   pull_request:
 
 jobs:

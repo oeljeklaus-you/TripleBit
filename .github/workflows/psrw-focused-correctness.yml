@@ -1,0 +1,57 @@
+name: PSRW exact one pair protected correctness HARD source only
+on:
+  push:
+    branches: [validation/psrw-focused-nofile-v6-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: psrw-focused-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/psrw-focused-nofile-v6-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact held-DCC pair source, matched compiler and no-file correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = b1c21814df7dab46d2af89d500a443af103105c1
+          test "$(git rev-parse HEAD^^{tree})" = c371306faa143e1dcc27943a094f7004adb3a9cc
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 064f460b123ea524c97b88a6d3fd9833c5b59ac79dfb2270411f46a81d9ffd65 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 41767974be30c9c80bdd4b2a637bdc0027f1956ec9c77151b2f18d4ff43da337 src/storage/domain_chunk_test.hpp | sha256sum -c -
+          printf '%s  %s\n' a58a2dce9b387ae92be3b9ea46b4739f3c73174b471a954d2b5ba0c35148f30c tests/domain_chunk.cpp | sha256sum -c -
+          printf '%s  %s\n' f79c1139fe85f06bad187a39deee026c8951f5b2507ae169df6fcebfa0cc8ae0 .github/workflows/ci.yml | sha256sum -c -
+          printf '%s  %s\n' 11b9e85af2e54aa2263f53b6d2b996681a03ef8c73e071e2561400aee29e0031 .github/benchmarks/psrw-focused/NOFILE-TEST-PROJECTION.json | sha256sum -c -
+          printf '%s  %s\n' af45b692b4cdbf40ee44347350e3020546b33219e0d6dc51487b460033043b6d .github/benchmarks/psrw-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 3500ee83a06915c1d5ff66355b14ab0f856ad7e5fad9d43c513f3e2df701633e .github/benchmarks/psrw-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 0b2841fe3beb6ce6fe4788441d8384c20c5cf8cc147ee096987caa0eed38dd6b .github/benchmarks/psrw-focused/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/psrw-focused/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' b48a788af688dc7e520db9ed11b47ac27a658b9f6b2b02dd433610918fa89dce .github/benchmarks/psrw-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/psrw-focused/focused.py
+          (cd "$RUNNER_TEMP/psrw-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw same-job pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' b48a788af688dc7e520db9ed11b47ac27a658b9f6b2b02dd433610918fa89dce .github/benchmarks/psrw-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/psrw-focused/focused.py --artifact-gate "$RUNNER_TEMP/psrw-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: psrw-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/psrw-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
