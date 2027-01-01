@@ -5,6 +5,5 @@
 .github/benchmarks/kernel-exit-stop-benign/reviewed-files.sha256
 .github/benchmarks/kernel-exit-stop-benign/reviewed-paths.txt
 .github/benchmarks/kernel-exit-stop-benign/run_gate.sh
-.github/benchmarks/kernel-exit-stop-benign/verify_expiry_chain.py
 .github/workflows/ci.yml
 .github/workflows/kernel-exit-stop-benign.yml

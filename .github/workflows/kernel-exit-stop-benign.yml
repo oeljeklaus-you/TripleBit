@@ -1,16 +1,16 @@
 name: Renewed standalone harmless kernel exit-stop qualification only
 on:
   push:
-    branches: [validation/kernel-exit-stop-benign-renewal-20261231]
+    branches: [validation/kernel-exit-stop-benign-renewal-20270101-v2]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: validation-kernel-exit-stop-benign-renewal-20261231
+  group: validation-kernel-exit-stop-benign-renewal-20270101-v2
   cancel-in-progress: false
 jobs:
   kernel-exit-stop-benign:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/kernel-exit-stop-benign-renewal-20261231' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/kernel-exit-stop-benign-renewal-20270101-v2' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.event.ref == github.ref
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,14 +23,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE=5d3d3e7f4203b77970ab885345fab9d8764ec265
+          BASE=48a0a4b17a737180743514a4b3224399eee0ab61
           test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          python3 -B - <<'PY'
+          import json,os,pathlib
+          def unique(pairs):
+              d={}
+              for k,v in pairs:
+                  assert k not in d
+                  d[k]=v
+              return d
+          def invalid(s): raise ValueError(s)
+          p=pathlib.Path(os.environ['GITHUB_EVENT_PATH']); assert 0<p.stat().st_size<=1048576
+          e=json.loads(p.read_bytes(),object_pairs_hook=unique,parse_constant=invalid)
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/kernel-exit-stop-benign-renewal-20270101-v2' and e['ref']==os.environ['GITHUB_REF'] and e['before']=='0'*40 and e['after']==os.environ['GITHUB_SHA'] and e['created'] is True and e['deleted'] is False and e['forced'] is False
+          PY
+          git diff --check "$BASE" HEAD
+          git diff --name-status --no-renames "$BASE" HEAD | awk '$1!="M"{exit 1}'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
-          test "$(git rev-parse "$BASE^{tree}")" = b7cbb21775b383e33b8b669407f86ec1c389033d
+          test "$(git rev-parse "$BASE^{tree}")" = 224a8388ed03bd228719fa113bf9e7ab0fc6f2a5
           CODE=.github/benchmarks/kernel-exit-stop-benign
-          printf '%s  %s\n' 8f1b8b057608803c93cacadbeeb12ce7a80a4980cbb5bb5d6504f259eed23400 "$CODE/reviewed-files.sha256" | sha256sum --check
-          printf '%s  %s\n' 93964f3d70f227de82892b90ca1928b1e0a50a07262af52afa7777041d5df95e "$CODE/reviewed-paths.txt" | sha256sum --check
+          printf '%s  %s\n' 6221e8fae35b9b0dd1977672dac9bbbe2e97f8b3ecc95fba9deafe33bf9515e7 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 262ef4eacd0ce2834e178db740f72eef67f6fcda3a7f882e6957f2db46c18aef "$CODE/reviewed-paths.txt" | sha256sum --check
           (cd "$CODE" && sha256sum --check reviewed-files.sha256)
           git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
       - name: Authenticate exact harmless compiler-only artifact; no execution
@@ -52,12 +68,12 @@ jobs:
               --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
               --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize 1048576 "$1" -o "$2"
           }
-          fetch "$API/actions/runs/52883470375" "$META/run.json"
-          fetch "$API/actions/runs/52883470375/jobs?per_page=100" "$META/jobs.json"
-          fetch "$API/actions/runs/52883470375/artifacts?per_page=100" "$META/artifacts.json"
-          fetch "$API/git/commits/a30caf61ef15fb8a60347f24b99ade0a9108ea71" "$META/commit.json"
+          fetch "$API/actions/runs/53138815459" "$META/run.json"
+          fetch "$API/actions/runs/53138815459/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/53138815459/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/4b635f6b9eda783d30adff2661b6cd53bfc962dd" "$META/commit.json"
           python3 -B .github/benchmarks/kernel-exit-stop-benign/live_expiry.py --stage batch > "$META/host-before-zip.json"
-          fetch "$API/actions/artifacts/18296255932/zip" "$ZIP"
+          fetch "$API/actions/artifacts/18401627039/zip" "$ZIP"
           unset GH_TOKEN
           python3 -B .github/benchmarks/kernel-exit-stop-benign/prepare_benign_input.py --metadata "$META" --zip "$ZIP" --workspace "$BENCH" > "$META/verification.json"
           python3 -B .github/benchmarks/kernel-exit-stop-benign/live_expiry.py --stage batch > "$META/host-after-provider.json"
@@ -82,7 +98,7 @@ jobs:
             --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
             --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/kernel-exit-stop-benign,dst=/bench-code,readonly" \
             --mount "type=bind,src=$RUNNER_TEMP/prework-benign-bounded,dst=/bench" \
-            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB -e GITHUB_REF \
             "$PREWORK_IMAGE_ID" /bin/bash /bench-code/run_gate.sh
           META="$RUNNER_TEMP/prework-benign-provider"
           BENCH="$RUNNER_TEMP/prework-benign-bounded"
