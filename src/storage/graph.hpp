@@ -223,6 +223,20 @@ private:
 #endif
     Buckets buckets_;
     Postings outgoing_, incoming_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION) || !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY) || defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA)
+#error "B1 dual posting overrides require isolated B1 and frozen dictionary"
+#endif
+    struct B1PostingRoot { Postings outgoing, incoming; };
+    using B1PostingKey = std::pair<bool, Id>; // false: SO, true: OS
+    using B1PostingOverride = std::pair<B1PostingKey, std::shared_ptr<const Posting>>;
+    static constexpr std::size_t b1_posting_override_cap = 4;
+    std::shared_ptr<const B1PostingRoot> b1_posting_root_;
+    std::vector<B1PostingOverride> b1_posting_overrides_;
+    static bool b1_inline_posting(const Posting* posting, std::uint64_t graph_size);
+    bool b1_stage_postings(const Graph& base, Id predicate, Pair removed, Pair inserted);
+    void b1_freeze_postings(const Graph& base, Pair removed, Pair inserted);
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Only published standalone volatile generations may own frozen
     // postings. The root never changes, even when uniquely referenced.

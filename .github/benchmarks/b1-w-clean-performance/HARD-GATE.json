@@ -1,0 +1,80 @@
+{
+  "status": "PROSPECTIVE_FINAL_COMPILER_ONLY_SOURCE",
+  "external_root_approval": null,
+  "final_source_dual_review": null,
+  "current_focused_ordinary_stock": null,
+  "native": false,
+  "data": false,
+  "timing": false,
+  "merge": false,
+  "performance_claim": false,
+  "scope": {
+    "roles": [
+      "off",
+      "on"
+    ],
+    "S2": 1,
+    "MCS": 0,
+    "B1": 1,
+    "dual_off": "absent",
+    "dual_on": 1,
+    "core_each": 21,
+    "helper_each": 2,
+    "recipes_each": 27,
+    "raw_members": 71,
+    "total_cap": 33554432,
+    "compiler_only": true
+  },
+  "prior": [
+    {
+      "label": "dual product source",
+      "bytes": 3114,
+      "sha256": "55dc142e4d91269052e359f8cfe3fc91ab7c3d1015a0a859974fc99c58565700"
+    },
+    {
+      "label": "dual product independent source",
+      "bytes": 3471,
+      "sha256": "37652d8f359d287312afb818449fdd9c5756628d05e74248cf3f5e11cb88cef6"
+    },
+    {
+      "label": "dual focused actual raw",
+      "bytes": 6964,
+      "sha256": "486528626036cd75a9c6673081d2a94c89bdf52a2bf9f834c93b5de8853e02d0"
+    },
+    {
+      "label": "new dual W design",
+      "bytes": 4584,
+      "sha256": "099bb74d473cb9d3a3c1ca5bc0ad6b2445bfb82b6951d9eaa2151a1f9992c762"
+    },
+    {
+      "label": "independent dual W design",
+      "bytes": 5069,
+      "sha256": "b67e7f77e5fabd8d9ece2e0ce0990c132de1a5a1bf4a3f18c795833c1e965917"
+    },
+    {
+      "label": "immutable old W HOLD",
+      "bytes": 6852,
+      "sha256": "f2ee6562ec70888738b5139b4272ecd35fd0dddfc5fad7c25b62b1c99109786d"
+    },
+    {
+      "label": "original W fixture manifest",
+      "bytes": 5751,
+      "sha256": "adf2c93f05c44295262e0e2bc063ad3a1d5677abb21c74a3cbe6b828b3fd154d"
+    },
+    {
+      "label": "old matched tool/source donor",
+      "bytes": 10179,
+      "sha256": "45cdc21c1990e34c41f2aa27aa271c1813e305f6572231fb7645b51bb41b6ddf"
+    }
+  ],
+  "expected_changed_core": [
+    "src/query/algebra.cpp",
+    "src/query/execution.cpp",
+    "src/query/explore.cpp",
+    "src/query/parallel/parallel_scan.cpp",
+    "src/storage/storage.cpp",
+    "src/storage/scan.cpp",
+    "src/storage/snapshot.cpp"
+  ],
+  "note": "HARD compiler-only source; previous B1 WA/WB numeric HOLD unchanged. No ordinary current proof or root authority yet. Actual focused7 changed is source-derived Graph layout expectation, to verify independently on uninstrumented clean static both roles. No previous/timing artifact acquisition or renewal, current clean static actual evidence absent. Prospective source only; exact adaptive dual focused ordinary full stock, dual independent final source review and root first-created authority remain external unmet prerequisites. No source publication or compiler execution here."
+}

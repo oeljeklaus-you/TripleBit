@@ -1,0 +1,92 @@
+"""B1 W clean performance adapted original DSDM closed binary receipt grammar. Pure draft, no files/ref/native."""
+import hashlib, struct, math
+HEADER=b"B1_WORKLOAD_READY_V1\n"; CAP=65536; FLOOR=100000000
+def need(ok,why):
+    if not ok:raise ValueError(why)
+GROUP_LABELS=[["W1","W2","W3","W4"],["W5","W6","W7","W8"]]
+TARGETS=frozenset(("W1","W2","W3"))
+def class_target(group,label):
+    need(type(group) is int and 0<=group<2 and type(label) is str and label in GROUP_LABELS[group],"exact frozen W class group")
+    return label in TARGETS
+def fixture_classes(expected):
+    need(type(expected) is dict and type(expected.get("groups")) is list and len(expected["groups"])==2,"exact fixed W fixture groups")
+    need(all(type(v) is dict and type(v.get("group")) is int and v["group"]==i and v.get("name")==("WA","WB")[i] and type(v.get("classes")) is list and all(type(c) is dict and type(c.get("label")) is str and c.get("target") is class_target(i,c["label"]) for c in v["classes"]) and [c["label"] for c in v["classes"]]==GROUP_LABELS[i] for i,v in enumerate(expected["groups"])),"exact ordered 8 W classes")
+def sha(b):return hashlib.sha256(b).hexdigest()
+def ordinals(N):
+    out=sorted(2*((2*j+1)*(N//2)//512)+p for p in (0,1) for j in range(256))
+    need(len(out)==len(set(out))==512 and out[-1]<N,"fixed sample order")
+    return out
+def percentile(seq,p):
+    s=sorted(seq);return s[(len(s)*p+99)//100-1]
+def expected_receipt(c,i):
+    parity=c["delete_insert_parity"]
+    need(type(parity) is list and len(parity)==2 and all(type(x) is list and len(x)==2 and all(type(v) is int and v in (0,1) for v in x) for x in parity),"exact fixed B1 write parity")
+    return tuple(parity[i%2])
+def parse(raw,expected,group):
+    need(type(raw) is bytes and 0<len(raw)<=CAP and raw.startswith(HEADER),"exact protected READY and bounded raw")
+    need(type(group) is int and 0<=group<2,"fixed group")
+    fixture_classes(expected)
+    offset=len(HEADER);records=[]
+    def line():
+        nonlocal offset
+        i=raw.find(b"\n",offset)
+        need(i>=0 and i-offset<=1024,"bounded frame header")
+        v=raw[offset:i];offset=i+1
+        return v.decode("ascii","strict")
+    for c in expected["groups"][group]["classes"]:
+        t=line().split(" ")
+        need(len(t)==11 and t[:2]==["DSDM_CLASS",c["label"]],"exact class order/header")
+        vals=t[2:7]
+        need(all(0<len(v)<=20 and v.isascii() and v.isdecimal() and str(int(v))==v and int(v)<2**64 for v in vals),"canonical uint64 header fields")
+        N,d,a,direct,wall=map(int,vals)
+        need((N,d,a)==(c["attempts"],c["deleted"],c["inserted"]) and 0<direct<=wall,"exact work and positive dual clocks")
+        need(t[7:]==[c["seed"]["sha256"],c["final"]["sha256"],c["ordered_request_receipt_sha256"],"512"],"exact expected seed/final/receipt digest and samples")
+        wanted=ordinals(N)
+        need(sha((" ".join(map(str,wanted))+"\n").encode())==c["sample_ordinals_sha256"],"independent ordinal pin")
+        samples=[]
+        for i in wanted:
+            need(offset+22<=len(raw),"bounded binary frame")
+            o,x,y,nd,na=struct.unpack_from("<IQQBB",raw,offset);offset+=22
+            need(o==i and 0<x<=y and (nd,na)==expected_receipt(c,i),"exact sample ordinal, clocks and accepted receipt")
+            samples.append((o,x,y,nd,na))
+        need(raw[offset:offset+1]==b"\n","exact binary frame terminator");offset+=1
+        residual=direct-sum(s[1] for s in samples)
+        unsampled=N-512
+        need(residual>=unsampled and (unsampled!=0 or residual==0),"each unsampled direct call positive; all-sampled direct sum exact")
+        need(wall>=sum(s[2] for s in samples)+residual,"wall encloses sampled full plus unsampled direct")
+        def stats(xs):return {name:percentile(xs,k) for name,k in (("p50",50),("p95",95),("p99",99))}
+        records.append({"label":c["label"],"target":class_target(group,c["label"]),"accepted":N,"deleted":d,"inserted":a,"direct_ns":direct,"wall_ns":wall,"direct_qps_exact":[N*10**9,direct],"full_qps_exact":[N*10**9,wall],
+                         "adequate":direct>=FLOOR and wall>=FLOOR,"sample_count":len(samples),"sample_sha256":sha(b"".join(struct.pack("<IQQBB",*s) for s in samples)),
+                         "direct_latency":stats([s[1] for s in samples]),"full_latency":stats([s[2] for s in samples]),
+                         "parity":[{"p":p,"direct":stats([s[1] for s in samples if s[0]%2==p]),"full":stats([s[2] for s in samples if s[0]%2==p])} for p in (0,1)]})
+    need(line()==f"DSDM_CLEAN_STAGE_TERMINAL {group} {len(records)}" and offset==len(raw),"exact terminal, no trailing bytes")
+    return {"group":group,"raw_sha256":sha(raw),"raw_bytes":len(raw),"classes":records}
+def decide(arms,physical):
+    # Calls only after independent protected physical receipt gate; these numerical
+    # checks alone do not qualify an actual arm or authorize a release.
+    need(type(arms) is list and type(physical) is list and len(arms)==len(physical)==4 and all(type(a) is dict and type(a.get("group")) is int and 0<=a["group"]<2 for a in arms) and len({a["group"] for a in arms})==1,"exact typed ABBA group")
+    group=arms[0]["group"]
+    need([p["role"] for p in physical]==["off","on","on","off"] and all(p["verified"] is True for p in physical),"independent exact physical gate required")
+    labels=GROUP_LABELS[group]
+    need(all(type(a.get("classes")) is list and [r["label"] for r in a["classes"]]==labels and all(r["target"] is class_target(group,r["label"]) for r in a["classes"]) for a in arms),"exact same fixed labels and typed target flags")
+    need(all(type(r[k]) is int for a in arms for r in a["classes"] for k in ("accepted","deleted","inserted","sample_count","direct_ns","wall_ns")) and all(r["sample_count"]==512 and 0<r["direct_ns"]<=r["wall_ns"] and r["adequate"] is (r["direct_ns"]>=FLOOR and r["wall_ns"]>=FLOOR) for a in arms for r in a["classes"]),"exact typed work and dual-clock floor")
+    if not all(r["adequate"] for a in arms for r in a["classes"]):
+        return {"status":"HOLD_UNDERFLOOR","ratios":None,"underfloor":[[i,r["label"]] for i,a in enumerate(arms) for r in a["classes"] if not r["adequate"]]}
+    failures=[];ratios=[]
+    for o,n in ((0,1),(3,2)):
+        for a,b in zip(arms[o]["classes"],arms[n]["classes"]):
+            need((a["accepted"],a["deleted"],a["inserted"])==(b["accepted"],b["deleted"],b["inserted"]),"matched exact work")
+            rr={"pair":[o,n],"label":a["label"],"qps":{},"latency":{}}
+            for clk,lat in (("direct_ns","direct_latency"),("wall_ns","full_latency")):
+                aa,bb=a[clk],b[clk];rr["qps"][clk]=[aa,bb]
+                if 100*aa<95*bb or (a["target"] and 100*aa<110*bb):failures.append([o,n,a["label"],clk,"qps"])
+                rr["latency"][lat]={}
+                for p in ("p50","p95","p99"):
+                    u,v=a[lat][p],b[lat][p];rr["latency"][lat][p]=[v,u]
+                    if (100*v>105*u or (a["target"] and p=="p95" and 100*v>90*u)):failures.append([o,n,a["label"],lat,p])
+            ratios.append(rr)
+        for key in ("child_retained_rss","child_peak_hwm","aggregate_peak_rss"):
+            a,b=physical[o][key],physical[n][key]
+            need(type(a) is type(b) is int and min(a,b)>0,"exact raw memory receipts")
+            if 100*b>105*a:failures.append([o,n,key,"memory"])
+    return {"status":"HOLD_REGRESSION" if failures else "NUMERICAL_PASS_ONLY","failures":failures,"ratios":ratios,"automatic_merge":False}
