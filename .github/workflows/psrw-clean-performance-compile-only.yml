@@ -1,0 +1,58 @@
+name: DCC PSRW clean matched compiler-only
+on:
+  push:
+    branches: [validation/dcc-psrw-clean-performance-compile-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: psrw-clean-performance-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.run_attempt == 1 && github.repository == 'oeljeklaus-you/TripleBit' && github.ref == 'refs/heads/validation/dcc-psrw-clean-performance-compile-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean one-role pair compiler only; no helper execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = beca61a44670c990984dc265485f6a0097888dff
+          test "$(git rev-parse HEAD^^{tree})" = 38e38a1a3fdaab9656d586c34c7f8dae5bdc1b66
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' cc929a39ea7432a620870a6f2d82e5511ab6f02798027b98f73031ae9db135d7 tests/dcc_psrw_timing.cpp | sha256sum -c -
+          printf '%s  %s\n' b14c11ed8054623231eac17ac1d1b06309bda7b5b6862d04718b8f3defd29a6f .github/benchmarks/psrw-clean-performance/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/psrw-clean-performance/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' fde4f6a894642302228a86550b2a0749a5800874b1c4c7eb75b472b779bc0154 .github/workflows/ci.yml | sha256sum -c -
+          printf '%s  %s\n' 8d86f71638edc8cc88d2da264abb618b2e8677164207d7385f6de9fb900bab87 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 41767974be30c9c80bdd4b2a637bdc0027f1956ec9c77151b2f18d4ff43da337 src/storage/domain_chunk_test.hpp | sha256sum -c -
+          printf '%s  %s\n' 6b673a018fb056ff6e4f3aaf4ef39aa1903cd0ffd450437f80464d0ed81c3292 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 064f460b123ea524c97b88a6d3fd9833c5b59ac79dfb2270411f46a81d9ffd65 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 1802e440b90f6f8d806f27c877d65bcf0fe370a03fa5b6cee5750786e2763501 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' a58a2dce9b387ae92be3b9ea46b4739f3c73174b471a954d2b5ba0c35148f30c tests/domain_chunk.cpp | sha256sum -c -
+          printf '%s  %s\n' 14bb517c0dfec2d284be86c407b43c91ba1d86fd5f5ae06b8d472eb89a7c45e0 .github/benchmarks/psrw-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/psrw-clean-performance/compile_pair.py
+          (cd "$RUNNER_TEMP/psrw-clean-performance-static" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw compiler pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 14bb517c0dfec2d284be86c407b43c91ba1d86fd5f5ae06b8d472eb89a7c45e0 .github/benchmarks/psrw-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/psrw-clean-performance/compile_pair.py --artifact-gate "$RUNNER_TEMP/psrw-clean-performance-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: psrw-clean-performance-static-${{ github.sha }}
+          path: ${{ runner.temp }}/psrw-clean-performance-static
+          if-no-files-found: error
+          retention-days: 1
