@@ -1,0 +1,52 @@
+[
+  {
+    "file": "snapshot.cpp",
+    "old": "#include \"disk.hpp\"\n",
+    "new": "#include \"disk.hpp\"\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n#include \"b1_dual_posting_focused.hpp\"\n#endif\n"
+  },
+  {
+    "file": "snapshot.cpp",
+    "old": "    const auto& base = *current.graph_;\n",
+    "new": "    const auto& base = *current.graph_;\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n    auto* witness = detail::b1_dual_posting_focused::active;\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES\n    if (witness) witness->prior_root = bool(base.b1_posting_root_);\n#endif\n#endif\n"
+  },
+  {
+    "file": "snapshot.cpp",
+    "old": "    if (!result.inserted && !result.deleted) return {current, result};\n",
+    "new": "#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n    if (witness) witness->fusion = bool(fusion);\n    if (!result.inserted && !result.deleted && witness) {\n        witness->route = 3;\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES\n        witness->next_root = bool(base.b1_posting_root_);\n        witness->same_root = witness->next_root;\n        witness->overrides = base.b1_posting_overrides_.size();\n        for (const auto& record : base.b1_posting_overrides_) witness->tombstones += !record.second;\n#endif\n    }\n#endif\n    if (!result.inserted && !result.deleted) return {current, result};\n"
+  },
+  {
+    "file": "snapshot.cpp",
+    "old": "    check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n    // Experimental fixed threshold (includes reserved ID 0), not an\n",
+    "new": "#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n    if (witness) {\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES\n        witness->next_root = bool(next->b1_posting_root_);\n        witness->same_root = next->b1_posting_root_ && next->b1_posting_root_ == base.b1_posting_root_;\n        witness->route = witness->same_root ? 2 : witness->next_root ? 1 : 0;\n        witness->overrides = next->b1_posting_overrides_.size();\n        for (const auto& record : next->b1_posting_overrides_) witness->tombstones += !record.second;\n        if (witness->exercise_guards && next->b1_posting_root_) {\n            // Test-only disposable private copy. Never modify current or\n            // next graph. Every guard must reject before doing any I/O.\n            auto probe = *next;\n            const auto rejected = [&](const auto& action, std::string_view message) {\n                try { action(); }\n                catch (const std::logic_error& ex) {\n                    if (ex.what() != message) throw;\n                    ++witness->guards;\n                    return;\n                }\n                throw std::logic_error(\"missing B1 posting mutator guard\");\n            };\n            probe.canonical_terms_ = false;\n            rejected([&] { probe.normalize_terms(); }, \"cannot mutate B1 frozen posting index\");\n            probe.canonical_terms_ = true;\n            rejected([&] { probe.add_bucket(1, {}, {}); }, \"cannot mutate B1 frozen posting index\");\n            std::istringstream empty;\n            rejected([&] { probe.apply_changes(empty, Store::Edit::Delete); }, \"cannot mutate B1 frozen posting index\");\n            rejected([&] { probe.register_bucket(1, {}); }, \"cannot mutate B1 frozen posting index\");\n            rejected([&] { probe.seal_indexes(); }, \"cannot mutate B1 frozen posting index\");\n            // Disk index verification cannot inspect inline maps of a frozen\n            // root. Its guard must throw before trying this nonexistent path.\n            rejected([&] { detail::Snapshot::verify_index(\"/nonexistent-b1-dual-postings.tb\", probe); },\n                \"snapshot verification requires recovered inline postings\");\n            probe.rebuild_postings();\n            if (probe.b1_posting_root_ || !probe.b1_posting_overrides_.empty())\n                throw std::logic_error(\"B1 rebuild did not release private root\");\n            const auto verify_direction = [&](bool incoming) {\n                const auto& actual = incoming ? probe.incoming_ : probe.outgoing_;\n                const auto& map = incoming ? next->incoming_ : next->outgoing_;\n                const auto& root = incoming ? next->b1_posting_root_->incoming : next->b1_posting_root_->outgoing;\n                const auto verify_one = [&](Id id) {\n                    const auto* expected = next->posting(map, id);\n                    const auto it = actual.find(id);\n                    if (!expected) {\n                        if (it != actual.end()) throw std::logic_error(\"B1 rebuild retained tombstone\");\n                        return;\n                    }\n                    if (it == actual.end() || it->second.total != expected->total ||\n                        it->second.size() != expected->size())\n                        throw std::logic_error(\"B1 rebuild total differs\");\n                    detail::Graph::Posting::Iterator a, b;\n                    for (;;) {\n                        const auto x = a.next(it->second), y = b.next(*expected);\n                        if (x != y || (x && it->second.degree(x) != expected->degree(y)))\n                            throw std::logic_error(\"B1 rebuild typed predicate degree differs\");\n                        if (!x) break;\n                    }\n                };\n                for (const auto& [id, value] : actual) verify_one(id);\n                for (const auto& [id, value] : root) verify_one(id);\n                for (const auto& record : next->b1_posting_overrides_)\n                    if (record.first.first == incoming) verify_one(record.first.second);\n            };\n            verify_direction(false);\n            verify_direction(true);\n            witness->rebuild = 1;\n        }\n#endif\n        if (witness->stop_after_private) {\n            witness->stop_after_private->request_stop();\n            witness->cancelled = 1;\n        }\n    }\n#endif\n    check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n    // Experimental fixed threshold (includes reserved ID 0), not an\n"
+  },
+  {
+    "file": "storage.cpp",
+    "old": "#include \"disk.hpp\"\n",
+    "new": "#include \"disk.hpp\"\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n#include \"b1_dual_posting_focused.hpp\"\n#endif\n"
+  },
+  {
+    "file": "storage.cpp",
+    "old": "            !b1_inline_posting(posting(incoming ? incoming_ : outgoing_, id), triple_count_))\n            return;",
+    "new": "            !b1_inline_posting(posting(incoming ? incoming_ : outgoing_, id), triple_count_)) {\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n            if (b1_dual_posting_focused::active) b1_dual_posting_focused::active->freeze_decline = 1;\n#endif\n            return;\n        }"
+  },
+  {
+    "file": "storage.cpp",
+    "old": "    if (!base.b1_posting_root_) return false;\n",
+    "new": "    if (!base.b1_posting_root_) {\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n        if (b1_dual_posting_focused::active) b1_dual_posting_focused::active->decline = 1;\n#endif\n        return false;\n    }\n"
+  },
+  {
+    "file": "storage.cpp",
+    "old": "        if (!b1_inline_posting(initial, triple_count_) || !b1_inline_posting(effective, triple_count_))\n            return false;",
+    "new": "        if (!b1_inline_posting(initial, triple_count_) || !b1_inline_posting(effective, triple_count_)) {\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n            if (auto* w = b1_dual_posting_focused::active) {\n                w->decline = 2;\n                w->decline_format = ((initial && !initial->bits.empty()) ||\n                                     (effective && !effective->bits.empty())) ? 1 : 2;\n            }\n#endif\n            return false;\n        }"
+  },
+  {
+    "file": "storage.cpp",
+    "old": "            if (!present && value.entries.size() == 7) return false;",
+    "new": "            if (!present && value.entries.size() == 7) {\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n                if (b1_dual_posting_focused::active) b1_dual_posting_focused::active->decline = 3;\n#endif\n                return false;\n            }"
+  },
+  {
+    "file": "storage.cpp",
+    "old": "    if (projected > b1_posting_override_cap) return false;",
+    "new": "    if (projected > b1_posting_override_cap) {\n#if defined(TRIPLEBIT_B1_DUAL_POSTING_FOCUSED) && TRIPLEBIT_B1_DUAL_POSTING_FOCUSED == 1\n        if (b1_dual_posting_focused::active) b1_dual_posting_focused::active->decline = 4;\n#endif\n        return false;\n    }"
+  }
+]

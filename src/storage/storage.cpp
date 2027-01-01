@@ -269,6 +269,9 @@ void Graph::translate_blanks(const BlankEncoder& encode) {
 
 void Graph::normalize_terms() {
     if (canonical_terms_) return;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (b1_posting_root_) throw std::logic_error("cannot mutate B1 frozen posting index");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot remap frozen endpoint IDs");
 #endif
@@ -406,6 +409,9 @@ void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postin
 }
 
 void Graph::add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (b1_posting_root_) throw std::logic_error("cannot mutate B1 frozen posting index");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -423,6 +429,9 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
 }
 
 std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (b1_posting_root_) throw std::logic_error("cannot mutate B1 frozen posting index");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -480,6 +489,10 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
 }
 
 void Graph::rebuild_postings() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    b1_posting_root_.reset();
+    b1_posting_overrides_.clear();
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     frozen_endpoints_.reset();
     incoming_overrides_.clear();
@@ -508,6 +521,9 @@ void Graph::rebuild_postings() {
 }
 
 void Graph::register_bucket(Id predicate, Bucket bucket) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (b1_posting_root_) throw std::logic_error("cannot mutate B1 frozen posting index");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
@@ -599,7 +615,155 @@ bool Graph::stage_endpoint_swap(const Graph& base, Id predicate, Id removed, Id 
 }
 
 #endif
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+bool Graph::b1_inline_posting(const Posting* value, std::uint64_t graph_size) {
+    if (!value) return true;
+    // Compressed and high-rank postings deliberately remain on the full
+    // rebuild path, including a result that would cross the WAH threshold.
+    if (!value->bits.empty() || !value->counts.empty() || value->entries.size() >= 8)
+        return false;
+    if (value->first_group || value->entries.empty() || !value->total || value->total > graph_size)
+        throw std::logic_error("invalid B1 inline posting");
+    std::uint64_t sum = 0;
+    Id previous = 0;
+    for (const auto& [predicate, count] : value->entries) {
+        if (predicate <= previous || !count || count > graph_size - sum)
+            throw std::logic_error("invalid B1 inline posting entries");
+        sum += count;
+        previous = predicate;
+    }
+    if (sum != value->total) throw std::logic_error("invalid B1 inline posting total");
+    return true;
+}
+
+void Graph::b1_freeze_postings(const Graph& base, Pair removed, Pair inserted) {
+    if (b1_posting_root_ || !b1_posting_overrides_.empty() || !canonical_terms_ ||
+        on_disk() || has_dataset_blanks())
+        throw std::logic_error("invalid B1 posting freeze state");
+    // Only freeze a successful B1 fusion whose affected postings, before
+    // and after the authoritative rebuild, all use the inline format.
+    const std::array keys{B1PostingKey{false, removed.first}, B1PostingKey{false, inserted.first},
+                          B1PostingKey{true, removed.second}, B1PostingKey{true, inserted.second}};
+    for (const auto& [incoming, id] : keys) {
+        if (!b1_inline_posting(base.posting(incoming ? base.incoming_ : base.outgoing_, id), base.triple_count_) ||
+            !b1_inline_posting(posting(incoming ? incoming_ : outgoing_, id), triple_count_))
+            return;
+    }
+    auto owner = std::make_shared<B1PostingRoot>();
+    owner->outgoing.swap(outgoing_);
+    owner->incoming.swap(incoming_);
+    b1_posting_root_ = std::move(owner);
+}
+
+bool Graph::b1_stage_postings(const Graph& base, Id predicate, Pair removed, Pair inserted) {
+    // The caller already certified both block replacements and the two
+    // generated callbacks, including exact receipts and stable dictionary.
+    if (!base.b1_posting_root_) return false;
+    if (b1_posting_root_ || !b1_posting_overrides_.empty() || !outgoing_.empty() ||
+        !incoming_.empty() || base.b1_posting_overrides_.size() > b1_posting_override_cap ||
+        !canonical_terms_ || on_disk() || has_dataset_blanks() ||
+        triple_count_ != base.triple_count_ || !predicate || removed == inserted)
+        throw std::logic_error("invalid B1 posting staging state");
+    struct Change {
+        B1PostingKey key;
+        int delta;
+        std::shared_ptr<const Posting> value;
+        bool needed = false;
+    };
+    std::vector<Change> changes;
+    changes.reserve(4);
+    const auto add = [&](B1PostingKey key, int delta) {
+        if (!key.second) throw std::logic_error("invalid B1 endpoint");
+        const auto it = std::find_if(changes.begin(), changes.end(),
+            [&](const Change& change) { return change.key == key; });
+        if (it == changes.end()) changes.push_back(Change{key, delta, {}, false});
+        else it->delta += delta;
+    };
+    add({false, removed.first}, -1);
+    add({false, inserted.first}, 1);
+    add({true, removed.second}, -1);
+    add({true, inserted.second}, 1);
+    const auto lower = [](auto& records, const B1PostingKey& key) {
+        return std::lower_bound(records.begin(), records.end(), key,
+            [](const B1PostingOverride& record, const B1PostingKey& k) { return record.first < k; });
+    };
+    auto projected = base.b1_posting_overrides_.size();
+    for (auto& change : changes) {
+        const auto [incoming, id] = change.key;
+        const auto& root = incoming ? base.b1_posting_root_->incoming : base.b1_posting_root_->outgoing;
+        const auto ri = root.find(id);
+        const Posting* initial = ri == root.end() ? nullptr : &ri->second;
+        const auto* effective = base.posting(incoming ? base.incoming_ : base.outgoing_, id);
+        if (!b1_inline_posting(initial, triple_count_) || !b1_inline_posting(effective, triple_count_))
+            return false;
+        if (change.delta == 0) continue;
+        Posting value;
+        if (effective) value = *effective;
+        auto p = std::lower_bound(value.entries.begin(), value.entries.end(), predicate,
+            [](const auto& entry, Id key) { return entry.first < key; });
+        const bool present = p != value.entries.end() && p->first == predicate;
+        if (change.delta == -1) {
+            if (!present || !p->second || !value.total) throw std::logic_error("invalid B1 decrement");
+            --value.total;
+            if (--p->second == 0) value.entries.erase(p);
+        } else if (change.delta == 1) {
+            if (value.total >= triple_count_ ||
+                (present && p->second == std::numeric_limits<Id>::max()))
+                throw std::logic_error("invalid B1 increment");
+            if (!present && value.entries.size() == 7) return false;
+            ++value.total;
+            if (present) ++p->second;
+            else value.entries.insert(p, {predicate, 1});
+        } else throw std::logic_error("invalid B1 posting delta");
+        if (value.total) {
+            if (!b1_inline_posting(&value, triple_count_)) return false;
+        } else if (!value.entries.empty()) throw std::logic_error("invalid B1 tombstone");
+        change.needed = initial ? value.total != initial->total || value.entries != initial->entries :
+                                 value.total != 0;
+        const auto old = lower(base.b1_posting_overrides_, change.key);
+        if (old != base.b1_posting_overrides_.end() && old->first == change.key) --projected;
+        if (change.needed) {
+            ++projected;
+            if (value.total) change.value = std::make_shared<const Posting>(std::move(value));
+        }
+    }
+    if (projected > b1_posting_override_cap) return false;
+    auto records = base.b1_posting_overrides_;
+    for (const auto& change : changes) {
+        if (!change.delta) continue;
+        const auto it = lower(records, change.key);
+        if (it != records.end() && it->first == change.key) records.erase(it);
+    }
+    for (auto& change : changes) {
+        if (!change.needed) continue;
+        const auto it = lower(records, change.key);
+        records.insert(it, B1PostingOverride{change.key, std::move(change.value)});
+    }
+    if (records.size() != projected) throw std::logic_error("invalid B1 override cardinality");
+    // Publish both directions into this still private Graph only after every
+    // validation/allocation; the caller's final cancellation check precedes
+    // exposing the Store. Old generations retain their own const records.
+    b1_posting_root_ = base.b1_posting_root_;
+    b1_posting_overrides_ = std::move(records);
+    return true;
+}
+
+#endif
 const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (b1_posting_root_) {
+        const bool incoming = &postings == &incoming_;
+        if (!incoming && &postings != &outgoing_)
+            throw std::logic_error("unknown B1 frozen posting direction");
+        const B1PostingKey lookup{incoming, key};
+        const auto found = std::lower_bound(b1_posting_overrides_.begin(), b1_posting_overrides_.end(), lookup,
+            [](const B1PostingOverride& record, const B1PostingKey& k) { return record.first < k; });
+        if (found != b1_posting_overrides_.end() && found->first == lookup) return found->second.get();
+        const auto& root = incoming ? b1_posting_root_->incoming : b1_posting_root_->outgoing;
+        const auto it = root.find(key);
+        return it == root.end() ? nullptr : &it->second;
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) {
         if (&postings == &outgoing_) {
@@ -725,6 +889,9 @@ Id Graph::Posting::Iterator::next(const Posting& posting) {
 }
 
 void Graph::seal_indexes() {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (b1_posting_root_) throw std::logic_error("cannot mutate B1 frozen posting index");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif

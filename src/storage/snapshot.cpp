@@ -1712,6 +1712,9 @@ Graph Snapshot::verified(const std::filesystem::path& path, bool standalone) {
 }
 
 void Snapshot::verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (graph.b1_posting_root_) throw std::logic_error("snapshot verification requires recovered inline postings");
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     if (graph.frozen_endpoints_) throw std::logic_error("snapshot verification requires recovered inline postings");
 #endif
@@ -8777,9 +8780,24 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         next->freeze_inline_endpoints();
     }
 #else
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_DUAL_POSTING_OVERRIDES
+    if (fusion && next->b1_stage_postings(base, fusion->removed[1],
+            {fusion->removed[0], fusion->removed[2]}, {fusion->inserted[0], fusion->inserted[2]})) {
+        // Exact same-cardinality private block fusion; both posting directions
+        // now share a const root with bounded exact endpoint overrides.
+    } else {
+        prepare(next->outgoing_, base.b1_posting_root_ ? base.b1_posting_root_->outgoing : base.outgoing_);
+        prepare(next->incoming_, base.b1_posting_root_ ? base.b1_posting_root_->incoming : base.incoming_);
+        next->rebuild_postings();
+        if (fusion)
+            next->b1_freeze_postings(base, {fusion->removed[0], fusion->removed[2]},
+                {fusion->inserted[0], fusion->inserted[2]});
+    }
+#else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
     next->rebuild_postings();
+#endif
 #endif
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY

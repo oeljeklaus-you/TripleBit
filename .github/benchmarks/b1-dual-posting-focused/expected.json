@@ -1,0 +1,1592 @@
+{
+  "off": [
+    {
+      "label": "freeze",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "new": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "inverse_tombstone",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "new": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "guards": true
+    },
+    {
+      "label": "same_root_restore",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "new": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "cancel_after_private",
+      "deleted": 0,
+      "inserted": 0,
+      "cancel": true,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "new": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "inverse_again",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "new": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "cap_rebase",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o20>"
+      ],
+      "new": [
+        "<urn:b1dp:u20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b20>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "inverse_new_root",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b20>"
+      ],
+      "new": [
+        "<urn:b1dp:s20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o20>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "restore_new_root",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o20>"
+      ],
+      "new": [
+        "<urn:b1dp:u20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b20>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "subject_7_to_8",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o100>"
+      ],
+      "new": [
+        "<urn:b1dp:u100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b100>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_unrelated_subject_high",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s30>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o30>"
+      ],
+      "new": [
+        "<urn:b1dp:u30>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b30>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "subject_8_to_7",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b100>"
+      ],
+      "new": [
+        "<urn:b1dp:s100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o100>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_object_threshold",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s31>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o31>"
+      ],
+      "new": [
+        "<urn:b1dp:u31>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b31>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "object_7_to_8",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o200>"
+      ],
+      "new": [
+        "<urn:b1dp:u200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b200>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_unrelated_object_high",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s32>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o32>"
+      ],
+      "new": [
+        "<urn:b1dp:u32>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b32>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "object_8_to_7",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b200>"
+      ],
+      "new": [
+        "<urn:b1dp:s200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o200>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_high_unchanged",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s40>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o40>"
+      ],
+      "new": [
+        "<urn:b1dp:u40>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b40>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "high_unchanged_subject",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s300>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o300>"
+      ],
+      "new": [
+        "<urn:b1dp:s300>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b300>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_high_inline",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s42>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o42>"
+      ],
+      "new": [
+        "<urn:b1dp:u42>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b42>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "high_inline_unchanged_subject",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s350>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o350>"
+      ],
+      "new": [
+        "<urn:b1dp:s350>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b350>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_zero_net",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s41>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o41>"
+      ],
+      "new": [
+        "<urn:b1dp:u41>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b41>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "same_subject_bounded",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o301>"
+      ],
+      "new": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b301>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "same_subject_inverse",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b301>"
+      ],
+      "new": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o301>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "known_noop",
+      "deleted": 0,
+      "inserted": 0,
+      "cancel": false,
+      "witness": [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u302>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b302>"
+      ],
+      "new": [
+        "<urn:b1dp:s302>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o302>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "novel_insert",
+      "deleted": 0,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": null,
+      "new": [
+        "<urn:b1dp:new1>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:new2>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "nonfusion_delete",
+      "deleted": 1,
+      "inserted": 0,
+      "cancel": false,
+      "witness": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s303>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o303>"
+      ],
+      "new": null,
+      "guards": false
+    }
+  ],
+  "on": [
+    {
+      "label": "freeze",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "new": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "inverse_tombstone",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        4,
+        2,
+        1,
+        6,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "new": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "guards": true
+    },
+    {
+      "label": "same_root_restore",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "new": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "cancel_after_private",
+      "deleted": 0,
+      "inserted": 0,
+      "cancel": true,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        4,
+        2,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "new": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "inverse_again",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        4,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b10>"
+      ],
+      "new": [
+        "<urn:b1dp:s10>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o10>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "cap_rebase",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o20>"
+      ],
+      "new": [
+        "<urn:b1dp:u20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b20>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "inverse_new_root",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        4,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b20>"
+      ],
+      "new": [
+        "<urn:b1dp:s20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o20>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "restore_new_root",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o20>"
+      ],
+      "new": [
+        "<urn:b1dp:u20>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b20>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "subject_7_to_8",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3,
+        1,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o100>"
+      ],
+      "new": [
+        "<urn:b1dp:u100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b100>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_unrelated_subject_high",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s30>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o30>"
+      ],
+      "new": [
+        "<urn:b1dp:u30>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b30>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "subject_8_to_7",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        1
+      ],
+      "old": [
+        "<urn:b1dp:u100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b100>"
+      ],
+      "new": [
+        "<urn:b1dp:s100>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o100>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_object_threshold",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s31>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o31>"
+      ],
+      "new": [
+        "<urn:b1dp:u31>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b31>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "object_7_to_8",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3,
+        1,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o200>"
+      ],
+      "new": [
+        "<urn:b1dp:u200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b200>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_unrelated_object_high",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s32>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o32>"
+      ],
+      "new": [
+        "<urn:b1dp:u32>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b32>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "object_8_to_7",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        1
+      ],
+      "old": [
+        "<urn:b1dp:u200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b200>"
+      ],
+      "new": [
+        "<urn:b1dp:s200>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o200>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_high_unchanged",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s40>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o40>"
+      ],
+      "new": [
+        "<urn:b1dp:u40>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b40>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "high_unchanged_subject",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        1
+      ],
+      "old": [
+        "<urn:b1dp:s300>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o300>"
+      ],
+      "new": [
+        "<urn:b1dp:s300>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b300>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_high_inline",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s42>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o42>"
+      ],
+      "new": [
+        "<urn:b1dp:u42>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b42>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "high_inline_unchanged_subject",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        2
+      ],
+      "old": [
+        "<urn:b1dp:s350>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o350>"
+      ],
+      "new": [
+        "<urn:b1dp:s350>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b350>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "freeze_before_zero_net",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s41>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o41>"
+      ],
+      "new": [
+        "<urn:b1dp:u41>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b41>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "same_subject_bounded",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        2,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o301>"
+      ],
+      "new": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b301>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "same_subject_inverse",
+      "deleted": 1,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        1,
+        1,
+        2,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b301>"
+      ],
+      "new": [
+        "<urn:b1dp:s301>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o301>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "known_noop",
+      "deleted": 0,
+      "inserted": 0,
+      "cancel": false,
+      "witness": [
+        0,
+        1,
+        3,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:u302>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:b302>"
+      ],
+      "new": [
+        "<urn:b1dp:s302>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o302>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "novel_insert",
+      "deleted": 0,
+      "inserted": 1,
+      "cancel": false,
+      "witness": [
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": null,
+      "new": [
+        "<urn:b1dp:new1>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:new2>"
+      ],
+      "guards": false
+    },
+    {
+      "label": "nonfusion_delete",
+      "deleted": 1,
+      "inserted": 0,
+      "cancel": false,
+      "witness": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "old": [
+        "<urn:b1dp:s303>",
+        "<urn:b1dp:p>",
+        "<urn:b1dp:o303>"
+      ],
+      "new": null,
+      "guards": false
+    }
+  ],
+  "seed_rows": 20515,
+  "slots": 20497
+}

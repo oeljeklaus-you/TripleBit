@@ -1,0 +1,63 @@
+name: B1 dual posting focused correctness
+on:
+  push:
+    branches: [validation/b1-dual-posting-focused-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: b1-dual-posting-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/b1-dual-posting-focused-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' deaceb42b11d9edb6db05cf31be1fc2911d19a7176f44d8760f5cfe72562ec04 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' a4ac5e96d6c650cca4d7e61733b218bf55da42d2e146dcbee112b36bdf7c06a9 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 52ff8435b20f5aa565b2a468439beef3509591ad39e9a4741372aea779b419d3 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 4261a78479ffea50ff8447907735fc746e073e162aa91ef270dcf259696f875d src/storage/b1_dual_posting_focused.hpp | sha256sum -c -
+          printf '%s  %s\n' b793a678302bdc6a825a9c36ffcae4dd4d1e082c9401d363223e247628ab960c .github/benchmarks/b1-dual-posting-focused/fixture_common.hpp | sha256sum -c -
+          printf '%s  %s\n' a1a9bd498a1cee4bfa18fff01584f12f47a79c3823aa28725a18341b0bd6797a .github/benchmarks/b1-dual-posting-focused/focused.cpp | sha256sum -c -
+          printf '%s  %s\n' c8bf37e583f67251f61b8b9e5774682e23d0057969983c26ad7898f5845e3989 .github/benchmarks/b1-dual-posting-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 72740ab90b40bfebccf2b53e0abefc7a59e673fba3f6475aa5381b6c6785ea5d .github/benchmarks/b1-dual-posting-focused/expected.json | sha256sum -c -
+          printf '%s  %s\n' f0dcecdd6997932db8ee9788e21ce6da226c144f4c8daaea8b77b51c443083df .github/benchmarks/b1-dual-posting-focused/DIAGNOSTIC-ONLY.json | sha256sum -c -
+          printf '%s  %s\n' 83849d80a8223bc8fcd59a58f876875bd009c6fccfcde1354fbdf02ede6ba44c .github/benchmarks/b1-dual-posting-focused/pure_model.py | sha256sum -c -
+          printf '%s  %s\n' 0b1d92f6e8da5ee18889ecb0b731d7b9e32329ef0b379789db380bd4c887c10f .github/benchmarks/b1-dual-posting-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' bcfad91a0ab40d1e7149f901bec18ca313a357f63604455e9a55f9b5ce4b9e3a .github/benchmarks/b1-dual-posting-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/b1-dual-posting-focused/focused.py --selftest
+          python3 -B .github/benchmarks/b1-dual-posting-focused/focused.py
+          (cd "$RUNNER_TEMP/b1-dual-posting-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' bcfad91a0ab40d1e7149f901bec18ca313a357f63604455e9a55f9b5ce4b9e3a .github/benchmarks/b1-dual-posting-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' c8bf37e583f67251f61b8b9e5774682e23d0057969983c26ad7898f5845e3989 .github/benchmarks/b1-dual-posting-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 72740ab90b40bfebccf2b53e0abefc7a59e673fba3f6475aa5381b6c6785ea5d .github/benchmarks/b1-dual-posting-focused/expected.json | sha256sum -c -
+          python3 -B .github/benchmarks/b1-dual-posting-focused/focused.py --artifact-gate "$RUNNER_TEMP/b1-dual-posting-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: b1-dual-posting-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/b1-dual-posting-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
