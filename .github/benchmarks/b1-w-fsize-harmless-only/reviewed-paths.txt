@@ -1,0 +1,17 @@
+.github/benchmarks/b1-w-fsize-harmless-only/Dockerfile
+.github/benchmarks/b1-w-fsize-harmless-only/benign_prework.cpp
+.github/benchmarks/b1-w-fsize-harmless-only/benign_probe.py
+.github/benchmarks/b1-w-fsize-harmless-only/kernel_exit_observer.py
+.github/benchmarks/b1-w-fsize-harmless-only/live_expiry.py
+.github/benchmarks/b1-w-fsize-harmless-only/observe_prework_probe.py
+.github/benchmarks/b1-w-fsize-harmless-only/prepare_approval.py
+.github/benchmarks/b1-w-fsize-harmless-only/prepare_benign_input.py
+.github/benchmarks/b1-w-fsize-harmless-only/prework_guard.py
+.github/benchmarks/b1-w-fsize-harmless-only/prework_probe.py
+.github/benchmarks/b1-w-fsize-harmless-only/recovery_guard.py
+.github/benchmarks/b1-w-fsize-harmless-only/reviewed-files.sha256
+.github/benchmarks/b1-w-fsize-harmless-only/reviewed-paths.txt
+.github/benchmarks/b1-w-fsize-harmless-only/run_gate.sh
+.github/benchmarks/b1-w-fsize-harmless-only/trace_prework_guard.py
+.github/benchmarks/b1-w-fsize-harmless-only/verify_expiry_chain.py
+.github/workflows/b1-w-fsize-zero-argv-harmless-only.yml

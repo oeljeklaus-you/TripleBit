@@ -1,0 +1,122 @@
+name: B1 W standalone harmless FSIZE/zero-argv qualification only
+on:
+  push:
+    branches: [validation/b1-w-fsize-zero-argv-harmless-only-20270101]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validation-b1-w-fsize-zero-argv-harmless-only-20270101
+  cancel-in-progress: false
+jobs:
+  b1-w-fsize-harmless:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/validation/b1-w-fsize-zero-argv-harmless-only-20270101' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.event.ref == github.ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed separate source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=c488ccf8c06819e51d739878225f368909c0ad56
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          python3 -B - <<'PY'
+          import json,os,pathlib
+          def unique(pairs):
+              d={}
+              for k,v in pairs:
+                  assert k not in d
+                  d[k]=v
+              return d
+          def invalid(s): raise ValueError(s)
+          p=pathlib.Path(os.environ['GITHUB_EVENT_PATH']); assert 0<p.stat().st_size<=1048576
+          e=json.loads(p.read_bytes(),object_pairs_hook=unique,parse_constant=invalid)
+          assert os.environ['GITHUB_REF']=='refs/heads/validation/b1-w-fsize-zero-argv-harmless-only-20270101' and e['ref']==os.environ['GITHUB_REF'] and e['before']=='0'*40 and e['after']==os.environ['GITHUB_SHA'] and e['created'] is True and e['deleted'] is False and e['forced'] is False
+          PY
+          git diff --check "$BASE" HEAD
+          git diff --name-status --no-renames "$BASE" HEAD | awk '$1!="A"{exit 1}'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          CODE=.github/benchmarks/b1-w-fsize-harmless-only
+          printf '%s  %s\n' 917f71ce721046491971ae9895546e84bbddd08350cb9268fe93699f09baacd5 "$CODE/reviewed-files.sha256" | sha256sum --check
+          printf '%s  %s\n' 11ac96e8df8fb28707c3121db7ba876d02951db34bd821b4204ed29493219774 "$CODE/reviewed-paths.txt" | sha256sum --check
+          (cd "$CODE" && sha256sum --check reviewed-files.sha256)
+          git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" | LC_ALL=C sort | cmp - "$CODE/reviewed-paths.txt"
+      - name: Authenticate exact harmless compiler-only artifact; no execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          META="$RUNNER_TEMP/prework-benign-provider"
+          BENCH="$RUNNER_TEMP/prework-benign-bounded"
+          ZIP="$RUNNER_TEMP/prework-benign.zip"
+          test ! -e "$META" && test ! -e "$BENCH" && test ! -e "$ZIP"
+          mkdir -m 700 "$META" "$BENCH"
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/live_expiry.py --stage batch > "$META/host-before-fetch.json"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 60 --max-filesize 1048576 "$1" -o "$2"
+          }
+          fetch "$API/actions/runs/52883470375" "$META/run.json"
+          fetch "$API/actions/runs/52883470375/jobs?per_page=100" "$META/jobs.json"
+          fetch "$API/actions/runs/52883470375/artifacts?per_page=100" "$META/artifacts.json"
+          fetch "$API/git/commits/a30caf61ef15fb8a60347f24b99ade0a9108ea71" "$META/commit.json"
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/live_expiry.py --stage batch > "$META/host-before-zip.json"
+          fetch "$API/actions/artifacts/18296255932/zip" "$ZIP"
+          unset GH_TOKEN
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/prepare_benign_input.py --metadata "$META" --zip "$ZIP" --workspace "$BENCH" > "$META/verification.json"
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/live_expiry.py --stage batch > "$META/host-after-provider.json"
+      - name: Prepare exact pinned isolated Linux image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-b1-prework-benign:local --file .github/benchmarks/b1-w-fsize-harmless-only/Dockerfile .github/benchmarks/b1-w-fsize-harmless-only
+          IMAGE_ID="$(docker image inspect triplebit-b1-prework-benign:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PREWORK_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: One harmless kernel-exit-stop gate; no product or privilege change
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          test "$(id -g)" != 0
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/live_expiry.py --stage batch > "$RUNNER_TEMP/prework-benign-provider/host-before-container.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp:rw,nosuid,nodev,size=3221225472 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.github/benchmarks/b1-w-fsize-harmless-only,dst=/bench-code,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/prework-benign-bounded,dst=/bench" \
+            -e GITHUB_ACTIONS -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA -e GITHUB_JOB -e GITHUB_REF \
+            "$PREWORK_IMAGE_ID" /bin/bash /bench-code/run_gate.sh
+          META="$RUNNER_TEMP/prework-benign-provider"
+          BENCH="$RUNNER_TEMP/prework-benign-bounded"
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/live_expiry.py --stage finish > "$META/host-final.json"
+          python3 -B .github/benchmarks/b1-w-fsize-harmless-only/verify_expiry_chain.py --metadata "$META" --workspace "$BENCH" > "$META/utc-chain.json"
+      - name: Preserve independent harmless gate evidence including HOLD
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: b1-w-fsize-zero-argv-harmless-qualification-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/prework-benign-provider/verification.json
+            ${{ runner.temp }}/prework-benign-provider/host-*.json
+            ${{ runner.temp }}/prework-benign-provider/utc-chain.json
+            ${{ runner.temp }}/prework-benign-bounded/container-*.json
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-proof/
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-run1/
+            ${{ runner.temp }}/prework-benign-bounded/prework-probe-observed.json
+            ${{ runner.temp }}/prework-benign-bounded/prework-observer-normal-return.json
+          if-no-files-found: warn
+          retention-days: 7
