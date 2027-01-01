@@ -1,0 +1,11 @@
+.github/benchmarks/b1-w-clean-performance/EXPECTED-FIXTURES.json
+.github/benchmarks/b1-w-clean-performance/HARD-GATE.json
+.github/benchmarks/b1-w-clean-performance/compile.py
+.github/benchmarks/b1-w-clean-performance/fixture_oracle.py
+.github/benchmarks/b1-w-clean-performance/performance_common.hpp
+.github/benchmarks/b1-w-clean-performance/performance_wa.cpp
+.github/benchmarks/b1-w-clean-performance/performance_wb.cpp
+.github/benchmarks/b1-w-clean-performance/receive_performance.py
+.github/benchmarks/b1-w-clean-performance/reviewed-files.sha256
+.github/benchmarks/b1-w-clean-performance/reviewed-paths.txt
+.github/workflows/b1-w-clean-matched-compile-only.yml

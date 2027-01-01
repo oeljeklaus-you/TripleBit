@@ -1,0 +1,435 @@
+{
+  "groups": [
+    {
+      "classes": [
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": true,
+          "delete_insert_parity": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "deleted": 1024,
+          "final": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "group": 0,
+          "hubs": 512,
+          "input_rows": 11264,
+          "input_sha256": "749d7e8ac57bbc52bd59fa2bbcabf7a49e235b945f13eab6a5db45ab90aee6fc",
+          "inserted": 1024,
+          "kind": "swap",
+          "label": "W1",
+          "low": false,
+          "n": 4096,
+          "new": [
+            "<urn:b1m:s0512>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt0511>"
+          ],
+          "odd": {
+            "rows": 11265,
+            "sha256": "0006cf105c3d68603472d7ac5d3624eb8918f9d7568250625e5d520bac5cbcf6"
+          },
+          "old": [
+            "<urn:b1m:s0511>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0511>"
+          ],
+          "ordered_request_receipt_sha256": "ed005146314471daf62ac4c18342e4018eed83238c1b1d4c8ca062fe7eb0e456",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 17413,
+          "target": true
+        },
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": false,
+          "delete_insert_parity": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "deleted": 1024,
+          "final": {
+            "rows": 20481,
+            "sha256": "b60f35bf2721fa58e4e92ac67eed40023f89a252c31efe37043e71ca0028067f"
+          },
+          "group": 0,
+          "hubs": 1024,
+          "input_rows": 20480,
+          "input_sha256": "2eeb486e0514e748346ec00198545f064867b9c1d9dae722fd5ea3a2d22bbfc1",
+          "inserted": 1024,
+          "kind": "swap",
+          "label": "W2",
+          "low": false,
+          "n": 8192,
+          "new": [
+            "<urn:b1m:s4094>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt4095>"
+          ],
+          "odd": {
+            "rows": 20481,
+            "sha256": "97b0706a6c27df39cce6694af9c3b11ecb2e53278cc2de5c26950738425286a0"
+          },
+          "old": [
+            "<urn:b1m:s4095>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o4095>"
+          ],
+          "ordered_request_receipt_sha256": "3ee1df93aa8a56c893464e39505d5404f4cd5e8ace10b18222698fd1f0b40712",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 20481,
+            "sha256": "b60f35bf2721fa58e4e92ac67eed40023f89a252c31efe37043e71ca0028067f"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 30725,
+          "target": true
+        },
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": false,
+          "delete_insert_parity": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "deleted": 1024,
+          "final": {
+            "rows": 11267,
+            "sha256": "81e64d1ba1652a852afcdaa7baaaeec6532a4a3f510a92a69e1b8f1a34b7947e"
+          },
+          "group": 0,
+          "hubs": 512,
+          "input_rows": 11266,
+          "input_sha256": "df3792faef9e1244e5df62f4a77709a740d92112caa5ce65d2b8d32a7f2bd5ff",
+          "inserted": 1024,
+          "kind": "swap",
+          "label": "W3",
+          "low": false,
+          "n": 4097,
+          "new": [
+            "<urn:b1m:s4096>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt4096>"
+          ],
+          "odd": {
+            "rows": 11267,
+            "sha256": "08853d68d58f1b6580b001815d60bb0c432b10d44fa6d1045d0e3200aa5ce651"
+          },
+          "old": [
+            "<urn:b1m:s4096>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o4096>"
+          ],
+          "ordered_request_receipt_sha256": "a0a32dc737fda0604a0fad9228fbae3b28bc357c32d00ad14fda95e531afc5e9",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 11267,
+            "sha256": "81e64d1ba1652a852afcdaa7baaaeec6532a4a3f510a92a69e1b8f1a34b7947e"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 17416,
+          "target": true
+        },
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": true,
+          "delete_insert_parity": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "deleted": 1024,
+          "final": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "group": 0,
+          "hubs": 512,
+          "input_rows": 11264,
+          "input_sha256": "749d7e8ac57bbc52bd59fa2bbcabf7a49e235b945f13eab6a5db45ab90aee6fc",
+          "inserted": 1024,
+          "kind": "swap",
+          "label": "W4",
+          "low": false,
+          "n": 4096,
+          "new": [
+            "<urn:b1m:s0511>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt1025>"
+          ],
+          "odd": {
+            "rows": 11265,
+            "sha256": "d06e6b8d1d170706a63f8e75812c2d3499f22f3492fb5e378fc842315ba2e435"
+          },
+          "old": [
+            "<urn:b1m:s0511>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0511>"
+          ],
+          "ordered_request_receipt_sha256": "545ce3410c274884aab892c21ec1d2d6021b0fa56679388bade628ad9abdf809",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 17413,
+          "target": false
+        }
+      ],
+      "group": 0,
+      "name": "WA"
+    },
+    {
+      "classes": [
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": true,
+          "delete_insert_parity": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "deleted": 1024,
+          "final": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "group": 1,
+          "hubs": 512,
+          "input_rows": 11264,
+          "input_sha256": "749d7e8ac57bbc52bd59fa2bbcabf7a49e235b945f13eab6a5db45ab90aee6fc",
+          "inserted": 1024,
+          "kind": "swap",
+          "label": "W5",
+          "low": false,
+          "n": 4096,
+          "new": [
+            "<urn:b1m:s1025>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt0511>"
+          ],
+          "odd": {
+            "rows": 11265,
+            "sha256": "859845d874c9daa86ab84f160aa736771a595c9e4e06e2760e3cbd998109b364"
+          },
+          "old": [
+            "<urn:b1m:s0511>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0511>"
+          ],
+          "ordered_request_receipt_sha256": "c97f9bcc6870e9b85a1b32277dbd148e28e73afc49519487baf8d114173af007",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 17413,
+          "target": false
+        },
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": true,
+          "delete_insert_parity": [
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "deleted": 1024,
+          "final": {
+            "rows": 11264,
+            "sha256": "742a039b60e0bd220fc1192fdb484882c997a51366b5d6172b930783bb9ff34f"
+          },
+          "group": 1,
+          "hubs": 512,
+          "input_rows": 11264,
+          "input_sha256": "749d7e8ac57bbc52bd59fa2bbcabf7a49e235b945f13eab6a5db45ab90aee6fc",
+          "inserted": 1024,
+          "kind": "swap",
+          "label": "W6",
+          "low": true,
+          "n": 4096,
+          "new": [
+            "<urn:b1m:s0512>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt0511>"
+          ],
+          "odd": {
+            "rows": 11264,
+            "sha256": "234fba50bcc39765e6405260aa811fc45a8859edbf879b44cc5e20d436246008"
+          },
+          "old": [
+            "<urn:b1m:s0511>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0511>"
+          ],
+          "ordered_request_receipt_sha256": "ed005146314471daf62ac4c18342e4018eed83238c1b1d4c8ca062fe7eb0e456",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 11264,
+            "sha256": "742a039b60e0bd220fc1192fdb484882c997a51366b5d6172b930783bb9ff34f"
+          },
+          "setup_sha256": "9ec428be4281616f43c85fc510cf0f6a89fe755b22587cefb207467b88df7e1a",
+          "slots": 17413,
+          "target": false
+        },
+        {
+          "attempts": 1024,
+          "changed": 1024,
+          "default": true,
+          "delete_insert_parity": [
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          "deleted": 512,
+          "final": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "group": 1,
+          "hubs": 512,
+          "input_rows": 11264,
+          "input_sha256": "749d7e8ac57bbc52bd59fa2bbcabf7a49e235b945f13eab6a5db45ab90aee6fc",
+          "inserted": 512,
+          "kind": "oneop",
+          "label": "W7",
+          "low": false,
+          "n": 4096,
+          "new": [
+            "<urn:b1m:s0002>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0002>"
+          ],
+          "odd": {
+            "rows": 11264,
+            "sha256": "742a039b60e0bd220fc1192fdb484882c997a51366b5d6172b930783bb9ff34f"
+          },
+          "old": [
+            "<urn:b1m:s0002>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0002>"
+          ],
+          "ordered_request_receipt_sha256": "b571a375804f09665df6eea6e3b87029016524113d89cf31faed4236cb6b9ec4",
+          "sample_ordinals_sha256": "6cb2db886f031035ec3558e6ab2dd8ce73e092803de8556a0694825e81a5f625",
+          "seed": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 17413,
+          "target": false
+        },
+        {
+          "attempts": 8192,
+          "changed": 0,
+          "default": true,
+          "delete_insert_parity": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "deleted": 0,
+          "final": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "group": 1,
+          "hubs": 512,
+          "input_rows": 11264,
+          "input_sha256": "749d7e8ac57bbc52bd59fa2bbcabf7a49e235b945f13eab6a5db45ab90aee6fc",
+          "inserted": 0,
+          "kind": "noop",
+          "label": "W8",
+          "low": false,
+          "n": 4096,
+          "new": [
+            "<urn:b1m:s0000>",
+            "<urn:b1m:p>",
+            "<urn:b1m:o0000>"
+          ],
+          "odd": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "old": [
+            "<urn:b1m:s0123>",
+            "<urn:b1m:p>",
+            "<urn:b1m:alt0123>"
+          ],
+          "ordered_request_receipt_sha256": "b1de0d77d4bde5c5802ad414eda45362f8592f2df592c554d19533723f73ffe4",
+          "sample_ordinals_sha256": "82d8b8e5d3169495e1970e181b2a43e480bcea19f68b057363f59a35dd30ed3a",
+          "seed": {
+            "rows": 11265,
+            "sha256": "7e38b903c7dc34ec0463bd058616b1de163d65c0ecc0fec2fe7184c3e2b83502"
+          },
+          "setup_sha256": "bbfb28ab24ec4875f604f38a29a0196e3b7d39a68d4cfb5c1439692af4784e21",
+          "slots": 17413,
+          "target": false
+        }
+      ],
+      "group": 1,
+      "name": "WB"
+    }
+  ],
+  "kind": "B1 W clean exact fixture source",
+  "samples_per_class": 512,
+  "warmup": 2
+}

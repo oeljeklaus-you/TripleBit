@@ -1,0 +1,89 @@
+{
+  "status": "PROSPECTIVE_FINAL_COMPILER_ONLY_SOURCE",
+  "external_root_approval": null,
+  "final_source_dual_review": null,
+  "native": false,
+  "data": false,
+  "timing": false,
+  "merge": false,
+  "performance_claim": false,
+  "scope": {
+    "roles": [
+      "off",
+      "on"
+    ],
+    "S2": 1,
+    "MCS": 0,
+    "B1_off": "absent",
+    "B1_on": 1,
+    "core_each": 21,
+    "helper_each": 2,
+    "recipes_each": 27,
+    "raw_members": 71,
+    "total_cap": 33554432,
+    "compiler_only": true
+  },
+  "prior": [
+    {
+      "label": "W/R dual index",
+      "bytes": 3433,
+      "sha256": "0e68c7b9ce5bcfa57fd5cccb344784d6ea8683b577940e053f3c701602589e79"
+    },
+    {
+      "label": "R raw route",
+      "bytes": 11645,
+      "sha256": "783c48af5805d06c57a84b2249be065557838ac922dc70aee55b9df68108f18e"
+    },
+    {
+      "label": "W raw route",
+      "bytes": 7938,
+      "sha256": "11b5660240908dfa51cdd3d1c1469e10a694e5885dc23ecc8be6783fd52d1f7d"
+    },
+    {
+      "label": "W ordinary",
+      "bytes": 43356,
+      "sha256": "ec9f0278e0fff43e7e354c31196a7c5a87171f5b4969ea6df8958b4254005381"
+    },
+    {
+      "label": "R ordinary",
+      "bytes": 43356,
+      "sha256": "ddf6f08bf1afb3fb3bd48afd5cf03fdf87f85650408e9420a4b4ec6ffcac0b3d"
+    },
+    {
+      "label": "harmless raw first",
+      "bytes": 3066,
+      "sha256": "b76bdb8d661777b9e158002985d1c5be27c038e42e373bbbdc52c456b39e0b6f"
+    },
+    {
+      "label": "harmless raw second",
+      "bytes": 9384,
+      "sha256": "1e13add0222188b778f66a5c05e4ce0a20f2ca44e781160cbd07b4820557aafc"
+    },
+    {
+      "label": "fixture manifest",
+      "bytes": 5751,
+      "sha256": "adf2c93f05c44295262e0e2bc063ad3a1d5677abb21c74a3cbe6b828b3fd154d"
+    },
+    {
+      "label": "fixture independent source review",
+      "bytes": 2633,
+      "sha256": "c7b3c51be2a4e17769ac2cc2e4337972d03cd0972f992a4a90af89a9eefd7a29"
+    },
+    {
+      "label": "fixed timing plan",
+      "bytes": 8416,
+      "sha256": "b0ed5855747d9c69221f843aea16d95433487cf79be5368a6745026c7a7145f0"
+    },
+    {
+      "label": "diagnostic compiler donor manifest",
+      "bytes": 10455,
+      "sha256": "88d077dd85b703b4ceffe50d85acd502d4dfb9d0e5559e46e9663d5bb8b0d1f5"
+    },
+    {
+      "label": "matched compiler donor source",
+      "bytes": 35771,
+      "sha256": "020605728b8ea7503827aaf205a1f929d28797a50d6f016f037fda2730397134"
+    }
+  ],
+  "note": "Earlier actual diagnostic compilation used different source and helper; no reuse, byte identity or performance claim for those binaries. New exact same-job clean pair independently verifies every actual core and helper object, raw dependency and ELF; prior hash-only proofs certify scope. This prospective static-only source does not itself supply root authorization or final independent review; those remain external first-created prerequisites."
+}
