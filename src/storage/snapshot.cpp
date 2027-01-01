@@ -8474,6 +8474,84 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE) && TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE == 1
+    // Exact private eager DATA DELETE absence proof. No Graph mutation,
+    // retained metadata, owner/version change, or graph-size heuristic.
+    // The ordinary parser above and generated callback below still own semantics.
+    if (base.canonical_terms_ && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent &&
+            block.insert.empty() && block.remove.size() == 1) {
+            const auto& pat = block.remove.front();
+            enum class IriState { Invalid, Absent, Known };
+            struct ResolvedIri { IriState state; Id id; };
+            const auto resolve = [&](const Query::Term& term) -> ResolvedIri {
+                const std::string_view text = term.text;
+                if (term.variable || text.size() < 3 || text.size() > 256 ||
+                    text.front() != '<' || text.back() != '>')
+                    return {IriState::Invalid, 0};
+                const auto body = text.substr(1, text.size() - 2);
+                if (detail::iri_scheme(body).empty() ||
+                    std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                        return ch <= 32 || ch >= 127 ||
+                            std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch)) !=
+                                std::string_view::npos;
+                    }))
+                    return {IriState::Invalid, 0};
+                // Same canonical lookup as the original DELETE read_triples.
+                // Zero is absence, not invalidity; never intern or normalize an
+                // existing non-exact alias into an admitted known term.
+                const Id id = base.lookup(text);
+                if (!id) return {IriState::Absent, 0};
+                if (id >= base.dictionary_view().size() || base.term(id) != text)
+                    return {IriState::Invalid, 0};
+                return {IriState::Known, id};
+            };
+            // Always classify all three independently; an earlier miss cannot
+            // authorize an invalid/unsupported later lexical term.
+            const auto subject = resolve(pat.subject);
+            const auto predicate = resolve(pat.predicate);
+            const auto object = resolve(pat.object);
+            const bool valid = subject.state != IriState::Invalid &&
+                               predicate.state != IriState::Invalid &&
+                               object.state != IriState::Invalid;
+            const bool missing = subject.state == IriState::Absent ||
+                                 predicate.state == IriState::Absent ||
+                                 object.state == IriState::Absent;
+            const bool absent_bucket = valid && !missing &&
+                predicate.state == IriState::Known &&
+                base.buckets_.find(predicate.id) == base.buckets_.end();
+            if (valid && (missing || absent_bucket)) {
+                check();
+                std::size_t callbacks = 0;
+                bool matched = true;
+                const auto proof = detail::apply_updates(operations, false,
+                    [&](const std::string&, const Query&, const auto&) {
+                        throw std::logic_error("unexpected memory update WHERE");
+                    },
+                    [&](const std::string& graph, std::istream& triples, Store::Edit actual) {
+                        check();
+                        ++callbacks;
+                        std::size_t count = 0;
+                        detail::parse_triples(triples, [&](const detail::LexicalTriple& row) {
+                            ++count;
+                            matched = matched && row[0] == pat.subject.text &&
+                                row[1] == pat.predicate.text && row[2] == pat.object.text;
+                        });
+                        matched = matched && graph.empty() &&
+                                  actual == Store::Edit::Delete && count == 1;
+                        return std::uint64_t{0};
+                    }, detail::UpdateTargets::SingleGraph, workspace);
+                check();
+                if (matched && callbacks == 1 && !proof.deleted && !proof.inserted)
+                    return {current, proof};
+                // No stage state has been modified; mismatch takes the exact
+                // original private clone path below, never a partial update.
+            }
+        }
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
