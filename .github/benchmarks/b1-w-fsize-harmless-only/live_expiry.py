@@ -1,8 +1,8 @@
 """Exact earliest pinned artifact wall-clock cutoff, separate from native runtime guard."""
 import argparse, datetime, json, time
-ARTIFACT=18296255932
-CREATED_UTC='2026-12-31T02:04:51Z'
-EXPIRES_UTC='2027-01-01T02:04:50Z'
+ARTIFACT=18401627039
+CREATED_UTC='2027-01-01T12:31:44Z'
+EXPIRES_UTC='2027-01-02T12:31:44Z'
 def epoch_ns(utc):
     return int(datetime.datetime.fromisoformat(utc.removesuffix('Z')+'+00:00').timestamp())*1_000_000_000
 CREATED_NS=epoch_ns(CREATED_UTC)

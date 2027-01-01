@@ -13,7 +13,7 @@ SOURCE_SHA='251f099dba9d280f12cbd3e040132f25919cef0e85eb05f35fe41b96bbddc890'
 BASE_SHA='1d51f67affd244edc0738dd5ea4f50a48d73d5fe63d086ecfa4cd980e97b5b3f'
 PREWORK_SHA='af0e1b90a47ceb2cfa12ab03a2a5c5a9899b52e84f7253d61bd9e43e3b8bab50'
 NORMAL_SUPPORT_SHA='e0c1e8e7dd116c2fcf3b7f5793874bf27229149e2e950e6f87f24704dad073b4'
-AUTH_REF='b1-w-harmless-fsize-zero-argv-prospective-v1'
+AUTH_REF='b1-w-harmless-fsize-zero-argv-prospective-v2'
 SCOPE='one standalone harmless source-pinned kernel-exit-stop probe; no DB/network/benchmark; 3s sleep after exact grant+EOF'
 BINARY=pathlib.Path('/bench/prework-benign-input/benign_prework')
 ARGV=[str(BINARY)]
@@ -53,7 +53,7 @@ def approval_schema(raw,approval_sha,launcher_sha):
     need(x['kind']=='benign-prework-kernel-exit-root-approval-v1' and x['one_attempt'] is True and x['explicit_root_review'] is True and x['authorization_ref']==AUTH_REF and x['scope']==SCOPE and normal.valid_ci(x['ci']) and x['base_guard_sha256']==BASE_SHA and x['prework_guard_sha256']==PREWORK_SHA and x['launcher_sha256']==launcher_sha and x['source_sha256']==SOURCE_SHA and x['protocol']==h.PREWORK_PROTOCOL and x['ordinary_ci_exemption']=='benign-prework-only-not-product' and x['argv']==ARGV and x['allocator']=={'mode':'single-arena','host_libc':'glibc 2.41','child_override':{'GLIBC_TUNABLES':'glibc.malloc.arena_max=1'}} and type(x['limits']) is dict and x['limits']==LIMITS and all(type(v) is int for v in x['limits'].values()) and g.shape(x['build_proof_sha256']),'exact authorized harmless separate prework scope and original caps')
     b=x['binary'];need(type(b) is dict and set(b)=={'path','sha256','size','dev','ino','elf_interp'} and b['path']==str(BINARY) and g.shape(b['sha256']) and type(b['size']) is int and 0<b['size']<=16*g.MIB and type(b['dev']) is int and b['dev']>=0 and type(b['ino']) is int and b['ino']>0 and b['elf_interp'] in ('/lib64/ld-linux-x86-64.so.2','/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'),'actual independently approved fixed benign binary')
     a=x['build_artifact'];need(type(a) is dict and set(a)=={'run_id','job_id','head_sha','job_name','artifact_id','zip_sha256','zip_size'} and all(type(a[k]) is int and a[k]>0 for k in ('run_id','job_id','artifact_id')) and g.shape(a['head_sha'],40) and a['job_name']=='benign-build-only' and g.shape(a['zip_sha256']) and type(a['zip_size']) is int and 0<a['zip_size']<=32*g.MIB,'actual authenticated build-only provider artifact pin')
-    need(a=={'run_id':52883470375,'job_id':163717615753,'head_sha':'a30caf61ef15fb8a60347f24b99ade0a9108ea71','job_name':'benign-build-only','artifact_id':18296255932,'zip_sha256':'5ae3e003d24c7019a8fc982a2fb4326c9133125eeceb9c5983732a4673519087','zip_size':3871} and x['build_proof_sha256']=='cc5fcf9437e6ef7f34cb5853a59b3ba0aed3cfa7c9ba4ba436d8f54c74ec231d' and (b['sha256'],b['size'])==('c34fcbb31861303a09025bc2ec8411770c0a17e610ac7970d3e6f824ec70f445',16352),'exact renewed artifact and same fixed binary')
+    need(a=={'run_id':53138815459,'job_id':164551670154,'head_sha':'4b635f6b9eda783d30adff2661b6cd53bfc962dd','job_name':'benign-build-only','artifact_id':18401627039,'zip_sha256':'ef9492cd2b34d4a5922f0b90d5b33a03ad65cfe5b0fc4f5082c6dd341d2d0a00','zip_size':3873} and x['build_proof_sha256']=='0d1b3f59cd189c6948ade556858957b2444fbf2512d3d873b031da80318756e9' and (b['sha256'],b['size'])==('c34fcbb31861303a09025bc2ec8411770c0a17e610ac7970d3e6f824ec70f445',16352),'exact renewed artifact and same fixed binary')
     return x
 
 def validate_build(raw,x):

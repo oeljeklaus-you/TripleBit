@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/b1-w-fsize-zero-argv-harmless-only-20270101-v2
   pull_request:
 
 jobs:
