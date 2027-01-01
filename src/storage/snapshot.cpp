@@ -8653,6 +8653,15 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     }();
     unsigned fusion_calls = 0;
 #endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK == 1
+    // This experimental replacement is not combined with the older
+    // speculative missing-delete preflight. Graph size is a provisional
+    // minimum work guard, independent of dictionary/bucket density.
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE) && TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE == 1
+#error "adaptive DELETE callback replaces, not combines with, speculative preclone"
+#endif
+    const auto clone = [&] {
+#endif
     auto next = std::make_shared<detail::Graph>();
     next->visible_blanks_ = base.visible_blanks_;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
@@ -8677,7 +8686,91 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     next->disk_changes_ = base.disk_changes_;
     next->disk_insertions_ = base.disk_insertions_;
     next->overlay_estimates_ = base.overlay_estimates_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK == 1
+        return next;
+    };
+    std::shared_ptr<detail::Graph> next;
+    std::optional<Store::UpdateResult> adaptive_result;
+    if (base.size() >= 4096 && base.canonical_terms_ && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent &&
+            block.insert.empty() && block.remove.size() == 1) {
+            const auto& pat = block.remove.front();
+            const std::array<std::string_view, 3> expected{
+                pat.subject.text, pat.predicate.text, pat.object.text};
+            const auto eligible_negative = [&](const std::array<Id, 3>& ids) {
+                const std::array terms{&pat.subject, &pat.predicate, &pat.object};
+                for (std::size_t i = 0; i < terms.size(); ++i) {
+                    const auto& term = *terms[i];
+                    const auto text = expected[i];
+                    if (term.variable || text.size() < 3 || text.size() > 256 ||
+                        text.front() != '<' || text.back() != '>')
+                        return false;
+                    const auto body = text.substr(1, text.size() - 2);
+                    if (detail::iri_scheme(body).empty() ||
+                        std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                            return ch <= 32 || ch >= 127 ||
+                                std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch)) !=
+                                    std::string_view::npos;
+                        }))
+                        return false;
+                    if (ids[i] && (ids[i] >= base.dictionary_view().size() ||
+                                   base.term(ids[i]) != text))
+                        return false;
+                }
+                return true;
+            };
+            bool matched = true;
+            std::size_t callbacks = 0;
+            const auto proof = detail::apply_updates(operations, false,
+                [&](const std::string&, const Query&, const auto&) {
+                    throw std::logic_error("unexpected memory update WHERE");
+                },
+                [&](const std::string& graph, std::istream& triples, Store::Edit actual) {
+                    check();
+                    ++callbacks;
+                    if (callbacks != 1 || !graph.empty() || actual != Store::Edit::Delete) {
+                        matched = false;
+                        return std::uint64_t{0};
+                    }
+                    std::array<Id, 3> ids{};
+                    std::size_t count = 0;
+                    const auto groups = base.read_adaptive_delete_triples(
+                        triples, expected, ids, count, matched);
+                    if (!matched || count != 1 || groups.size() > 1) {
+                        matched = false;
+                        return std::uint64_t{0};
+                    }
+                    // A group with no bucket, or no group because a term
+                    // is unknown, can only be a no-op. Preserve the former
+                    // exact lexical admission boundary on that negative.
+                    const bool absent = groups.empty() ||
+                        base.buckets_.find(groups.begin()->first) == base.buckets_.end();
+                    if (absent && eligible_negative(ids)) return std::uint64_t{0};
+                    // Actual callback has already performed the same parse,
+                    // normalization, lookup and grouping as legacy DELETE.
+                    // Only now allocate the private generation. No reparse,
+                    // extra lookup or speculative graph mutation.
+                    next = clone();
+                    return next->apply_change_groups(groups, actual, nullptr);
+                }, detail::UpdateTargets::SingleGraph, workspace);
+            check();
+            if (matched && callbacks == 1 &&
+                (next || (!proof.deleted && !proof.inserted))) {
+                adaptive_result = proof;
+            } else {
+                // Unexpected callback shape: no state was published. Drop
+                // the incomplete private generation and use legacy path.
+                next.reset();
+            }
+        }
+    }
+    if (!adaptive_result) next = clone();
+    const auto result = adaptive_result ? *adaptive_result : detail::apply_updates(operations, false,
+#else
     const auto result = detail::apply_updates(operations, false,
+#endif
         [&](const std::string&, const Query&, const auto&) {
             throw std::logic_error("unexpected memory update WHERE");
         },

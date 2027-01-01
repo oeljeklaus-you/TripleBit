@@ -1,0 +1,57 @@
+name: Adaptive MDNP clean matched compiler-only
+on:
+  push:
+    branches: [validation/mdnp-adaptive-clean-performance-compile-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: mdnp-clean-performance-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.run_attempt == 1 && github.repository == 'oeljeklaus-you/TripleBit' && github.ref == 'refs/heads/validation/mdnp-adaptive-clean-performance-compile-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean one-role pair compiler only; no helper execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' d6e4fd6bdd0bd833b78e69d63fec6c1d3bfb856c6ba18618f59667c90cb7c2c4 .github/benchmarks/mdnp-clean-performance/fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' e5fb7d2917678b97b135643711fd806a5398b8d94c2a56932ae32712621c44c8 .github/benchmarks/mdnp-clean-performance/EXPECTED-FIXTURES.json | sha256sum -c -
+          printf '%s  %s\n' 3ca5753a622f04e3ef4d3863916340702604f729990d45d01efc46b8e564fccd .github/benchmarks/mdnp-clean-performance/performance.cpp | sha256sum -c -
+          printf '%s  %s\n' cb054268ca836b64f14da64d755c7c30965ccb326dc80a7e39c83b812e96471a .github/benchmarks/mdnp-clean-performance/receive_performance.py | sha256sum -c -
+          printf '%s  %s\n' c5722623df7ae5e5d04bcbc6fc4c47429b7c64314f44441ae2b90d1ec69b3cc5 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 2bceaf3362149352ee2fa64270f3dfaf8b023d695d5a674e70d6b987a14927ec src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' fbef92fea5f3500230db0745ac835c780ab657c09cbb66ecf7d93509bb9e4a42 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 5c8962512cac66823722a792dc743ea043b856309f4264e3e632157c95616e6a .github/benchmarks/mdnp-clean-performance/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/mdnp-clean-performance/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' eb9573bb9f936b1f496b501bdd97d931db3018157f76db9a515d2a163b7b4df8 .github/benchmarks/mdnp-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-clean-performance/compile_pair.py
+          (cd "$RUNNER_TEMP/mdnp-clean-performance-static" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw compiler pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' eb9573bb9f936b1f496b501bdd97d931db3018157f76db9a515d2a163b7b4df8 .github/benchmarks/mdnp-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-clean-performance/compile_pair.py --artifact-gate "$RUNNER_TEMP/mdnp-clean-performance-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mdnp-clean-performance-static-${{ github.sha }}
+          path: ${{ runner.temp }}/mdnp-clean-performance-static
+          if-no-files-found: error
+          retention-days: 1

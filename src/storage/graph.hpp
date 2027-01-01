@@ -181,6 +181,15 @@ private:
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK == 1
+    // Private eager single-DELETE reader: same canonical lookup and grouping as
+    // read_triples(Delete, empty encoder), plus one exact generated-row witness.
+    TripleGroups read_adaptive_delete_triples(std::istream& triples,
+        const std::array<std::string_view, 3>& expected, std::array<Id, 3>& ids,
+        std::size_t& count, bool& matched) const;
+    std::uint64_t apply_change_groups(const TripleGroups& groups, Store::Edit edit,
+                                      std::ostream* journal);
+#endif
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
     void rebuild_postings();
