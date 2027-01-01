@@ -1,0 +1,58 @@
+name: WPR seed-score focused correctness only
+on:
+  push:
+    branches: [validation/wpr-seed-score-focused-v3-row-count-diagnostic-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: seed-score-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/wpr-seed-score-focused-v3-row-count-diagnostic-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 6a60bc305a91c1974e536fd510de898ed618a58771021aef7b068f48e6afd0ca src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 85a4f53ae59a7707edcee4011d58ab89c5254ff2822a9f190c5f7c2a16979bca .github/benchmarks/seed-score-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 0f2d86909bdfeb7dfdbe9fcc60171f04fadd1892aa3a5f6914b51dc37638a660 .github/benchmarks/seed-score-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 16b31ba043a6c4a2379083f1f3c73dcb2e13454ac797fc2f2c981f9fb6ab90d6 .github/benchmarks/seed-score-focused/EXPECTED-CASES.json | sha256sum -c -
+          printf '%s  %s\n' 76844c1d0130ce211b28576e671b283f1a3d8d170dde5ca6c30029c60aa7fc5b .github/benchmarks/seed-score-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' c44aefba4eac43c4fd66c3890669101f93dd575fd82644891bcb26a079b6ccc5 .github/benchmarks/seed-score-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 93703ee949f5ab203a318bf23aab47e48434a4558a286f9bb7e54b26503cc5c3 .github/benchmarks/seed-score-focused/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/seed-score-focused/focused.py --selftest
+          python3 -B .github/benchmarks/seed-score-focused/focused.py
+          (cd "$RUNNER_TEMP/seed-score-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' c44aefba4eac43c4fd66c3890669101f93dd575fd82644891bcb26a079b6ccc5 .github/benchmarks/seed-score-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 76844c1d0130ce211b28576e671b283f1a3d8d170dde5ca6c30029c60aa7fc5b .github/benchmarks/seed-score-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 16b31ba043a6c4a2379083f1f3c73dcb2e13454ac797fc2f2c981f9fb6ab90d6 .github/benchmarks/seed-score-focused/EXPECTED-CASES.json | sha256sum -c -
+          python3 -B .github/benchmarks/seed-score-focused/focused.py --artifact-gate "$RUNNER_TEMP/seed-score-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: seed-score-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/seed-score-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
