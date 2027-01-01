@@ -224,6 +224,30 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit,
     return groups;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK == 1
+Graph::TripleGroups Graph::read_adaptive_delete_triples(std::istream& triples,
+        const std::array<std::string_view, 3>& expected, std::array<Id, 3>& ids,
+        std::size_t& count, bool& matched) const {
+    TripleGroups groups;
+    parse_triples(triples, [&](const LexicalTriple& triple) {
+        const auto subject = lookup(triple[0]);
+        const auto predicate = lookup(triple[1]);
+        const auto object = lookup(triple[2]);
+        ++count;
+        ids = {subject, predicate, object};
+        matched = matched && triple[0] == expected[0] &&
+                  triple[1] == expected[1] && triple[2] == expected[2];
+        if (subject != 0 && predicate != 0 && object != 0)
+            groups[predicate].emplace_back(subject, object);
+    });
+    for (auto& [predicate, pairs] : groups) {
+        std::sort(pairs.begin(), pairs.end());
+        pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+    }
+    return groups;
+}
+
+#endif
 Id Graph::lookup(std::string_view term) const {
     const auto normalized = canonical_terms_ ? canonical_term(term) : std::nullopt;
     if (normalized) term = *normalized;
@@ -427,6 +451,15 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
     const auto groups = read_triples(triples, edit, encode);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK == 1
+    return apply_change_groups(groups, edit, journal);
+}
+
+std::uint64_t Graph::apply_change_groups(const TripleGroups& groups, Store::Edit edit,
+                                         std::ostream* journal) {
+    // apply_changes checks its original frozen-endpoint guard before parsing.
+    // The only other caller stages a fresh private clone with no frozen endpoints.
+#endif
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
         const auto current = buckets_.find(predicate);

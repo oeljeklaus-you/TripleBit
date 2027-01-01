@@ -1,0 +1,41 @@
+{
+  "base": "clean adaptive snapshot",
+  "edits": [
+    {
+      "old": "namespace triplebit::detail {\nnamespace {\n\nconstexpr std::string_view magic",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\nnamespace triplebit {\nvoid adaptive_mdnp_test_route(unsigned);\nunsigned adaptive_mdnp_test_mismatch() noexcept;\n}\n#endif\nnamespace triplebit::detail {\nnamespace {\n\nconstexpr std::string_view magic"
+    },
+    {
+      "old": "    auto next = std::make_shared<detail::Graph>();\n    next->visible_blanks_ = base.visible_blanks_;\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n#if !defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) || TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK != 1\n    ::triplebit::adaptive_mdnp_test_route(5);\n#endif\n    ::triplebit::adaptive_mdnp_test_route(6);\n#endif\n    auto next = std::make_shared<detail::Graph>();\n    next->visible_blanks_ = base.visible_blanks_;\n"
+    },
+    {
+      "old": "            const auto& pat = block.remove.front();\n            const std::array<std::string_view, 3> expected{\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n            ::triplebit::adaptive_mdnp_test_route(1);\n#endif\n            const auto& pat = block.remove.front();\n            const std::array<std::string_view, 3> expected{\n"
+    },
+    {
+      "old": "                [&](const std::string& graph, std::istream& triples, Store::Edit actual) {\n                    check();\n                    ++callbacks;\n",
+      "replacement": "                [&](const std::string& graph, std::istream& triples, Store::Edit actual) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n                    ::triplebit::adaptive_mdnp_test_route(2);\n#endif\n                    check();\n                    ++callbacks;\n"
+    },
+    {
+      "old": "                        triples, expected, ids, count, matched);\n                    if (!matched || count != 1 || groups.size() > 1) {\n",
+      "replacement": "                        triples, expected, ids, count, matched);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n                    if (::triplebit::adaptive_mdnp_test_mismatch() == 1) matched = false;\n#endif\n                    if (!matched || count != 1 || groups.size() > 1) {\n"
+    },
+    {
+      "old": "                    if (absent && eligible_negative(ids)) return std::uint64_t{0};\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n                    if (absent && eligible_negative(ids)) {\n                        ::triplebit::adaptive_mdnp_test_route(3);\n                        return std::uint64_t{0};\n                    }\n#else\n                    if (absent && eligible_negative(ids)) return std::uint64_t{0};\n#endif\n"
+    },
+    {
+      "old": "                    next = clone();\n                    return next->apply_change_groups(groups, actual, nullptr);\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n                    ::triplebit::adaptive_mdnp_test_route(4);\n#endif\n                    next = clone();\n                    return next->apply_change_groups(groups, actual, nullptr);\n"
+    },
+    {
+      "old": "            check();\n            if (matched && callbacks == 1 &&\n                (next || (!proof.deleted && !proof.inserted))) {\n",
+      "replacement": "            check();\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n            if (::triplebit::adaptive_mdnp_test_mismatch() == 2) callbacks = 0;\n            if (::triplebit::adaptive_mdnp_test_mismatch() == 3) callbacks = 2;\n#endif\n            if (matched && callbacks == 1 &&\n                (next || (!proof.deleted && !proof.inserted))) {\n"
+    },
+    {
+      "old": "                next.reset();\n            }\n        }\n    }\n    if (!adaptive_result) next = clone();\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n                ::triplebit::adaptive_mdnp_test_route(7);\n#endif\n                next.reset();\n            }\n        }\n    }\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_TEST_HOOK == 1\n    if (!adaptive_result) {\n        ::triplebit::adaptive_mdnp_test_route(5);\n        next = clone();\n    }\n#else\n    if (!adaptive_result) next = clone();\n#endif\n"
+    }
+  ]
+}
