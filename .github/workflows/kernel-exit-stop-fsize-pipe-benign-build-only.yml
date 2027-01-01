@@ -1,0 +1,64 @@
+name: Fixed stronger FSIZE pipe harmless compiler only
+on:
+  push:
+    branches: [validation/kernel-exit-stop-fsize-pipe-benign-build-only-20270101-v2]
+permissions:
+  contents: read
+jobs:
+  benign-build-only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/kernel-exit-stop-fsize-pipe-benign-build-only-20270101-v2' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build fixed harmless source (never execute helper)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          test "$GITHUB_REPOSITORY" = oeljeklaus-you/TripleBit
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/validation/kernel-exit-stop-fsize-pipe-benign-build-only-20270101-v2
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA c488ccf8c06819e51d739878225f368909c0ad56"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s\n' .github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build/benign_prework.cpp .github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build/build_prework_benign.py .github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build/verify_build.py .github/workflows/ci.yml .github/workflows/kernel-exit-stop-fsize-pipe-benign-build-only.yml | LC_ALL=C sort > "$RUNNER_TEMP/fsize-build-paths.expected"
+          git diff --name-only --no-renames HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/fsize-build-paths.actual"
+          cmp "$RUNNER_TEMP/fsize-build-paths.expected" "$RUNNER_TEMP/fsize-build-paths.actual"
+          printf '%b\n' 'A\t.github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build/benign_prework.cpp' 'A\t.github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build/build_prework_benign.py' 'A\t.github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build/verify_build.py' 'M\t.github/workflows/ci.yml' 'A\t.github/workflows/kernel-exit-stop-fsize-pipe-benign-build-only.yml' | LC_ALL=C sort > "$RUNNER_TEMP/fsize-build-status.expected"
+          git diff --name-status --no-renames HEAD^ HEAD | LC_ALL=C sort > "$RUNNER_TEMP/fsize-build-status.actual"
+          cmp "$RUNNER_TEMP/fsize-build-status.expected" "$RUNNER_TEMP/fsize-build-status.actual"
+          cd .github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build
+          printf '%s  %s\n' 0352923c2f1cdb22535e3a234143f15e5267cd9be0f451656b6b60a8251c3afa build_prework_benign.py | sha256sum -c -
+          printf '%s  %s\n' 368d7e531a315c38e89908cbe56039a2185d38218b3b6f33519d6b0f390a8846 verify_build.py | sha256sum -c -
+          printf '%s  %s\n' 4738a8ddd52e6ddc57ae3f8ddeaf328426671bd452f721b98da46e2816f7a0e6 benign_prework.cpp | sha256sum -c -
+          python3 -B verify_build.py --scope-only
+          compiler="$(readlink -f /usr/bin/g++)"
+          compiler_sha="$(sha256sum "$compiler" | awk '{print $1}')"
+          test "$compiler_sha" = fd8730a05275b1f8a149b7df3e38ef67cf7a21ec817a706206955cd2929b900b
+          test "$("$compiler" --version | sed -n '1p')" = 'x86_64-linux-gnu-g++-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0'
+          python3 -B build_prework_benign.py --compiler-sha256 "$compiler_sha"
+          (cd "$RUNNER_TEMP/fsize-pipe-benign-build" && sha256sum -c SHA256SUMS)
+      - name: Independent static raw closure and ELF gate
+        id: static_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .github/benchmarks/kernel-exit-stop-fsize-pipe-benign-build
+          printf '%s  %s\n' 368d7e531a315c38e89908cbe56039a2185d38218b3b6f33519d6b0f390a8846 verify_build.py | sha256sum -c -
+          python3 -B verify_build.py --verify-only
+      - name: Upload exact new benign build-only artifact
+        if: ${{ steps.static_gate.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fsize-pipe-benign-build-only-${{ github.sha }}
+          path: ${{ runner.temp }}/fsize-pipe-benign-build/
+          retention-days: 1
+          if-no-files-found: error
