@@ -1,0 +1,50 @@
+[
+  {
+    "before": "#include <stdexcept>\n",
+    "after": "#include <stdexcept>\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n#include <new>\n#endif\n"
+  },
+  {
+    "before": "namespace triplebit {\nnamespace {",
+    "after": "namespace triplebit {\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\nnamespace {\nthread_local std::array<std::uint64_t, 10> ecaw_focused_counts{};\nthread_local unsigned ecaw_focused_point = 0;\nthread_local std::stop_source* ecaw_focused_stop = nullptr;\nvoid ecaw_focused_hit(unsigned point) {\n    if (ecaw_focused_point != point) return;\n    ecaw_focused_point = 0;\n    if (point == 1 || point == 2) throw std::bad_alloc();\n    if (ecaw_focused_stop) {\n        ecaw_focused_stop->request_stop();\n        ecaw_focused_stop = nullptr;\n    }\n}\n}\nextern \"C\" void triplebit_ecaw_focused_reset() {\n    ecaw_focused_counts = {};\n    ecaw_focused_point = 0;\n    ecaw_focused_stop = nullptr;\n}\nextern \"C\" void triplebit_ecaw_focused_read(std::uint64_t* out) {\n    std::copy(ecaw_focused_counts.begin(), ecaw_focused_counts.end(), out);\n}\nextern \"C\" void triplebit_ecaw_focused_configure(unsigned point, std::stop_source* stop) {\n    ecaw_focused_point = point;\n    ecaw_focused_stop = stop;\n}\n#endif\nnamespace {"
+  },
+  {
+    "before": "        scan.cursor.reset(storage, constants(patterns[i]), reverse,\n                          profile ? &profile->patterns[i].merge : nullptr);\n",
+    "after": "        scan.cursor.reset(storage, constants(patterns[i]), reverse,\n                          profile ? &profile->patterns[i].merge : nullptr);\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n        ++ecaw_focused_counts[9];\n#endif\n"
+  },
+  {
+    "before": "    Groups groups(scans.size());\n    for (auto& scan : scans) scan.advance();\n    Id target = 1;\n#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS",
+    "after": "#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n    ecaw_focused_hit(1);\n#endif\n    Groups groups(scans.size());\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n    ++ecaw_focused_counts[4];\n    ecaw_focused_hit(2);\n#endif\n    for (auto& scan : scans) {\n        scan.advance();\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n        ++ecaw_focused_counts[5];\n#endif\n    }\n    Id target = 1;\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n    ecaw_focused_hit(3);\n#endif\n#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS"
+  },
+  {
+    "before": "        exact_converged_ask_hub(patterns, *hub, slots.size())) {",
+    "after": "        (\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n         ++ecaw_focused_counts[0],\n#endif\n         exact_converged_ask_hub(patterns, *hub, slots.size()))) {"
+  },
+  {
+    "before": "                while (scan.key() != 0 && scan.key() < target) {\n                    check_cancelled(cancellation);\n                    scan.advance();\n                }",
+    "after": "                while (scan.key() != 0 && scan.key() < target) {\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                    ecaw_focused_hit(4);\n#endif\n                    check_cancelled(cancellation);\n                    scan.advance();\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                    ++ecaw_focused_counts[8];\n#endif\n                }"
+  },
+  {
+    "before": "            if (!converged) continue;\n            check_cancelled(cancellation);\n            output_ids({});\n            return;\n        }\n    }\n#endif\n    for (;;) {",
+    "after": "            if (!converged) continue;\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n            ++ecaw_focused_counts[2];\n            ecaw_focused_hit(5);\n#endif\n            check_cancelled(cancellation);\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n            ++ecaw_focused_counts[1];\n#endif\n            output_ids({});\n            return;\n        }\n    }\n#endif\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n    ++ecaw_focused_counts[6];\n#endif\n    for (;;) {"
+  },
+  {
+    "before": "            while (scan.key() != 0 && scan.key() < target) {\n                check_cancelled(cancellation);\n                scan.advance();\n            }",
+    "after": "            while (scan.key() != 0 && scan.key() < target) {\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                ecaw_focused_hit(4);\n#endif\n                check_cancelled(cancellation);\n                scan.advance();\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                ++ecaw_focused_counts[8];\n#endif\n            }"
+  },
+  {
+    "before": "        if (!converged) continue;\n\n        std::optional<std::size_t> streamed;",
+    "after": "        if (!converged) continue;\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n        ++ecaw_focused_counts[2];\n        ecaw_focused_hit(5);\n#endif\n\n        std::optional<std::size_t> streamed;"
+  },
+  {
+    "before": "                group.push_back(scan.triple);",
+    "after": "#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                ++ecaw_focused_counts[3];\n#endif\n                group.push_back(scan.triple);"
+  },
+  {
+    "before": "    const auto output_ids = [&](std::span<const Id> ids) {\n        auto project = clock.measure(Phase::Project);\n        check_cancelled(cancellation);",
+    "after": "    const auto output_ids = [&](std::span<const Id> ids) {\n        auto project = clock.measure(Phase::Project);\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n        ecaw_focused_hit(6);\n#endif\n        check_cancelled(cancellation);"
+  },
+  {
+    "before": "        if (existence_only) {\n            if (profile) ++profile->output_rows;\n            auto output = clock.measure(Phase::Output);\n            emit(row);",
+    "after": "        if (existence_only) {\n            if (profile) ++profile->output_rows;\n            auto output = clock.measure(Phase::Output);\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n            ++ecaw_focused_counts[7];\n#endif\n            emit(row);"
+  }
+]
