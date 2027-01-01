@@ -1,0 +1,54 @@
+name: BHES exact one pair protected correctness HARD source only
+on:
+  push:
+    branches: [validation/bhes-focused-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: bhes-focused-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/bhes-focused-20270101' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact S2-fixed pair source, matched compiler and no-file correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' dc162c4aae65567a70d43f43111f2681cd7cc7c608ed0594a1a9952d090570f0 .github/benchmarks/bhes-focused/focused.cpp | sha256sum -c -
+          printf '%s  %s\n' c7261772389bc5a58a169157005ec944eb8ccb7b50d6d5fe94959daa6aa9e67d .github/benchmarks/bhes-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 9ca8db4523aca4d9372d03fbb470feb2c0b34ce97849bf7f59500bc2a10587f2 .github/benchmarks/bhes-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' b71c34ecba5727cb7eebc9578e174e34e411ebb8660593a1dc6e6326444e7c01 .github/benchmarks/bhes-focused/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/bhes-focused/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' 07cacdd5cd12185716782c8f034f902cbf4087607595c3946b62c7d4cd6d3575 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' d598ffe173256129c3bd105e459bb57355e28e9bc9fb67a93753a0558669e628 .github/benchmarks/bhes-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/bhes-focused/focused.py
+          (cd "$RUNNER_TEMP/bhes-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw same-job pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' d598ffe173256129c3bd105e459bb57355e28e9bc9fb67a93753a0558669e628 .github/benchmarks/bhes-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/bhes-focused/focused.py --artifact-gate "$RUNNER_TEMP/bhes-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: bhes-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/bhes-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

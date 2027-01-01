@@ -244,6 +244,31 @@ std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {
     return std::nullopt;
 }
 
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+// The hub is already bound for a complete buffered merge group. Every
+// opposite variable must belong to exactly one pattern, so its bound count
+// cannot depend on a previously selected leaf or on the partial binding.
+std::optional<std::array<unsigned, 32>> exact_hub_bounds(
+        const std::vector<Pattern>& patterns, std::size_t hub) {
+    if (patterns.size() < 8 || patterns.size() > 32 || hub >= 96) return {};
+    std::array<bool, 96> used{};
+    std::array<unsigned, 32> bounds{};
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        const auto& p = patterns[i];
+        if (p[1].variable || !p[1].constant) return {};
+        const bool subject_hub = p[0].variable && p[0].slot == hub;
+        const bool object_hub = p[2].variable && p[2].slot == hub;
+        if (subject_hub == object_hub) return {};
+        const auto& leaf = p[subject_hub ? 2 : 0];
+        if (leaf.variable) {
+            if (leaf.slot >= used.size() || leaf.slot == hub || used[leaf.slot]) return {};
+            used[leaf.slot] = true;
+        } else if (!leaf.constant) return {};
+        bounds[i] = leaf.variable ? 2U : 3U;
+    }
+    return bounds;
+}
+#endif
 bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     std::size_t slot_count, Domains& domains, QueryProfile* profile,
                     std::stop_token cancellation) {
@@ -335,6 +360,36 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
 }
 
 using Groups = std::vector<std::vector<Triple>>;
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+std::optional<std::array<std::size_t, 32>> exact_hub_schedule(
+        const Groups& groups, const std::array<unsigned, 32>& bounds) {
+    if (groups.size() < 8 || groups.size() > bounds.size()) return {};
+    std::size_t largest = 0;
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        if (groups[i].empty() || (bounds[i] != 2 && bounds[i] != 3)) return {};
+        if (groups[i].size() > groups[largest].size()) largest = i;
+    }
+    // The number of calls to open the last frame is the product of all
+    // preceding group sizes. A single wide last group is not enough.
+    // Saturate before multiplication: only the small fixed bound matters.
+    constexpr std::size_t minimum = 16;
+    std::size_t work = 1;
+    for (std::size_t i = 0; i < groups.size() && work < minimum; ++i) {
+        if (i == largest) continue;
+        const auto n = groups[i].size();
+        work = n >= minimum ? minimum : std::min(minimum, work * n);
+    }
+    if (work < minimum) return {};
+    std::array<std::size_t, 32> order{};
+    for (std::size_t i = 0; i < groups.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.begin() + groups.size(), [&](std::size_t a, std::size_t b) {
+        if (groups[a].size() != groups[b].size()) return groups[a].size() < groups[b].size();
+        if (bounds[a] != bounds[b]) return bounds[a] > bounds[b];
+        return a < b;
+    });
+    return order;
+}
+#endif
 using PatternStats = std::vector<QueryProfile::PatternProfile>;
 
 class JoinState {
@@ -377,13 +432,31 @@ public:
         return done;
     }
 
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+    template<bool BufferedOrder = false, class Emit, class Guard = std::nullptr_t>
+#else
     template<class Emit, class Guard = std::nullptr_t>
+#endif
     bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+             std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr,
+             std::span<const std::size_t> buffered_order = {}) {
+#else
              std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr) {
+#endif
         if (stop.stop_requested()) return true;
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+        if constexpr (BufferedOrder) {
+            if (!groups || first != 0 || first_pattern || buffered_order.size() != frames_.size())
+                throw std::logic_error("invalid buffered hub schedule");
+        }
+#endif
         if (frames_.size() - first == 2 && !groups) {
             if (auto done = ordered_pair(emit, stop, first, guard, first_pattern)) return *done;
         }
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+        if constexpr (BufferedOrder) first_pattern = buffered_order[first];
+#endif
         if (!start(frames_[first], groups, first_pattern)) return false;
         auto depth = first;
         while (!stop.stop_requested()) {
@@ -410,6 +483,11 @@ public:
                         continue;
                     }
                 }
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+                if constexpr (BufferedOrder) {
+                    if (start(frames_[depth + 1], groups, buffered_order[depth + 1])) ++depth;
+                } else
+#endif
                 if (start(frames_[depth + 1], groups)) ++depth;
             }
         }
@@ -1028,6 +1106,11 @@ void execute_query(const Graph& storage, const Query& query,
     // per-input cap so a high-degree hub cannot force materialization.
     const auto per_input = merge_buffer_rows / scans.size();
     Groups groups(scans.size());
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+    // The explicit profiling algorithm override and all other paths retain
+    // the original dynamic chooser. Nothing persists beyond this execution.
+    const auto hub_bounds = !algorithm && hub ? exact_hub_bounds(patterns, *hub) : std::nullopt;
+#endif
     for (auto& scan : scans) scan.advance();
     Id target = 1;
     for (;;) {
@@ -1086,8 +1169,20 @@ void execute_query(const Graph& storage, const Query& query,
                 if (seed(scan.triple)) return;
                 scan.advance();
             }
+#ifdef TRIPLEBIT_BUFFERED_HUB_EXACT_SCHEDULE
+        } else {
+            // All peer groups are complete and share this already bound hub.
+            // The exact schedule preserves dynamic choose_pattern ties for
+            // independent leaves, including the original emitted row order.
+            const auto schedule = hub_bounds ? exact_hub_schedule(groups, *hub_bounds) : std::nullopt;
+            if (schedule) {
+                if (join.run<true>(output, &groups, cancellation, 0, std::nullopt, nullptr,
+                             std::span(*schedule).first(groups.size()))) return;
+            } else if (join.run(output, &groups, cancellation)) return;
+#else
         } else if (join.run(output, &groups, cancellation)) {
             return;
+#endif
         }
         if (target == std::numeric_limits<Id>::max()) return;
         ++target;
