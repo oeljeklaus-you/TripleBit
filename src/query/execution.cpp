@@ -81,10 +81,18 @@ long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, b
     return rows;
 }
 
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+template<bool statistics_known = false, bool seed_only = false>
+#endif
 std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
     // Bound planning work for long machine-generated BGPs. Constants retain
     // their existing value-specific posting estimates.
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+    // The admitted planner has already checked statistics before inspecting the hub.
+    if ((!statistics_known && !graph.has_statistics()) || patterns.size() < 2 || patterns.size() > 32) return {};
+#else
     if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
+#endif
     for (const auto& p : patterns) {
         if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
             !graph.statistics(p[1].constant)) return {};
@@ -102,6 +110,17 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const auto& left = *graph.statistics(a[1].constant);
             const auto& right = *graph.statistics(b[1].constant);
             const auto rows = joined_rows(graph, left, ao, right, bo);
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+            if constexpr (seed_only) {
+                // For the admitted natural non-hub serial SemiJoin, only the
+                // winning pair's seed and ranking are consumed; route is dead.
+                const bool reverse = right.rows < left.rows;
+                const long double seed = std::min(left.rows, right.rows);
+                const auto cost = seed + rows;
+                if (!best || cost < best->cost)
+                    best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, false};
+            } else {
+#endif
             const auto& le = ao ? left.objects : left.subjects;
             const auto& re = bo ? right.objects : right.subjects;
             const bool reverse = right.rows < left.rows;
@@ -113,6 +132,9 @@ std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Patt
             const auto cost = seed + rows;
             if (!best || cost < best->cost)
                 best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+            }
+#endif
         }
     }
     return best;
@@ -707,7 +729,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+                   bool operator_details = false, bool natural_root_select = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -761,8 +787,30 @@ void execute_query(const Graph& storage, const Query& query,
     const bool existence_only = query.form == Query::Form::Ask;
     const bool skipped = missing_constant || query.limit == 0;
     const auto window = detail::row_window(query);
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+    // Only the public top-level SELECT entry can grant this provenance.
+    // The algebra early-return above already excludes nested/modifier routes.
+    // Keep ordinary pair-before-hub order outside the narrow eligible lane.
+    const auto [pair, hub] = [&]() -> std::pair<std::optional<CostedPair>, std::optional<std::size_t>> {
+        if (patterns.size() >= 16 && patterns.size() <= 32 && natural_root_select &&
+            !skipped && !storage.on_disk() && workers == 1 && !existence_only &&
+            !plan && !profile && !algorithm && !operator_details &&
+            !query.distinct && !query.limit && query.offset == 0) {
+            const bool analyzed = storage.has_statistics();
+            const auto natural_hub = merge_key(patterns);
+            if (!analyzed) return {std::nullopt, natural_hub};
+            if (!natural_hub)
+                return {costed_pair<true, true>(storage, patterns), natural_hub};
+            return {costed_pair<true>(storage, patterns), natural_hub};
+        }
+        const auto ordinary_pair = skipped ? std::nullopt : costed_pair(storage, patterns);
+        const auto ordinary_hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
+        return {ordinary_pair, ordinary_hub};
+    }();
+#else
     const auto pair = skipped ? std::nullopt : costed_pair(storage, patterns);
     const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
+#endif
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
     if (!skipped && patterns.empty()) {
@@ -1161,7 +1209,11 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+#if defined(TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY) && TRIPLEBIT_EXPERIMENT_SEED_SCORE_ONLY
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 

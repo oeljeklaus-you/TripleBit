@@ -1,0 +1,1348 @@
+[
+  {
+    "name": "chain16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": {
+      "first": 0,
+      "second": 1,
+      "slot": 1,
+      "rows": 1,
+      "cost": 2
+    },
+    "no_stats": false
+  },
+  {
+    "name": "chain32",
+    "k": 32,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:64>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 31,
+    "exact": {
+      "calls": 1,
+      "validation": 32,
+      "topology": 496,
+      "joined": 31,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": {
+      "first": 0,
+      "second": 1,
+      "slot": 1,
+      "rows": 1,
+      "cost": 2
+    },
+    "no_stats": false
+  },
+  {
+    "name": "reverse17",
+    "k": 17,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:34>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 16,
+    "exact": {
+      "calls": 1,
+      "validation": 17,
+      "topology": 136,
+      "joined": 16,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": {
+      "first": 0,
+      "second": 1,
+      "slot": 1,
+      "rows": 1,
+      "cost": 2
+    },
+    "no_stats": false
+  },
+  {
+    "name": "strict_reverse31",
+    "k": 31,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:62>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 30,
+    "exact": {
+      "calls": 1,
+      "validation": 31,
+      "topology": 465,
+      "joined": 30,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": {
+      "first": 30,
+      "second": 29,
+      "slot": 30,
+      "rows": 1,
+      "cost": 2
+    },
+    "no_stats": false
+  },
+  {
+    "name": "disconnected16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:62>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "double_key16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:30>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "dense_decoy16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "dense_decoy32",
+    "k": 32,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:64>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 31,
+    "exact": {
+      "calls": 1,
+      "validation": 32,
+      "topology": 496,
+      "joined": 31,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "dense_core16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "multitrack16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:1>",
+        "<urn:ss:v:33>",
+        "<urn:ss:v:1>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": {
+      "first": 0,
+      "second": 1,
+      "slot": 1,
+      "rows": 2,
+      "cost": 4
+    },
+    "no_stats": false
+  },
+  {
+    "name": "identity0",
+    "k": 0,
+    "status": "ok",
+    "rows": [
+      []
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 0,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 1,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "scan1",
+    "k": 1,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:2>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 0,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 2,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "chain2",
+    "k": 2,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:4>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 2,
+      "topology": 1,
+      "joined": 1,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 6
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "chain7",
+    "k": 7,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:14>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 7,
+      "topology": 21,
+      "joined": 6,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "dense8",
+    "k": 8,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:16>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 8,
+      "topology": 28,
+      "joined": 7,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "chain15",
+    "k": 15,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:30>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 15,
+      "topology": 105,
+      "joined": 14,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "chain33",
+    "k": 33,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:66>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 0,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "star16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 120,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 6
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "star32",
+    "k": 32,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:64>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 32,
+      "topology": 496,
+      "joined": 496,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 6
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "no_stats16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": true
+  },
+  {
+    "name": "partial_stats16",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "worker2",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "explain",
+    "k": 16,
+    "status": "ok",
+    "rows": [],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "profile",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "forced",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "ask",
+    "k": 16,
+    "status": "ask1",
+    "rows": [],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "distinct",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "limit",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "limit_zero",
+    "k": 16,
+    "status": "ok",
+    "rows": [],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 0,
+      "validation": 0,
+      "topology": 0,
+      "joined": 0,
+      "hub": 0,
+      "stats": 0,
+      "strategy": 0,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "offset",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ],
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "algebra",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "order",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "values",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "dataset_default",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": {
+      "first": 0,
+      "second": 1,
+      "slot": 1,
+      "rows": 1,
+      "cost": 2
+    },
+    "no_stats": false
+  },
+  {
+    "name": "dataset_named",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "dataset_from",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "group_having",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "expression",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "operator_details",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "missing",
+    "k": 16,
+    "status": "ok",
+    "rows": [],
+    "scope": 0,
+    "removed": 0,
+    "exact": {
+      "calls": 0,
+      "validation": 0,
+      "topology": 0,
+      "joined": 0,
+      "hub": 0,
+      "stats": 0,
+      "strategy": 0,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "variable_predicate",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "repeated_slot",
+    "k": 16,
+    "status": "ok",
+    "rows": [],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 9,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "bound_endpoint",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:2>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:2>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 0,
+    "exact": {
+      "calls": 1,
+      "validation": 1,
+      "topology": 0,
+      "joined": 0,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5,
+      "absent": true
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "construct",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:p:0>",
+        "<urn:ss:v:2>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "describe",
+    "k": 16,
+    "status": "ok",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:p:0>",
+        "<urn:ss:v:2>"
+      ]
+    ],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "pre_cancel",
+    "k": 16,
+    "status": "cancel",
+    "rows": [],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "callback_cancel",
+    "k": 16,
+    "status": "cancel",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "callback_throw",
+    "k": 16,
+    "status": "throw",
+    "rows": [
+      [
+        "<urn:ss:v:0>",
+        "<urn:ss:v:32>",
+        "<urn:ss:v:0>"
+      ]
+    ],
+    "scope": 1,
+    "removed": 15,
+    "exact": {
+      "calls": 1,
+      "validation": 16,
+      "topology": 120,
+      "joined": 15,
+      "hub": 1,
+      "stats": 1,
+      "strategy": 5
+    },
+    "pair": null,
+    "no_stats": false
+  },
+  {
+    "name": "construct_unbound_template",
+    "k": 16,
+    "status": "ok",
+    "rows": [],
+    "scope": 0,
+    "removed": 0,
+    "exact": null,
+    "pair": null,
+    "no_stats": false
+  }
+]
