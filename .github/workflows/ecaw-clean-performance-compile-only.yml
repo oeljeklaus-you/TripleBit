@@ -1,0 +1,56 @@
+name: ECAW clean matched compiler-only
+on:
+  push:
+    branches: [validation/ecaw-clean-performance-compile-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: ecaw-clean-performance-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean one-role pair compiler only; no helper execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 39616ba66a50e9c1d3f9662125d22e026fe834e7d179a99fd9c66a40fd91ef34 .github/benchmarks/ecaw-clean-performance/fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' a90d676a56e9c63489904ba12db904c6a7495927ffce3fe3ca6991615429889e .github/benchmarks/ecaw-clean-performance/EXPECTED-FIXTURES.json | sha256sum -c -
+          printf '%s  %s\n' 671c5a904fba5d90609d1f6749310446fab5d846620e704f786d23f0b1def5c8 .github/benchmarks/ecaw-clean-performance/ECAW-PROJECTED-EXPECTED-FIXTURES.json | sha256sum -c -
+          printf '%s  %s\n' 59979a1179bbba20cb24582e0bff2ce32e71613f74a896c9f481b1eb49f5aabe .github/benchmarks/ecaw-clean-performance/performance.cpp | sha256sum -c -
+          printf '%s  %s\n' 7a83dff478010f38d046c43fe27517b3339461e7783903ea513e6b97307e0e60 .github/benchmarks/ecaw-clean-performance/receive_performance.py | sha256sum -c -
+          printf '%s  %s\n' 91794b1ed8a0e60f61b5a56e7d764903c50cd20d807186cf58b2b68fb1925a7c src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 0f3936725b2c66181edf682173427de750f1b02e3b60a62e68b1e60b9778f89b .github/benchmarks/ecaw-clean-performance/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/ecaw-clean-performance/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' c129ea24ced254649dcf2f31582abff1f52d3668137566089b90689a13e3a6db .github/benchmarks/ecaw-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecaw-clean-performance/compile_pair.py
+          (cd "$RUNNER_TEMP/ecaw-clean-performance-static" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw compiler pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' c129ea24ced254649dcf2f31582abff1f52d3668137566089b90689a13e3a6db .github/benchmarks/ecaw-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecaw-clean-performance/compile_pair.py --artifact-gate "$RUNNER_TEMP/ecaw-clean-performance-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: ecaw-clean-performance-static-${{ github.sha }}
+          path: ${{ runner.temp }}/ecaw-clean-performance-static
+          if-no-files-found: error
+          retention-days: 1
