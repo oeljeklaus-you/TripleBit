@@ -260,6 +260,9 @@ void Graph::translate_blanks(const BlankEncoder& encode) {
         if (!dictionary_[i].starts_with("_:")) continue;
         ids_.erase(dictionary_[i]);
         dictionary_[i] = encode(std::string_view(dictionary_[i]).substr(2));
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+        mdnp_note_iri(dictionary_[i]);
+#endif
         changed.push_back(static_cast<Id>(i));
     }
     for (const Id id : changed) {
@@ -286,6 +289,12 @@ void Graph::normalize_terms() {
     }
     dictionary_ = std::move(normalized.dictionary_);
     ids_ = std::move(normalized.ids_);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+    // Retain even obsolete longer spellings: overestimation only disables
+    // the optional fast path, while every new canonical key is covered.
+    if (normalized.mdnp_max_iri_bytes_ > mdnp_max_iri_bytes_)
+        mdnp_max_iri_bytes_ = normalized.mdnp_max_iri_bytes_;
+#endif
     if (!aliases) return;
     TripleGroups groups;
     for (const auto& [predicate, bucket] : buckets_) {
@@ -361,6 +370,9 @@ Id Graph::intern(const std::string& term) {
     const auto id = static_cast<Id>(dictionary_.size());
     dictionary_.push_back(term);
     ids_.emplace(term, id);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+    mdnp_note_iri(term);
+#endif
     return id;
 }
 
