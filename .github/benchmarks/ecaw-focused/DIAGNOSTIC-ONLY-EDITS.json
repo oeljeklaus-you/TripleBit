@@ -1,0 +1,22 @@
+[
+  {
+    "before": "namespace triplebit {\nnamespace {",
+    "after": "namespace triplebit {\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\nnamespace {\nthread_local std::array<std::uint64_t, 4> ecaw_focused_counts{};\nthread_local std::stop_source* ecaw_focused_stop = nullptr;\n}\nextern \"C\" void triplebit_ecaw_focused_reset() {\n    ecaw_focused_counts = {};\n    ecaw_focused_stop = nullptr;\n}\nextern \"C\" void triplebit_ecaw_focused_read(std::uint64_t* out) {\n    std::copy(ecaw_focused_counts.begin(), ecaw_focused_counts.end(), out);\n}\nextern \"C\" void triplebit_ecaw_focused_cancel(std::stop_source* stop) {\n    ecaw_focused_stop = stop;\n}\n#endif\nnamespace {"
+  },
+  {
+    "before": "        if (!converged) continue;\n#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS",
+    "after": "        if (!converged) continue;\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n        ++ecaw_focused_counts[2];\n        if (ecaw_focused_stop) {\n            ecaw_focused_stop->request_stop();\n            ecaw_focused_stop = nullptr;\n        }\n#endif\n#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS"
+  },
+  {
+    "before": "            check_ask_witness = false;\n            if (exact_converged_ask_hub",
+    "after": "            check_ask_witness = false;\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n            ++ecaw_focused_counts[0];\n#endif\n            if (exact_converged_ask_hub"
+  },
+  {
+    "before": "                check_cancelled(cancellation);\n                output_ids({});",
+    "after": "                check_cancelled(cancellation);\n#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                ++ecaw_focused_counts[1];\n#endif\n                output_ids({});"
+  },
+  {
+    "before": "                group.push_back(scan.triple);",
+    "after": "#ifdef TRIPLEBIT_ECAW_FOCUSED_DIAGNOSTIC\n                ++ecaw_focused_counts[3];\n#endif\n                group.push_back(scan.triple);"
+  }
+]

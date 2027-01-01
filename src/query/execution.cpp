@@ -244,6 +244,30 @@ std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {
     return std::nullopt;
 }
 
+#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS
+// At a converged merge key each ordered cursor already holds a matching row.
+// Unique independent opposite slots make those rows one exact ASK witness.
+bool exact_converged_ask_hub(const std::vector<Pattern>& patterns, std::size_t hub,
+                             std::size_t slot_count) {
+    if (patterns.size() < 2 || patterns.size() > 32 || slot_count > 96 || hub >= slot_count)
+        return false;
+    std::array<bool, 96> used{};
+    for (const auto& pattern : patterns) {
+        if (pattern[1].variable || !pattern[1].constant) return false;
+        const bool subject_hub = pattern[0].variable && pattern[0].slot == hub;
+        const bool object_hub = pattern[2].variable && pattern[2].slot == hub;
+        if (subject_hub == object_hub) return false;
+        const auto& leaf = pattern[subject_hub ? 2 : 0];
+        if (leaf.variable) {
+            if (leaf.slot >= slot_count || leaf.slot == hub || used[leaf.slot]) return false;
+            used[leaf.slot] = true;
+        } else if (!leaf.constant) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
 bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                     std::size_t slot_count, Domains& domains, QueryProfile* profile,
                     std::stop_token cancellation) {
@@ -1028,6 +1052,13 @@ void execute_query(const Graph& storage, const Query& query,
     // per-input cap so a high-degree hub cannot force materialization.
     const auto per_input = merge_buffer_rows / scans.size();
     Groups groups(scans.size());
+#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS
+    // This is the natural resident MergeJoin branch only. Do not change
+    // SELECT, algebra, explicit plans/profiles or multiworker execution.
+    bool check_ask_witness = existence_only && query.offset == 0 && query.limit != 0 &&
+        projection.empty() && !query.distinct && !algorithm && !plan && !profile &&
+        !operator_details && workers == 1 && !storage.on_disk() && hub.has_value();
+#endif
     for (auto& scan : scans) scan.advance();
     Id target = 1;
     for (;;) {
@@ -1045,6 +1076,18 @@ void execute_query(const Graph& storage, const Query& query,
             }
         }
         if (!converged) continue;
+#ifdef TRIPLEBIT_EXACT_CONVERGED_ASK_WITNESS
+        // Only the first real convergence can consume the shape check. No
+        // additional inspection on exhausted queries or rejected shapes.
+        if (check_ask_witness) {
+            check_ask_witness = false;
+            if (exact_converged_ask_hub(patterns, *hub, slots.size())) {
+                check_cancelled(cancellation);
+                output_ids({});
+                return;
+            }
+        }
+#endif
 
         std::optional<std::size_t> streamed;
         bool peers_buffered = true;
