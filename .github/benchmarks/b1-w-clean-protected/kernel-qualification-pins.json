@@ -1,0 +1,116 @@
+{
+  "kind": "B1 W actual compatible harmless prior raw pin only",
+  "run": 53139351608,
+  "job": 164553329177,
+  "artifact": 18400798705,
+  "head_sha": "1a0228bc92e04b25a112d757f6d57179c3727b16",
+  "branch": "validation/b1-w-fsize-zero-argv-harmless-only-20270101-v2",
+  "job_name": "b1-w-fsize-harmless",
+  "artifact_name": "b1-w-fsize-zero-argv-harmless-qualification-1a0228bc92e04b25a112d757f6d57179c3727b16-53139351608",
+  "created_utc": "2027-01-01T12:36:47Z",
+  "expires_utc": "2027-01-08T12:36:46Z",
+  "zip_size": 13150,
+  "zip_sha256": "76113e2cb13253b07453cffbdf6d2fac01bbfe93e85b25278a29fd18e882630f",
+  "raw_bytes": 22594,
+  "members": {
+    "prework-benign-bounded/container-postprobe.json": {
+      "bytes": 230,
+      "sha256": "e19261a04f074f4e79d31a0a8ece400753c33d5f4f15e69797add4b5d1ab0940"
+    },
+    "prework-benign-bounded/container-preapproval.json": {
+      "bytes": 229,
+      "sha256": "3353c7f9ab9681f7a25ab50ebbe02dd8248c11d5a42dcadeca48d7872ffd4a1e"
+    },
+    "prework-benign-bounded/container-preprobe.json": {
+      "bytes": 229,
+      "sha256": "73bd5a3dcede0739707db56f8d3cad4eb3536973d3922f9c8fb88a090f27b2d4"
+    },
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "bytes": 1530,
+      "sha256": "dc1e0efc0294de4297f6cdd642020256ac0a0d439c0e48b630434197a0e14618"
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "bytes": 1530,
+      "sha256": "dc1e0efc0294de4297f6cdd642020256ac0a0d439c0e48b630434197a0e14618"
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "bytes": 1920,
+      "sha256": "8c3bc9a64df763abea747477fbf3152c3c9d164fb6c6c96856461396ad31953a"
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "bytes": 302,
+      "sha256": "731f0b4beac1648560036f6eac94c48b2ed1d7fd30df687c90890bf31a645b19"
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "bytes": 158,
+      "sha256": "1ff279360b0f852479c6b3cd028af5f078a74cbde15aedb8b079ee039c5847da"
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "bytes": 47,
+      "sha256": "9b0d7877e4e3540737e451a12056eb60c02f06d1d5664a6919ec81d85110e0b9"
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "bytes": 1331,
+      "sha256": "5e6915611a7dbecc6e36c02c4b5a09ae3f7f1633d65a3465463a39f02c972028"
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "bytes": 11017,
+      "sha256": "28673c5b89cec7adf51abeeab59c6915eb6722b381532b8c9f93bc2b723dd55f"
+    },
+    "prework-benign-provider/host-after-provider.json": {
+      "bytes": 231,
+      "sha256": "e7cf8c619895dde14ae0ba0cec33babbff5adcafca7f8579621e4f220a84f303"
+    },
+    "prework-benign-provider/host-before-container.json": {
+      "bytes": 231,
+      "sha256": "7f9f31213b2db28024bfe9a56f9329c442547bf65af8cbf5f3add66ec187339b"
+    },
+    "prework-benign-provider/host-before-fetch.json": {
+      "bytes": 231,
+      "sha256": "878765631567d63151380a22f18a2432fe2384af47da10c66fbe45bfc738e930"
+    },
+    "prework-benign-provider/host-before-zip.json": {
+      "bytes": 231,
+      "sha256": "54772dcbfbb68573e0a64ff382df5be9aedb2d876a3e9e058d1dd7a60d4f4bfe"
+    },
+    "prework-benign-provider/host-final.json": {
+      "bytes": 230,
+      "sha256": "183465f239e1f414d4d1484729893185cc72e9092b14824a6d1e09ad2527ab38"
+    },
+    "prework-benign-provider/utc-chain.json": {
+      "bytes": 2277,
+      "sha256": "4ac3fbfc3049d9ffcf13b4f4916c4057c6d32fe50846685072123bf0b5956242"
+    },
+    "prework-benign-provider/verification.json": {
+      "bytes": 640,
+      "sha256": "82e6b1e679a6336932785265956218b229f18a99735290fcf712c3b45e75a646"
+    }
+  },
+  "ci": {
+    "head_sha": "1a0228bc92e04b25a112d757f6d57179c3727b16",
+    "job": "b1-w-fsize-harmless",
+    "run_attempt": "1",
+    "run_id": "53139351608"
+  },
+  "source_pins": {
+    "launcher": "c8901716b599eb7e30dbc681ec57fe4d1a3b32832c60a3e9657cc82b80e4a48c",
+    "observer": "6fb9393bd106684767ef7ed1b6cc04a885a815973dc81392643aa3d55a41f469",
+    "trace": "af0e1b90a47ceb2cfa12ab03a2a5c5a9899b52e84f7253d61bd9e43e3b8bab50",
+    "base": "1d51f67affd244edc0738dd5ea4f50a48d73d5fe63d086ecfa4cd980e97b5b3f"
+  },
+  "raw_proof": {
+    "bytes": 2499,
+    "sha256": "dab929cb5b6f5becfefda7794acbd081fb1a60ba8f8932da996caffa13e7ba45"
+  },
+  "actual_benign_only": true,
+  "product_native_executed": false,
+  "performance_claim": false
+}
