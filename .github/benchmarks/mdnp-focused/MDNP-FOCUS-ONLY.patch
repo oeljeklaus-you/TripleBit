@@ -1,0 +1,50 @@
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -8451,6 +8451,10 @@
+ 
+ void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
+ 
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++void mdnp_test_route(unsigned) noexcept;
++bool mdnp_test_mismatch() noexcept;
++#endif
+ experimental::MemorySession::Staged experimental::MemorySession::stage(
+         const Store& current, std::istream& request, std::stop_token stop) {
+     const auto check = [&] {
+@@ -8523,6 +8527,9 @@
+                 predicate.state == IriState::Known &&
+                 base.buckets_.find(predicate.id) == base.buckets_.end();
+             if (valid && (missing || absent_bucket)) {
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++                ::triplebit::mdnp_test_route(3);
++#endif
+                 check();
+                 std::size_t callbacks = 0;
+                 bool matched = true;
+@@ -8544,8 +8551,15 @@
+                         return std::uint64_t{0};
+                     }, detail::UpdateTargets::SingleGraph, workspace);
+                 check();
+-                if (matched && callbacks == 1 && !proof.deleted && !proof.inserted)
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++                if (::triplebit::mdnp_test_mismatch()) matched = false;
++#endif
++                if (matched && callbacks == 1 && !proof.deleted && !proof.inserted) {
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++                    ::triplebit::mdnp_test_route(1);
++#endif
+                     return {current, proof};
++                }
+                 // No stage state has been modified; mismatch takes the exact
+                 // original private clone path below, never a partial update.
+             }
+@@ -8730,6 +8744,9 @@
+         return BlockFusion{*removed, *inserted, std::move(*so), std::move(*os)};
+     }();
+     unsigned fusion_calls = 0;
++#endif
++#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_TEST_HOOK == 1
++    ::triplebit::mdnp_test_route(2);
+ #endif
+     auto next = std::make_shared<detail::Graph>();
+     next->visible_blanks_ = base.visible_blanks_;
