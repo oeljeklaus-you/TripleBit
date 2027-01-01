@@ -1,0 +1,57 @@
+name: ECPP clean matched compiler-only
+on:
+  push:
+    branches: [validation/ecpp-clean-performance-compile-s2-off-20270101, validation/ecpp-clean-performance-compile-s2-on-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: ecpp-clean-performance-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.run_attempt == '1' && github.repository == 'oeljeklaus-you/TripleBit' && (github.ref == 'refs/heads/validation/ecpp-clean-performance-compile-s2-off-20270101' || github.ref == 'refs/heads/validation/ecpp-clean-performance-compile-s2-on-20270101') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean S2-fixed role pair compiler only; no helper execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 0c5677aaca5630186417b733bc45a111fc64e8f53ddada6665cb5dc51f019846 .github/benchmarks/ecpp-clean-performance/fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 73d1c9de4a545c247b2c92da5b3d1f707b311654583867e68c5dec1ef4f50f43 .github/benchmarks/ecpp-clean-performance/EXPECTED-FIXTURES.json | sha256sum -c -
+          printf '%s  %s\n' eead2c6098cb7aecf9fc81fbb7883b4f7f0e2bf24d747dc10cae9291d8f36254 .github/benchmarks/ecpp-clean-performance/performance.cpp | sha256sum -c -
+          printf '%s  %s\n' 83580bce6cde03a49f3932d91cbd1928922af3f97fa78a84b6a505c87c731b7f .github/benchmarks/ecpp-clean-performance/receive_performance.py | sha256sum -c -
+          printf '%s  %s\n' 553d4e4e83b106a1e315007b839cb62d3be879a1ad6a101e1ea798d5d43177be src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' e0e8929dd405a639944fe7483819d8945e95a3d6a87a10065b6527a5762be912 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 053d3911cb4b5ad2cba94fde5a924ae3edc32a4dbeff4827ca9e339771b1f323 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 2baf54a5feac902d63b5d37144fd7895666e797e2eddcf8df147a3460e5f1f20 .github/benchmarks/ecpp-clean-performance/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/ecpp-clean-performance/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' 8e097366eda61c945928fc0157e0b477cf9a9c42e26132385fc0c125fd499ecd .github/benchmarks/ecpp-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecpp-clean-performance/compile_pair.py
+          (cd "$RUNNER_TEMP/ecpp-clean-performance-static" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw compiler pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 8e097366eda61c945928fc0157e0b477cf9a9c42e26132385fc0c125fd499ecd .github/benchmarks/ecpp-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/ecpp-clean-performance/compile_pair.py --artifact-gate "$RUNNER_TEMP/ecpp-clean-performance-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: ecpp-clean-performance-static-${{ github.ref_name == 'validation/ecpp-clean-performance-compile-s2-on-20270101' && 's2-on' || 's2-off' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/ecpp-clean-performance-static
+          if-no-files-found: error
+          retention-days: 1

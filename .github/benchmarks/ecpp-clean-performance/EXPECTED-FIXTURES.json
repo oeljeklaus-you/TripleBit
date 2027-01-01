@@ -1,0 +1,629 @@
+{
+  "groups": [
+    {
+      "classes": [
+        {
+          "E": 4096,
+          "P": 1,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 1024,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "first_insert": false,
+          "group": 0,
+          "initial_incidence": 128,
+          "input_sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "changed",
+          "label": "T01_dense4096",
+          "n": 64,
+          "ordered_request_receipt_sha256": "f6535944af44112098567969d730d8f067026a87b47ad92228a13820e4e8ed8a",
+          "predicted_patch_count": 2048,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 8192,
+          "P": 8,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 1024,
+          "deleted": 512,
+          "dictionary_slots": 73,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 8192,
+            "sha256": "9f8cc0fe519be32d3c370ff763febd54afd9673b36a743c9a5e462a6af587c2e"
+          },
+          "first_insert": false,
+          "group": 0,
+          "initial_incidence": 64,
+          "input_sha256": "e9c450d4dc76473b014b58eb324c2eee809bc0bbab8a77f4f1821be14968c329",
+          "inserted": 512,
+          "k": 1,
+          "kind": "changed",
+          "label": "T02_dense8192_p8_wah",
+          "n": 32,
+          "ordered_request_receipt_sha256": "7b76f6487972224dcb3423ca22b2e26ddec2137706729e934732ca9f01af48aa",
+          "predicted_patch_count": 1024,
+          "retained": false,
+          "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+          "seed": {
+            "rows": 8192,
+            "sha256": "9f8cc0fe519be32d3c370ff763febd54afd9673b36a743c9a5e462a6af587c2e"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 2080,
+          "P": 1,
+          "absent": [
+            32,
+            0,
+            100
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 1024,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              32,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 2080,
+            "sha256": "a037a3100051d7d7e9e4ca2f26244e372fb38a028f4284c01246df495c60084e"
+          },
+          "first_insert": true,
+          "group": 0,
+          "initial_incidence": 128,
+          "input_sha256": "a037a3100051d7d7e9e4ca2f26244e372fb38a028f4284c01246df495c60084e",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "changed",
+          "label": "T03_threshold_above_2080_2081",
+          "n": 64,
+          "ordered_request_receipt_sha256": "533caff1122234df9b6379912755dc41dd1d46ad73b69942ec6125b4eba7529a",
+          "predicted_patch_count": 2048,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 2080,
+            "sha256": "a037a3100051d7d7e9e4ca2f26244e372fb38a028f4284c01246df495c60084e"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 2079,
+          "P": 1,
+          "absent": [
+            31,
+            0,
+            163
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 1024,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              31,
+              0,
+              163
+            ]
+          ],
+          "final": {
+            "rows": 2079,
+            "sha256": "ce8ad2e924ffc5ffbd021771f8754ac041c7ac73403259d0d6dfe4f06883b3a4"
+          },
+          "first_insert": true,
+          "group": 0,
+          "initial_incidence": 128,
+          "input_sha256": "ce8ad2e924ffc5ffbd021771f8754ac041c7ac73403259d0d6dfe4f06883b3a4",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "changed",
+          "label": "C01_threshold_cross_2079_2080",
+          "n": 64,
+          "ordered_request_receipt_sha256": "a9de60ca30f02c0889e3e5e80d3cd833b9f81956567a35fba0de1989d590c570",
+          "predicted_patch_count": 1024,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 2079,
+            "sha256": "ce8ad2e924ffc5ffbd021771f8754ac041c7ac73403259d0d6dfe4f06883b3a4"
+          },
+          "shape": "dense"
+        }
+      ],
+      "group": 0
+    },
+    {
+      "classes": [
+        {
+          "E": 4096,
+          "P": 1,
+          "absent": [
+            0,
+            0,
+            20001
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 1024,
+          "dictionary_slots": 8194,
+          "edits": [
+            [
+              0,
+              0,
+              20000
+            ]
+          ],
+          "final": {
+            "rows": 4096,
+            "sha256": "3bdd986bc1bfa5fa5ae0a766e2e00a94a6c4e65db418a773434fa748802ab675"
+          },
+          "first_insert": false,
+          "group": 1,
+          "initial_incidence": 8192,
+          "input_sha256": "3bdd986bc1bfa5fa5ae0a766e2e00a94a6c4e65db418a773434fa748802ab675",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "changed",
+          "label": "C02_sparse4096",
+          "n": 4096,
+          "ordered_request_receipt_sha256": "79f2af180886bd14d5da88742b41b495a6a13fe014527629798ad96d6f9015bc",
+          "predicted_patch_count": 0,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 4096,
+            "sha256": "3bdd986bc1bfa5fa5ae0a766e2e00a94a6c4e65db418a773434fa748802ab675"
+          },
+          "shape": "sparse"
+        },
+        {
+          "E": 2079,
+          "P": 1,
+          "absent": [
+            31,
+            0,
+            163
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 1024,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 2079,
+            "sha256": "ce8ad2e924ffc5ffbd021771f8754ac041c7ac73403259d0d6dfe4f06883b3a4"
+          },
+          "first_insert": false,
+          "group": 1,
+          "initial_incidence": 128,
+          "input_sha256": "ce8ad2e924ffc5ffbd021771f8754ac041c7ac73403259d0d6dfe4f06883b3a4",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "changed",
+          "label": "C03_threshold_below_2078_2079",
+          "n": 64,
+          "ordered_request_receipt_sha256": "f6535944af44112098567969d730d8f067026a87b47ad92228a13820e4e8ed8a",
+          "predicted_patch_count": 0,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 2079,
+            "sha256": "ce8ad2e924ffc5ffbd021771f8754ac041c7ac73403259d0d6dfe4f06883b3a4"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 4095,
+          "P": 1,
+          "absent": [
+            63,
+            0,
+            162
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 4096,
+          "deleted": 0,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 4095,
+            "sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd"
+          },
+          "first_insert": false,
+          "group": 1,
+          "initial_incidence": 128,
+          "input_sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd",
+          "inserted": 0,
+          "k": 0,
+          "kind": "noop",
+          "label": "C04_known_noop4095",
+          "n": 64,
+          "ordered_request_receipt_sha256": "1573ec875cc28d11b9ada4b3264f1e954465a625d666e5f2d868c78cb195ed5c",
+          "predicted_patch_count": 0,
+          "retained": false,
+          "sample_ordinals_sha256": "11a233d8f7f780397f6f3f12c40c2576f372b6daa4cbb38b35225718699b7751",
+          "seed": {
+            "rows": 4095,
+            "sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 4096,
+          "P": 1,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 1024,
+          "deleted": 0,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 5120,
+            "sha256": "e3258de5c45e75abc6d47fa49198c6393ed823d0db523cbd424cecadea270a15"
+          },
+          "first_insert": true,
+          "group": 1,
+          "initial_incidence": 128,
+          "input_sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "novel",
+          "label": "C05_novel4096",
+          "n": 64,
+          "ordered_request_receipt_sha256": "9aff54eac5ae79f9ca840093f2ecada8a48b47ca8816e78c7958149d1ab074cc",
+          "predicted_patch_count": 0,
+          "retained": false,
+          "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+          "seed": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 4096,
+          "P": 1,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 2048,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ],
+            [
+              1,
+              0,
+              101
+            ]
+          ],
+          "final": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "first_insert": false,
+          "group": 1,
+          "initial_incidence": 128,
+          "input_sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84",
+          "inserted": 2048,
+          "k": 2,
+          "kind": "multirow",
+          "label": "C06_multi_row4096",
+          "n": 64,
+          "ordered_request_receipt_sha256": "2099296eac2819a0166af34a342d9c2898050e5e906ea48355a1af2777d6a2f6",
+          "predicted_patch_count": 0,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 4095,
+          "P": 1,
+          "absent": [
+            63,
+            0,
+            162
+          ],
+          "anchor_request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "anchor_rows": 0,
+          "attempts": 2048,
+          "deleted": 2048,
+          "dictionary_slots": 130,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 4095,
+            "sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd"
+          },
+          "first_insert": false,
+          "group": 1,
+          "initial_incidence": 128,
+          "input_sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd",
+          "inserted": 2048,
+          "k": 1,
+          "kind": "multiop",
+          "label": "C07_multi_op4095",
+          "n": 64,
+          "ordered_request_receipt_sha256": "fc08a4e0bcd8f0eed580288e2723b8d508c0fd51fe9073b2de4cba4e76305334",
+          "predicted_patch_count": 0,
+          "retained": false,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 4095,
+            "sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd"
+          },
+          "shape": "dense"
+        }
+      ],
+      "group": 1
+    },
+    {
+      "classes": [
+        {
+          "E": 4096,
+          "P": 1,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "d93c5426c799186742f2b174331ada94be4418f63b1ebf1016f02f3375d04dbe",
+          "anchor_rows": 8192,
+          "attempts": 2048,
+          "deleted": 1024,
+          "dictionary_slots": 16515,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "first_insert": false,
+          "group": 2,
+          "initial_incidence": 128,
+          "input_sha256": "05441cb0a8e1c1b0bc6a77272e4ca812b443c5ef7d4167862036bc178602571f",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "changed",
+          "label": "T04_retained_dense4096",
+          "n": 64,
+          "ordered_request_receipt_sha256": "f6535944af44112098567969d730d8f067026a87b47ad92228a13820e4e8ed8a",
+          "predicted_patch_count": 2048,
+          "retained": true,
+          "sample_ordinals_sha256": "cd154b3c3b354edcd51780bbdb60b0c64b602056374a234ad7582af85d23aa64",
+          "seed": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 8192,
+          "P": 8,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "d93c5426c799186742f2b174331ada94be4418f63b1ebf1016f02f3375d04dbe",
+          "anchor_rows": 8192,
+          "attempts": 1024,
+          "deleted": 512,
+          "dictionary_slots": 16458,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 8192,
+            "sha256": "9f8cc0fe519be32d3c370ff763febd54afd9673b36a743c9a5e462a6af587c2e"
+          },
+          "first_insert": false,
+          "group": 2,
+          "initial_incidence": 64,
+          "input_sha256": "a1d3a0d4100fcdf4cdd0a5011f2ca2dff4239588520a1d22cf0c1c562c09fc71",
+          "inserted": 512,
+          "k": 1,
+          "kind": "changed",
+          "label": "T05_retained_dense8192_p8",
+          "n": 32,
+          "ordered_request_receipt_sha256": "7b76f6487972224dcb3423ca22b2e26ddec2137706729e934732ca9f01af48aa",
+          "predicted_patch_count": 1024,
+          "retained": true,
+          "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+          "seed": {
+            "rows": 8192,
+            "sha256": "9f8cc0fe519be32d3c370ff763febd54afd9673b36a743c9a5e462a6af587c2e"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 4095,
+          "P": 1,
+          "absent": [
+            63,
+            0,
+            162
+          ],
+          "anchor_request_sha256": "d93c5426c799186742f2b174331ada94be4418f63b1ebf1016f02f3375d04dbe",
+          "anchor_rows": 8192,
+          "attempts": 4096,
+          "deleted": 0,
+          "dictionary_slots": 16515,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 4095,
+            "sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd"
+          },
+          "first_insert": false,
+          "group": 2,
+          "initial_incidence": 128,
+          "input_sha256": "a9f1ee0a1016f2a19ef28b8369b3bd59ba9f241bf0ef64663570467bee20bd58",
+          "inserted": 0,
+          "k": 0,
+          "kind": "noop",
+          "label": "C08_retained_known_noop4095",
+          "n": 64,
+          "ordered_request_receipt_sha256": "1573ec875cc28d11b9ada4b3264f1e954465a625d666e5f2d868c78cb195ed5c",
+          "predicted_patch_count": 0,
+          "retained": true,
+          "sample_ordinals_sha256": "11a233d8f7f780397f6f3f12c40c2576f372b6daa4cbb38b35225718699b7751",
+          "seed": {
+            "rows": 4095,
+            "sha256": "e41338c611443402aab754d339ffc0ecdc0f5f89e5f490e85bf6a8f9c80e12fd"
+          },
+          "shape": "dense"
+        },
+        {
+          "E": 4096,
+          "P": 1,
+          "absent": [
+            0,
+            0,
+            50000
+          ],
+          "anchor_request_sha256": "d93c5426c799186742f2b174331ada94be4418f63b1ebf1016f02f3375d04dbe",
+          "anchor_rows": 8192,
+          "attempts": 1024,
+          "deleted": 0,
+          "dictionary_slots": 16515,
+          "edits": [
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "final": {
+            "rows": 5120,
+            "sha256": "e3258de5c45e75abc6d47fa49198c6393ed823d0db523cbd424cecadea270a15"
+          },
+          "first_insert": true,
+          "group": 2,
+          "initial_incidence": 128,
+          "input_sha256": "05441cb0a8e1c1b0bc6a77272e4ca812b443c5ef7d4167862036bc178602571f",
+          "inserted": 1024,
+          "k": 1,
+          "kind": "novel",
+          "label": "C09_retained_novel4096",
+          "n": 64,
+          "ordered_request_receipt_sha256": "9aff54eac5ae79f9ca840093f2ecada8a48b47ca8816e78c7958149d1ab074cc",
+          "predicted_patch_count": 0,
+          "retained": true,
+          "sample_ordinals_sha256": "93848844c368889f8a6e98a84cb568f77857e4498db7041480fa6ae5c91f7530",
+          "seed": {
+            "rows": 4096,
+            "sha256": "74f26c51a327f774cb6aeb1f53b89fbf3dcf2c42ef16a4185645052b0d3b5b84"
+          },
+          "shape": "dense"
+        }
+      ],
+      "group": 2
+    }
+  ],
+  "kind": "ECPP clean exact synthetic stage fixtures",
+  "samples_per_class": 1024,
+  "warmup": 32
+}
