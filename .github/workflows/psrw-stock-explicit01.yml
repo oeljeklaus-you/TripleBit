@@ -1,0 +1,113 @@
+name: PSRW ordinary explicit 0/1 exact correctness, no timing
+on:
+  push:
+    branches: [validation/dcc-psrw-stock-explicit01-20270101]
+permissions:
+  contents: read
+concurrency:
+  group: psrw-explicit-stock-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/dcc-psrw-stock-explicit01-20270101' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        psrw: ['0','1']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact qualified clean stock and ordinary explicit mode
+        shell: bash
+        env:
+          PSRW: ${{ matrix.psrw }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/validation/dcc-psrw-stock-explicit01-20270101
+          test "$GITHUB_REPOSITORY" = oeljeklaus-you/TripleBit
+          test "$PSRW" = 0 || test "$PSRW" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 8686513ade54bcc48b66c4965cec0e18e0d02b6c"
+          test "$(git rev-parse HEAD^^{tree})" = 91dbad3de93f7930aad069466d609e69ea1add7b
+          expected="$(printf '%s\n' .github/workflows/ci.yml .github/workflows/psrw-stock-explicit01.yml)"
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain)"
+          git diff --check HEAD^ HEAD
+          test "$(git rev-parse HEAD:src/storage/scan.cpp)" = 1810c195f8c1bf515bb03f004d06f203b48319df
+          test "$(git rev-parse HEAD:src/storage/domain_chunk_test.hpp)" = 9f2cb76f5b2458a368600ed04cc159712b38f45c
+          test "$(git rev-parse HEAD:tests/domain_chunk.cpp)" = 885483bddb01c8bd0c66eaefe517fe03fbf9a642
+          test "$(git rev-parse HEAD:src/query/execution.cpp)" = 83b0de938e4079e6db76f74b28ffd8a11b8e84a2
+          test "$(git rev-parse HEAD:src/storage/graph.hpp)" = cdcf3b8b80db32e01dc36de6e0d466af24fbfdc2
+          test "$(git rev-parse HEAD:src/storage/storage.cpp)" = d75dccfc8572245970ea410c6ad29cf0017db185
+          test "$(git rev-parse HEAD:CMakeLists.txt)" = 398ef30c24064e0927f34ab3fb26ca3012abec36
+          test "$(git rev-parse HEAD:Makefile)" = 4c9cf3a60f32a48635af94a4af4ab6cc62fbfb52
+          python3 -B - <<'PY'
+          import json,os,hashlib,pathlib,subprocess
+          def unique(items):
+              d={}
+              for k,v in items:
+                  assert k not in d
+                  d[k]=v
+              return d
+          raw=pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_bytes()
+          assert 0<len(raw)<=2000000
+          e=json.loads(raw,object_pairs_hook=unique,parse_constant=lambda x: (_ for _ in ()).throw(ValueError(x)))
+          assert type(e) is dict and e['created'] is True and e['deleted'] is False and e['forced'] is False
+          assert e['before']=='0'*40 and e['after']==os.environ['GITHUB_SHA'] and e['ref']==os.environ['GITHUB_REF']
+          assert e['repository']['full_name']=='oeljeklaus-you/TripleBit'
+          old=subprocess.check_output(['git','show','HEAD^:.github/workflows/ci.yml'])
+          base=b'  push:\n  pull_request:'
+          new=b'  push:\n    branches-ignore: [validation/dcc-psrw-stock-explicit01-20270101]\n  pull_request:'
+          assert hashlib.sha256(old).hexdigest()=='8a5e2cf9550dc39caa5bdaa1e2d15cd6ce17590b037d3d8c17399ccefba824f4'
+          assert old.count(base)==1 and pathlib.Path('.github/workflows/ci.yml').read_bytes()==old.replace(base,new,1)
+          PY
+      - name: Exact ordinary no-hook explicit PSRW build, DCC enabled both
+        shell: bash
+        env:
+          PSRW: ${{ matrix.psrw }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE CXXFLAGS CPPFLAGS CFLAGS LDFLAGS
+          b="$RUNNER_TEMP/psrw-explicit-stock"
+          flags="-DTRIPLEBIT_EXPERIMENTAL_DCC_PAID_SPAN_RESIDUAL=$PSRW"
+          cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=c++ -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="$flags"
+          python3 -B - "$b/compile_commands.json" <<'PY'
+          if not __debug__:raise RuntimeError('optimized Python disables required assertions')
+          import json,sys,os,shlex
+          rows=json.load(open(sys.argv[1]))
+          mode=os.environ['PSRW']
+          assert mode in ('0','1') and rows
+          root=os.path.realpath(os.getcwd())+'/'
+          macro='TRIPLEBIT_EXPERIMENTAL_DCC_PAID_SPAN_RESIDUAL'
+          forbidden=('TRIPLEBIT_DISABLE_MEMORY_DOMAIN_CHUNK','TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_CHUNK','TRIPLEBIT_EXPERIMENTAL_DCC_RESIDUAL_WITNESS','TRIPLEBIT_EXPERIMENTAL_DCC_INLINE_64','TRIPLEBIT_DOMAIN_CHUNK_WORK_COUNTERS','TRIPLEBIT_DOMAIN_DEGREE_WORK_COUNTERS','TRIPLEBIT_EXPERIMENTAL_MEMORY_DOMAIN_DEGREE','TRIPLEBIT_DISABLE_MEMORY_DOMAIN_DEGREE','TRIPLEBIT_PRIVATE_MEMORY_')
+          seen=set()
+          for r in rows:
+              p=os.path.realpath(r['file']);assert p.startswith(root),p
+              seen.add(p[len(root):])
+              argv=r.get('arguments') or shlex.split(r['command'])
+              matches=[x for x in argv if macro in x]
+              assert matches==['-D'+macro+'='+mode],(p,matches)
+              assert not any(any(bad in x for bad in forbidden) or '-fsanitize=' in x or x.startswith('@') for x in argv),p
+          required={'src/query/execution.cpp','src/storage/scan.cpp','src/storage/storage.cpp','src/storage/snapshot.cpp','tests/domain_chunk.cpp','tests/frozen_dictionary.cpp','tests/checked_cursor_interior.cpp','tests/exact_pair_replay.cpp','tests/memory_generation.cpp'}
+          assert required<=seen,required-seen
+          print('UNIFORM_PSRW_EXPLICIT_MODE',mode,'configured_tus',len(rows))
+          PY
+          cmake --build "$b" --target triplebit_domain_chunk_test triplebit_frozen_dictionary_test triplebit_memory_generation_test triplebit_checked_cursor_interior_test triplebit_exact_pair_replay_test --parallel 2
+      - name: Ordinary exact five tests, including original temp snapshot and WAL
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          b="$RUNNER_TEMP/psrw-explicit-stock"
+          pattern='^(domain_chunk_exact|frozen_dictionary_generations|memory_generation_owner|checked_cursor_interior|exact_pair_replay)$'
+          ctest --test-dir "$b" --show-only=json-v1 -R "$pattern" | python3 -B -c 'import json,sys; rows=json.load(sys.stdin)["tests"]; assert len(rows)==5 and {x["name"] for x in rows}=={"domain_chunk_exact","frozen_dictionary_generations","memory_generation_owner","checked_cursor_interior","exact_pair_replay"}'
+          ctest --test-dir "$b" --no-tests=error -R "$pattern" --output-on-failure -V
+          test -z "$(git status --porcelain)"

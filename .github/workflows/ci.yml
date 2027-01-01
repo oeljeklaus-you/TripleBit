@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: [validation/dcc-psrw-stock-explicit01-20270101]
   pull_request:
 
 jobs:
