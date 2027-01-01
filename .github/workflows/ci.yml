@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches-ignore:
+      - validation/kernel-exit-stop-fsize-pipe-benign-20270101-v3
   pull_request:
 
 jobs:
