@@ -1,0 +1,34 @@
+{
+  "base": {
+    "bytes": 185641,
+    "sha256": "69470e30884d2f86867cd37a78291c71fbb0f921f11211b8dd477780879231bb",
+    "git_blob": "1018ecdac98264678032d5a2009a8e2639a87132"
+  },
+  "hooked": {
+    "bytes": 186995,
+    "sha256": "6110edef3cfd1eb59be6053475fbaca843ddf5adce46454b413b71a4168cd58b",
+    "git_blob": "58ca12b092b207a0015eae4652de3301f2b2c16d"
+  },
+  "edits": [
+    {
+      "old": "#include \"constant_lookup.hpp\"\n",
+      "replacement": "#include \"constant_lookup.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n#include \"../../.github/benchmarks/mandatory-count-sink-broad/observer.hpp\"\n#endif\n"
+    },
+    {
+      "old": "        std::size_t workspace, std::size_t workers, bool operator_details) {\n    const auto& graph = source.graph;\n",
+      "replacement": "        std::size_t workspace, std::size_t workers, bool operator_details) {\n    const auto& graph = source.graph;\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::Attempt);\n#endif\n"
+    },
+    {
+      "old": "                        plan_factorized_star_count(graph, *query.group, query))) return false;\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n        }\n    }\n",
+      "replacement": "                        plan_factorized_star_count(graph, *query.group, query))) return false;\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::Admit);\n#endif\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n        mcs_iso_diag::mark(mcs_iso_diag::OptReserve);\n#endif\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n            mcs_iso_diag::mark(mcs_iso_diag::OptCopy);\n#endif\n        }\n    }\n"
+    },
+    {
+      "old": "    const auto& graph = source.graph;\n    ProfileClock clock(profile);\n    auto planning = clock.measure(Phase::Planning);\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n        }\n    }\n",
+      "replacement": "    const auto& graph = source.graph;\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::GenericEnter);\n#endif\n    ProfileClock clock(profile);\n    auto planning = clock.measure(Phase::Planning);\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n        mcs_iso_diag::mark(mcs_iso_diag::GenericReserve);\n#endif\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n            mcs_iso_diag::mark(mcs_iso_diag::GenericCopy);\n#endif\n        }\n    }\n"
+    },
+    {
+      "old": "std::uint64_t run_mandatory_count_sink(const Graph& graph, const Query::Group& root,\n                                       QueryProfile::Scan* stats, std::stop_token stop) {\n    if (stop.stop_requested()) throw std::runtime_error(\"query cancelled\");\n",
+      "replacement": "std::uint64_t run_mandatory_count_sink(const Graph& graph, const Query::Group& root,\n                                       QueryProfile::Scan* stats, std::stop_token stop) {\n    if (stop.stop_requested()) throw std::runtime_error(\"query cancelled\");\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::Sink);\n#endif\n"
+    }
+  ]
+}
