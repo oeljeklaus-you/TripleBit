@@ -1,0 +1,43 @@
+{
+  "source": "src/query/algebra.cpp",
+  "base": {
+    "bytes": 182401,
+    "sha256": "00ea2e718b5d0e86746b4583ff07f986a2394c96ed07ef8e630a06d5e955e4e6",
+    "git_blob": "57b07e4939ca0a8096a431ba19bf072f8a308899"
+  },
+  "hook": {
+    "bytes": 182679,
+    "sha256": "5ba6ec017f18826f2703dfdeadea8e01c2ff2520cb5064cea715098b23a621cf",
+    "git_blob": "3b183e0543ba95890f191472f969f6d20231f2b0"
+  },
+  "edits": [
+    {
+      "old": "#include <utility>\n",
+      "new": "#include <utility>\n#include \"../../.github/benchmarks/tlbc-clean-compile/observer.hpp\"\n"
+    },
+    {
+      "old": "std::size_t workers, bool operator_details) {\n    // This public entry",
+      "new": "std::size_t workers, bool operator_details) {\n    tlbc_focus::hit(0);\n    // This public entry"
+    },
+    {
+      "old": "    if (!keep || keep > 16 || columns.count - keep < 2) return false;\n",
+      "new": "    if (!keep || keep > 16 || columns.count - keep < 2) return false;\n    tlbc_focus::admitted(columns.count,keep);\n"
+    },
+    {
+      "old": "    physical.patterns.reserve(root.steps.size());\n    for (const auto& step : root.steps)\n        physical.patterns.push_back(step.pattern);\n",
+      "new": "    tlbc_focus::hit(2);\n    physical.patterns.reserve(root.steps.size());\n    for (const auto& step : root.steps) {\n        physical.patterns.push_back(step.pattern);\n        tlbc_focus::hit(3);\n    }\n"
+    },
+    {
+      "old": "        physical.projection.emplace_back(columns.names[i]);\n",
+      "new": "        physical.projection.emplace_back(columns.names[i]);\n        tlbc_focus::hit(4);\n"
+    },
+    {
+      "old": "        check();\n        emit(projected);\n        return false;\n    }, stop, nullptr);",
+      "new": "        check();\n        tlbc_focus::hit(5);\n        emit(projected);\n        return false;\n    }, stop, nullptr);"
+    },
+    {
+      "old": "    algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },\n",
+      "new": "    tlbc_focus::hit(6);\n    algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },\n"
+    }
+  ]
+}
