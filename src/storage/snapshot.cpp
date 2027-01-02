@@ -8474,6 +8474,22 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION)
+    // Cheap shape/raw gate before allocating any private SIGA witness state.
+    // The original generic callback and body remain outside this helper.
+    if (base.canonical_terms_ && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent &&
+            block.insert.empty() != block.remove.empty() &&
+            (block.insert.empty() ? block.remove.size() : block.insert.size()) <= 64) {
+            if (auto staged = try_siga_stage(current, operations, stop))
+                return std::move(*staged);
+        }
+    }
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.

@@ -1,0 +1,72 @@
+name: SIGA separate TU eager posting projection focused correctness only
+on:
+  push:
+    branches: [validation/siga-eager-separate-tu-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: siga-eager-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/siga-eager-separate-tu-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' d187e0c068d810a8c78fc6a973a84ffe9371589b258f70e1eb1e59b329714e3b src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 0b6d0a72495668197ba0af90864a8f52205bbb76fe36f88e4ffe445a76ca1da6 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 87bba88969c104b97977da6d210028abf27d94c824f45a415c97d1aa18c72499 src/storage/memory_session.hpp | sha256sum -c -
+          printf '%s  %s\n' ab6d8eb6cc91f809650439ba555b33a988b5eb43683d955bc1a6ce328a55e197 src/storage/siga_private.cpp | sha256sum -c -
+          printf '%s  %s\n' 6dff237f5eaf4dc1bfb6925a7abe9e6f06202e7ff8149f38d814ad267f5fa71a CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' 25857d0c98f921807418bcb37128eafd22028e4f848105782a91fed8bbc30f57 Makefile | sha256sum -c -
+          printf '%s  %s\n' e74cf70df68916f3d32e642ce4166ca53b9447130f1859244a9c22fc0b762a03 src/storage/siga_eager_test.hpp | sha256sum -c -
+          printf '%s  %s\n' 14800fa613707dc7e3141387a2d3bd06af66c4b85f3acc16ca9f53df18725700 tests/siga_eager_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 55c9c7f0dbbead0180fd1bdb5b2b1c25d16efd4a1aab7c02c34efcf8d6f322a1 .github/benchmarks/siga-eager-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' ca1a047e0834b4e9873c09e5b258069411067004f8ea41227a073056c7d752ad .github/benchmarks/siga-eager-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 7c4bb5f3ad7f7d20a33d234b28c0e7dca69ac2520dcea716b16681c36249e4d6 .github/benchmarks/siga-eager-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' ad265849c7be7e488128e238e77baa91060d3a702a353af1374bb101952262bb .github/benchmarks/siga-eager-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/siga-eager-focused/focused.py --selftest
+          python3 -B .github/benchmarks/siga-eager-focused/focused.py
+          (cd "$RUNNER_TEMP/siga-eager-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' d187e0c068d810a8c78fc6a973a84ffe9371589b258f70e1eb1e59b329714e3b src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 0b6d0a72495668197ba0af90864a8f52205bbb76fe36f88e4ffe445a76ca1da6 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 87bba88969c104b97977da6d210028abf27d94c824f45a415c97d1aa18c72499 src/storage/memory_session.hpp | sha256sum -c -
+          printf '%s  %s\n' ab6d8eb6cc91f809650439ba555b33a988b5eb43683d955bc1a6ce328a55e197 src/storage/siga_private.cpp | sha256sum -c -
+          printf '%s  %s\n' 6dff237f5eaf4dc1bfb6925a7abe9e6f06202e7ff8149f38d814ad267f5fa71a CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' 25857d0c98f921807418bcb37128eafd22028e4f848105782a91fed8bbc30f57 Makefile | sha256sum -c -
+          printf '%s  %s\n' e74cf70df68916f3d32e642ce4166ca53b9447130f1859244a9c22fc0b762a03 src/storage/siga_eager_test.hpp | sha256sum -c -
+          printf '%s  %s\n' 14800fa613707dc7e3141387a2d3bd06af66c4b85f3acc16ca9f53df18725700 tests/siga_eager_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 55c9c7f0dbbead0180fd1bdb5b2b1c25d16efd4a1aab7c02c34efcf8d6f322a1 .github/benchmarks/siga-eager-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' ca1a047e0834b4e9873c09e5b258069411067004f8ea41227a073056c7d752ad .github/benchmarks/siga-eager-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 7c4bb5f3ad7f7d20a33d234b28c0e7dca69ac2520dcea716b16681c36249e4d6 .github/benchmarks/siga-eager-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' ad265849c7be7e488128e238e77baa91060d3a702a353af1374bb101952262bb .github/benchmarks/siga-eager-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/siga-eager-focused/focused.py --artifact-gate "$RUNNER_TEMP/siga-eager-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: siga-eager-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/siga-eager-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

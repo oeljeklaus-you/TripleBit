@@ -20,6 +20,7 @@ add_library(triplebit_core
     src/query/parallel/parallel_scan.cpp
     src/query/parallel/query_workers.cpp
     src/storage/storage.cpp
+    src/storage/siga_private.cpp
     src/storage/wal_changes.cpp
     src/storage/wal_dictionary.cpp
     src/storage/scan.cpp
