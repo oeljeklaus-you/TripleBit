@@ -1,0 +1,512 @@
+[
+  {
+    "id": "dense_so",
+    "ordinal": 0,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o"
+    ],
+    "inner": 4,
+    "target": true,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 9221,
+    "rows": 8196,
+    "width": 2,
+    "fnv": "9148639327072439123",
+    "fold": "129451874561079864"
+  },
+  {
+    "id": "dense_one_col",
+    "ordinal": 1,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "o"
+    ],
+    "inner": 4,
+    "target": true,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 9221,
+    "rows": 8196,
+    "width": 1,
+    "fnv": "16700187064966755797",
+    "fold": "39157468405"
+  },
+  {
+    "id": "dense_duplicate3",
+    "ordinal": 2,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o",
+      "s"
+    ],
+    "inner": 4,
+    "target": true,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 9221,
+    "rows": 8196,
+    "width": 3,
+    "fnv": "1486907021095719469",
+    "fold": "4733482755941459889"
+  },
+  {
+    "id": "dense_equal",
+    "ordinal": 3,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?s"
+    ],
+    "projection": [
+      "s"
+    ],
+    "inner": 8,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s WHERE { ?s <urn:sfp:p> ?s . }",
+    "graph": 9221,
+    "rows": 34,
+    "width": 1,
+    "fnv": "3644785218750631547",
+    "fold": "162284622"
+  },
+  {
+    "id": "dense_all3",
+    "ordinal": 4,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "?p",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "p",
+      "o"
+    ],
+    "inner": 4,
+    "target": true,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o . }",
+    "graph": 9221,
+    "rows": 9221,
+    "width": 3,
+    "fnv": "8880419949666069241",
+    "fold": "10470555257429390416"
+  },
+  {
+    "id": "sparse_so",
+    "ordinal": 5,
+    "sparse": true,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o"
+    ],
+    "inner": 4,
+    "target": true,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 22533,
+    "rows": 6148,
+    "width": 2,
+    "fnv": "1774718783461141591",
+    "fold": "97105520528358966"
+  },
+  {
+    "id": "sparse_all3",
+    "ordinal": 6,
+    "sparse": true,
+    "pattern": [
+      "?s",
+      "?p",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "p",
+      "o"
+    ],
+    "inner": 4,
+    "target": true,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o . }",
+    "graph": 22533,
+    "rows": 22533,
+    "width": 3,
+    "fnv": "9913340689735745695",
+    "fold": "12998476057493290754"
+  },
+  {
+    "id": "sparse_equal",
+    "ordinal": 7,
+    "sparse": true,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?s"
+    ],
+    "projection": [
+      "s"
+    ],
+    "inner": 8,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s WHERE { ?s <urn:sfp:p> ?s . }",
+    "graph": 22533,
+    "rows": 2050,
+    "width": 1,
+    "fnv": "13674301244856107697",
+    "fold": "9794238451"
+  },
+  {
+    "id": "sparse_offset4095_limit64",
+    "ordinal": 8,
+    "sparse": true,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o"
+    ],
+    "inner": 16,
+    "target": false,
+    "offset": 4095,
+    "limit": 64,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . } OFFSET 4095 LIMIT 64",
+    "graph": 22533,
+    "rows": 64,
+    "width": 2,
+    "fnv": "5557550995859603404",
+    "fold": "1010861462694788"
+  },
+  {
+    "id": "sparse_predicate_equality",
+    "ordinal": 9,
+    "sparse": true,
+    "pattern": [
+      "?x",
+      "?x",
+      "?o"
+    ],
+    "projection": [
+      "x",
+      "o"
+    ],
+    "inner": 8,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?x ?o WHERE { ?x ?x ?o . }",
+    "graph": 22533,
+    "rows": 2,
+    "width": 2,
+    "fnv": "10845354593769225754",
+    "fold": "31238456883412"
+  },
+  {
+    "id": "dense_limit_offset63",
+    "ordinal": 10,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o"
+    ],
+    "inner": 256,
+    "target": false,
+    "offset": 63,
+    "limit": 65,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . } OFFSET 63 LIMIT 65",
+    "graph": 9221,
+    "rows": 65,
+    "width": 2,
+    "fnv": "7134606636190639747",
+    "fold": "1026627572447227"
+  },
+  {
+    "id": "dense_broad4",
+    "ordinal": 11,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o",
+      "s",
+      "o"
+    ],
+    "inner": 4,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 9221,
+    "rows": 8196,
+    "width": 4,
+    "fnv": "9010053619946696597",
+    "fold": "1829614272138575116"
+  },
+  {
+    "id": "dense_distinct",
+    "ordinal": 12,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "o"
+    ],
+    "inner": 4,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "distinct",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      2
+    ],
+    "query": "SELECT DISTINCT ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 9221,
+    "rows": 34,
+    "width": 1,
+    "fnv": "3644785218750631547",
+    "fold": "162284622"
+  },
+  {
+    "id": "sparse_workers2",
+    "ordinal": 13,
+    "sparse": true,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o"
+    ],
+    "inner": 4,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "basic",
+    "workers": 2,
+    "bag": true,
+    "plan": [
+      2,
+      3
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . }",
+    "graph": 22533,
+    "rows": 6148,
+    "width": 2,
+    "fnv": "1774718783461141591",
+    "fold": "97105520528358966"
+  },
+  {
+    "id": "dense_order",
+    "ordinal": 14,
+    "sparse": false,
+    "pattern": [
+      "<urn:sfp:e00001>",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "o"
+    ],
+    "inner": 128,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "order",
+    "workers": 1,
+    "bag": false,
+    "plan": [
+      8
+    ],
+    "query": "SELECT ?o WHERE { <urn:sfp:e00001> <urn:sfp:p> ?o . } ORDER BY DESC(?o)",
+    "graph": 9221,
+    "rows": 33,
+    "width": 1,
+    "fnv": "1605242740905113304",
+    "fold": "157584808"
+  },
+  {
+    "id": "dense_filter",
+    "ordinal": 15,
+    "sparse": false,
+    "pattern": [
+      "?s",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "s",
+      "o"
+    ],
+    "inner": 2,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "filter",
+    "workers": 1,
+    "bag": true,
+    "plan": [
+      8
+    ],
+    "query": "SELECT ?s ?o WHERE { ?s <urn:sfp:p> ?o . FILTER(?s = <urn:sfp:e00001>) }",
+    "graph": 9221,
+    "rows": 33,
+    "width": 2,
+    "fnv": "7387896826926485815",
+    "fold": "521187148378750"
+  },
+  {
+    "id": "dense_join",
+    "ordinal": 16,
+    "sparse": false,
+    "pattern": [
+      "<urn:sfp:e00001>",
+      "<urn:sfp:p>",
+      "?o"
+    ],
+    "projection": [
+      "o"
+    ],
+    "inner": 128,
+    "target": false,
+    "offset": 0,
+    "limit": null,
+    "kind": "join",
+    "workers": 1,
+    "bag": true,
+    "plan": [
+      4
+    ],
+    "query": "SELECT ?o WHERE { <urn:sfp:e00001> <urn:sfp:p> ?o . ?o <urn:sfp:anchor> ?o . }",
+    "graph": 9221,
+    "rows": 32,
+    "width": 1,
+    "fnv": "7644515582064952606",
+    "fold": "152885125"
+  }
+]

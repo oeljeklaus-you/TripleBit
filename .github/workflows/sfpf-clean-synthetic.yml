@@ -1,0 +1,67 @@
+name: SFPF clean matched synthetic timing
+on:
+  push:
+    branches: [validation/sfpf-clean-synthetic-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: sfpf-clean-synthetic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  timing:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/sfpf-clean-synthetic-20270102' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3]
+    env:
+      SFPF_GROUP: ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched static gate then four sequential native arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 0c13f1501d7fb4838d1565b25ea34434c2ace8c445c6aec57992f8b983d9b412 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 73e871da7eab7706b0ae562ad0dab930e6f763cb43ce167785890094c19a0042 .github/benchmarks/sfpf-clean-synthetic/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 8066a105df8e7a7b9b66869e6e3199fe41893c85c706ed0a22e2f7320f01362e .github/benchmarks/sfpf-clean-synthetic/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' e099f8cf375fc7dba98bb925d3518d83041d0226e174a19bbff07f1d575e434c .github/benchmarks/sfpf-clean-synthetic/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 2e7f87e65be7c7da4ae40570c2c298f466b583620a8ada1c443ecc25b7b0a157 .github/benchmarks/sfpf-clean-synthetic/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 85f65923717f89c4fa8aa4de919a5045c24034705c489eb7bdd9e8203f81da50 .github/benchmarks/sfpf-clean-synthetic/compile.py | sha256sum -c -
+          printf '%s  %s\n' d6484a9a66023a44607865e1c765115f77f649080ffb0951b24d0a09281cb458 .github/benchmarks/sfpf-clean-synthetic/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/sfpf-clean-synthetic/controller.py
+          (cd "$RUNNER_TEMP/sfpf-clean-synthetic-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded complete raw receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 0c13f1501d7fb4838d1565b25ea34434c2ace8c445c6aec57992f8b983d9b412 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 73e871da7eab7706b0ae562ad0dab930e6f763cb43ce167785890094c19a0042 .github/benchmarks/sfpf-clean-synthetic/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 8066a105df8e7a7b9b66869e6e3199fe41893c85c706ed0a22e2f7320f01362e .github/benchmarks/sfpf-clean-synthetic/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' e099f8cf375fc7dba98bb925d3518d83041d0226e174a19bbff07f1d575e434c .github/benchmarks/sfpf-clean-synthetic/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 2e7f87e65be7c7da4ae40570c2c298f466b583620a8ada1c443ecc25b7b0a157 .github/benchmarks/sfpf-clean-synthetic/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 85f65923717f89c4fa8aa4de919a5045c24034705c489eb7bdd9e8203f81da50 .github/benchmarks/sfpf-clean-synthetic/compile.py | sha256sum -c -
+          printf '%s  %s\n' d6484a9a66023a44607865e1c765115f77f649080ffb0951b24d0a09281cb458 .github/benchmarks/sfpf-clean-synthetic/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/sfpf-clean-synthetic/controller.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: sfpf-clean-synthetic-${{ github.sha }}-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/sfpf-clean-synthetic-receipts
+          if-no-files-found: error
+          retention-days: 1

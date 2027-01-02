@@ -707,7 +707,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_PRIVATE_SCAN_FILTER_PROJECT_FUSION) && TRIPLEBIT_PRIVATE_SCAN_FILTER_PROJECT_FUSION == 1
+                   bool operator_details = false, bool direct_scan_fusion = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -875,6 +879,62 @@ void execute_query(const Graph& storage, const Query& query,
     planning.finish();
     if (strategy == Strategy::Empty) return;
 
+#if defined(TRIPLEBIT_PRIVATE_SCAN_FILTER_PROJECT_FUSION) && TRIPLEBIT_PRIVATE_SCAN_FILTER_PROJECT_FUSION == 1
+    // Direct resident serial SELECT only: the column batch already holds
+    // selected IDs. Fuse its equality mask and public lexical row projection
+    // instead of staging an ID vector and an unused DISTINCT vector.
+    // Keep algebra/internal execute_basic, profiled/explain, disk, parallel,
+    // DISTINCT, and broader projections on the existing execution path.
+    if (direct_scan_fusion && !storage.on_disk() && !plan && !profile &&
+        !algorithm && !operator_details && workers == 1 &&
+        runtime_strategy == Strategy::SerialScan && patterns.size() == 1 &&
+        query.form == Query::Form::Select && !query.distinct &&
+        !projection.empty() && projection.size() <= 3) {
+        const auto& pattern = patterns.front();
+        std::array<unsigned, 3> slot_column{};
+        std::array<std::pair<unsigned, unsigned>, 2> equalities{};
+        std::size_t filters = 0;
+        for (unsigned col = 0; col < pattern.size(); ++col) {
+            if (!pattern[col].variable) continue;
+            slot_column[pattern[col].slot] = col;
+            for (unsigned other = 0; other < col; ++other) {
+                if (pattern[other].variable && pattern[other].slot == pattern[col].slot) {
+                    equalities[filters++] = {other, col};
+                    break;
+                }
+            }
+        }
+        std::array<unsigned, 3> columns{};
+        for (std::size_t i = 0; i < projection.size(); ++i)
+            columns[i] = slot_column[projection[i]];
+        Store::Row fused_row(projection.size());
+        auto remaining = query.limit;
+        auto offset = query.offset;
+        Graph::Cursor cursor;
+        cursor.reset(storage, constants(pattern), false, nullptr);
+        Graph::Cursor::Batch batch;
+        for (;;) {
+            check_cancelled(cancellation);
+            auto cap = batch.capacity;
+            if (remaining && *remaining < cap && offset < cap)
+                cap = std::min<std::uint64_t>(cap, *remaining + offset);
+            if (!cursor.next_batch(batch, cap)) return;
+            for (std::size_t i = 0; i < filters; ++i)
+                batch.equal_columns(equalities[i].first, equalities[i].second);
+            for (auto mask = batch.selected; mask; mask &= mask - 1) {
+                const auto index = std::countr_zero(mask);
+                check_cancelled(cancellation);
+                if (offset != 0) {
+                    --offset;
+                    continue;
+                }
+                for (std::size_t i = 0; i < fused_row.size(); ++i)
+                    fused_row[i] = storage.term(batch.columns[columns[i]][index]);
+                if (emit(fused_row) || (remaining && --*remaining == 0)) return;
+            }
+        }
+    }
+#endif
     Store::Row row(projection.size());
     std::pmr::vector<Id> projected(projection.size(), &memory);
     std::pmr::unordered_set<std::pmr::vector<Id>, RowHash> seen(&memory);
@@ -1160,8 +1220,13 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_PRIVATE_SCAN_FILTER_PROJECT_FUSION) && TRIPLEBIT_PRIVATE_SCAN_FILTER_PROJECT_FUSION == 1
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
