@@ -1,0 +1,61 @@
+name: CPPR clean matched untimed qualification
+on:
+  push:
+    branches: [validation/cppr-clean-qualify-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: cppr-clean-qualify-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/cppr-clean-qualify-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched static gate then two untimed qualification arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' e9a874a40b78d2e9f63651a8aec47d7170c1918ba2b4fa526d00b24235478130 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' ebcdb9f37f12b61b928b0fa100feefe15e64c57e05172f847c6be40c349b0ecc .github/benchmarks/cppr-clean-qualify/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' eac9ca3f844ae5a7a9df80ae17a8b75382dc38d83da467c5cad5a6ca0c73277a .github/benchmarks/cppr-clean-qualify/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' f0e04c74a9a5a49caa0a3645892bfd042a6db9ea192b3a28a7bf25bdf49ccb90 .github/benchmarks/cppr-clean-qualify/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' dde9f7146060d9e79c3c90519188bebaebeb75e47081c7b024120b49468e7f66 .github/benchmarks/cppr-clean-qualify/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86616d59d19f531aebdb829b05db1b8ca1d9eaa7e5ff72245185e776098cc728 .github/benchmarks/cppr-clean-qualify/compile.py | sha256sum -c -
+          printf '%s  %s\n' 5947ffcf15379c821f5220b5f90077333e58c9d6fa6a42838a47e5fe2a457dcd .github/benchmarks/cppr-clean-qualify/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-clean-qualify/controller.py
+          (cd "$RUNNER_TEMP/cppr-clean-qualify-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded complete raw receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' e9a874a40b78d2e9f63651a8aec47d7170c1918ba2b4fa526d00b24235478130 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' ebcdb9f37f12b61b928b0fa100feefe15e64c57e05172f847c6be40c349b0ecc .github/benchmarks/cppr-clean-qualify/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' eac9ca3f844ae5a7a9df80ae17a8b75382dc38d83da467c5cad5a6ca0c73277a .github/benchmarks/cppr-clean-qualify/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' f0e04c74a9a5a49caa0a3645892bfd042a6db9ea192b3a28a7bf25bdf49ccb90 .github/benchmarks/cppr-clean-qualify/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' dde9f7146060d9e79c3c90519188bebaebeb75e47081c7b024120b49468e7f66 .github/benchmarks/cppr-clean-qualify/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86616d59d19f531aebdb829b05db1b8ca1d9eaa7e5ff72245185e776098cc728 .github/benchmarks/cppr-clean-qualify/compile.py | sha256sum -c -
+          printf '%s  %s\n' 5947ffcf15379c821f5220b5f90077333e58c9d6fa6a42838a47e5fe2a457dcd .github/benchmarks/cppr-clean-qualify/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-clean-qualify/controller.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: cppr-clean-qualify-${{ github.sha }}
+          path: ${{ runner.temp }}/cppr-clean-qualify-receipts
+          if-no-files-found: error
+          retention-days: 1
