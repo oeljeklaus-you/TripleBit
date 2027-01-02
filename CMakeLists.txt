@@ -16,6 +16,7 @@ add_library(triplebit_core
     src/sparql/sparql_update.cpp
     src/query/algebra.cpp
     src/query/execution.cpp
+    src/query/rmwg_root.cpp
     src/query/explore.cpp
     src/query/parallel/parallel_scan.cpp
     src/query/parallel/query_workers.cpp
@@ -23,6 +24,7 @@ add_library(triplebit_core
     src/storage/wal_changes.cpp
     src/storage/wal_dictionary.cpp
     src/storage/scan.cpp
+    src/storage/rmwg_window.cpp
     src/storage/snapshot.cpp
     src/storage/dataset_backup.cpp
     src/storage/dataset_vacuum.cpp

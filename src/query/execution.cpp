@@ -1,4 +1,7 @@
 #include "algebra.hpp"
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+#include "rmwg_root.hpp"
+#endif
 #include "dataset_merge.hpp"
 #include "profile_clock.hpp"
 #include "rdf/rdf_value.hpp"
@@ -1160,6 +1163,12 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+    if (workers == 1 && detail::try_rmw_root_select(*graph, query, emit, cancellation)) {
+        check_cancelled(cancellation);
+        return;
+    }
+#endif
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);
