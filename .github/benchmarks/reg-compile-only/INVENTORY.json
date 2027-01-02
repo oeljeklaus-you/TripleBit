@@ -1,0 +1,1207 @@
+{
+  "kind": "PROSPECTIVE_REG_FOCUSED_PARTIAL_HARNESS_INVENTORY",
+  "roles": {
+    "OLD": [
+      "hom8192/SO",
+      "hom8192/SO/sparse-opposite",
+      "hom8192/OS",
+      "hom8192/OS/sparse-opposite",
+      "cross8192/SO",
+      "cross8192/SO/direct",
+      "cross8192/SO/parsed-reverse",
+      "cross8192/SO/direct-reverse",
+      "cross8192/SO/dataset-default",
+      "cross8192/SO/control-count-value",
+      "cross8192/SO/control-count-distinct",
+      "cross8192/SO/control-ungrouped",
+      "cross8192/SO/control-predicate",
+      "cross8192/SO/control-distinct-select",
+      "cross8192/SO/control-filter",
+      "cross8192/SO/control-optional",
+      "cross8192/SO/control-union",
+      "cross8192/SO/control-having",
+      "cross8192/SO/control-order",
+      "cross8192/SO/control-limit-offset",
+      "cross8192/SO/control-group-expression",
+      "cross8192/SO/control-nested",
+      "cross8192/SO/control-unknown",
+      "cross8192/SO/control-repeated",
+      "cross8192/SO/control-empty",
+      "cross8192/SO/control-workers2",
+      "cross8192/SO/control-profile",
+      "cross8192/SO/control-explain",
+      "cross8192/SO/control-named",
+      "cross8192/SO/control-from",
+      "cross8192/SO/pre-stop",
+      "cross8192/SO/pre-stop-recheck",
+      "cross8192/SO/callback-stop",
+      "cross8192/SO/callback-stop-recheck",
+      "cross8192/SO/callback-throw",
+      "cross8192/SO/callback-throw-recheck",
+      "cross8192/OS",
+      "cross8192/OS/direct",
+      "cross8192/OS/parsed-reverse",
+      "cross8192/OS/direct-reverse",
+      "cross8192/OS/dataset-default",
+      "cross8192/OS/control-count-value",
+      "cross8192/OS/control-count-distinct",
+      "cross8192/OS/control-ungrouped",
+      "cross8192/OS/control-predicate",
+      "cross8192/OS/control-distinct-select",
+      "cross8192/OS/control-filter",
+      "cross8192/OS/control-optional",
+      "cross8192/OS/control-union",
+      "cross8192/OS/control-having",
+      "cross8192/OS/control-order",
+      "cross8192/OS/control-limit-offset",
+      "cross8192/OS/control-group-expression",
+      "cross8192/OS/control-nested",
+      "cross8192/OS/control-unknown",
+      "cross8192/OS/control-repeated",
+      "cross8192/OS/control-empty",
+      "cross8192/OS/control-workers2",
+      "cross8192/OS/control-profile",
+      "cross8192/OS/control-explain",
+      "cross8192/OS/control-named",
+      "cross8192/OS/control-from",
+      "cross8192/OS/pre-stop",
+      "cross8192/OS/pre-stop-recheck",
+      "cross8192/OS/callback-stop",
+      "cross8192/OS/callback-stop-recheck",
+      "cross8192/OS/callback-throw",
+      "cross8192/OS/callback-throw-recheck",
+      "boundary4096/SO",
+      "boundary4096/OS",
+      "mixed8192/SO",
+      "mixed8192/OS",
+      "tiny4095/SO",
+      "threshold4096/SO",
+      "threshold4096/OS",
+      "ratio256/SO",
+      "ratio257/SO",
+      "hard512/SO",
+      "hard513/SO",
+      "gap/SO",
+      "long_late/OS",
+      "blank_late/OS",
+      "rdf_aliases/OS",
+      "length_order/OS",
+      "opposite_blank_literal/SO",
+      "small/control-multiple-group",
+      "invalid/control-projection",
+      "invalid/control-alias",
+      "invalid/control-parse"
+    ],
+    "OFF": [
+      "hom8192/SO",
+      "hom8192/SO/sparse-opposite",
+      "hom8192/OS",
+      "hom8192/OS/sparse-opposite",
+      "cross8192/SO",
+      "cross8192/SO/direct",
+      "cross8192/SO/parsed-reverse",
+      "cross8192/SO/direct-reverse",
+      "cross8192/SO/dataset-default",
+      "cross8192/SO/control-count-value",
+      "cross8192/SO/control-count-distinct",
+      "cross8192/SO/control-ungrouped",
+      "cross8192/SO/control-predicate",
+      "cross8192/SO/control-distinct-select",
+      "cross8192/SO/control-filter",
+      "cross8192/SO/control-optional",
+      "cross8192/SO/control-union",
+      "cross8192/SO/control-having",
+      "cross8192/SO/control-order",
+      "cross8192/SO/control-limit-offset",
+      "cross8192/SO/control-group-expression",
+      "cross8192/SO/control-nested",
+      "cross8192/SO/control-unknown",
+      "cross8192/SO/control-repeated",
+      "cross8192/SO/control-empty",
+      "cross8192/SO/control-workers2",
+      "cross8192/SO/control-profile",
+      "cross8192/SO/control-explain",
+      "cross8192/SO/control-named",
+      "cross8192/SO/control-from",
+      "cross8192/SO/pre-stop",
+      "cross8192/SO/pre-stop-recheck",
+      "cross8192/SO/callback-stop",
+      "cross8192/SO/callback-stop-recheck",
+      "cross8192/SO/callback-throw",
+      "cross8192/SO/callback-throw-recheck",
+      "cross8192/OS",
+      "cross8192/OS/direct",
+      "cross8192/OS/parsed-reverse",
+      "cross8192/OS/direct-reverse",
+      "cross8192/OS/dataset-default",
+      "cross8192/OS/control-count-value",
+      "cross8192/OS/control-count-distinct",
+      "cross8192/OS/control-ungrouped",
+      "cross8192/OS/control-predicate",
+      "cross8192/OS/control-distinct-select",
+      "cross8192/OS/control-filter",
+      "cross8192/OS/control-optional",
+      "cross8192/OS/control-union",
+      "cross8192/OS/control-having",
+      "cross8192/OS/control-order",
+      "cross8192/OS/control-limit-offset",
+      "cross8192/OS/control-group-expression",
+      "cross8192/OS/control-nested",
+      "cross8192/OS/control-unknown",
+      "cross8192/OS/control-repeated",
+      "cross8192/OS/control-empty",
+      "cross8192/OS/control-workers2",
+      "cross8192/OS/control-profile",
+      "cross8192/OS/control-explain",
+      "cross8192/OS/control-named",
+      "cross8192/OS/control-from",
+      "cross8192/OS/pre-stop",
+      "cross8192/OS/pre-stop-recheck",
+      "cross8192/OS/callback-stop",
+      "cross8192/OS/callback-stop-recheck",
+      "cross8192/OS/callback-throw",
+      "cross8192/OS/callback-throw-recheck",
+      "boundary4096/SO",
+      "boundary4096/OS",
+      "mixed8192/SO",
+      "mixed8192/OS",
+      "tiny4095/SO",
+      "threshold4096/SO",
+      "threshold4096/OS",
+      "ratio256/SO",
+      "ratio257/SO",
+      "hard512/SO",
+      "hard513/SO",
+      "gap/SO",
+      "long_late/OS",
+      "blank_late/OS",
+      "rdf_aliases/OS",
+      "length_order/OS",
+      "opposite_blank_literal/SO",
+      "small/control-multiple-group",
+      "invalid/control-projection",
+      "invalid/control-alias",
+      "invalid/control-parse"
+    ],
+    "ON": [
+      "hom8192/SO",
+      "hom8192/SO/sparse-opposite",
+      "hom8192/OS",
+      "hom8192/OS/sparse-opposite",
+      "cross8192/SO",
+      "cross8192/SO/direct",
+      "cross8192/SO/parsed-reverse",
+      "cross8192/SO/direct-reverse",
+      "cross8192/SO/dataset-default",
+      "cross8192/SO/control-count-value",
+      "cross8192/SO/control-count-distinct",
+      "cross8192/SO/control-ungrouped",
+      "cross8192/SO/control-predicate",
+      "cross8192/SO/control-distinct-select",
+      "cross8192/SO/control-filter",
+      "cross8192/SO/control-optional",
+      "cross8192/SO/control-union",
+      "cross8192/SO/control-having",
+      "cross8192/SO/control-order",
+      "cross8192/SO/control-limit-offset",
+      "cross8192/SO/control-group-expression",
+      "cross8192/SO/control-nested",
+      "cross8192/SO/control-unknown",
+      "cross8192/SO/control-repeated",
+      "cross8192/SO/control-empty",
+      "cross8192/SO/control-workers2",
+      "cross8192/SO/control-profile",
+      "cross8192/SO/control-explain",
+      "cross8192/SO/control-named",
+      "cross8192/SO/control-from",
+      "cross8192/SO/pre-stop",
+      "cross8192/SO/pre-stop-recheck",
+      "cross8192/SO/callback-stop",
+      "cross8192/SO/callback-stop-recheck",
+      "cross8192/SO/callback-throw",
+      "cross8192/SO/callback-throw-recheck",
+      "cross8192/OS",
+      "cross8192/OS/direct",
+      "cross8192/OS/parsed-reverse",
+      "cross8192/OS/direct-reverse",
+      "cross8192/OS/dataset-default",
+      "cross8192/OS/control-count-value",
+      "cross8192/OS/control-count-distinct",
+      "cross8192/OS/control-ungrouped",
+      "cross8192/OS/control-predicate",
+      "cross8192/OS/control-distinct-select",
+      "cross8192/OS/control-filter",
+      "cross8192/OS/control-optional",
+      "cross8192/OS/control-union",
+      "cross8192/OS/control-having",
+      "cross8192/OS/control-order",
+      "cross8192/OS/control-limit-offset",
+      "cross8192/OS/control-group-expression",
+      "cross8192/OS/control-nested",
+      "cross8192/OS/control-unknown",
+      "cross8192/OS/control-repeated",
+      "cross8192/OS/control-empty",
+      "cross8192/OS/control-workers2",
+      "cross8192/OS/control-profile",
+      "cross8192/OS/control-explain",
+      "cross8192/OS/control-named",
+      "cross8192/OS/control-from",
+      "cross8192/OS/pre-stop",
+      "cross8192/OS/pre-stop-recheck",
+      "cross8192/OS/callback-stop",
+      "cross8192/OS/callback-stop-recheck",
+      "cross8192/OS/callback-throw",
+      "cross8192/OS/callback-throw-recheck",
+      "boundary4096/SO",
+      "boundary4096/OS",
+      "mixed8192/SO",
+      "mixed8192/OS",
+      "tiny4095/SO",
+      "threshold4096/SO",
+      "threshold4096/OS",
+      "ratio256/SO",
+      "ratio257/SO",
+      "hard512/SO",
+      "hard513/SO",
+      "gap/SO",
+      "long_late/OS",
+      "blank_late/OS",
+      "rdf_aliases/OS",
+      "length_order/OS",
+      "opposite_blank_literal/SO",
+      "small/control-multiple-group",
+      "invalid/control-projection",
+      "invalid/control-alias",
+      "invalid/control-parse"
+    ],
+    "ON_DIAG": [
+      "hom8192/SO",
+      "hom8192/SO/sparse-opposite",
+      "hom8192/OS",
+      "hom8192/OS/sparse-opposite",
+      "cross8192/SO",
+      "cross8192/SO/direct",
+      "cross8192/SO/parsed-reverse",
+      "cross8192/SO/direct-reverse",
+      "cross8192/SO/dataset-default",
+      "cross8192/SO/control-count-value",
+      "cross8192/SO/control-count-distinct",
+      "cross8192/SO/control-ungrouped",
+      "cross8192/SO/control-predicate",
+      "cross8192/SO/control-distinct-select",
+      "cross8192/SO/control-filter",
+      "cross8192/SO/control-optional",
+      "cross8192/SO/control-union",
+      "cross8192/SO/control-having",
+      "cross8192/SO/control-order",
+      "cross8192/SO/control-limit-offset",
+      "cross8192/SO/control-group-expression",
+      "cross8192/SO/control-nested",
+      "cross8192/SO/control-unknown",
+      "cross8192/SO/control-repeated",
+      "cross8192/SO/control-empty",
+      "cross8192/SO/control-workers2",
+      "cross8192/SO/control-profile",
+      "cross8192/SO/control-explain",
+      "cross8192/SO/control-named",
+      "cross8192/SO/control-from",
+      "cross8192/SO/pre-stop",
+      "cross8192/SO/pre-stop-recheck",
+      "cross8192/SO/callback-stop",
+      "cross8192/SO/callback-stop-recheck",
+      "cross8192/SO/callback-throw",
+      "cross8192/SO/callback-throw-recheck",
+      "cross8192/SO/fault-header",
+      "cross8192/SO/recheck-header",
+      "cross8192/SO/fault-homogeneous",
+      "cross8192/SO/recheck-homogeneous",
+      "cross8192/SO/fault-mixed-after-accepted",
+      "cross8192/SO/recheck-mixed-after-accepted",
+      "cross8192/SO/fault-flush",
+      "cross8192/SO/recheck-flush",
+      "cross8192/SO/fault-complete",
+      "cross8192/SO/recheck-complete",
+      "cross8192/SO/fault-allocation",
+      "cross8192/SO/recheck-allocation",
+      "cross8192/OS",
+      "cross8192/OS/direct",
+      "cross8192/OS/parsed-reverse",
+      "cross8192/OS/direct-reverse",
+      "cross8192/OS/dataset-default",
+      "cross8192/OS/control-count-value",
+      "cross8192/OS/control-count-distinct",
+      "cross8192/OS/control-ungrouped",
+      "cross8192/OS/control-predicate",
+      "cross8192/OS/control-distinct-select",
+      "cross8192/OS/control-filter",
+      "cross8192/OS/control-optional",
+      "cross8192/OS/control-union",
+      "cross8192/OS/control-having",
+      "cross8192/OS/control-order",
+      "cross8192/OS/control-limit-offset",
+      "cross8192/OS/control-group-expression",
+      "cross8192/OS/control-nested",
+      "cross8192/OS/control-unknown",
+      "cross8192/OS/control-repeated",
+      "cross8192/OS/control-empty",
+      "cross8192/OS/control-workers2",
+      "cross8192/OS/control-profile",
+      "cross8192/OS/control-explain",
+      "cross8192/OS/control-named",
+      "cross8192/OS/control-from",
+      "cross8192/OS/pre-stop",
+      "cross8192/OS/pre-stop-recheck",
+      "cross8192/OS/callback-stop",
+      "cross8192/OS/callback-stop-recheck",
+      "cross8192/OS/callback-throw",
+      "cross8192/OS/callback-throw-recheck",
+      "cross8192/OS/fault-header",
+      "cross8192/OS/recheck-header",
+      "cross8192/OS/fault-homogeneous",
+      "cross8192/OS/recheck-homogeneous",
+      "cross8192/OS/fault-mixed-after-accepted",
+      "cross8192/OS/recheck-mixed-after-accepted",
+      "cross8192/OS/fault-flush",
+      "cross8192/OS/recheck-flush",
+      "cross8192/OS/fault-complete",
+      "cross8192/OS/recheck-complete",
+      "cross8192/OS/fault-allocation",
+      "cross8192/OS/recheck-allocation",
+      "boundary4096/SO",
+      "boundary4096/OS",
+      "mixed8192/SO",
+      "mixed8192/OS",
+      "tiny4095/SO",
+      "threshold4096/SO",
+      "threshold4096/OS",
+      "ratio256/SO",
+      "ratio257/SO",
+      "hard512/SO",
+      "hard513/SO",
+      "gap/SO",
+      "long_late/OS",
+      "blank_late/OS",
+      "rdf_aliases/OS",
+      "length_order/OS",
+      "opposite_blank_literal/SO",
+      "small/control-multiple-group",
+      "invalid/control-projection",
+      "invalid/control-alias",
+      "invalid/control-parse"
+    ]
+  },
+  "cases": {
+    "hom8192/SO": {
+      "count": 4,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "hom8192",
+      "os": false
+    },
+    "hom8192/SO/sparse-opposite": {
+      "count": 8192,
+      "terminal": "complete",
+      "kind": "sparse",
+      "n": 8192
+    },
+    "hom8192/OS": {
+      "count": 4,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "hom8192",
+      "os": true
+    },
+    "hom8192/OS/sparse-opposite": {
+      "count": 8192,
+      "terminal": "complete",
+      "kind": "sparse",
+      "n": 8192
+    },
+    "cross8192/SO": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": false
+    },
+    "cross8192/SO/direct": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": false
+    },
+    "cross8192/SO/parsed-reverse": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": false
+    },
+    "cross8192/SO/direct-reverse": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": false
+    },
+    "cross8192/SO/dataset-default": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": false
+    },
+    "cross8192/SO/control-count-value": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-count-distinct": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-ungrouped": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-predicate": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-distinct-select": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-filter": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-optional": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-union": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-having": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-order": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-limit-offset": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-group-expression": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-nested": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-unknown": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-repeated": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-empty": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-workers2": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-profile": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-explain": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-named": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/control-from": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/SO/pre-stop": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "prestop"
+    },
+    "cross8192/SO/pre-stop-recheck": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck"
+    },
+    "cross8192/SO/callback-stop": {
+      "count": 1,
+      "terminal": "cancel",
+      "kind": "callback"
+    },
+    "cross8192/SO/callback-stop-recheck": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck"
+    },
+    "cross8192/SO/callback-throw": {
+      "count": 1,
+      "terminal": "callback",
+      "kind": "callback"
+    },
+    "cross8192/SO/callback-throw-recheck": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck"
+    },
+    "cross8192/SO/fault-header": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/SO/recheck-header": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/SO/fault-homogeneous": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/SO/recheck-homogeneous": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/SO/fault-mixed-after-accepted": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/SO/recheck-mixed-after-accepted": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/SO/fault-flush": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/SO/recheck-flush": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/SO/fault-complete": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/SO/recheck-complete": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/SO/fault-allocation": {
+      "count": 0,
+      "terminal": "bad_alloc",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/SO/recheck-allocation": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/OS": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": true
+    },
+    "cross8192/OS/direct": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": true
+    },
+    "cross8192/OS/parsed-reverse": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": true
+    },
+    "cross8192/OS/direct-reverse": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": true
+    },
+    "cross8192/OS/dataset-default": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "cross8192",
+      "os": true
+    },
+    "cross8192/OS/control-count-value": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-count-distinct": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-ungrouped": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-predicate": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-distinct-select": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-filter": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-optional": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-union": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-having": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-order": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-limit-offset": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-group-expression": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-nested": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-unknown": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-repeated": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-empty": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-workers2": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-profile": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-explain": {
+      "count": 0,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-named": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/control-from": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "cross8192/OS/pre-stop": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "prestop"
+    },
+    "cross8192/OS/pre-stop-recheck": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck"
+    },
+    "cross8192/OS/callback-stop": {
+      "count": 1,
+      "terminal": "cancel",
+      "kind": "callback"
+    },
+    "cross8192/OS/callback-stop-recheck": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck"
+    },
+    "cross8192/OS/callback-throw": {
+      "count": 1,
+      "terminal": "callback",
+      "kind": "callback"
+    },
+    "cross8192/OS/callback-throw-recheck": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck"
+    },
+    "cross8192/OS/fault-header": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/OS/recheck-header": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/OS/fault-homogeneous": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/OS/recheck-homogeneous": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/OS/fault-mixed-after-accepted": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/OS/recheck-mixed-after-accepted": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/OS/fault-flush": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/OS/recheck-flush": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/OS/fault-complete": {
+      "count": 0,
+      "terminal": "cancel",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/OS/recheck-complete": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "cross8192/OS/fault-allocation": {
+      "count": 0,
+      "terminal": "bad_alloc",
+      "kind": "fault",
+      "diagonly": true
+    },
+    "cross8192/OS/recheck-allocation": {
+      "count": 3,
+      "terminal": "complete",
+      "kind": "recheck",
+      "diagonly": true
+    },
+    "boundary4096/SO": {
+      "count": 4,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "boundary4096",
+      "os": false
+    },
+    "boundary4096/OS": {
+      "count": 4,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "boundary4096",
+      "os": true
+    },
+    "mixed8192/SO": {
+      "count": 32,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "mixed8192",
+      "os": false
+    },
+    "mixed8192/OS": {
+      "count": 32,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "mixed8192",
+      "os": true
+    },
+    "tiny4095/SO": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "tiny4095",
+      "os": false
+    },
+    "threshold4096/SO": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "threshold4096",
+      "os": false
+    },
+    "threshold4096/OS": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "threshold4096",
+      "os": true
+    },
+    "ratio256/SO": {
+      "count": 256,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "ratio256",
+      "os": false
+    },
+    "ratio257/SO": {
+      "count": 257,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "ratio257",
+      "os": false
+    },
+    "hard512/SO": {
+      "count": 512,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "hard512",
+      "os": false
+    },
+    "hard513/SO": {
+      "count": 513,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "hard513",
+      "os": false
+    },
+    "gap/SO": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "gap",
+      "os": false
+    },
+    "long_late/OS": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "long_late",
+      "os": true
+    },
+    "blank_late/OS": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "blank_late",
+      "os": true
+    },
+    "rdf_aliases/OS": {
+      "count": 8,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "rdf_aliases",
+      "os": true
+    },
+    "length_order/OS": {
+      "count": 5,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "length_order",
+      "os": true
+    },
+    "opposite_blank_literal/SO": {
+      "count": 1,
+      "terminal": "complete",
+      "kind": "fixture",
+      "fixture": "opposite_blank_literal",
+      "os": false
+    },
+    "small/control-multiple-group": {
+      "count": 2,
+      "terminal": "complete",
+      "kind": "excluded"
+    },
+    "invalid/control-projection": {
+      "count": 0,
+      "terminal": "parse_error",
+      "kind": "parse_error"
+    },
+    "invalid/control-alias": {
+      "count": 0,
+      "terminal": "parse_error",
+      "kind": "parse_error"
+    },
+    "invalid/control-parse": {
+      "count": 0,
+      "terminal": "parse_error",
+      "kind": "parse_error"
+    }
+  },
+  "model": [
+    {
+      "name": "hom8192",
+      "n": 8192,
+      "groups": 4,
+      "blocks": 8,
+      "upper": 4,
+      "homogeneous_rows": 8192,
+      "mixed_rows": 0,
+      "header_admits": true
+    },
+    {
+      "name": "cross8192",
+      "n": 8192,
+      "groups": 3,
+      "blocks": 8,
+      "upper": 3,
+      "homogeneous_rows": 7168,
+      "mixed_rows": 1024,
+      "header_admits": true
+    },
+    {
+      "name": "boundary4096",
+      "n": 4096,
+      "groups": 4,
+      "blocks": 4,
+      "upper": 4,
+      "homogeneous_rows": 2048,
+      "mixed_rows": 2048,
+      "header_admits": true
+    },
+    {
+      "name": "mixed8192",
+      "n": 8192,
+      "groups": 32,
+      "blocks": 8,
+      "upper": 32,
+      "homogeneous_rows": 0,
+      "mixed_rows": 8192,
+      "header_admits": true
+    },
+    {
+      "name": "tiny4095",
+      "n": 4095,
+      "groups": 1,
+      "blocks": 4,
+      "upper": 1,
+      "homogeneous_rows": 4095,
+      "mixed_rows": 0,
+      "header_admits": false
+    },
+    {
+      "name": "threshold4096",
+      "n": 4096,
+      "groups": 1,
+      "blocks": 4,
+      "upper": 1,
+      "homogeneous_rows": 4096,
+      "mixed_rows": 0,
+      "header_admits": true
+    },
+    {
+      "name": "ratio256",
+      "n": 4096,
+      "groups": 256,
+      "blocks": 4,
+      "upper": 256,
+      "homogeneous_rows": 0,
+      "mixed_rows": 4096,
+      "header_admits": true
+    },
+    {
+      "name": "ratio257",
+      "n": 4096,
+      "groups": 257,
+      "blocks": 4,
+      "upper": 257,
+      "homogeneous_rows": 0,
+      "mixed_rows": 4096,
+      "header_admits": false
+    },
+    {
+      "name": "hard512",
+      "n": 8192,
+      "groups": 512,
+      "blocks": 8,
+      "upper": 512,
+      "homogeneous_rows": 0,
+      "mixed_rows": 8192,
+      "header_admits": true
+    },
+    {
+      "name": "hard513",
+      "n": 8208,
+      "groups": 513,
+      "blocks": 9,
+      "upper": 513,
+      "homogeneous_rows": 16,
+      "mixed_rows": 8192,
+      "header_admits": false
+    },
+    {
+      "name": "gap",
+      "n": 4096,
+      "groups": 2,
+      "blocks": 4,
+      "upper": 1024,
+      "homogeneous_rows": 3072,
+      "mixed_rows": 1024,
+      "header_admits": false
+    },
+    {
+      "name": "long_late",
+      "n": 4096,
+      "groups": 2,
+      "blocks": 4,
+      "upper": 2,
+      "homogeneous_rows": 3072,
+      "mixed_rows": 1024,
+      "header_admits": true
+    },
+    {
+      "name": "blank_late",
+      "n": 4096,
+      "groups": 2,
+      "blocks": 4,
+      "upper": 2,
+      "homogeneous_rows": 3072,
+      "mixed_rows": 1024,
+      "header_admits": true
+    },
+    {
+      "name": "rdf_aliases",
+      "n": 4096,
+      "groups": 8,
+      "blocks": 4,
+      "upper": 8,
+      "homogeneous_rows": 0,
+      "mixed_rows": 4096,
+      "header_admits": true
+    },
+    {
+      "name": "length_order",
+      "n": 4096,
+      "groups": 5,
+      "blocks": 4,
+      "upper": 5,
+      "homogeneous_rows": 3072,
+      "mixed_rows": 1024,
+      "header_admits": true
+    },
+    {
+      "name": "opposite_blank_literal",
+      "n": 4096,
+      "groups": 1,
+      "blocks": 4,
+      "upper": 1,
+      "homogeneous_rows": 4096,
+      "mixed_rows": 0,
+      "header_admits": true
+    }
+  ],
+  "external_model": "/agent_notes/triplebit-reg-sink-focused-correctness-SOURCE-PLAN-20270102/EXPECTED-MODEL.json"
+}

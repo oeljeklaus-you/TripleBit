@@ -2522,6 +2522,62 @@ std::uint64_t run_factorized_star_count(const Graph& graph,
     return count;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP) && TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP
+struct ResidentEndpointGroup {
+    Id predicate;
+    bool object_first;
+};
+
+std::optional<ResidentEndpointGroup> plan_resident_endpoint_group(
+        const Graph& graph, const Query::Group& root, const Query& query) {
+    if (graph.on_disk() || graph.has_dataset_blanks() ||
+        query.form != Query::Form::Select || query.has_dataset_clause() ||
+        query.distinct || query.limit || query.offset || !query.order.empty() ||
+        query.group_by.size() != 1 || !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values || query.projection.size() != 2 ||
+        query.aggregates.size() != 1 || root.steps.size() != 1 ||
+        !root.filters.empty() || root.has_anonymous ||
+        (query.group && !query.patterns.empty())) return {};
+    const auto& step = root.steps.front();
+    const auto& [s, p, o] = step.pattern;
+    const auto ordinary_name = [](std::string_view name) {
+        return !name.empty() && !name.starts_with('@');
+    };
+    if (step.kind != Query::Step::Kind::Triple || step.has_path() ||
+        p.variable || p.text.size() < 3 || p.text.front() != '<' || p.text.back() != '>' ||
+        !s.variable || !o.variable || s.text == o.text ||
+        !ordinary_name(s.text) || !ordinary_name(o.text) ||
+        (query.group_by.front() != s.text && query.group_by.front() != o.text)) return {};
+    const auto& group = query.group_by.front();
+    const auto& aggregate = query.aggregates.front();
+    if (aggregate.kind != Query::Aggregate::Kind::Count || !aggregate.star ||
+        aggregate.distinct || aggregate.alias.empty() ||
+        aggregate.expression.op != Op::Term || aggregate.expression.term.variable ||
+        !aggregate.expression.term.text.empty() || !aggregate.expression.args.empty() ||
+        aggregate.expression.pattern) return {};
+    const auto projected = [&](std::string_view alias) {
+        return ordinary_name(alias) && alias != s.text && alias != o.text &&
+            ((query.projection[0] == group && query.projection[1] == alias) ||
+             (query.projection[1] == group && query.projection[0] == alias));
+    };
+    const bool direct = !aggregate.hidden && query.select_expressions.empty() &&
+        projected(aggregate.alias);
+    const auto parsed = [&] {
+        if (!aggregate.hidden || aggregate.alias != "@aggregate:0" ||
+            query.select_expressions.size() != 1) return false;
+        const auto& selected = query.select_expressions.front();
+        const auto& expression = selected.expression;
+        return projected(selected.alias) && expression.op == Op::Term &&
+            expression.term.variable && expression.term.text == aggregate.alias &&
+            expression.args.empty() && !expression.pattern;
+    }();
+    if (!direct && !parsed) return {};
+    const auto predicate = graph.lookup(p.text);
+    if (!predicate) return {};
+    return ResidentEndpointGroup{predicate, group == o.text};
+}
+
+#endif
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
                   std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
@@ -2619,6 +2675,14 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     (spec.expression.term.text == s.text || spec.expression.term.text == o.text)));
         });
     }();
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP) && TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP
+    // Top-level natural Store SELECT (including the existing Dataset
+    // default-store delegate). Named/FROM and nested algebra remain ordinary.
+    const auto resident_group = !spillable && !workspace && !parent_memory &&
+        !source.correlation && source.scope.empty() && named.empty() &&
+        !aggregate_exists && !plan && !profile && !operator_details && workers == 1
+        ? plan_resident_endpoint_group(graph, root, query) : std::nullopt;
+#endif
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = count_scan ? count_scan->workers : 1;
@@ -3104,8 +3168,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         // exceed its allowance, discard the trial before producing any rows
         // and replay the original spillable grouping path. No result is
         // emitted until the complete scan and key materialization succeed.
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP) && TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP
+        Budget id_group_memory((id_group_candidate || resident_group) ?
+                               std::min<std::size_t>(limit / 8, 64 * 1024) : 0, nullptr, &memory);
+#else
         Budget id_group_memory(id_group_candidate ? std::min<std::size_t>(limit / 8, 64 * 1024) : 0,
                                nullptr, &memory);
+#endif
         std::pmr::map<Text, std::uint64_t> id_groups(&id_group_memory);
         std::uint64_t id_rows = 0;
         bool id_group_complete = false;
@@ -3139,6 +3208,40 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 id_groups.clear();
             }
         }
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP) && TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP
+        if (resident_group) {
+            // Same existing bounded lexical map and final group output path.
+            // No per-row lexical Binding, no second map, no buffered output.
+            struct SinkContext {
+                const Graph& graph;
+                std::pmr::map<Text, std::uint64_t>& groups;
+                Budget& budget;
+            } context{graph, id_groups, id_group_memory};
+            const auto sink = [](void* raw, Id key, std::uint64_t count) {
+                auto& ctx = *static_cast<SinkContext*>(raw);
+                const auto term = ctx.graph.term(key);
+                if (term.starts_with("_:")) return false;
+                Text encoded(&ctx.budget);
+                key_part(encoded, term);
+                auto [node, inserted] = ctx.groups.try_emplace(std::move(encoded), count);
+                if (!inserted) {
+                    if (count > std::numeric_limits<std::uint64_t>::max() - node->second)
+                        throw std::logic_error("resident endpoint group count overflow");
+                    node->second += count;
+                }
+                return true;
+            };
+            try {
+                id_group_complete = graph.resident_endpoint_runs(resident_group->predicate,
+                    resident_group->object_first, &context, sink, stop);
+            } catch (const BudgetExceeded&) {
+                id_group_complete = false;
+            }
+            // No result before a complete trial. Clear all nodes (and
+            // release child allocations upstream) before ordinary fallback.
+            if (!id_group_complete) id_groups.clear();
+        }
+#endif
         if (id_group_complete) {
             if (stats) {
                 stats->aggregate_input_rows = id_rows;

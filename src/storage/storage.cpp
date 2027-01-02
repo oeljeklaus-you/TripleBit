@@ -392,6 +392,105 @@ Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first
     return result;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP) && TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP
+bool Graph::resident_endpoint_runs(Id predicate, bool object_first, void* context,
+                                   EndpointRunSink sink, std::stop_token stop) const {
+    if (on_disk() || has_dataset_blanks() || predicate == 0) return false;
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    const auto found = buckets_.find(predicate);
+    if (found == buckets_.end()) return false;
+    const auto& bucket = found->second;
+    const auto count = bucket.size;
+    const auto& blocks = (object_first ? bucket.os : bucket.so).blocks;
+    if (count < 4096 || blocks.empty() || blocks.size() > 4096) return false;
+    const auto id_limit = dictionary_view().size();
+    const auto valid_id = [&](Id id) { return id != 0 && id < id_limit; };
+    if (!valid_id(predicate) || !sink) throw std::logic_error("resident endpoint run invariant");
+    // Header-only exact distinct upper bound. Shared boundary keys count
+    // once, even across a chain of homogeneous blocks. No lexical map
+    // allocation or row decode before the complete admission test.
+    std::uint64_t total = 0, upper = 0;
+    Id previous = 0;
+    for (const auto& block : blocks) {
+        check();
+        if (total > count || block.size == 0 ||
+            block.size != std::min<std::uint64_t>(block_rows, count - total) ||
+            block.object_first != object_first || !valid_id(block.min_key) ||
+            !valid_id(block.max_key) || block.min_key > block.max_key ||
+            (previous && block.min_key < previous))
+            throw std::logic_error("resident endpoint run header invariant");
+        const auto distinct = std::min<std::uint64_t>(block.size,
+            std::uint64_t{block.max_key} - block.min_key + 1);
+        // With at most 4096 valid 1024-row blocks, both sums are bounded.
+        upper += distinct - (previous != 0 && previous == block.min_key);
+        total += block.size;
+        previous = block.max_key;
+    }
+    if (total != count) throw std::logic_error("resident endpoint run size invariant");
+    if (upper > std::min<std::uint64_t>(512, count / 16)) return false;
+    Id key = 0;
+    std::uint64_t multiplicity = 0, scanned = 0, emitted = 0;
+    const auto flush = [&]() {
+        if (!key) return true;
+        check();
+        if (!multiplicity || multiplicity > count - emitted)
+            throw std::logic_error("resident endpoint run count invariant");
+        if (!sink(context, key, multiplicity)) return false;
+        emitted += multiplicity;
+        return true;
+    };
+    const auto add = [&](Id next, std::uint64_t n) {
+        if (key != next) {
+            if (key > next) throw std::logic_error("resident endpoint run order invariant");
+            if (!flush()) return false;
+            key = next;
+            multiplicity = 0;
+        }
+        if (n > count - scanned || n > count - multiplicity)
+            throw std::logic_error("resident endpoint run overflow");
+        multiplicity += n;
+        scanned += n;
+        return true;
+    };
+    for (const auto& block : blocks) {
+        check();
+        if (block.min_key == block.max_key) {
+            // Valid immutable blocks are sorted; equal endpoints imply
+            // every row belongs to this one key, regardless of value IDs.
+            if (!add(block.min_key, block.size)) return false;
+            continue;
+        }
+        std::size_t offset = 0;
+        Pair before{};
+        for (std::size_t row = 0; row < block.size; ++row) {
+            check();
+            if (row % Block::restart_interval == 0 &&
+                (row / Block::restart_interval >= block.restarts.size() ||
+                 block.restarts[row / Block::restart_interval] != offset))
+                throw std::logic_error("resident endpoint run restart invariant");
+            const auto pair = block.decode(offset);
+            if (!valid_id(pair.first) || !valid_id(pair.second) ||
+                (row && !(before < pair)) ||
+                (!row && pair.first != block.min_key) ||
+                (row + 1 == block.size && pair.first != block.max_key))
+                throw std::logic_error("resident endpoint run row invariant");
+            if (!add(pair.first, 1)) return false;
+            before = pair;
+        }
+        if (offset != block.bytes.size())
+            throw std::logic_error("resident endpoint run bytes invariant");
+    }
+    if (!flush()) return false;
+    check();
+    if (scanned != count || emitted != count)
+        throw std::logic_error("resident endpoint run complete invariant");
+    return true;
+}
+
+#endif
 void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings) {
     for (std::size_t first = 0; first < pairs.size();) {
         const auto key = pairs[first].first;

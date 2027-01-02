@@ -1,0 +1,74 @@
+name: REG grouped COUNT compile-only preflight
+on:
+  push:
+    branches: [validation/reg-sink-compile-only-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: reg-compile-only-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/reg-sink-compile-only-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact four-role compile-only preflight; never run product
+        id: compile_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' bdf1ba4406b5d493d91a8aa0e24238da37bae8ad662eec06469ac4d0bc77edf9 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 96dc5cee7a69c568a8d430fa409492ce03b7e16cbad8a4d45dd46cac6ed59496 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' c92983e3cd813609d244ec123dc1a446632fec771f67135ce717041d7cd93bcf src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' b7fce9f8688d8b6b0d6de4faf908a2e07fb50f40222bb1b1758e4d5f2a8ea5fc .github/benchmarks/reg-compile-only/reg_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 6238d850103d52faffa51e7bfeb2fdf90b583ed2953faf9edff6cc26dcae1b4e .github/benchmarks/reg-compile-only/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 6b31ee3b85185baff50a540ea4d455dd3d5f854dda2c4a94ed9169a0f682c520 .github/benchmarks/reg-compile-only/reg_test.hpp | sha256sum -c -
+          printf '%s  %s\n' 4baf823de145fc4f8dbfb96c52f5ff595b9fe87b73b7c9a218e39dfb85d2bfa1 .github/benchmarks/reg-compile-only/overlay.py | sha256sum -c -
+          printf '%s  %s\n' 803f922165100b2141410a2d822288dd4b036b69ed1b6ea242299736d29207df .github/benchmarks/reg-compile-only/INVENTORY.json | sha256sum -c -
+          printf '%s  %s\n' 75f4b848701a0d9e0e5ebaabfe46b800c07f1d5f62fec1a1f36a955749b7d660 .github/benchmarks/reg-compile-only/RECIPE.md | sha256sum -c -
+          printf '%s  %s\n' 77c793cdc623b2968155525f9f7aaf9cf54904e95d37476f3a6d3651db1e1549 .github/benchmarks/reg-compile-only/EXPECTED-MODEL.json | sha256sum -c -
+          printf '%s  %s\n' b54973ad8559f2df8ab45c41f1e54248b6e263fb5aeb479077113f82a06a65e2 .github/benchmarks/reg-compile-only/compile.py | sha256sum -c -
+          printf '%s  %s\n' 75d80c40c747cf739e57004cd56ffc6a640317b51b0c0114ca27724cebd38dc8 .github/benchmarks/reg-compile-only/preflight.py | sha256sum -c -
+          python3 -B .github/benchmarks/reg-compile-only/preflight.py
+          (cd "$RUNNER_TEMP/reg-compile-only-evidence" && sha256sum -c SHA256SUMS)
+      - name: Exact cumulative raw compile-only receipt gate
+        id: artifact_gate
+        if: ${{ steps.compile_only.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' bdf1ba4406b5d493d91a8aa0e24238da37bae8ad662eec06469ac4d0bc77edf9 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 96dc5cee7a69c568a8d430fa409492ce03b7e16cbad8a4d45dd46cac6ed59496 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' c92983e3cd813609d244ec123dc1a446632fec771f67135ce717041d7cd93bcf src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' b7fce9f8688d8b6b0d6de4faf908a2e07fb50f40222bb1b1758e4d5f2a8ea5fc .github/benchmarks/reg-compile-only/reg_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 6238d850103d52faffa51e7bfeb2fdf90b583ed2953faf9edff6cc26dcae1b4e .github/benchmarks/reg-compile-only/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 6b31ee3b85185baff50a540ea4d455dd3d5f854dda2c4a94ed9169a0f682c520 .github/benchmarks/reg-compile-only/reg_test.hpp | sha256sum -c -
+          printf '%s  %s\n' 4baf823de145fc4f8dbfb96c52f5ff595b9fe87b73b7c9a218e39dfb85d2bfa1 .github/benchmarks/reg-compile-only/overlay.py | sha256sum -c -
+          printf '%s  %s\n' 803f922165100b2141410a2d822288dd4b036b69ed1b6ea242299736d29207df .github/benchmarks/reg-compile-only/INVENTORY.json | sha256sum -c -
+          printf '%s  %s\n' 75f4b848701a0d9e0e5ebaabfe46b800c07f1d5f62fec1a1f36a955749b7d660 .github/benchmarks/reg-compile-only/RECIPE.md | sha256sum -c -
+          printf '%s  %s\n' 77c793cdc623b2968155525f9f7aaf9cf54904e95d37476f3a6d3651db1e1549 .github/benchmarks/reg-compile-only/EXPECTED-MODEL.json | sha256sum -c -
+          printf '%s  %s\n' b54973ad8559f2df8ab45c41f1e54248b6e263fb5aeb479077113f82a06a65e2 .github/benchmarks/reg-compile-only/compile.py | sha256sum -c -
+          printf '%s  %s\n' 75d80c40c747cf739e57004cd56ffc6a640317b51b0c0114ca27724cebd38dc8 .github/benchmarks/reg-compile-only/preflight.py | sha256sum -c -
+          python3 -B .github/benchmarks/reg-compile-only/preflight.py --artifact-gate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.compile_only.outcome == 'success' && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: reg-compile-only-${{ github.sha }}
+          path: ${{ runner.temp }}/reg-compile-only-evidence
+          if-no-files-found: error
+          retention-days: 1

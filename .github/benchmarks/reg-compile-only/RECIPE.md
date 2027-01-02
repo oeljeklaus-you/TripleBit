@@ -1,0 +1,11 @@
+# Source-only prospective compile recipe
+Base CMakeLists.txt blob 34ee19e6802b36a2e9751f0716960ce46bd51ab9 inspected read-only. Existing triplebit_core publishes include/ and uses src/ privately, C++20, Threads, PCRE2 and Linux OpenSSL Crypto, default static library. Exact public header is include/triplebit.hpp.
+For each separately isolated authorized worktree: copy exact reg_focused.cpp to tests/reg_focused.cpp. OLD: exact c488, no REG macro. OFF/ON: exact candidate tree, all TUs uniformly REG macro=0/1 respectively. ON_DIAG: exact candidate tree, macro=1 and diagnostic source overlay.py, exact reg_test.hpp placed at src/reg_test.hpp BEFORE the overlay. Both storage/algebra and external_sort include "reg_test.hpp" resolved from existing core -I src. The harness uses "triplebit.hpp" from target's public include and privately -I src. Overlay changes only three files; header newly added only ON_DIAG.
+Prospective common CMake target snippet, appended identically for all roles (test-only worktree; not product):
+```cmake
+add_executable(triplebit_reg_focused tests/reg_focused.cpp)
+target_include_directories(triplebit_reg_focused PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(triplebit_reg_focused PRIVATE triplebit_core)
+```
+Prospective ON_DIAG-only additional target definition: target_compile_definitions(triplebit_reg_focused PRIVATE REG_FOCUSED_DIAG=1). The product REG macro is a uniform actual compile definition across all header-dependent TUs and harness in each role; no product macro for OLD, explicit=0 for OFF, explicit=1 for ON and ON_DIAG. No other candidate macro, no PGO/LTO or platform recipe drift.
+Future source package must pin final worktree trees, exact common CMake snippet and role-specific diagnostic overlay, compiler/dependencies/flags/archives/TU objects and linked executable identity, separately verified original guard/limits/terminal status and exact zero-argument launcher. Harness main also rejects argc!=1. Exact roles cannot be inferred merely from self-printed ROLE. Receiver pins INVENTORY.json and EXPECTED-MODEL.json hashes and raw format only; actual source/compiler/provider custody remains independently mandatory. No actual source mutation, configure, compiler, native, CI, ref, data or timing authorized in this draft.

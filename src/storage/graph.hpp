@@ -80,6 +80,13 @@ public:
     std::size_t eager_predicate_count_bound(Id subject, Id object) const;
     std::vector<std::pair<Id, std::uint64_t>> eager_predicate_counts(
         Id subject, Id object, std::size_t max_groups, std::stop_token stop) const;
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP) && TRIPLEBIT_PRIVATE_RESIDENT_ENDPOINT_RUN_GROUP
+    // Internal fixed-predicate resident endpoint runs. The callback receives
+    // exact complete runs and may decline the entire private trial.
+    using EndpointRunSink = bool (*)(void*, Id, std::uint64_t);
+    bool resident_endpoint_runs(Id predicate, bool object_first, void* context,
+                                EndpointRunSink sink, std::stop_token stop) const;
+#endif
     std::uint64_t disk_base_predicate_rows(Id predicate) const;
     struct EndpointStats {
         Id distinct = 0;
