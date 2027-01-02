@@ -3438,6 +3438,164 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     finish_graph();
 }
 
+#if defined(TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS) && TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS == 1
+// Stateless terminal SELECT liveness. Nothing in the recursive generic
+// Evaluator or algebra_rows needs a flag, extra parameter or special case.
+struct TlbcColumns {
+    std::array<std::string_view, 24> names{};
+    unsigned count = 0;
+    std::uint32_t live = 0;
+
+    unsigned index(std::string_view name) const noexcept {
+        for (unsigned i = 0; i < count; ++i)
+            if (names[i] == name) return i;
+        return count;
+    }
+    bool insert(std::string_view name) noexcept {
+        if (name.empty() || name.size() > 128 || name.starts_with('@')) return false;
+        if (index(name) != count) return true;
+        if (count == names.size()) return false;
+        names[count++] = name;
+        return true;
+    }
+    bool mark(std::string_view name) noexcept {
+        const auto i = index(name);
+        if (i == count) return false;
+        live |= std::uint32_t{1} << i;
+        return true;
+    }
+    unsigned kept() const noexcept { return std::popcount(live); }
+};
+
+bool tlbc_filter_mask(const Query::Expression& expr, TlbcColumns& columns,
+                      unsigned& remaining) noexcept {
+    if (!remaining || expr.pattern) return false;
+    --remaining;
+    if (expr.op == Op::Term) {
+        if (!expr.args.empty() || expr.term.text.empty()) return false;
+        return !expr.term.variable || columns.mark(expr.term.text);
+    }
+    if (expr.term.variable || !expr.term.text.empty()) return false;
+    switch (expr.op) {
+        case Op::Equal: case Op::NotEqual: case Op::Less: case Op::LessEqual:
+        case Op::Greater: case Op::GreaterEqual: case Op::SameTerm:
+            if (expr.args.size() != 2 || expr.args[0].op != Op::Term ||
+                expr.args[1].op != Op::Term) return false;
+            break;
+        case Op::Not:
+            if (expr.args.size() != 1) return false;
+            break;
+        case Op::And: case Op::Or:
+            if (expr.args.size() != 2) return false;
+            break;
+        default:
+            return false;
+    }
+    for (const auto& child : expr.args)
+        if (!tlbc_filter_mask(child, columns, remaining)) return false;
+    return true;
+}
+
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 9
+__attribute__((noipa, noinline))
+#elif defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#elif defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool try_tlbc_terminal_select(Source source, const Query& query,
+                              const std::function<void(const Store::Row&)>& emit,
+                              QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
+                              std::span<const NamedGraphView> named, std::size_t workspace,
+                              std::size_t workers, bool operator_details) {
+    // This public entry never has parent memory. Exact analyzed prebinding,
+    // disk, scoped graph and modifier routes stay entirely generic.
+    if (plan || profile || operator_details || workers != 1 || workspace ||
+        source.correlation || !source.scope.empty() || !named.empty() ||
+        source.graph.on_disk() || source.graph.has_statistics() ||
+        query.form != Query::Form::Select || !query.group || !query.patterns.empty() ||
+        query.projection.empty() || query.projection.size() > 16 || query.distinct ||
+        query.limit || query.offset || query.has_dataset_clause() || !query.order.empty() ||
+        !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
+        !query.construct_template.empty() || !query.describe_iris.empty()) return false;
+    const auto& root = *query.group;
+    if (root.has_anonymous || root.steps.size() < 2 || root.steps.size() > 8 ||
+        root.filters.empty() || root.filters.size() > 4) return false;
+
+    // Recover exact original first-occurrence column order only once.
+    // Up to 3 variables per each of 8 steps. No heap on any decline.
+    TlbcColumns columns;
+    for (const auto& step : root.steps) {
+        if (step.kind != Query::Step::Kind::Triple || step.has_path() || step.path_repeat ||
+            step.group || step.subquery || step.values || !step.branches.empty() ||
+            step.graph.variable || !step.graph.text.empty() || !step.target.empty() ||
+            step.assignment.op != Op::Term || step.assignment.term.variable ||
+            !step.assignment.term.text.empty() || !step.assignment.args.empty() ||
+            step.assignment.pattern) return false;
+        for (const auto* term : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
+            if (term->text.empty() || (term->variable && !columns.insert(term->text))) return false;
+        }
+    }
+    for (const auto& name : query.projection)
+        if (!columns.mark(name)) return false;
+    // Filter liveness can only add bits; full/one-dead controls can decline
+    // before examining the filter tree or allocating the physical plan.
+    if (columns.kept() == 0 || columns.count - columns.kept() < 2) return false;
+    for (const auto& filter : root.filters) {
+        unsigned remaining = 16;
+        if (!tlbc_filter_mask(filter, columns, remaining)) return false;
+    }
+    const auto keep = columns.kept();
+    // Strictly preserve the former <=16 live-name admission and >=2 dead
+    // column boundary, even though the fixed bit mask could hold more.
+    if (!keep || keep > 16 || columns.count - keep < 2) return false;
+
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    // Every accepted route has an empty uncorrelated seed and no statistics.
+    // The original filter_probe cannot prebind. Physical plan patterns,
+    // projection order and execute_basic call match the prior pruned route.
+    Budget memory(std::numeric_limits<std::size_t>::max(), nullptr);
+    Binding empty(&memory);
+    Query physical;
+    physical.patterns.reserve(root.steps.size());
+    for (const auto& step : root.steps)
+        physical.patterns.push_back(step.pattern);
+    std::array<std::string_view, 24> live_names{};
+    unsigned live_count = 0;
+    for (unsigned i = 0; i < columns.count; ++i) {
+        if (!(columns.live & (std::uint32_t{1} << i))) continue;
+        live_names[live_count++] = columns.names[i];
+        physical.projection.emplace_back(columns.names[i]);
+    }
+    Store::Row projected(query.projection.size());
+    execute_basic(source.graph, physical, [&](const Store::Row& matched) {
+        Binding next(empty, &memory);
+        for (std::size_t i = 0; i < matched.size(); ++i) {
+            Text value(matched[i], &memory);
+            next.try_emplace(live_names[i], std::move(value));
+        }
+        // Original terminal walk checks cancellation before evaluating
+        // filters. The closed filter tree has no graph-pattern expression.
+        check();
+        for (const auto& filter : root.filters) {
+            check();
+            const auto value = expression(filter, next, &memory);
+            if (!value || !ebv(*value).value_or(false)) return false;
+        }
+        for (std::size_t i = 0; i < projected.size(); ++i)
+            projected[i] = bound(next, query.projection[i]).value_or(std::string_view{});
+        check();
+        emit(projected);
+        return false;
+    }, stop, nullptr);
+    return true;
+}
+#endif
+
 }  // namespace
 
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
@@ -3446,6 +3604,10 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
                      bool operator_details) {
     QueryFunctions functions(graph, named);
     const Source source{graph, named.empty() || graph.has_dataset_blanks() ? std::string_view{} : default_blank_scope};
+#if defined(TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS) && TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS == 1
+    if (try_tlbc_terminal_select(source, query, emit, plan, profile, stop, named,
+                                 workspace, workers, operator_details)) return;
+#endif
     algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
                  plan, profile, stop, named, workspace, nullptr, workers, operator_details);
 }
