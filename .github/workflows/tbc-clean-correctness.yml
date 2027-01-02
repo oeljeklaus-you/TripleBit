@@ -1,0 +1,68 @@
+name: TBC clean public correctness only
+on:
+  push:
+    branches: [validation/tbc-clean-correctness-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: tbc-clean-correctness-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/tbc-clean-correctness-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched roles and untimed public correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' d0e5c4eec0525a6f9468bf43780cf70a25335145d8e0918697bf71ee45d914b9 .github/benchmarks/tbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 26ae23cea65eb80b0a4a512590cbf3506ec5a48b47918f40b833591a9fc82b43 .github/benchmarks/tbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 342d4d6b0f58add267c529b32b45eb20b4ffcb550029f18eace6efcf2ed3d228 .github/benchmarks/tbc-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' 84b4807f72198ccd2e007015878e3639837ffb12443a30a34d63d709d27bc84f .github/benchmarks/tbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 5d9c2cdfa1aa17a99f4bb35830b8c55be642a633fd597016facf77fac1e7b760 .github/benchmarks/tbc-clean-compile/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 5daf290a2b0f15296281522b2e86de35a93623ec9ddbf91838a43a3d1efc88d8 .github/benchmarks/tbc-clean-compile/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-clean-compile/focused.py --selftest
+          python3 -B .github/benchmarks/tbc-clean-compile/focused.py
+          (cd "$RUNNER_TEMP/tbc-clean-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded clean correctness receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' d0e5c4eec0525a6f9468bf43780cf70a25335145d8e0918697bf71ee45d914b9 .github/benchmarks/tbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 26ae23cea65eb80b0a4a512590cbf3506ec5a48b47918f40b833591a9fc82b43 .github/benchmarks/tbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 342d4d6b0f58add267c529b32b45eb20b4ffcb550029f18eace6efcf2ed3d228 .github/benchmarks/tbc-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' 84b4807f72198ccd2e007015878e3639837ffb12443a30a34d63d709d27bc84f .github/benchmarks/tbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 5d9c2cdfa1aa17a99f4bb35830b8c55be642a633fd597016facf77fac1e7b760 .github/benchmarks/tbc-clean-compile/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 5daf290a2b0f15296281522b2e86de35a93623ec9ddbf91838a43a3d1efc88d8 .github/benchmarks/tbc-clean-compile/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-clean-compile/focused.py --artifact-gate "$RUNNER_TEMP/tbc-clean-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: tbc-clean-correctness-${{ github.sha }}
+          path: ${{ runner.temp }}/tbc-clean-correctness
+          if-no-files-found: error
+          retention-days: 1
