@@ -1,0 +1,86 @@
+{
+  "parent_tree": "4cd2e572d6b82e938fd20bb2e8842f5bb4e5b723",
+  "scope": "diagnostic-only temporary compiler overlay, not product leaf; exact inverse required",
+  "edits": [
+    {
+      "file": "graph.hpp",
+      "old": "    friend struct SwarDecodeTestAccess;\n",
+      "replacement": "    friend struct SwarDecodeTestAccess;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n    friend struct MdnpLengthFenceTestAccess;\n#endif\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "namespace triplebit::detail {\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\nnamespace triplebit { void mdnp_length_test_event(unsigned); }\n#endif\nnamespace triplebit::detail {\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "Id Graph::lookup(std::string_view term) const {\n",
+      "replacement": "Id Graph::lookup(std::string_view term) const {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n    ::triplebit::mdnp_length_test_event(5);\n#endif\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "experimental::MemorySession::Staged experimental::MemorySession::stage(\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\nvoid mdnp_length_test_event(unsigned);\nvoid mdnp_length_test_bound(unsigned);\nvoid mdnp_length_test_owner(bool);\nbool mdnp_length_test_force_mismatch() noexcept;\n#endif\nexperimental::MemorySession::Staged experimental::MemorySession::stage(\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "    const auto& base = *current.graph_;\n",
+      "replacement": "    const auto& base = *current.graph_;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1\n    mdnp_length_test_bound(base.mdnp_max_iri_bytes_);\n#else\n    mdnp_length_test_bound(65535);\n#endif\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n    mdnp_length_test_owner(static_cast<bool>(base.frozen_dictionary_));\n#else\n    mdnp_length_test_owner(false);\n#endif\n#endif\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                        std::size_t callbacks = 0;\n",
+      "replacement": "                        std::size_t callbacks = 0;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                        mdnp_length_test_event(3);\n#endif\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                            [&](const std::string& graph, std::istream& triples, Store::Edit actual) {\n                                check();\n",
+      "replacement": "                            [&](const std::string& graph, std::istream& triples, Store::Edit actual) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                                mdnp_length_test_event(4);\n#endif\n                                check();\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                                detail::parse_triples(triples, [&](const detail::LexicalTriple& triple) {\n",
+      "replacement": "                                detail::parse_triples(triples, [&](const detail::LexicalTriple& triple) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                                    if (mdnp_length_test_force_mismatch())\n                                        throw std::logic_error(\"MDNP length fence lexical invariant\");\n#endif\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                            }, detail::UpdateTargets::SingleGraph, workspace);\n                        check();\n",
+      "replacement": "                            }, detail::UpdateTargets::SingleGraph, workspace);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                        mdnp_length_test_event(6);\n#endif\n                        check();\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "        }, base, operations, check, workspace))\n        return {current, Store::UpdateResult{}};\n",
+      "replacement": "        }, base, operations, check, workspace)) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n        mdnp_length_test_event(7);\n#endif\n        return {current, Store::UpdateResult{}};\n    }\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "    auto next = std::make_shared<detail::Graph>();\n    next->visible_blanks_ = base.visible_blanks_;\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n    mdnp_length_test_event(1);\n#endif\n    auto next = std::make_shared<detail::Graph>();\n    next->visible_blanks_ = base.visible_blanks_;\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "            , std::istream& triples, Store::Edit action) {\n            check();\n",
+      "replacement": "            , std::istream& triples, Store::Edit action) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n            mdnp_length_test_event(2);\n#endif\n            check();\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                    const std::array terms{&pat.subject, &pat.predicate, &pat.object};\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                    mdnp_length_test_event(8);\n#endif\n                    const std::array terms{&pat.subject, &pat.predicate, &pat.object};\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                        return true;\n                    }\n                }\n            }\n            return false;",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                        mdnp_length_test_event(10);\n#endif\n                        return true;\n                    }\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n                    mdnp_length_test_event(9);\n#endif\n                }\n            }\n            return false;"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "    const auto mdnp_small_all_long = [&] {\n",
+      "replacement": "    const auto mdnp_small_all_long = [&] {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n        mdnp_length_test_event(11);\n#endif\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "        return pat.subject.text.size() > bound &&\n               pat.predicate.text.size() > bound &&\n               pat.object.text.size() > bound;",
+      "replacement": "        const bool mdnp_small_admitted = pat.subject.text.size() > bound &&\n               pat.predicate.text.size() > bound &&\n               pat.object.text.size() > bound;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_LENGTH_TEST_HOOK == 1\n        if (mdnp_small_admitted) mdnp_length_test_event(12);\n#endif\n        return mdnp_small_admitted;"
+    }
+  ]
+}
