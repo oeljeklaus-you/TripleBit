@@ -1,0 +1,56 @@
+name: RMWG cgroup host probe only
+on:
+  push:
+    branches: [validation/rmwg-cgroup-host-probe-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: rmwg-cgroup-host-probe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/rmwg-cgroup-host-probe-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Read actual cgroup hierarchy twice only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' d80a8f0080297f0633781c5fb02e53fbe3c7ca9a9359496efb051a903104b0e7 .github/benchmarks/rmwg-cgroup-host-probe/probe.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-cgroup-host-probe/probe.py
+      - name: Strict bounded complete host evidence gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' d80a8f0080297f0633781c5fb02e53fbe3c7ca9a9359496efb051a903104b0e7 .github/benchmarks/rmwg-cgroup-host-probe/probe.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-cgroup-host-probe/probe.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: rmwg-cgroup-host-probe-${{ github.sha }}
+          path: ${{ runner.temp }}/rmwg-cgroup-host-probe-receipts
+          if-no-files-found: error
+          retention-days: 1
+      - name: Require compatible required cgroup evidence
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' d80a8f0080297f0633781c5fb02e53fbe3c7ca9a9359496efb051a903104b0e7 .github/benchmarks/rmwg-cgroup-host-probe/probe.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-cgroup-host-probe/probe.py --require-pass
