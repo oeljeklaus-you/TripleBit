@@ -582,6 +582,49 @@ public:
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
     }
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+    // Dispatch only the same root proof, before constructing any replay state.
+    bool can_positive_root(const Query::Group& root) const noexcept {
+        if (root.has_anonymous || !root.filters.empty() || root.steps.size() != 2) return false;
+        const auto& seed = root.steps.front();
+        const auto& step = root.steps.back();
+        using StepKind = Query::Step::Kind;
+        if (seed.kind != StepKind::Triple || seed.has_path() || seed.pattern.predicate.variable ||
+            step.kind != StepKind::Triple || !step.path_expression) return false;
+        const auto& expr = *step.path_expression;
+        if (expr.kind != Path::Kind::Plus || expr.children.size() != 1 ||
+            !expr.predicate.empty() || !expr.excluded.empty()) return false;
+        const auto& child = expr.children.front();
+        if (child.kind != Path::Kind::Predicate || child.predicate.empty() ||
+            !child.children.empty() || !child.excluded.empty()) return false;
+        const auto& a = step.pattern.subject;
+        const auto& b = step.pattern.object;
+        if (!a.variable || !b.variable || a.text == b.text) return false;
+        const auto binds = [&](const Query::Term& t) {
+            return (seed.pattern.subject.variable && seed.pattern.subject.text == t.text) ||
+                   (seed.pattern.object.variable && seed.pattern.object.text == t.text);
+        };
+        if (binds(a) == binds(b)) return false;
+        return true;
+    }
+    // The proved root has exactly one ordinary seed and one positive fixed
+    // path, no filters or anonymous columns. This is not a generic walker
+    // override: retain the original scan and final binding adapter.
+    bool positive_root(Source source, const Query::Group& root, const Binding& row, const Emit& emit) {
+        PositiveRootMemo memo;
+        check();
+        OperatorSample sample(nullptr);
+        auto work = clock_.measure(Phase::Scan);
+        return scan(source, root.steps.front().pattern, row, [&](const Binding& next) {
+            check();
+            auto path_work = clock_.measure(Phase::Path);
+            return positive_root_path(source, root.steps.back(), next, [&](const Binding& matched) {
+                check();
+                return emit(matched);
+            }, memo);
+        }, sample, false);
+    }
+#endif
     Value project_expression(Source source, const Query::Expression& expr, const Binding& row) {
         // Query-level expressions run on the root active graph (or the
         // subquery's active graph), not the last GRAPH step in WHERE.
@@ -1165,6 +1208,144 @@ private:
     using PathEmit = std::function<bool(Id)>;
     using PathIds = std::pmr::map<std::string_view, Id>;
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+    // Root-local only; the ordinary Evaluator layout and path/walk/group
+    // functions contain no replay member, wrapper or per-call probe.
+    struct PositiveRootMemo {
+        enum class State : std::uint8_t { Empty, SeenOnce, SeenTwice, Ready, Declined };
+        Id start = 0;
+        std::array<Id, 32> targets{};
+        std::size_t count = 0;
+        bool backwards = false, busy = false;
+        State state = State::Empty;
+        void disarm() noexcept { state = State::Empty; count = 0; }
+    };
+    static_assert(sizeof(PositiveRootMemo) <= 256);
+
+    bool follow_positive_root(Source source, const Path& expr, const PathIds& ids, Id predicate,
+                              bool backwards, Id start, const PathEmit& emit, PositiveRootMemo& memo) {
+        if (memo.busy) return follow(source, expr, ids, backwards, start, emit);
+        if (!start || !predicate) {
+            memo.disarm();
+            return follow(source, expr, ids, backwards, start, emit);
+        }
+        struct Busy {
+            bool& flag;
+            explicit Busy(bool& value) noexcept : flag(value) { flag = true; }
+            ~Busy() { flag = false; }
+        } busy(memo.busy);
+        using State = PositiveRootMemo::State;
+        try {
+            check();
+            const bool same = memo.state != State::Empty && memo.start == start &&
+                              memo.backwards == backwards;
+            if (!same || memo.state == State::SeenOnce) {
+                // A changed key or the second occurrence runs the original
+                // traversal without capture. Two repeats never pay copying.
+                memo.start = start;
+                memo.backwards = backwards;
+                memo.state = same ? State::SeenTwice : State::SeenOnce;
+                memo.count = 0;
+                const auto done = follow(source, expr, ids, backwards, start, emit);
+                if (done) memo.disarm();
+                return done;
+            }
+            if (memo.state == State::Ready) {
+                for (std::size_t i = 0; i < memo.count; ++i) {
+                    check();
+                    if (emit(memo.targets[i])) { memo.disarm(); return true; }
+                }
+                return false;
+            }
+            if (memo.state == State::Declined) {
+                const auto done = follow(source, expr, ids, backwards, start, emit);
+                if (done) memo.disarm();
+                return done;
+            }
+            // Third consecutive identical key only. Exact original target
+            // stream capture, never publish partial/zero/overflow.
+            struct Capture {
+                PositiveRootMemo& memo;
+                const PathEmit& downstream;
+                bool overflow = false;
+                bool operator()(Id target) {
+                    if (!overflow) {
+                        if (memo.count == memo.targets.size()) overflow = true;
+                        else memo.targets[memo.count++] = target;
+                    }
+                    return downstream(target);
+                }
+            } capture{memo, emit};
+            memo.count = 0;
+            const auto done = follow(source, expr, ids, backwards, start, std::ref(capture));
+            if (done) memo.disarm();
+            else if (capture.overflow || memo.count == 0) {
+                memo.count = 0; memo.state = State::Declined;
+            } else memo.state = State::Ready;
+            return done;
+        } catch (...) {
+            memo.disarm();
+            throw;
+        }
+    }
+
+    bool positive_root_path(Source source, const Query::Step& step, const Binding& row,
+                            const Emit& emit, PositiveRootMemo& memo) {
+        const auto subject = resolve(step.pattern.subject, row, source.correlation);
+        const auto object = resolve(step.pattern.object, row, source.correlation);
+        const bool backwards = !subject && object.has_value();
+        const auto from = backwards ? object : subject;
+        const auto to = backwards ? subject : object;
+        // The static proof implies exactly one bound end; preserve the full
+        // ordinary implementation on any unexpected binding or context.
+        if (!from || to || source.correlation || !source.scope.empty()) {
+            memo.disarm();
+            return path(source, step, row, emit);
+        }
+        const auto& first = backwards ? step.pattern.object : step.pattern.subject;
+        const auto& last = backwards ? step.pattern.subject : step.pattern.object;
+        const auto& expr = *step.path_expression;
+        // Same one-node PMR map/ordinary traversal as the generic path;
+        // neither retain it longer nor perform another lookup just for the memo.
+        PathIds ids(memory_);
+        check();
+        check();
+        const auto& child = expr.children.front();
+        const auto [entry, added] = ids.try_emplace(child.predicate, 0);
+        if (added) entry->second = source.graph.lookup(child.predicate);
+        const Id predicate = entry->second;
+        const auto start = id(source, *from);
+        const auto start_name = start != 0 ? name(source, start) : Text(*from, memory_);
+        std::optional<bool> start_in_graph;
+        const auto graph_node = [&] {
+            if (!start) return false;
+            if (!start_in_graph) {
+                Graph::Cursor cursor;
+                Triple triple;
+                cursor.reset(source.graph, {start, 0, 0}, false, scan_stats());
+                start_in_graph = cursor.next(triple);
+                if (!*start_in_graph) {
+                    cursor.reset(source.graph, {0, 0, start}, false, scan_stats());
+                    start_in_graph = cursor.next(triple);
+                }
+            }
+            return *start_in_graph;
+        };
+        // Both endpoints are distinct variables, one already bound, so the
+        // generic variable-domain zero-length check remains exact here.
+        const auto emit_target = [&](Id target) {
+            if (target == start && !graph_node()) return false;
+            Binding next(row, memory_);
+            if (!bind(source, next, first, start_name)) return false;
+            const bool compatible = target == start ? bind(source, next, last, start_name) :
+                                                       bind(source, next, last, name(source, target));
+            if (!compatible) return false;
+            if (profile_) ++profile_->algebra.path_rows;
+            return emit(next);
+        };
+        return follow_positive_root(source, expr, ids, predicate, backwards, start, emit_target, memo);
+    }
+#endif
     bool path_edges(Source source, const Path& path, const PathIds& ids, bool backwards, Id start,
                     const PathEmit& emit) {
         if (start == 0) return false;  // A bound term outside the dictionary has no incident edges.
@@ -2877,6 +3058,19 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     }
     Binding empty(&memory);
     if (!grouped && (ask || (query.order.empty() && !disk_distinct))) {
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+        if (!parent_memory && !spillable && !graph.on_disk() && !graph.has_dataset_blanks() &&
+            !plan && !profile && !trace && workers == 1 && named.empty() &&
+            !source.correlation && source.scope.empty() && !stop.stop_possible() &&
+            query.form == Query::Form::Select && !query.distinct && !query.limit && !query.offset &&
+            !grouped && query.having.empty() && query.order.empty() && !query.trailing_values &&
+            query.select_expressions.empty() && query.from_graphs.empty() && query.from_named.empty() &&
+            evaluator.can_positive_root(root)) {
+            evaluator.positive_root(source, root, empty, [&](const Binding& row) {
+                return passes_having(row) && prepare(row, project);
+            });
+        } else
+#endif
         evaluator.group(source, root, empty, [&](const Binding& row) {
             return passes_having(row) && prepare(row, project);
         });

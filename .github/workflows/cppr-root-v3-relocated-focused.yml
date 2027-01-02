@@ -1,0 +1,58 @@
+name: CPPR V3 relocated root third-hit focused correctness only
+on:
+  push:
+    branches: [validation/cppr-root-v3-relocated-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: cppr-root-v3-relocated-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/cppr-root-v3-relocated-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 6cb68a533074fa07af8b2085c778861b70f08c1d768d2ba0a4ba03b2029b1420 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 7cfb23b57a9db91e5a9382335f89ad31e3a37a4c2e9488e0c0e9b8dd5c3664b8 .github/benchmarks/cppr-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' b9461d9faf3af6aa6354dad394e5058adfd23e391176ad79313a098c6d79358c .github/benchmarks/cppr-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' e6eea71fcb3c407b415c3ced083c725c39bf518d2f6970e33f4914167a863526 .github/benchmarks/cppr-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 06db1109a58eda2a7f679979087b649923047ad60642af4e392105e1bea4b282 .github/benchmarks/cppr-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 67b950d0d0abb79671e502181cb6e3ac943240bd655a380a7b521c7062208c57 .github/benchmarks/cppr-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 4f109478460773f3e92f27443981b406131b9ac9c832164a86fb66672e9f7977 .github/benchmarks/cppr-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-focused/focused.py --selftest
+          python3 -B .github/benchmarks/cppr-focused/focused.py
+          (cd "$RUNNER_TEMP/cppr-root-v3-relocated-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' b9461d9faf3af6aa6354dad394e5058adfd23e391176ad79313a098c6d79358c .github/benchmarks/cppr-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' e6eea71fcb3c407b415c3ced083c725c39bf518d2f6970e33f4914167a863526 .github/benchmarks/cppr-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 67b950d0d0abb79671e502181cb6e3ac943240bd655a380a7b521c7062208c57 .github/benchmarks/cppr-focused/receive.py | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-focused/focused.py --artifact-gate "$RUNNER_TEMP/cppr-root-v3-relocated-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: cppr-root-v3-relocated-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/cppr-root-v3-relocated-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

@@ -1,0 +1,61 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED",
+  "edits": [
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "#include <utility>\n",
+      "replacement": "#include <utility>\n#include \"../../.github/benchmarks/cppr-focused/observer.hpp\"\n"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "        PositiveRootMemo memo;\n        check();",
+      "replacement": "        PositiveRootMemo memo;\n        cppr_diag::mark(cppr_diag::Admit);\n        cppr_diag::RootArm diagnostic_root(&source.graph);\n        check();"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "        if (memo.busy) return follow(source, expr, ids, backwards, start, emit);\n        if (!start || !predicate) {\n            memo.disarm();\n            return follow(source, expr, ids, backwards, start, emit);\n        }",
+      "replacement": "        cppr_diag::mark(cppr_diag::Attempt);\n        cppr_diag::event(cppr_diag::Seed,start,backwards,start?source.graph.term(start):std::string_view{});\n        const auto observed_follow = [&](const PathEmit& downstream) {\n            cppr_diag::event(cppr_diag::BeginTraverse);\n            const auto done = follow(source, expr, ids, backwards, start, downstream);\n            cppr_diag::event(cppr_diag::EndTraverse,done);\n            return done;\n        };\n        if (memo.busy) {cppr_diag::event(cppr_diag::BusyAt);return observed_follow(emit);}\n        if (!start || !predicate) {\n            cppr_diag::mark(cppr_diag::Invalid);\n            cppr_diag::event(cppr_diag::InvalidAt,start,predicate);\n            memo.disarm();\n            return observed_follow(emit);\n        }"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                memo.state = same ? State::SeenTwice : State::SeenOnce;\n                memo.count = 0;\n                const auto done = follow(source, expr, ids, backwards, start, emit);",
+      "replacement": "                memo.state = same ? State::SeenTwice : State::SeenOnce;\n                if(!same)cppr_diag::mark(cppr_diag::Seen);\n                cppr_diag::event(same?cppr_diag::Second:cppr_diag::First);\n                memo.count = 0;\n                const auto done = observed_follow(emit);"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            if (memo.state == State::Ready) {\n                for (std::size_t i = 0; i < memo.count; ++i) {\n                    check();\n                    if (emit(memo.targets[i])) { memo.disarm(); return true; }\n                }\n                return false;\n            }",
+      "replacement": "            if (memo.state == State::Ready) {\n                cppr_diag::mark(cppr_diag::Hit);\n                cppr_diag::event(cppr_diag::BeginReplay,memo.count);\n                for (std::size_t i = 0; i < memo.count; ++i) {\n                    check();\n                    cppr_diag::mark(cppr_diag::Replay);\n                    cppr_diag::event(cppr_diag::TargetReplay,memo.targets[i],0,source.graph.term(memo.targets[i]));\n                    if (emit(memo.targets[i])) {cppr_diag::event(cppr_diag::EndReplay,1);memo.disarm();return true;}\n                }\n                cppr_diag::event(cppr_diag::EndReplay);\n                return false;\n            }"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            if (memo.state == State::Declined) {\n                const auto done = follow(source, expr, ids, backwards, start, emit);",
+      "replacement": "            if (memo.state == State::Declined) {\n                cppr_diag::mark(cppr_diag::Declined);\n                cppr_diag::event(cppr_diag::RepeatedDecline);\n                const auto done = observed_follow(emit);"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                bool overflow = false;\n                bool operator()(Id target) {\n                    if (!overflow) {\n                        if (memo.count == memo.targets.size()) overflow = true;\n                        else memo.targets[memo.count++] = target;\n                    }\n                    return downstream(target);\n                }\n            } capture{memo, emit};\n            memo.count = 0;\n            const auto done = follow(source, expr, ids, backwards, start, std::ref(capture));",
+      "replacement": "                bool overflow = false;\n                const Graph& graph;\n                bool operator()(Id target) {\n                    if (!overflow) {\n                        if (memo.count == memo.targets.size()) {\n                            overflow = true;\n                            cppr_diag::mark(cppr_diag::Overflow);\n                            cppr_diag::event(cppr_diag::OverflowAt,target,0,graph.term(target));\n                        } else {\n                            memo.targets[memo.count++] = target;\n                            cppr_diag::mark(cppr_diag::Stored);\n                            cppr_diag::event(cppr_diag::TargetStored,target,0,graph.term(target));\n                        }\n                    }\n                    return downstream(target);\n                }\n            } capture{memo, emit, false, source.graph};\n            memo.count = 0;\n            cppr_diag::mark(cppr_diag::Capture);\n            cppr_diag::event(cppr_diag::BeginCapture);\n            const auto done = observed_follow(std::ref(capture));\n            cppr_diag::event(cppr_diag::EndCapture,memo.count,done);"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            else if (capture.overflow || memo.count == 0) {\n                memo.count = 0; memo.state = State::Declined;\n            } else memo.state = State::Ready;\n            return done;\n        } catch (...) {\n            memo.disarm();\n            throw;",
+      "replacement": "            else if (capture.overflow || memo.count == 0) {\n                cppr_diag::mark(cppr_diag::Decline);\n                cppr_diag::event(cppr_diag::DeclineAt,capture.overflow);\n                memo.count = 0; memo.state = State::Declined;\n            } else {\n                memo.state = State::Ready;\n                cppr_diag::mark(cppr_diag::Ready);\n                cppr_diag::event(cppr_diag::Published,memo.count);\n            }\n            return done;\n        } catch (...) {\n            cppr_diag::mark(cppr_diag::Exception);\n            cppr_diag::event(cppr_diag::Error);\n            memo.disarm();\n            throw;"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "        if (!from || to || source.correlation || !source.scope.empty()) {\n            memo.disarm();",
+      "replacement": "        if (!from || to || source.correlation || !source.scope.empty()) {\n            cppr_diag::event(cppr_diag::Unexpected);\n            memo.disarm();"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n            cppr_diag::mark(cppr_diag::Reset);\n#endif\n            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                check();\n                const auto target = triple[inverse ? 0 : 2];",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Edge);\n#endif\n                check();\n                const auto target = triple[inverse ? 0 : 2];"
+    }
+  ]
+}
