@@ -1,0 +1,68 @@
+name: DSS suffix splice focused correctness S2 absent
+on:
+  push:
+    branches: [validation/dss-suffix-splice-focused-20270102-v2]
+permissions:
+  contents: read
+concurrency:
+  group: dss-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/dss-suffix-splice-focused-20270102-v2' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 797e45c4ce1c85ea73a0785bdf41c51b1d9a734c0ee0563fcddd49404e40f656 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b37f20e4040e18f0470ca50e2c1d8047836ae35cb7bfc621442efa57fecd5667 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 63b2bcd4ef6a78fe7ae3b470cdb42fea5954e9a486c8035a246f8557b4272979 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 5cc676ef915d9e3eed5f90f91022879aef7e4353bdadf382d19cf8925b9bbabb .github/benchmarks/dss-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' e789cdded8f9934140bfeec1db7663898abaa7214348e2b763dff779ade1e4e9 .github/benchmarks/dss-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' dcc6499dc824d24efe6c4fe9f4638ac80268a298a356651321dc1fc1b1a44eb6 .github/benchmarks/dss-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' cdd0138460e987f5ae68fc5df8e510edae0417c49646befa9d12dc14049e49f4 .github/benchmarks/dss-focused/CASES.hpp | sha256sum -c -
+          printf '%s  %s\n' fe52a365f05c2b827f3a56a7ff871055ea20df3bb29e88e8322efdeb827a6eeb .github/benchmarks/dss-focused/EXPECTED-RECEIPTS.json | sha256sum -c -
+          printf '%s  %s\n' 597e48f1ff5cfa73406fc269e9c2d86973050804b71dd360a5b2166c65463df6 .github/benchmarks/dss-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' a25db16de0ce1e34ae670961fec387a3f9d4f4f1d81f162b9cb2f03d0c8f9cac .github/benchmarks/dss-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/dss-focused/focused.py --selftest
+          python3 -B .github/benchmarks/dss-focused/focused.py
+          (cd "$RUNNER_TEMP/dss-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 797e45c4ce1c85ea73a0785bdf41c51b1d9a734c0ee0563fcddd49404e40f656 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b37f20e4040e18f0470ca50e2c1d8047836ae35cb7bfc621442efa57fecd5667 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 63b2bcd4ef6a78fe7ae3b470cdb42fea5954e9a486c8035a246f8557b4272979 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 5cc676ef915d9e3eed5f90f91022879aef7e4353bdadf382d19cf8925b9bbabb .github/benchmarks/dss-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' e789cdded8f9934140bfeec1db7663898abaa7214348e2b763dff779ade1e4e9 .github/benchmarks/dss-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' dcc6499dc824d24efe6c4fe9f4638ac80268a298a356651321dc1fc1b1a44eb6 .github/benchmarks/dss-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' cdd0138460e987f5ae68fc5df8e510edae0417c49646befa9d12dc14049e49f4 .github/benchmarks/dss-focused/CASES.hpp | sha256sum -c -
+          printf '%s  %s\n' fe52a365f05c2b827f3a56a7ff871055ea20df3bb29e88e8322efdeb827a6eeb .github/benchmarks/dss-focused/EXPECTED-RECEIPTS.json | sha256sum -c -
+          printf '%s  %s\n' 597e48f1ff5cfa73406fc269e9c2d86973050804b71dd360a5b2166c65463df6 .github/benchmarks/dss-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' a25db16de0ce1e34ae670961fec387a3f9d4f4f1d81f162b9cb2f03d0c8f9cac .github/benchmarks/dss-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/dss-focused/focused.py --artifact-gate "$RUNNER_TEMP/dss-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: dss-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/dss-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

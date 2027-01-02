@@ -1,0 +1,96 @@
+{
+  "parent_tree": "105941fce3ee5ce42c1d28233a317b39d879948b",
+  "scope": "diagnostic-only temporary compiler overlay, not product leaf; exact inverse required",
+  "edits": [
+    {
+      "file": "triplebit.hpp",
+      "old": "    friend class experimental::MemorySession;\n",
+      "replacement": "    friend class experimental::MemorySession;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    friend struct DssFocusedStoreAccess;\n#endif\n"
+    },
+    {
+      "file": "graph.hpp",
+      "old": "namespace triplebit::detail {\n\nstruct Snapshot;\n",
+      "replacement": "namespace triplebit::detail {\n\nstruct Snapshot;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\nvoid dss_focus_event(unsigned, std::uint64_t = 0, std::uint64_t = 0, std::uint64_t = 0);\n#endif\n"
+    },
+    {
+      "file": "graph.hpp",
+      "old": "    friend struct Snapshot;\n",
+      "replacement": "    friend struct Snapshot;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    friend struct DssFocusedGraphAccess;\n#endif\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "std::uint64_t Graph::apply_parsed_changes(const TripleGroups& groups, Store::Edit edit, std::ostream* journal) {\n#endif\n",
+      "replacement": "std::uint64_t Graph::apply_parsed_changes(const TripleGroups& groups, Store::Edit edit, std::ostream* journal) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(5);\n#endif\n#endif\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    const auto groups = read_triples(triples, edit);\n    const auto fallback = [&] { return apply_parsed_changes(groups, edit, nullptr); };\n    if (groups.size() != 1 || dictionary_view().size() != base_slots) return fallback();\n",
+      "replacement": "    const auto groups = read_triples(triples, edit);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    std::uint64_t resolved = 0;\n    for (const auto& group : groups) resolved += group.second.size();\n    dss_focus_event(3, groups.size(), dictionary_view().size() - base_slots, resolved);\n#endif\n    const auto fallback = [&] { return apply_parsed_changes(groups, edit, nullptr); };\n    if (groups.size() != 1 || dictionary_view().size() != base_slots) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 1);\n#endif\n        return fallback();\n    }\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    if (changes.empty() || changes.size() > max_edits) return fallback();\n",
+      "replacement": "    if (changes.empty() || changes.size() > max_edits) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 2);\n#endif\n        return fallback();\n    }\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    if (original == base.buckets_.end()) return fallback();\n",
+      "replacement": "    if (original == base.buckets_.end()) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 3);\n#endif\n        return fallback();\n    }\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    if (old_count < 16 * block_rows || old_count > std::vector<Pair>{}.max_size()) return fallback();\n    const auto count = static_cast<std::size_t>(old_count);\n    if (edit == Store::Edit::Insert && changes.size() > std::vector<Pair>{}.max_size() - count)\n        return fallback();\n",
+      "replacement": "    if (old_count < 16 * block_rows || old_count > std::vector<Pair>{}.max_size()) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 4);\n#endif\n        return fallback();\n    }\n    const auto count = static_cast<std::size_t>(old_count);\n    if (edit == Store::Edit::Insert && changes.size() > std::vector<Pair>{}.max_size() - count) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 4);\n#endif\n        return fallback();\n    }\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "                          bool object_first, Fence rank) -> Suffix {\n        check();\n",
+      "replacement": "                          bool object_first, Fence rank) -> Suffix {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(object_first ? 9 : 8);\n#endif\n        check();\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    const auto so_fence = fence(bucket.so, changes, false);\n    if (!so_fence) return fallback();\n",
+      "replacement": "    const auto so_fence = fence(bucket.so, changes, false);\n    if (!so_fence) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 5);\n#endif\n        return fallback();\n    }\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(6, so_fence->first, count - so_fence->first * block_rows);\n#endif\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    if (!os_fence) {\n        std::vector<Pair>().swap(transpose);\n        return fallback();\n    }\n    auto so = plan(bucket.so, changes, false, *so_fence);\n    auto os = plan(bucket.os, transpose, true, *os_fence);\n",
+      "replacement": "    if (!os_fence) {\n        std::vector<Pair>().swap(transpose);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(4, 6);\n#endif\n        return fallback();\n    }\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(7, os_fence->first, count - os_fence->first * block_rows);\n#endif\n    auto so = plan(bucket.so, changes, false, *so_fence);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(10, so.changed, so.affected);\n#endif\n    auto os = plan(bucket.os, transpose, true, *os_fence);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(11, os.changed, os.affected);\n#endif\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    std::vector<Pair>().swap(transpose);\n    const auto changed = so.changed;\n    if (changed == 0) return 0;\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(12);\n#endif\n    std::vector<Pair>().swap(transpose);\n    const auto changed = so.changed;\n    if (changed == 0) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n        dss_focus_event(13);\n#endif\n        return 0;\n    }\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    auto replacement_so = encode_tail(so, false);\n    auto replacement_os = encode_tail(os, true);\n    check();\n",
+      "replacement": "    auto replacement_so = encode_tail(so, false);\n    auto replacement_os = encode_tail(os, true);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(14);\n#endif\n    check();\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    install(final_so, bucket.so, replacement_so, so.first);\n    check();\n    install(final_os, bucket.os, replacement_os, os.first);\n    check();\n",
+      "replacement": "    install(final_so, bucket.so, replacement_so, so.first);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(15);\n#endif\n    check();\n    install(final_os, bucket.os, replacement_os, os.first);\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(16);\n#endif\n    check();\n"
+    },
+    {
+      "file": "storage.cpp",
+      "old": "    if (edit == Store::Edit::Insert) triple_count_ += changed;\n    else triple_count_ -= changed;\n    check();\n    return changed;\n}\n#endif\nvoid Graph::rebuild_postings()",
+      "replacement": "    if (edit == Store::Edit::Insert) triple_count_ += changed;\n    else triple_count_ -= changed;\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    dss_focus_event(17);\n#endif\n    check();\n    return changed;\n}\n#endif\nvoid Graph::rebuild_postings()"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "            , std::istream& triples, Store::Edit action) {\n            check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION\n",
+      "replacement": "            , std::istream& triples, Store::Edit action) {\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n            detail::dss_focus_event(19);\n#endif\n            check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "                return next->apply_volatile_suffix(triples, action, base, stop);\n            }\n#endif\n            return next->apply_changes(triples, action);\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n                detail::dss_focus_event(2);\n#endif\n                return next->apply_volatile_suffix(triples, action, base, stop);\n            }\n#endif\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n            detail::dss_focus_event(1);\n#endif\n            return next->apply_changes(triples, action);\n"
+    },
+    {
+      "file": "snapshot.cpp",
+      "old": "    next->rebuild_postings();\n#endif\n    check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n",
+      "replacement": "    next->rebuild_postings();\n#endif\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK) && TRIPLEBIT_PRIVATE_MEMORY_DSS_TEST_HOOK == 1\n    detail::dss_focus_event(18);\n#endif\n    check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n"
+    }
+  ]
+}

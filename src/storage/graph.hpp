@@ -183,6 +183,13 @@ private:
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE) && TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE
+    // Internal single-DATA volatile suffix path; no persistent Graph state.
+    std::uint64_t apply_volatile_suffix(std::istream& triples, Store::Edit edit,
+                                        const Graph& base, std::stop_token stop);
+    std::uint64_t apply_parsed_changes(const TripleGroups& groups, Store::Edit edit,
+                                       std::ostream* journal);
+#endif
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
