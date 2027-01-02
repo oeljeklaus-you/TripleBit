@@ -1,0 +1,599 @@
+{
+  "kind": "TLBC_CLEAN_MATCHED_COMPILER_ONLY_PROSPECTIVE_UNTIMED_IDENTITY",
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "product_tree": "61e715ac74f2768aae126402f7448b31c6a71d09",
+  "role_macro": "TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS",
+  "prior_actual": {
+    "head": "7309153fec93efaf2b4ef2fc982c3a3e0d4717b1",
+    "run": 53232071306,
+    "artifact": 18437359371,
+    "off_stdout_sha256": "ab7528b6e9ca13f0848197ec13fd6845754ed2de4266218df17ff2e2f53cc006",
+    "on_stdout_sha256": "a9fff3389399c607e2f39897c1a0b0ff5a5de511ae9b0196bade940e3a70483e",
+    "note": "Exact ordered lexical rows read from independent actual focused receipts, both roles matched; prior exception/prebinding exact checked by helper, not separate raw fields. No speed proof."
+  },
+  "cases": [
+    {
+      "id": 1,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "numeric_greater",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 2,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ]
+      ],
+      "callback_count": 8,
+      "name": "numeric_or_lang",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 3,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "nested_not_and",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 4,
+      "rows": [
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ],
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ],
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ],
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "typed_sameTerm_projection",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 5,
+      "rows": [
+        [
+          "<urn:a>",
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>",
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>",
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>",
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "duplicate_projection",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 6,
+      "rows": [
+        [
+          "<urn:a>",
+          ""
+        ],
+        [
+          "<urn:a>",
+          ""
+        ],
+        [
+          "<urn:a>",
+          ""
+        ],
+        [
+          "<urn:a>",
+          ""
+        ]
+      ],
+      "callback_count": 4,
+      "name": "unknown_projection",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "not_admitted"
+    },
+    {
+      "id": 7,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ]
+      ],
+      "callback_count": 12,
+      "name": "BOUND_fallback",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "admitted_same"
+    },
+    {
+      "id": 8,
+      "rows": [
+        [
+          "<urn:a>",
+          "<urn:d>"
+        ],
+        [
+          "<urn:a>",
+          "<urn:d>"
+        ],
+        [
+          "<urn:a>",
+          "<urn:e>"
+        ],
+        [
+          "<urn:a>",
+          "<urn:e>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "project_leaf_fallback",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "admitted_same"
+    },
+    {
+      "id": 9,
+      "rows": [
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 1,
+      "name": "DISTINCT",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "not_admitted"
+    },
+    {
+      "id": 10,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "ORDER_BY",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "not_admitted"
+    },
+    {
+      "id": 11,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "workers2",
+      "mode": 1,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "not_admitted"
+    },
+    {
+      "id": 12,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "profile",
+      "mode": 2,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "not_admitted"
+    },
+    {
+      "id": 13,
+      "rows": [],
+      "callback_count": 0,
+      "name": "pre_cancel",
+      "mode": 3,
+      "graph_rows": 15,
+      "error": "query cancelled",
+      "prior_logical_class": "outside"
+    },
+    {
+      "id": 14,
+      "rows": [
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 1,
+      "name": "callback_cancel",
+      "mode": 4,
+      "graph_rows": 15,
+      "error": "query cancelled",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 15,
+      "rows": [
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 1,
+      "name": "callback_throw",
+      "mode": 5,
+      "graph_rows": 15,
+      "error": "tlbc-fixture-callback",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 16,
+      "rows": [],
+      "callback_count": 0,
+      "name": "missing_predicate",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "admitted_same"
+    },
+    {
+      "id": 17,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ]
+      ],
+      "callback_count": 12,
+      "name": "self_sameTerm",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 18,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "analyzed_all_live_prebound",
+      "mode": 0,
+      "graph_rows": 111,
+      "error": "",
+      "prior_logical_class": "admitted_same"
+    },
+    {
+      "id": 19,
+      "rows": [
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ],
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ],
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ],
+        [
+          "<urn:a>",
+          "\"02\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "callback_count": 4,
+      "name": "analyzed_live_value",
+      "mode": 0,
+      "graph_rows": 111,
+      "error": "",
+      "prior_logical_class": "reduced"
+    },
+    {
+      "id": 20,
+      "rows": [],
+      "callback_count": 0,
+      "name": "LIMIT0",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "outside"
+    },
+    {
+      "id": 21,
+      "rows": [],
+      "callback_count": 0,
+      "name": "OFFSET12",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "not_admitted"
+    },
+    {
+      "id": 22,
+      "rows": [
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:a>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:b>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ],
+        [
+          "<urn:c>"
+        ]
+      ],
+      "callback_count": 12,
+      "name": "plain_flat_no_filter",
+      "mode": 0,
+      "graph_rows": 15,
+      "error": "",
+      "prior_logical_class": "outside"
+    },
+    {
+      "id": 23,
+      "rows": [
+        [
+          "_:shared"
+        ]
+      ],
+      "callback_count": 1,
+      "name": "blank_value",
+      "mode": 0,
+      "graph_rows": 3,
+      "error": "",
+      "prior_logical_class": "reduced"
+    }
+  ],
+  "callback_count": 92,
+  "analyzed": {
+    "setup": "public Store::build_snapshot exact 111 triples, Store::analyze=3, Store::open resident, profile.algebra.filter_index_bindings==1 and lexical four a rows",
+    "scratch": "new exact child directory of future guarded private cwd, remove after Store destroyed, guard verifies absence. No path user-directed or arbitrary temp reuse. Original provider raw focused used diagnostic analyzed in-memory hook, clean public route equivalent only if actual witness passes; failed route must HOLD, never remove cases18/19.",
+    "identity": "future clean ordered role pair must equal all prior actual lexical rows, explicit actual termination and public analyze/profile transcript"
+  },
+  "scope": {
+    "compiler_only": true,
+    "helper_never_invoked": true,
+    "ordinary_unchanged": true,
+    "no_timing": true,
+    "no_new_corpus": true,
+    "no_diagnostics": true,
+    "native_future_caps": {
+      "AS": [
+        268435456,
+        1073741824
+      ],
+      "FSIZE": [
+        65536,
+        65536
+      ],
+      "maxRSSKiB": 1048576,
+      "body": 175,
+      "cleanup": 5,
+      "total": 180,
+      "native_member": 65536,
+      "native_total": 1048576,
+      "static_member": 16777216,
+      "static_total": 33554432,
+      "job_minutes": 45
+    }
+  },
+  "holds": [
+    "Independent exact clean source reviewer before first ref. No historical REF novelty or promotion until separately resolved.",
+    "Clean helper public analyzed snapshot path requires future separate exact native guard/source review and actual untimed identity, no execution in static workflow.",
+    "Prior 10/23 cases fewer materializations 708→535 logic only. Do not use result as elapsed latency or RSS; no benchmark until clean semantic identity and ordinary qualify."
+  ]
+}
