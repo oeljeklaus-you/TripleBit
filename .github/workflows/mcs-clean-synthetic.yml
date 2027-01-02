@@ -1,0 +1,67 @@
+name: MCS clean matched synthetic timing
+on:
+  push:
+    branches: [validation/mcs-clean-synthetic-v2-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: mcs-clean-synthetic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  timing:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/mcs-clean-synthetic-v2-20270102' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3]
+    env:
+      MCS_GROUP: ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched static gate then four sequential native arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 31343d5300472984bffd65621adf5108ddea89c2d16475d37d531d73dc441d81 .github/benchmarks/mcs-clean-synthetic/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 1cd83ba8ae9c66ca6d04142ba73e62332628b5f2ecb9c773a93bfb38a8689b1c .github/benchmarks/mcs-clean-synthetic/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' ebe94dc9081eb25f823630968d5da4fc674c768f2ba63ae55b02198c7e4ddc4f .github/benchmarks/mcs-clean-synthetic/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 79aaf3fb6fdfc648c4730ad56e20513ab0717ae794fe172055a75bb1a78034a0 .github/benchmarks/mcs-clean-synthetic/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86ccfe181b16514f7bc45180295d1e1a415f44aac4311fc2c2d6c4f10cf5042b .github/benchmarks/mcs-clean-synthetic/compile.py | sha256sum -c -
+          printf '%s  %s\n' 9891bc3df7b0281115e1be5f54dcde6af2cdc9591d86065ffaad5e699b4778bf .github/benchmarks/mcs-clean-synthetic/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/mcs-clean-synthetic/controller.py
+          (cd "$RUNNER_TEMP/mcs-clean-synthetic-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded complete raw receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 3100cf28354c628c831369c98f863a9b3135bba4056aa81121f2e7997142457b src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 31343d5300472984bffd65621adf5108ddea89c2d16475d37d531d73dc441d81 .github/benchmarks/mcs-clean-synthetic/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 1cd83ba8ae9c66ca6d04142ba73e62332628b5f2ecb9c773a93bfb38a8689b1c .github/benchmarks/mcs-clean-synthetic/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' ebe94dc9081eb25f823630968d5da4fc674c768f2ba63ae55b02198c7e4ddc4f .github/benchmarks/mcs-clean-synthetic/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 79aaf3fb6fdfc648c4730ad56e20513ab0717ae794fe172055a75bb1a78034a0 .github/benchmarks/mcs-clean-synthetic/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86ccfe181b16514f7bc45180295d1e1a415f44aac4311fc2c2d6c4f10cf5042b .github/benchmarks/mcs-clean-synthetic/compile.py | sha256sum -c -
+          printf '%s  %s\n' 9891bc3df7b0281115e1be5f54dcde6af2cdc9591d86065ffaad5e699b4778bf .github/benchmarks/mcs-clean-synthetic/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/mcs-clean-synthetic/controller.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mcs-clean-synthetic-${{ github.sha }}-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/mcs-clean-synthetic-receipts
+          if-no-files-found: error
+          retention-days: 1
