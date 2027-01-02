@@ -1,0 +1,58 @@
+name: ZWAJ singleton group focused correctness only
+on:
+  push:
+    branches: [validation/zwaj-singleton-group-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: zwaj-singleton-group-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/zwaj-singleton-group-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 375f074421f96e2e4228ff5ea3eca255e4e09bf1f6d54cb8ff2fcc6b19811c77 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' a2cb6918ddccfdfdf2c14e1b9668b1902d307295c41f746a5dc95818d780b70a src/query/zwaj_test.hpp | sha256sum -c -
+          printf '%s  %s\n' 4351bdb88f62f3ff79eeb1fea77c28bb42c9576ee57acb5d50f2b77059aefc53 tests/zwaj_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 0e04fa3a0b23fd10514d5784da15f05cc6d8d82b96350f03312aa1d3343d6ff7 .github/benchmarks/zwaj-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' cef902842c096773c527d8c9b531e97e2f4b7b0df7ae06953c600c620985a987 .github/benchmarks/zwaj-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 439140b0916f4e9291b420b3694312624a86a32daacd05280e2ea1a9c4cd1ced .github/benchmarks/zwaj-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' ab388471d15594130dac5b315a0cd2f01382e99c03399aef966c60c088531782 .github/benchmarks/zwaj-focused/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-focused/focused.py --selftest
+          python3 -B .github/benchmarks/zwaj-focused/focused.py
+          (cd "$RUNNER_TEMP/zwaj-singleton-group-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a2cb6918ddccfdfdf2c14e1b9668b1902d307295c41f746a5dc95818d780b70a src/query/zwaj_test.hpp | sha256sum -c -
+          printf '%s  %s\n' cef902842c096773c527d8c9b531e97e2f4b7b0df7ae06953c600c620985a987 .github/benchmarks/zwaj-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 439140b0916f4e9291b420b3694312624a86a32daacd05280e2ea1a9c4cd1ced .github/benchmarks/zwaj-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-focused/focused.py --artifact-gate "$RUNNER_TEMP/zwaj-singleton-group-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: zwaj-singleton-group-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/zwaj-singleton-group-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
