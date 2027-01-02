@@ -1,0 +1,72 @@
+name: TBC transaction bucket matched focused correctness only
+on:
+  push:
+    branches: [validation/tbc-transaction-bucket-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: tbc-transaction-bucket-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/tbc-transaction-bucket-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched clean product and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935 include/triplebit.hpp | sha256sum -c -
+          printf '%s  %s\n' 33c753ce2e8ab44880e5f263ea1a08169c6c61ca9d7f75c3d8f7c6061f98ae73 .github/benchmarks/tbc-transaction-bucket-focused/tbc_diag.hpp | sha256sum -c -
+          printf '%s  %s\n' 206478b4b0ff96755a9cc8faf2c3830bc7eed06427006df8b2d32e35fdb0e165 .github/benchmarks/tbc-transaction-bucket-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' c04333982224b2edb7d02fcf8bad046335534957131efae01a8602f5ead06268 .github/benchmarks/tbc-transaction-bucket-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 3a82bd5350f66e2eeeb359240c3e7cf904f6dedc352ef145834c7b14214581b1 .github/benchmarks/tbc-transaction-bucket-focused/EXPECTED-OFF.txt | sha256sum -c -
+          printf '%s  %s\n' 72cbb518185d2fcd8a744c9d5340e98c0d87b6e4e3bc9a1d1abece6bfc8311da .github/benchmarks/tbc-transaction-bucket-focused/EXPECTED-ON.txt | sha256sum -c -
+          printf '%s  %s\n' feca29155a397e9f8d5401c0822d56ba9e7e62b93003aad86949c8d9193c8261 .github/benchmarks/tbc-transaction-bucket-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' d704f5ac4e9dae92f151360bae49414d6da89570717b6b410dca34cf7f8e3015 .github/benchmarks/tbc-transaction-bucket-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 0432cf116fc8bf160883cae01023f784354983048a1442247cd39c70e888254d .github/benchmarks/tbc-transaction-bucket-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-transaction-bucket-focused/focused.py --selftest
+          python3 -B .github/benchmarks/tbc-transaction-bucket-focused/focused.py
+          (cd "$RUNNER_TEMP/tbc-transaction-bucket-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935 include/triplebit.hpp | sha256sum -c -
+          printf '%s  %s\n' 33c753ce2e8ab44880e5f263ea1a08169c6c61ca9d7f75c3d8f7c6061f98ae73 .github/benchmarks/tbc-transaction-bucket-focused/tbc_diag.hpp | sha256sum -c -
+          printf '%s  %s\n' 206478b4b0ff96755a9cc8faf2c3830bc7eed06427006df8b2d32e35fdb0e165 .github/benchmarks/tbc-transaction-bucket-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' c04333982224b2edb7d02fcf8bad046335534957131efae01a8602f5ead06268 .github/benchmarks/tbc-transaction-bucket-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 3a82bd5350f66e2eeeb359240c3e7cf904f6dedc352ef145834c7b14214581b1 .github/benchmarks/tbc-transaction-bucket-focused/EXPECTED-OFF.txt | sha256sum -c -
+          printf '%s  %s\n' 72cbb518185d2fcd8a744c9d5340e98c0d87b6e4e3bc9a1d1abece6bfc8311da .github/benchmarks/tbc-transaction-bucket-focused/EXPECTED-ON.txt | sha256sum -c -
+          printf '%s  %s\n' feca29155a397e9f8d5401c0822d56ba9e7e62b93003aad86949c8d9193c8261 .github/benchmarks/tbc-transaction-bucket-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' d704f5ac4e9dae92f151360bae49414d6da89570717b6b410dca34cf7f8e3015 .github/benchmarks/tbc-transaction-bucket-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 0432cf116fc8bf160883cae01023f784354983048a1442247cd39c70e888254d .github/benchmarks/tbc-transaction-bucket-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-transaction-bucket-focused/focused.py --artifact-gate "$RUNNER_TEMP/tbc-transaction-bucket-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: tbc-transaction-bucket-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/tbc-transaction-bucket-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

@@ -1,0 +1,87 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "product_tree": "950ea0c521a7d0ab3e47c6ebad8cc34366742e93",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS",
+  "edits": [
+    {
+      "path": "include/triplebit.hpp",
+      "old": "namespace detail { class Graph; }\n",
+      "replacement": "namespace detail { class Graph; }\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\nnamespace detail { struct TbcDiagnostic; }\n#endif\n"
+    },
+    {
+      "path": "include/triplebit.hpp",
+      "old": "    friend class experimental::MemorySession;\n",
+      "replacement": "    friend class experimental::MemorySession;\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    friend struct detail::TbcDiagnostic;\n#endif\n"
+    },
+    {
+      "path": "src/storage/graph.hpp",
+      "old": "    friend struct Snapshot;\n",
+      "replacement": "    friend struct Snapshot;\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    friend struct TbcDiagnostic;\n#endif\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "#include \"disk.hpp\"\n",
+      "replacement": "#include \"disk.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n#include \"tbc_diag.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "#include \"disk.hpp\"\n",
+      "replacement": "#include \"disk.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n#include \"tbc_diag.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    next->overlay_estimates_ = base.overlay_estimates_;\n    const auto result = detail::apply_updates(operations, false,",
+      "replacement": "    next->overlay_estimates_ = base.overlay_estimates_;\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE) && TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE && !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION) && !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)\n    detail::TbcDiagnostic::Lease tbc_lease(base,*next,coalesced.has_value());\n#else\n    detail::TbcDiagnostic::Lease tbc_lease(base,*next,false);\n#endif\n#endif\n    const auto result = detail::apply_updates(operations, false,"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "            , std::istream& triples, Store::Edit action) {\n            check();\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE) && TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE && !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION) && !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)",
+      "replacement": "            , std::istream& triples, Store::Edit action) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n            detail::TbcDiagnostic::before(*next,action);\n#endif\n            check();\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE) && TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE && !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION) && !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "                    p.original.reserve(static_cast<std::size_t>(source->second.size));",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n                    detail::TbcDiagnostic::decode(*next,source->second.size);\n#endif\n                    p.original.reserve(static_cast<std::size_t>(source->second.size));"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "                ++p.called;\n                return changed;",
+      "replacement": "                ++p.called;\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n                detail::TbcDiagnostic::done(*next,action,changed);\n#endif\n                return changed;"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "            return next->apply_changes(triples, action);\n        }, detail::UpdateTargets::SingleGraph, workspace);",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n            const auto changed=next->apply_changes(triples,action);\n            detail::TbcDiagnostic::done(*next,action,changed);\n            return changed;\n#else\n            return next->apply_changes(triples, action);\n#endif\n        }, detail::UpdateTargets::SingleGraph, workspace);"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    if (!result.inserted && !result.deleted) return {current, result};\n    next->statistics_.clear();",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    if (!result.inserted && !result.deleted) {detail::TbcDiagnostic::finish(*next,true);return {current,result};}\n#else\n    if (!result.inserted && !result.deleted) return {current, result};\n#endif\n    next->statistics_.clear();"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "#endif\n    check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n    // Experimental fixed threshold",
+      "replacement": "#endif\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    detail::TbcDiagnostic::rebuild(*next);\n#endif\n    check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY\n    // Experimental fixed threshold"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    return {Store(std::move(next)), result};\n}\n\nstruct Store::Transaction::State",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    detail::TbcDiagnostic::finish(*next,false);\n#endif\n    return {Store(std::move(next)), result};\n}\n\nstruct Store::Transaction::State"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        if (current != buckets_.end()) {\n            existing.reserve(static_cast<std::size_t>(current->second.size));",
+      "replacement": "        if (current != buckets_.end()) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n            TbcDiagnostic::decode(*this,current->second.size);\n#endif\n            existing.reserve(static_cast<std::size_t>(current->second.size));"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {\n    if (primary.blocks.empty()) primary = encode(pairs, false);",
+      "replacement": "Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    TbcDiagnostic::encode();\n#endif\n    if (primary.blocks.empty()) primary = encode(pairs, false);"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    return {std::move(primary), encode(pairs, true), pairs.size()};\n}",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS) && TRIPLEBIT_DIAGNOSTIC_TBC_FOCUS\n    auto result=Bucket{std::move(primary),encode(pairs,true),pairs.size()};\n    TbcDiagnostic::encoded();\n    return result;\n#else\n    return {std::move(primary), encode(pairs, true), pairs.size()};\n#endif\n}"
+    }
+  ]
+}
