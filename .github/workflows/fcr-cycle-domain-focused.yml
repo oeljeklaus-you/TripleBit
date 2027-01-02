@@ -1,0 +1,59 @@
+name: FCR cycle-domain matched focused correctness only
+on:
+  push:
+    branches: [validation/fcr-cycle-domain-focused-v3-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: fcr-cycle-domain-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/fcr-cycle-domain-focused-v3-20270102' && github.run_attempt == 1 && github.repository == 'oeljeklaus-you/TripleBit' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' ed18e7e5051abf3c95d660f3dd6dcd22b215797d51261bd3fb6c101a41b5cc5e src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' ef767d68164ab23eba4e522781c1b4a64ffb37f8a06a642d352b88443cbd085f src/query/execution_fcr_cycle_body.inc | sha256sum -c -
+          printf '%s  %s\n' 39479597e634ffc14665dd7e6224fe6eb0914b0454669b14b9eaeabbb56a3071 .github/benchmarks/fcr-cycle-domain-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' fe6a06b4cd959343e53071a096d3fd7a54443a287c49a48ab4335db5ae82f707 .github/benchmarks/fcr-cycle-domain-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' e7e93a90827c54aa7afae1b956f8c5a03ae0a2ca99605b215abe02cf12494b29 .github/benchmarks/fcr-cycle-domain-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' f9e6aca01ee4213c73557654e8aa59a0f84211fa08857dec3e0f10a1bfd6e139 .github/benchmarks/fcr-cycle-domain-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 7500678e77ac3aa7a9e3b42f204bd2ee724e8d2d1a99334201328fe3723b9036 .github/benchmarks/fcr-cycle-domain-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' c01714290c5fab39059b26b73a105b4c1df2579a844951e89e0d40e1f4e473bb .github/benchmarks/fcr-cycle-domain-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-cycle-domain-focused/focused.py --selftest
+          python3 -B .github/benchmarks/fcr-cycle-domain-focused/focused.py
+          (cd "$RUNNER_TEMP/fcr-cycle-domain-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' fe6a06b4cd959343e53071a096d3fd7a54443a287c49a48ab4335db5ae82f707 .github/benchmarks/fcr-cycle-domain-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' e7e93a90827c54aa7afae1b956f8c5a03ae0a2ca99605b215abe02cf12494b29 .github/benchmarks/fcr-cycle-domain-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 7500678e77ac3aa7a9e3b42f204bd2ee724e8d2d1a99334201328fe3723b9036 .github/benchmarks/fcr-cycle-domain-focused/receive.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-cycle-domain-focused/focused.py --artifact-gate "$RUNNER_TEMP/fcr-cycle-domain-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: fcr-cycle-domain-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/fcr-cycle-domain-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
