@@ -1,0 +1,1615 @@
+{
+  "qualification": {
+    "zip": {
+      "bytes": 6425022,
+      "sha256": "4e5702cf836f46170a0a3e55f271ab6d0b1833b219f2b89c5658d03ea00a755e"
+    },
+    "members": {
+      "SHA256SUMS": {
+        "bytes": 7994,
+        "sha256": "cd662c7e16303f91e103ac696c4c0fa62449d05b5d2c12a8c778349ecb9b92dd"
+      },
+      "cleanup.json": {
+        "bytes": 98,
+        "sha256": "31d1560221585b3ee421af0b9d0d6904c5f0155f101706f0947317fb44a32799"
+      },
+      "compiler/off/algebra.cpp.o.d": {
+        "bytes": 18189,
+        "sha256": "b24004517ea1294c42004bd31a2d34bcdcfe16077cd47f192691c7c1f91f71d5"
+      },
+      "compiler/off/compiler.log": {
+        "bytes": 15598,
+        "sha256": "823b701539134e66b9e475779061d83018778cde6c1b2cbbf0745267c300fee5"
+      },
+      "compiler/off/dataset_backup.cpp.o.d": {
+        "bytes": 14945,
+        "sha256": "44d0832e35f1a6800b296eb4956b2c4079235b421bf9284ce015b75070954e28"
+      },
+      "compiler/off/dataset_vacuum.cpp.o.d": {
+        "bytes": 16207,
+        "sha256": "24950915e51c73060e4308892047dc6ce95d336813078c3bd5236901ee72253d"
+      },
+      "compiler/off/digest.cpp.o.d": {
+        "bytes": 12966,
+        "sha256": "7742669b1ad75750723ea1d1018f8119639a761a1d5b3b30f8fd5bdd5f721903"
+      },
+      "compiler/off/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "1422a7591aaf72be22134966bfeb1cdd3ee799acf7abc2a1431a1fc1753fc1ee"
+      },
+      "compiler/off/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "a4a173ce04522962a1aa6e971bbeef8065c5577060e92786e3f7640537bac671"
+      },
+      "compiler/off/execution.cpp.o.d": {
+        "bytes": 17589,
+        "sha256": "4c7794889f419aa0622f247f1294fc40e153402d1818bf42943c85d52831b4df"
+      },
+      "compiler/off/explore.cpp.o.d": {
+        "bytes": 14991,
+        "sha256": "15a28a6d5a675f243a27b90a6a717821bc83f481d5fc41a7bc3601c80b9e163f"
+      },
+      "compiler/off/focus": {
+        "bytes": 2873592,
+        "sha256": "c57169ec6ac92593bb723d670b305687b59b9ce399664a0b58e9b8f1dec107ed"
+      },
+      "compiler/off/focus.o": {
+        "bytes": 204648,
+        "sha256": "f8b2a5471dc4cd01a28c61c2c70af09bca67974a8cf9c4be96c6dde2ace1b4d8"
+      },
+      "compiler/off/focus.o.d": {
+        "bytes": 13927,
+        "sha256": "d25e1204fffa536840946f109bcbd301ef08340e8e31af805ce7817fef6c6a7e"
+      },
+      "compiler/off/hybrid.cpp.o.d": {
+        "bytes": 14936,
+        "sha256": "42317448732f64bff296661819fe6ec6a5a08a0a22ace9d321de2c2a9d6aa1b2"
+      },
+      "compiler/off/libtriplebit_core.a": {
+        "bytes": 5379290,
+        "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+      },
+      "compiler/off/parallel_scan.cpp.o.d": {
+        "bytes": 14832,
+        "sha256": "ce9fd6d067a2579850c52b8f1b8efaa38108309411d88a65785ab9cecf15121b"
+      },
+      "compiler/off/query_workers.cpp.o.d": {
+        "bytes": 14309,
+        "sha256": "3fdfeba393c6a3e28b79b9626641a447ddd7cef2adba4bef498cd6e6bfcf378c"
+      },
+      "compiler/off/rdf_value.cpp.o.d": {
+        "bytes": 14028,
+        "sha256": "37c9825de5c602fe4cee0504fa0496df5527cad7ebfe095eee02c65c8104d13c"
+      },
+      "compiler/off/regex.cpp.o.d": {
+        "bytes": 11809,
+        "sha256": "8347e97a30d6981c0ee3f6eee54c991b451ec4b0a9a4ebb3676836ea9794cad8"
+      },
+      "compiler/off/role.json": {
+        "bytes": 847909,
+        "sha256": "988447a7022627e4068a0c7cc2a2482cbed5592bc7d35f3e77a48067452fa8d4"
+      },
+      "compiler/off/scan.cpp.o.d": {
+        "bytes": 14778,
+        "sha256": "ec29c6d88b073d1187854ee71ad62e47273b4d5e75e84f07e071aa9178024e81"
+      },
+      "compiler/off/shacl.cpp.o.d": {
+        "bytes": 15344,
+        "sha256": "176479ea736b2a0d2b8ad71b44f2ba5547bbc8abd7a1349d551919a35eb76395"
+      },
+      "compiler/off/snapshot.cpp.o.d": {
+        "bytes": 20387,
+        "sha256": "31581cac393ea0289a3caebeadab29c848ad8c5b8bafba1609af14ae16eabd8a"
+      },
+      "compiler/off/sparql_update.cpp.o.d": {
+        "bytes": 15723,
+        "sha256": "a1e5d3d81ae87ee96f83bacfc7879581534cd995c19fe9233cf302dd09c332d7"
+      },
+      "compiler/off/storage.cpp.o.d": {
+        "bytes": 16171,
+        "sha256": "5a6442215c82a7c639d9f2367e14c804055c9953377a83f8be1eac467b8f3e12"
+      },
+      "compiler/off/syntax.cpp.o.d": {
+        "bytes": 14777,
+        "sha256": "d88d51cfd5e2ba264bdaa680a2a5c7cda70950ef2287813879ccf9be099547c9"
+      },
+      "compiler/off/text.cpp.o.d": {
+        "bytes": 16028,
+        "sha256": "f1d3979c4d92de693ceb34d46a15d568b0b2fd38390c7be2421060954cb76895"
+      },
+      "compiler/off/vector.cpp.o.d": {
+        "bytes": 16308,
+        "sha256": "e68a21e0dc0218beea39822dc5bddf46916ad4e38644569bd02079ed920339fa"
+      },
+      "compiler/off/wal_changes.cpp.o.d": {
+        "bytes": 14074,
+        "sha256": "e2e8b6be93d88bca1d5031f225eab95e6c19f204aa9f93d7cb9b7a3e93adf0f9"
+      },
+      "compiler/off/wal_dictionary.cpp.o.d": {
+        "bytes": 14414,
+        "sha256": "d9cfdad7925b98ac2fa56db5f08955f76e48e654e2c59a2ff6d41d32ad6630fd"
+      },
+      "compiler/on/algebra.cpp.o.d": {
+        "bytes": 18189,
+        "sha256": "b24004517ea1294c42004bd31a2d34bcdcfe16077cd47f192691c7c1f91f71d5"
+      },
+      "compiler/on/compiler.log": {
+        "bytes": 16500,
+        "sha256": "1fed856441dc961352cb5bea79aeb246f0aa049395cbd09e2d513aa2b655946d"
+      },
+      "compiler/on/dataset_backup.cpp.o.d": {
+        "bytes": 14945,
+        "sha256": "44d0832e35f1a6800b296eb4956b2c4079235b421bf9284ce015b75070954e28"
+      },
+      "compiler/on/dataset_vacuum.cpp.o.d": {
+        "bytes": 16207,
+        "sha256": "24950915e51c73060e4308892047dc6ce95d336813078c3bd5236901ee72253d"
+      },
+      "compiler/on/digest.cpp.o.d": {
+        "bytes": 12966,
+        "sha256": "7742669b1ad75750723ea1d1018f8119639a761a1d5b3b30f8fd5bdd5f721903"
+      },
+      "compiler/on/elf-dynamic.txt": {
+        "bytes": 1826,
+        "sha256": "9e1306e3647179bfc01c7f0e95b0e27af059e63f2fdb5609565f7de62a395416"
+      },
+      "compiler/on/elf-headers.txt": {
+        "bytes": 3080,
+        "sha256": "d22897831f137ca42ce5c2f851d451670b1ab06684fee1fc0639eb90bf697fa4"
+      },
+      "compiler/on/execution.cpp.o.d": {
+        "bytes": 17589,
+        "sha256": "4c7794889f419aa0622f247f1294fc40e153402d1818bf42943c85d52831b4df"
+      },
+      "compiler/on/explore.cpp.o.d": {
+        "bytes": 14991,
+        "sha256": "15a28a6d5a675f243a27b90a6a717821bc83f481d5fc41a7bc3601c80b9e163f"
+      },
+      "compiler/on/focus": {
+        "bytes": 2883384,
+        "sha256": "5b92132864fa546452199d1c0160382840f405efaa7d6e3b61b0a0e995e07782"
+      },
+      "compiler/on/focus.o": {
+        "bytes": 204648,
+        "sha256": "9fd734bacc051548f143ae4e36f46304700b8b0345eb870f5d236d3ccd87d8c7"
+      },
+      "compiler/on/focus.o.d": {
+        "bytes": 13927,
+        "sha256": "d25e1204fffa536840946f109bcbd301ef08340e8e31af805ce7817fef6c6a7e"
+      },
+      "compiler/on/hybrid.cpp.o.d": {
+        "bytes": 14936,
+        "sha256": "42317448732f64bff296661819fe6ec6a5a08a0a22ace9d321de2c2a9d6aa1b2"
+      },
+      "compiler/on/libtriplebit_core.a": {
+        "bytes": 5388546,
+        "sha256": "b0c84a5a8a466381531aeccf16bde032b48dfb64dec77a5393cafc054ea818ad"
+      },
+      "compiler/on/parallel_scan.cpp.o.d": {
+        "bytes": 14832,
+        "sha256": "ce9fd6d067a2579850c52b8f1b8efaa38108309411d88a65785ab9cecf15121b"
+      },
+      "compiler/on/query_workers.cpp.o.d": {
+        "bytes": 14309,
+        "sha256": "3fdfeba393c6a3e28b79b9626641a447ddd7cef2adba4bef498cd6e6bfcf378c"
+      },
+      "compiler/on/rdf_value.cpp.o.d": {
+        "bytes": 14028,
+        "sha256": "37c9825de5c602fe4cee0504fa0496df5527cad7ebfe095eee02c65c8104d13c"
+      },
+      "compiler/on/regex.cpp.o.d": {
+        "bytes": 11809,
+        "sha256": "8347e97a30d6981c0ee3f6eee54c991b451ec4b0a9a4ebb3676836ea9794cad8"
+      },
+      "compiler/on/role.json": {
+        "bytes": 848855,
+        "sha256": "36638054b985482664f684f83809b488d1acda4531502184da7f4c4205a3181e"
+      },
+      "compiler/on/scan.cpp.o.d": {
+        "bytes": 14778,
+        "sha256": "ec29c6d88b073d1187854ee71ad62e47273b4d5e75e84f07e071aa9178024e81"
+      },
+      "compiler/on/snapshot.cpp.o.d": {
+        "bytes": 20387,
+        "sha256": "31581cac393ea0289a3caebeadab29c848ad8c5b8bafba1609af14ae16eabd8a"
+      },
+      "compiler/on/shacl.cpp.o.d": {
+        "bytes": 15344,
+        "sha256": "176479ea736b2a0d2b8ad71b44f2ba5547bbc8abd7a1349d551919a35eb76395"
+      },
+      "compiler/on/sparql_update.cpp.o.d": {
+        "bytes": 15723,
+        "sha256": "a1e5d3d81ae87ee96f83bacfc7879581534cd995c19fe9233cf302dd09c332d7"
+      },
+      "compiler/on/storage.cpp.o.d": {
+        "bytes": 16171,
+        "sha256": "5a6442215c82a7c639d9f2367e14c804055c9953377a83f8be1eac467b8f3e12"
+      },
+      "compiler/on/syntax.cpp.o.d": {
+        "bytes": 14777,
+        "sha256": "d88d51cfd5e2ba264bdaa680a2a5c7cda70950ef2287813879ccf9be099547c9"
+      },
+      "compiler/on/text.cpp.o.d": {
+        "bytes": 16028,
+        "sha256": "f1d3979c4d92de693ceb34d46a15d568b0b2fd38390c7be2421060954cb76895"
+      },
+      "compiler/on/vector.cpp.o.d": {
+        "bytes": 16308,
+        "sha256": "e68a21e0dc0218beea39822dc5bddf46916ad4e38644569bd02079ed920339fa"
+      },
+      "compiler/on/wal_changes.cpp.o.d": {
+        "bytes": 14074,
+        "sha256": "e2e8b6be93d88bca1d5031f225eab95e6c19f204aa9f93d7cb9b7a3e93adf0f9"
+      },
+      "compiler/on/wal_dictionary.cpp.o.d": {
+        "bytes": 14414,
+        "sha256": "d9cfdad7925b98ac2fa56db5f08955f76e48e654e2c59a2ff6d41d32ad6630fd"
+      },
+      "host.json": {
+        "bytes": 22753,
+        "sha256": "388b69c5f66499e3a13265a9a587da05b4c30790c994872e5cdbf1e11430202e"
+      },
+      "identity.json": {
+        "bytes": 1313,
+        "sha256": "96e6433853f86ada80f0f6e43dbad738e6b47545425aaa9ece322932d0663e7e"
+      },
+      "native/0-off/actual-process-limits.txt": {
+        "bytes": 1323,
+        "sha256": "2472f5b8d513054755c4126766629f55eaff3348c10a260d46bf49be76db6829"
+      },
+      "native/0-off/binary-after.sha256": {
+        "bytes": 65,
+        "sha256": "8c8b6654888af71807b7a5711309fccb531870e6fd4792b80cf1e9c0eb667161"
+      },
+      "native/0-off/exit-status.txt": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "native/0-off/inherited-limits.json": {
+        "bytes": 120,
+        "sha256": "45757617d506f84369f39257fadd800b01c9948ecdb224fa47cb244a2d983d02"
+      },
+      "native/0-off/observed-cgroup.txt": {
+        "bytes": 965,
+        "sha256": "2e92e799d8d707fbce1e4c909316159ce80b67d3694b9772fe43f38546a06cf3"
+      },
+      "native/0-off/process-group-cleanup.json": {
+        "bytes": 155,
+        "sha256": "fbbf0b6ae66cd46d1e4048dcdcee7c72ca02bcc4470cc372913178bb9ec600f5"
+      },
+      "native/0-off/receipt.json": {
+        "bytes": 419,
+        "sha256": "bd39339c6aaad278e42e51339758bda91d22597a7e320e03d2c3438b92ed17e8"
+      },
+      "native/0-off/resource.txt": {
+        "bytes": 864,
+        "sha256": "4add350a83e07b8f5621e539afd48691a798a69dede013cd6fa7fb2e33301a9e"
+      },
+      "native/0-off/scratch-witness.json": {
+        "bytes": 163,
+        "sha256": "2ef99e672410222488f409277661403be999f924bb2547d9f67de2a82fdf8e6b"
+      },
+      "native/0-off/stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native/0-off/stdout": {
+        "bytes": 11174,
+        "sha256": "6540e4a18ce1fe442abb16be33cdf74798aa4eadfceb7017d72fed48067bb5d5"
+      },
+      "native/1-on/actual-process-limits.txt": {
+        "bytes": 1323,
+        "sha256": "2472f5b8d513054755c4126766629f55eaff3348c10a260d46bf49be76db6829"
+      },
+      "native/1-on/binary-after.sha256": {
+        "bytes": 65,
+        "sha256": "81e05aa62de3b31fce971bec458128778a40c786ddb6a26dfe5dbf0b2e3ca46a"
+      },
+      "native/1-on/exit-status.txt": {
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "native/1-on/inherited-limits.json": {
+        "bytes": 120,
+        "sha256": "45757617d506f84369f39257fadd800b01c9948ecdb224fa47cb244a2d983d02"
+      },
+      "native/1-on/observed-cgroup.txt": {
+        "bytes": 965,
+        "sha256": "2e92e799d8d707fbce1e4c909316159ce80b67d3694b9772fe43f38546a06cf3"
+      },
+      "native/1-on/process-group-cleanup.json": {
+        "bytes": 155,
+        "sha256": "33d1993cde16d12f3f31f83b9a5f7ffd173cec640301fc55316600382170bd84"
+      },
+      "native/1-on/receipt.json": {
+        "bytes": 418,
+        "sha256": "da54ab37ddfc4c249b3831d3f912e88deb30c04e936afb762f89bbcda0ea864e"
+      },
+      "native/1-on/resource.txt": {
+        "bytes": 862,
+        "sha256": "bd7cc6a68f55bff917283af102d91800a72630e4cfc5a6878a123e563ccf5b3f"
+      },
+      "native/1-on/scratch-witness.json": {
+        "bytes": 163,
+        "sha256": "2ef99e672410222488f409277661403be999f924bb2547d9f67de2a82fdf8e6b"
+      },
+      "native/1-on/stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native/1-on/stdout": {
+        "bytes": 11174,
+        "sha256": "bce6fec0f6e4cee5056bd3010c0dff26bbf0f64cff3a9bca5cd8262221aea995"
+      },
+      "source.json": {
+        "bytes": 525,
+        "sha256": "aef10c9ce6ee7d068582073eb5e9856f45ebd297036d7abe931a72b9dc4d6213"
+      },
+      "summary.json": {
+        "bytes": 450,
+        "sha256": "c8e3755cf8a76cd114f8a1f4be43f63a05d37c3d986e64c49b7e4a29cd7a8c11"
+      }
+    },
+    "source": {
+      "first_push": {
+        "after": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+        "before": "0000000000000000000000000000000000000000",
+        "created": true,
+        "deleted": false,
+        "forced": false,
+        "ref": "refs/heads/validation/fcr-one-entry-clean-timing-qualify-20270102"
+      },
+      "head": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+      "job": "qualify",
+      "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+      "repository": "oeljeklaus-you/TripleBit",
+      "run_attempt": 1,
+      "run_id": 53245116474,
+      "runner_arch": "X64",
+      "runner_os": "Linux",
+      "tree": "5c5708e02ca5455c1b28691ad66d24566802bb8d"
+    },
+    "roles": {
+      "off": {
+        "archive": {
+          "bytes": 5379290,
+          "sha256": "e471fe44395349fea518189b4f204b9c8386295e5fca0fc45677b361ce53abde"
+        },
+        "elf": {
+          "bytes": 2873592,
+          "sha256": "c57169ec6ac92593bb723d670b305687b59b9ce399664a0b58e9b8f1dec107ed"
+        },
+        "entry": {
+          "bytes": 204648,
+          "sha256": "f8b2a5471dc4cd01a28c61c2c70af09bca67974a8cf9c4be96c6dde2ace1b4d8"
+        }
+      },
+      "on": {
+        "archive": {
+          "bytes": 5388546,
+          "sha256": "b0c84a5a8a466381531aeccf16bde032b48dfb64dec77a5393cafc054ea818ad"
+        },
+        "elf": {
+          "bytes": 2883384,
+          "sha256": "5b92132864fa546452199d1c0160382840f405efaa7d6e3b61b0a0e995e07782"
+        },
+        "entry": {
+          "bytes": 204648,
+          "sha256": "9fd734bacc051548f143ae4e36f46304700b8b0345eb870f5d236d3ccd87d8c7"
+        }
+      }
+    }
+  },
+  "prior_provider": {
+    "qualification": {
+      "run": {
+        "id": 53245116474,
+        "run_attempt": 1,
+        "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+        "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+        "path": ".github/workflows/fcr-one-entry-clean-timing-qualify.yml",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "workflow_id": 477416019,
+        "repository_id": 1478038091,
+        "head_repository_id": 1478038091,
+        "head_tree": "5c5708e02ca5455c1b28691ad66d24566802bb8d"
+      },
+      "jobs": {
+        "total_count": 1,
+        "jobs": [
+          {
+            "id": 164889218321,
+            "run_id": 53245116474,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "qualify",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000009189,
+            "steps": [
+              {
+                "number": 1,
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 2,
+                "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 3,
+                "name": "Exact matched static gate then two sequential untimed qualification roles",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 4,
+                "name": "Strict bounded complete raw receipt gate",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 5,
+                "name": "Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 10,
+                "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 11,
+                "name": "Complete job",
+                "status": "completed",
+                "conclusion": "success"
+              }
+            ]
+          }
+        ]
+      },
+      "artifacts": {
+        "total_count": 1,
+        "artifacts": [
+          {
+            "id": 18444123560,
+            "name": "fcr-one-entry-clean-timing-qualify-dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "size_in_bytes": 6425022,
+            "expired": false,
+            "digest": "sha256:4e5702cf836f46170a0a3e55f271ab6d0b1833b219f2b89c5658d03ea00a755e",
+            "created_at": "2027-01-02T04:01:28Z",
+            "expires_at": "2027-01-03T04:01:26Z",
+            "workflow_run": {
+              "id": 53245116474,
+              "repository_id": 1478038091,
+              "head_repository_id": 1478038091,
+              "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+              "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc"
+            }
+          }
+        ]
+      }
+    },
+    "ordinary": {
+      "run": {
+        "id": 53245116442,
+        "run_attempt": 1,
+        "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+        "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+        "path": ".github/workflows/ci.yml",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "workflow_id": 435844491,
+        "repository_id": 1478038091,
+        "head_repository_id": 1478038091,
+        "head_tree": "5c5708e02ca5455c1b28691ad66d24566802bb8d"
+      },
+      "jobs": {
+        "total_count": 6,
+        "jobs": [
+          {
+            "id": 164889218158,
+            "run_id": 53245116442,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "build (ubuntu-latest)",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000009186,
+            "steps": [
+              {
+                "number": 1,
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 2,
+                "name": "Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 3,
+                "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 4,
+                "name": "Run cmake --build build --parallel",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 5,
+                "name": "Run ctest --test-dir build --output-on-failure",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 6,
+                "name": "Check private pilot input preflight in normal and optimized Python",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 7,
+                "name": "Smoke-test managed maintenance resource probe",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 8,
+                "name": "Rehearse managed backup and restore with an installed CLI",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 9,
+                "name": "Run actions/setup-java@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 10,
+                "name": "Exercise release dependency cache validation",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 11,
+                "name": "Restore pinned v0.13.0 Java runtime",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 12,
+                "name": "Prepare and verify pinned v0.13.0 Java runtime",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 13,
+                "name": "Save verified v0.13.0 Java runtime",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 14,
+                "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 15,
+                "name": "Verify opt-in resident source install and disk-only restart",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 16,
+                "name": "Rehearse v0.4.0 upgrade into an opt-in resident install",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 17,
+                "name": "Verify the clean operator install from source",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 18,
+                "name": "Run python3 tests/lubm.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 19,
+                "name": "Run python3 tests/http_service.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 20,
+                "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 21,
+                "name": "Run python3 tests/recorded_write_races.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 22,
+                "name": "Run python3 tests/managed_default_read_cache.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 23,
+                "name": "Run python3 tests/python_shortest_path.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 24,
+                "name": "Run python3 tests/dataset_cli.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 25,
+                "name": "Run python3 tests/offline_batch_verify.py",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 26,
+                "name": "Run python3 tests/offline_batch_receive.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 27,
+                "name": "Run python3 tests/offline_batch_build.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 28,
+                "name": "Run python3 tests/offline_source_record.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 29,
+                "name": "Run python3 tests/offline_replay_resume.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 30,
+                "name": "Run python3 tests/offline_catch_up.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 31,
+                "name": "Run python3 tests/offline_read_handoff.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 32,
+                "name": "Run python3 tests/bounded_result_export.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 33,
+                "name": "Check version-pinned local bulk TSV export",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 34,
+                "name": "Verify the Python SDK version-pinned bulk TSV export",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 35,
+                "name": "Check managed RDF export formats and workspace",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 36,
+                "name": "Round-trip Turtle, N-Quads and TriG",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 37,
+                "name": "Exercise the installed graph workbench in Chrome",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 38,
+                "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 39,
+                "name": "Run python3 tests/optimizer.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 40,
+                "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 41,
+                "name": "Compare concurrent query workers and bounded readers",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 42,
+                "name": "Check vector recall against exact cosine search",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 43,
+                "name": "Fetch pinned W3C SPARQL fixtures",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 44,
+                "name": "Check pinned W3C result formats through CLI and HTTP",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 45,
+                "name": "Check pinned W3C indirect Graph Store request sequences",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 46,
+                "name": "Check pinned W3C direct Graph Store request sequences",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 47,
+                "name": "Check pinned W3C SPARQL Protocol request sequences",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 48,
+                "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 49,
+                "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 50,
+                "name": "Verify real filesystem ENOSPC recovery in an isolated volume",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 51,
+                "name": "Verify late disk exhaustion after syncing transaction components",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 52,
+                "name": "Verify installed HTTP ENOSPC and receipt recovery",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 53,
+                "name": "Verify checkpoint overlapping reads and writes",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 54,
+                "name": "Verify bounded disk queries above the memory budget",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 55,
+                "name": "Run actions/setup-node@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 56,
+                "name": "Compile the strict TypeScript SDK fixture",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 57,
+                "name": "Verify the Node.js reader against a real managed dataset",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 58,
+                "name": "Verify the unmodified RDF4J Java client",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 59,
+                "name": "Cache the pinned Apache Jena distribution",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 60,
+                "name": "Verify and unpack the pinned Apache Jena distribution",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 61,
+                "name": "Compare LUBM and RDF semantics with Jena TDB2",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 62,
+                "name": "Cache the exact pinned W3C SHACL fixture subset",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 63,
+                "name": "Check out pinned W3C SHACL fixture source on cache miss",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 64,
+                "name": "Prepare and verify all pinned SHACL fixtures",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 65,
+                "name": "Compare pinned W3C SHACL fixtures with Apache Jena",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 66,
+                "name": "Compare pinned W3C SHACL path reports with Apache Jena",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 67,
+                "name": "Compare managed CLI and HTTP formats with Jena TDB2",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 68,
+                "name": "Check skewed predicate binding fixture with Apache Jena",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 131,
+                "name": "Post Cache the exact pinned W3C SHACL fixture subset",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 132,
+                "name": "Post Cache the pinned Apache Jena distribution",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 133,
+                "name": "Post Run actions/setup-node@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 134,
+                "name": "Post Fetch pinned W3C SPARQL fixtures",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 135,
+                "name": "Post Run actions/setup-java@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 136,
+                "name": "Post Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 137,
+                "name": "Complete job",
+                "status": "completed",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 164889218372,
+            "run_id": 53245116442,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "sanitizer",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000009187,
+            "steps": [
+              {
+                "number": 1,
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 2,
+                "name": "Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 3,
+                "name": "Run make test CXX=clang++ CXXFLAGS=\"-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer\"",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 6,
+                "name": "Post Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 7,
+                "name": "Complete job",
+                "status": "completed",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 164889218398,
+            "run_id": 53245116442,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "container",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000009188,
+            "steps": [
+              {
+                "number": 1,
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 2,
+                "name": "Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 3,
+                "name": "Build a digest-pinned standalone image from this revision",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 4,
+                "name": "Verify the isolated single-node container and persistent volumes",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 5,
+                "name": "Rehearse a v0.4.0 release backup in a fresh Docker volume",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 10,
+                "name": "Post Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 11,
+                "name": "Complete job",
+                "status": "completed",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 164889218417,
+            "run_id": 53245116442,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "build (macos-latest)",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1000009207,
+            "steps": [
+              {
+                "number": 1,
+                "name": "Set up job",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 2,
+                "name": "Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 3,
+                "name": "Run cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 4,
+                "name": "Run cmake --build build --parallel",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 5,
+                "name": "Run ctest --test-dir build --output-on-failure",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 6,
+                "name": "Check private pilot input preflight in normal and optimized Python",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 7,
+                "name": "Smoke-test managed maintenance resource probe",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 8,
+                "name": "Rehearse managed backup and restore with an installed CLI",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 9,
+                "name": "Run actions/setup-java@v4",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 10,
+                "name": "Exercise release dependency cache validation",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 11,
+                "name": "Restore pinned v0.13.0 Java runtime",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 12,
+                "name": "Prepare and verify pinned v0.13.0 Java runtime",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 13,
+                "name": "Save verified v0.13.0 Java runtime",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 14,
+                "name": "Rehearse upgrade from the released v0.13.0 CLI and client SDKs",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 15,
+                "name": "Verify opt-in resident source install and disk-only restart",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 16,
+                "name": "Rehearse v0.4.0 upgrade into an opt-in resident install",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 17,
+                "name": "Verify the clean operator install from source",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 18,
+                "name": "Run python3 tests/lubm.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 19,
+                "name": "Run python3 tests/http_service.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 20,
+                "name": "Verify same-shipment pair and OPTIONAL against an independent SQL oracle",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 21,
+                "name": "Run python3 tests/recorded_write_races.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 22,
+                "name": "Run python3 tests/managed_default_read_cache.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 23,
+                "name": "Run python3 tests/python_shortest_path.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 24,
+                "name": "Run python3 tests/dataset_cli.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 25,
+                "name": "Run python3 tests/offline_batch_verify.py",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 26,
+                "name": "Run python3 tests/offline_batch_receive.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 27,
+                "name": "Run python3 tests/offline_batch_build.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 28,
+                "name": "Run python3 tests/offline_source_record.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 29,
+                "name": "Run python3 tests/offline_replay_resume.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 30,
+                "name": "Run python3 tests/offline_catch_up.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 31,
+                "name": "Run python3 tests/offline_read_handoff.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 32,
+                "name": "Run python3 tests/bounded_result_export.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 33,
+                "name": "Check version-pinned local bulk TSV export",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 34,
+                "name": "Verify the Python SDK version-pinned bulk TSV export",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 35,
+                "name": "Check managed RDF export formats and workspace",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 36,
+                "name": "Round-trip Turtle, N-Quads and TriG",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 37,
+                "name": "Exercise the installed graph workbench in Chrome",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 38,
+                "name": "Run python3 tests/benchmark_http.py build/triplebit --rounds 10",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 39,
+                "name": "Run python3 tests/optimizer.py build/triplebit",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 40,
+                "name": "Run python3 tests/benchmark_joins.py build/triplebit --repeats 2",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 41,
+                "name": "Compare concurrent query workers and bounded readers",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 42,
+                "name": "Check vector recall against exact cosine search",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 43,
+                "name": "Fetch pinned W3C SPARQL fixtures",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 44,
+                "name": "Check pinned W3C result formats through CLI and HTTP",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 45,
+                "name": "Check pinned W3C indirect Graph Store request sequences",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 46,
+                "name": "Check pinned W3C direct Graph Store request sequences",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 47,
+                "name": "Check pinned W3C SPARQL Protocol request sequences",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 48,
+                "name": "Run python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 49,
+                "name": "Run python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 50,
+                "name": "Verify real filesystem ENOSPC recovery in an isolated volume",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 51,
+                "name": "Verify late disk exhaustion after syncing transaction components",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 52,
+                "name": "Verify installed HTTP ENOSPC and receipt recovery",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 53,
+                "name": "Verify checkpoint overlapping reads and writes",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 54,
+                "name": "Verify bounded disk queries above the memory budget",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 55,
+                "name": "Run actions/setup-node@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 56,
+                "name": "Compile the strict TypeScript SDK fixture",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 57,
+                "name": "Verify the Node.js reader against a real managed dataset",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 58,
+                "name": "Verify the unmodified RDF4J Java client",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 59,
+                "name": "Cache the pinned Apache Jena distribution",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 60,
+                "name": "Verify and unpack the pinned Apache Jena distribution",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 61,
+                "name": "Compare LUBM and RDF semantics with Jena TDB2",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 62,
+                "name": "Cache the exact pinned W3C SHACL fixture subset",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 63,
+                "name": "Check out pinned W3C SHACL fixture source on cache miss",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 64,
+                "name": "Prepare and verify all pinned SHACL fixtures",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 65,
+                "name": "Compare pinned W3C SHACL fixtures with Apache Jena",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 66,
+                "name": "Compare pinned W3C SHACL path reports with Apache Jena",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 67,
+                "name": "Compare managed CLI and HTTP formats with Jena TDB2",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 68,
+                "name": "Check skewed predicate binding fixture with Apache Jena",
+                "status": "completed",
+                "conclusion": "skipped"
+              },
+              {
+                "number": 134,
+                "name": "Post Run actions/setup-node@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 135,
+                "name": "Post Fetch pinned W3C SPARQL fixtures",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 136,
+                "name": "Post Run actions/checkout@v4",
+                "status": "completed",
+                "conclusion": "success"
+              },
+              {
+                "number": 137,
+                "name": "Complete job",
+                "status": "completed",
+                "conclusion": "success"
+              }
+            ]
+          },
+          {
+            "id": 164889219856,
+            "run_id": 53245116442,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "release-artifacts",
+            "status": "completed",
+            "conclusion": "skipped",
+            "runner_id": null,
+            "steps": []
+          },
+          {
+            "id": 164900482519,
+            "run_id": 53245116442,
+            "run_attempt": 1,
+            "head_sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+            "head_branch": "validation/fcr-one-entry-clean-timing-qualify-20270102",
+            "name": "publish-release",
+            "status": "completed",
+            "conclusion": "skipped",
+            "runner_id": null,
+            "steps": []
+          }
+        ]
+      },
+      "artifacts": {
+        "total_count": 0,
+        "artifacts": []
+      }
+    },
+    "commit": {
+      "sha": "dffebcabcb222d155933c736bc4de35cec9c83fc",
+      "tree": "5c5708e02ca5455c1b28691ad66d24566802bb8d",
+      "parents": [
+        "c488ccf8c06819e51d739878225f368909c0ad56"
+      ]
+    }
+  },
+  "source": [
+    {
+      "path": ".github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json",
+      "mode": "100644",
+      "git_blob": "06dedf00edb19e98022f3dd78cc6ccc53d106c97",
+      "sha256": "87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2",
+      "bytes": 3687
+    },
+    {
+      "path": ".github/benchmarks/fcr-one-entry-clean-timing/compile.py",
+      "mode": "100644",
+      "git_blob": "450b9993a1a7ea76f1318be4d9732557492fab13",
+      "sha256": "a6b4e06a27a4b84701fb3b51277a6d130a2f70121a65bed297b7d118ee46c0e1",
+      "bytes": 11529
+    },
+    {
+      "path": ".github/benchmarks/fcr-one-entry-clean-timing/controller.py",
+      "mode": "100644",
+      "git_blob": "6b0e9d1ab3206bad25dec452829df4751a3f1738",
+      "sha256": "1280f502569688fab20fea6ce3dddfb53eb194c7ba88334cf436606a01f45fe2",
+      "bytes": 70258
+    },
+    {
+      "path": ".github/benchmarks/fcr-one-entry-clean-timing/focus.cpp",
+      "mode": "100644",
+      "git_blob": "23c94f43473f3e9ed4931c15c515964f67f6f31f",
+      "sha256": "15155ccbc0e1a2884c8b9b4780bccba54bfd9ab7db0d9ccf45e2e148093ff6d5",
+      "bytes": 15377
+    },
+    {
+      "path": ".github/benchmarks/fcr-one-entry-clean-timing/receive.py",
+      "mode": "100644",
+      "git_blob": "4ca931d2fdc83dbbfd8766ae7eec14a385394d03",
+      "sha256": "e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231",
+      "bytes": 9406
+    },
+    {
+      "path": ".github/workflows/fcr-one-entry-clean-timing-qualify.yml",
+      "mode": "100644",
+      "git_blob": "e0f279a055bc1709cba08f65b8a6f82092bb79a6",
+      "sha256": "a8a4037fbb64b0705b51d285aa898cae7fe4ec66c046adcb81446b197bd2b9b6",
+      "bytes": 4211
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "mode": "100644",
+      "git_blob": "f3edf822f5ca58f19b21d67d0508832d9788f419",
+      "sha256": "f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6",
+      "bytes": 70288
+    }
+  ]
+}
