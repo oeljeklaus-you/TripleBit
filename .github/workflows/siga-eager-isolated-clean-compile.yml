@@ -1,0 +1,60 @@
+name: SIGA eager clean dual-entry static compiler only
+on:
+  push:
+    branches: [validation/siga-eager-isolated-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: siga-eager-clean-qualify-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  static:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/siga-eager-isolated-clean-compile-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched compiler only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' d187e0c068d810a8c78fc6a973a84ffe9371589b258f70e1eb1e59b329714e3b src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 0c8342cbe14ce7bd882ef5f5971a4473f2242efddb5b7ba8d022e77bc260f9cf src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 161e343d5560740b46289ce4603b583b90c26ddf3fa296dcf90d30c2b389df59 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' c446da063bb61ef6fd239e837db7f60a17ded8e065e39629a6cad2cf7c194844 .github/benchmarks/siga-eager-clean-qualify-static/compile.py | sha256sum -c -
+          printf '%s  %s\n' b5a8379b122b8acac233a3a339e30db230bbdbe6a50d0a2c2de96af9754072f9 .github/benchmarks/siga-eager-clean-qualify-static/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 4a1b4a4f1177195480ca2b893363befa6152b76b8b8001d94704b38bdd1704e3 .github/benchmarks/siga-eager-clean-qualify-static/qualify_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 1213a79795f99a7acf592f1512d64fe7396451214f967168724e9e39ef3b692e .github/benchmarks/siga-eager-clean-qualify-static/static.py | sha256sum -c -
+          printf '%s  %s\n' 4bf4b7b2b2d21f5fee57995b25ffd9c8a07cec5b92f15cf3c3195b32c959a5bb .github/benchmarks/siga-eager-clean-qualify-static/generic_codegen_gate.py | sha256sum -c -
+          python3 -B .github/benchmarks/siga-eager-clean-qualify-static/static.py
+          (cd "$RUNNER_TEMP/siga-eager-clean-static-evidence" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static-only artifact gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' c446da063bb61ef6fd239e837db7f60a17ded8e065e39629a6cad2cf7c194844 .github/benchmarks/siga-eager-clean-qualify-static/compile.py | sha256sum -c -
+          printf '%s  %s\n' b5a8379b122b8acac233a3a339e30db230bbdbe6a50d0a2c2de96af9754072f9 .github/benchmarks/siga-eager-clean-qualify-static/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 4a1b4a4f1177195480ca2b893363befa6152b76b8b8001d94704b38bdd1704e3 .github/benchmarks/siga-eager-clean-qualify-static/qualify_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 1213a79795f99a7acf592f1512d64fe7396451214f967168724e9e39ef3b692e .github/benchmarks/siga-eager-clean-qualify-static/static.py | sha256sum -c -
+          printf '%s  %s\n' 4bf4b7b2b2d21f5fee57995b25ffd9c8a07cec5b92f15cf3c3195b32c959a5bb .github/benchmarks/siga-eager-clean-qualify-static/generic_codegen_gate.py | sha256sum -c -
+          python3 -B .github/benchmarks/siga-eager-clean-qualify-static/static.py --artifact-gate "$RUNNER_TEMP/siga-eager-clean-static-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: siga-eager-clean-qualify-static-${{ github.sha }}
+          path: ${{ runner.temp }}/siga-eager-clean-static-evidence
+          if-no-files-found: error
+          retention-days: 1

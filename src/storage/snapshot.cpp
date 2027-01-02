@@ -8474,6 +8474,194 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION)
+    // Cheap shape/raw gate before allocating any private SIGA witness state.
+    // The original generic callback and body remain outside this helper.
+    if (base.canonical_terms_ && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent &&
+            block.insert.empty() != block.remove.empty() &&
+            (block.insert.empty() ? block.remove.size() : block.insert.size()) <= 64) {
+            const auto try_siga = [](const Store& current, const auto& operations,
+                                     const std::stop_token& stop) __attribute__((noinline))
+                    -> std::optional<Staged> {
+                constexpr std::size_t workspace = 4 * 1024 * 1024;
+                const auto& base = *current.graph_;
+                const auto check = [&] {
+                    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+                };
+                detail::Graph::SigaDelta siga_delta;
+                const bool siga_admitted = [&] {
+                    if (!base.canonical_terms_ || operations.size() != 1) return false;
+                    const auto& op = operations.front();
+                    if (op.scope != detail::UpdateOperation::Scope::Graph || op.silent) return false;
+                    const auto& block = op.writes.begin()->second;
+                    if (block.insert.empty() == block.remove.empty()) return false;
+                    const auto& patterns = block.insert.empty() ? block.remove : block.insert;
+                    if (patterns.size() > siga_delta.expected.size()) return false;
+                    siga_delta.action = block.insert.empty() ? Store::Edit::Delete : Store::Edit::Insert;
+                    const auto exact_id = [&](const Query::Term& term) -> Id {
+                        const std::string_view text = term.text;
+                        if (term.variable || text.size() < 3 || text.size() > 256 ||
+                            text.front() != '<' || text.back() != '>') return 0;
+                        const auto body = text.substr(1, text.size() - 2);
+                        if (std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                            return ch <= 32 || ch >= 127 || ch == '<' || ch == '>' || ch == 0x22 ||
+                                ch == '{' || ch == '}' || ch == '|' || ch == '^' || ch == 0x60 || ch == 0x5c;
+                        }) || detail::rdf_value(text).kind != detail::RdfKind::Iri) return 0;
+                        const auto id = base.lookup(text);
+                        return id && id < base.dictionary_view().size() && base.term(id) == text ? id : 0;
+                    };
+                    for (const auto& pat : patterns) {
+                        check();
+                        const auto p = exact_id(pat.predicate), s = exact_id(pat.subject), o = exact_id(pat.object);
+                        if (!p || !s || !o) return false;
+                        siga_delta.expected[siga_delta.expected_count++] = {p, s, o};
+                    }
+                    auto last = siga_delta.expected.begin() + siga_delta.expected_count;
+                    std::sort(siga_delta.expected.begin(), last);
+                    siga_delta.expected_count = static_cast<std::size_t>(
+                        std::unique(siga_delta.expected.begin(), last) - siga_delta.expected.begin());
+                    return siga_delta.expected_count != 0;
+                }();
+                if (!siga_admitted) return std::nullopt;
+
+                // A single unique requested key cannot have a projected changed
+                // endpoint if either old fanout exceeds the original cap. The no-op
+                // alternative returns the same Store in the authoritative generic path.
+                if (siga_delta.expected_count == 1) {
+                    const auto& key = siga_delta.expected.front();
+                    const auto* s = base.posting(base.outgoing_, key[1]);
+                    const auto* o = base.posting(base.incoming_, key[2]);
+                    if ((s && s->size() > 16) || (o && o->size() > 16))
+                        return std::nullopt;
+                }
+
+                // Only when more than eight unique keys are requested: prove at
+                // least nine semantic changes before cloning. Exact SO full-pair probes
+                // on at most four candidate blocks per key and 16 keys; unknown keeps the old
+                // authoritative admitted path. The immutable original is never changed.
+                if (siga_delta.expected_count > siga_delta.actual.size()) {
+                    const auto contains = [&](const detail::Graph::SigaDelta::Key& key)
+                            -> std::optional<bool> {
+                        const auto it = base.buckets_.find(key[0]);
+                        if (it == base.buckets_.end()) return false;
+                        const auto& dir = it->second.so;
+                        const auto bounds = dir.chunk_range(key[1]);
+                        if (bounds.first > bounds.second || bounds.second > dir.blocks.size() ||
+                            bounds.second - bounds.first > 4)
+                            return std::nullopt;
+                        const Pair target{key[1], key[2]};
+                        for (std::size_t i = bounds.first; i < bounds.second; ++i) {
+                            check();
+                            const auto& block = dir.blocks[i];
+                            if (!block.size || block.size > detail::Graph::block_rows ||
+                                block.object_first)
+                                return std::nullopt;
+                            std::size_t lo = 0, hi = block.size;
+                            while (lo < hi) {
+                                const auto mid = lo + (hi - lo) / 2;
+                                if (block.at(mid) < target) lo = mid + 1;
+                                else hi = mid;
+                            }
+                            if (lo < block.size && block.at(lo) == target) return true;
+                        }
+                        return false;
+                    };
+                    std::size_t proven = 0;
+                    const auto probe_count = std::min(siga_delta.expected_count, 2 * siga_delta.actual.size());
+                    for (std::size_t i = 0; i < probe_count; ++i) {
+                        check();
+                        const auto present = contains(siga_delta.expected[i]);
+                        if (!present) break;  // Uncertain: keep the original witnessed route.
+                        if (*present == (siga_delta.action == Store::Edit::Delete) &&
+                            ++proven > siga_delta.actual.size())
+                            return std::nullopt;
+                    }
+                }
+                auto next = std::make_shared<detail::Graph>();
+                next->visible_blanks_ = base.visible_blanks_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+                // The owner is immutable and lives as long as any Store/reader pin
+                // or private next stage retains it. Stage never changes a shared term.
+                if (base.frozen_dictionary_) {
+                    next->frozen_dictionary_ = base.frozen_dictionary_;
+                    next->dictionary_.clear();
+                } else {
+#endif
+                    next->dictionary_ = base.dictionary_;
+                    next->ids_ = base.ids_;
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+                }
+#endif
+                next->buckets_ = base.buckets_;
+                next->triple_count_ = base.triple_count_;
+                next->canonical_terms_ = base.canonical_terms_;
+                next->disk_ = base.disk_;
+                next->memory_budget_ = base.memory_budget_;
+                next->wal_terms_ = base.wal_terms_;
+                next->disk_changes_ = base.disk_changes_;
+                next->disk_insertions_ = base.disk_insertions_;
+                next->overlay_estimates_ = base.overlay_estimates_;
+                const auto result = detail::apply_updates(operations, false,
+                    [&](const std::string&, const Query&, const auto&) {
+                        throw std::logic_error("unexpected memory update WHERE");
+                    },
+                    [&](const std::string& graph_name, std::istream& triples, Store::Edit action) {
+                        check();
+                        if (!graph_name.empty() || siga_delta.witnessed || action != siga_delta.action)
+                            throw std::logic_error("SIGA exact private stage callback");
+                        const auto changed = next->apply_changes_impl(triples, action, nullptr, {}, &siga_delta);
+                        if (next->dictionary_view().size() != base.dictionary_view().size())
+                            throw std::logic_error("SIGA known dictionary size invariant");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+                        if (base.frozen_dictionary_ && (next->frozen_dictionary_ != base.frozen_dictionary_ ||
+                            !next->dictionary_.empty() || !next->ids_.empty()))
+                            throw std::logic_error("SIGA frozen dictionary ownership invariant");
+#endif
+                        return changed;
+                    }, detail::UpdateTargets::SingleGraph, workspace);
+                check();
+                const auto adding = siga_delta.action == Store::Edit::Insert;
+                const auto actual = adding ? result.inserted : result.deleted;
+                const auto opposite = adding ? result.deleted : result.inserted;
+                if (!siga_delta.witnessed || opposite || actual > siga_delta.expected_count ||
+                    (siga_delta.overflow ? actual <= siga_delta.actual.size() : actual != siga_delta.actual_count) ||
+                    (adding ? (next->triple_count_ < base.triple_count_ || next->triple_count_ - base.triple_count_ != actual)
+                            : (base.triple_count_ < next->triple_count_ || base.triple_count_ - next->triple_count_ != actual)))
+                    throw std::logic_error("SIGA exact authoritative stage result");
+                if (!result.inserted && !result.deleted) return Staged{current, result};
+                next->statistics_.clear();
+                // Keep the existing hash capacity hint without copying posting nodes or
+                // their encoded payload. The full rebuild below remains authoritative.
+                const auto prepare = [](auto& scratch, const auto& previous) {
+                    scratch.max_load_factor(previous.max_load_factor());
+                    if (previous.bucket_count() > 1) scratch.rehash(previous.bucket_count());
+                };
+                prepare(next->outgoing_, base.outgoing_);
+                prepare(next->incoming_, base.incoming_);
+                if (!next->project_endpoint_postings(base, siga_delta, stop))
+                    next->rebuild_postings();
+                check();
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+                // Experimental fixed threshold (includes reserved ID 0), not an
+                // asserted optimum. W0's 16,386-slot dictionary crosses it on the
+                // final successful seed. Small volatile graphs remain inline.
+                constexpr std::size_t frozen_minimum_slots = 16384;
+                if (!next->frozen_dictionary_ && next->dictionary_view().size() >= frozen_minimum_slots)
+                    next->freeze_inline_dictionary();
+                check();
+#endif
+                return Staged{Store(std::move(next)), result};
+            };
+            if (auto staged = try_siga(current, operations, stop))
+                return std::move(*staged);
+        }
+    }
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
