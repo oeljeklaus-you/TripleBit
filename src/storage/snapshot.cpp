@@ -8474,6 +8474,241 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE) && TRIPLEBIT_PRIVATE_MEMORY_TRANSACTION_BUCKET_COALESCE && !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION) && !defined(TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY)
+    // Keep the original generic stage and its two-reference DATA callback out
+    // of the private coalescer. Decline is possible only before cloning.
+    // A noinline, noncapturing helper owns its plan and all staged state.
+    if (operations.size() >= 3 && operations.size() <= 16) {
+        const auto try_coalesced = [](const Store& current, const auto& operations,
+                                     const std::stop_token& stop) __attribute__((noinline))
+                -> std::optional<Staged> {
+            constexpr std::size_t workspace = 4 * 1024 * 1024;
+            const auto& base = *current.graph_;
+            const auto check = [&] {
+                if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+            };
+            // Transaction-local bounded same-predicate membership coalescer. Keep
+            // original DATA staging and typed receipt order; no query observes next
+            // until the final bucket is materialized. B1/P1/S2 remain independent.
+            struct CoalescePlan {
+                struct Step {
+                    std::size_t begin=0, count=0;
+                    Store::Edit edit=Store::Edit::Insert;
+                };
+                struct State {
+                    Pair pair{};
+                    bool initial=false, present=false;
+                };
+                Id predicate=0;
+                std::array<Step,16> steps{};
+                std::array<Pair,32> expected{};
+                std::array<State,32> states{};
+                std::size_t step_count=0, raw_count=0, called=0, state_count=0;
+                std::uint64_t inserted=0, deleted=0;
+                std::vector<Pair> original;
+            };
+            static_assert(sizeof(CoalescePlan)<=4096,"bounded transaction-local plan");
+            const auto coalesce_plan = [&]() -> std::optional<CoalescePlan> {
+                if (operations.size()<3 || operations.size()>16 ||
+                    !base.canonical_terms_ || base.wal_terms_.size()!=0 ||
+                    base.disk_changes_.size()!=0 || base.disk_insertions_!=0 ||
+                    base.overlay_estimates_)
+                    return std::nullopt;
+                CoalescePlan p;
+                const auto exact_iri = [&](const Query::Term& term) -> Id {
+                    const std::string_view s=term.text;
+                    if (term.variable || s.size()<3 || s.size()>256 || s.front()!='<' || s.back()!='>')
+                        return 0;
+                    const auto body=s.substr(1,s.size()-2);
+                    if (std::any_of(body.begin(),body.end(),[](unsigned char ch) {
+                            return ch<=32 || ch>=127 ||
+                                std::string_view("<>\"{}|^\x60\\").find(static_cast<char>(ch))!=std::string_view::npos;
+                        }) || detail::rdf_value(s).kind!=detail::RdfKind::Iri)
+                        return 0;
+                    // Exact existing raw lexical key only; no new dictionary entry or
+                    // normalization alias is admitted into the private coalescer.
+                    const auto it=base.ids_.find(s);
+                    if (it==base.ids_.end() || !it->second || base.term(it->second)!=s)
+                        return 0;
+                    return it->second;
+                };
+                for (const auto& op:operations) {
+                    check();
+                    if (op.silent || op.scope!=detail::UpdateOperation::Scope::Graph)
+                        return std::nullopt;
+                    const auto& block=op.writes.begin()->second;
+                    if (block.remove.empty()==block.insert.empty()) return std::nullopt;
+                    const bool ins=block.remove.empty();
+                    const auto& rows=ins?block.insert:block.remove;
+                    if (rows.size()>p.expected.size()-p.raw_count) return std::nullopt;
+                    auto& step=p.steps[p.step_count++];
+                    step.begin=p.raw_count;step.edit=ins?Store::Edit::Insert:Store::Edit::Delete;
+                    for (const auto& row:rows) {
+                        const auto predicate=exact_iri(row.predicate);
+                        const auto subject=exact_iri(row.subject);
+                        const auto object=exact_iri(row.object);
+                        if (!predicate || !subject || !object ||
+                            (p.predicate && p.predicate!=predicate)) return std::nullopt;
+                        p.predicate=predicate;
+                        p.expected[p.raw_count++]={subject,object};
+                    }
+                    auto first=p.expected.begin()+step.begin;
+                    auto last=p.expected.begin()+p.raw_count;
+                    std::sort(first,last);
+                    step.count=static_cast<std::size_t>(std::unique(first,last)-first);
+                }
+                const auto existing=base.buckets_.find(p.predicate);
+                if (existing==base.buckets_.end() || existing->second.size<4096 ||
+                    existing->second.size>65536) return std::nullopt;
+                return p;
+            };
+            auto coalesced=coalesce_plan();
+            if (!coalesced) return std::nullopt;
+            auto next = std::make_shared<detail::Graph>();
+            next->visible_blanks_ = base.visible_blanks_;
+            next->dictionary_ = base.dictionary_;
+            next->ids_ = base.ids_;
+            next->buckets_ = base.buckets_;
+            next->triple_count_ = base.triple_count_;
+            next->canonical_terms_ = base.canonical_terms_;
+            next->disk_ = base.disk_;
+            next->memory_budget_ = base.memory_budget_;
+            next->wal_terms_ = base.wal_terms_;
+            next->disk_changes_ = base.disk_changes_;
+            next->disk_insertions_ = base.disk_insertions_;
+            next->overlay_estimates_ = base.overlay_estimates_;
+            const auto result = detail::apply_updates(operations, false,
+                [&](const std::string&, const Query&, const auto&) {
+                    throw std::logic_error("unexpected memory update WHERE");
+                },
+                [&](const std::string& graph_name, std::istream& triples, Store::Edit action) {
+                    check();
+                    auto& p=*coalesced;
+                    if (!graph_name.empty() || p.called>=p.step_count ||
+                        action!=p.steps[p.called].edit)
+                        throw std::logic_error("coalesced DATA callback order");
+                    const auto& step=p.steps[p.called];
+                    // The original parser and dictionary resolution remain
+                    // authoritative; verify exact per-callback canonical pairs.
+                    const auto groups=next->read_triples(triples,action);
+                    if (groups.size()!=1 || groups.begin()->first!=p.predicate ||
+                        groups.begin()->second.size()!=step.count ||
+                        !std::equal(groups.begin()->second.begin(),groups.begin()->second.end(),
+                                    p.expected.begin()+step.begin) ||
+                        next->dictionary_.size()!=base.dictionary_.size() ||
+                        next->ids_.size()!=base.ids_.size())
+                        throw std::logic_error("coalesced DATA lexical/group invariant");
+                    if (p.called==0) {
+                        const auto source=base.buckets_.find(p.predicate);
+                        const auto copy=next->buckets_.find(p.predicate);
+                        if (source==base.buckets_.end() || copy==next->buckets_.end() ||
+                            source->second.size!=copy->second.size ||
+                            next->triple_count_!=base.triple_count_)
+                            throw std::logic_error("coalesced initial bucket identity");
+                        p.original.reserve(static_cast<std::size_t>(source->second.size));
+                        for (const auto& block:source->second.so.blocks) {
+                            check();
+                            std::size_t offset=0;
+                            for (std::size_t row=0;row<block.size;++row) {
+                                const auto pair=block.decode(offset);
+                                if (!p.original.empty() && !(p.original.back()<pair))
+                                    throw std::logic_error("coalesced original order");
+                                p.original.push_back(pair);
+                            }
+                            if (offset!=block.bytes.size())
+                                throw std::logic_error("coalesced original block closure");
+                        }
+                        if (p.original.size()!=source->second.size)
+                            throw std::logic_error("coalesced original row count");
+                    }
+                    const bool ins=action==Store::Edit::Insert;
+                    std::uint64_t changed=0;
+                    for (const auto& pair:groups.begin()->second) {
+                        auto last=p.states.begin()+p.state_count;
+                        auto it=std::find_if(p.states.begin(),last,[&](const auto& state) {
+                            return state.pair==pair;
+                        });
+                        if (it==last) {
+                            if (p.state_count==p.states.size())
+                                throw std::logic_error("coalesced membership capacity");
+                            const bool present=std::binary_search(p.original.begin(),p.original.end(),pair);
+                            *it={pair,present,present};++p.state_count;
+                        }
+                        if (it->present!=ins) {it->present=ins;++changed;}
+                    }
+                    if (ins) {
+                        if (changed>std::numeric_limits<std::uint64_t>::max()-next->triple_count_)
+                            throw std::length_error("triple count overflow");
+                        next->triple_count_+=changed;p.inserted+=changed;
+                    } else {
+                        if (changed>next->triple_count_)
+                            throw std::logic_error("coalesced deletion count");
+                        next->triple_count_-=changed;p.deleted+=changed;
+                    }
+                    ++p.called;
+                    return changed;
+                }, detail::UpdateTargets::SingleGraph, workspace);
+            check();
+            auto& p=*coalesced;
+            if (p.called!=p.step_count || result.inserted!=p.inserted || result.deleted!=p.deleted)
+                throw std::logic_error("coalesced exact sequential receipts");
+            if (result.inserted || result.deleted) {
+                // The final sorted membership states are disjoint and complete.
+                // Copy the original in increasing runs once, emitting each final
+                // member exactly once. Only then invoke the original bucket encoder.
+                std::sort(p.states.begin(),p.states.begin()+p.state_count,
+                    [](const auto& a,const auto& b){return a.pair<b.pair;});
+                if (p.deleted>p.original.size()+p.inserted)
+                    throw std::logic_error("coalesced final size invariant");
+                const auto count=p.original.size()+p.inserted-p.deleted;
+                if (!count || count>65536+32)
+                    throw std::logic_error("coalesced final bounded bucket");
+                std::vector<Pair> merged;merged.reserve(static_cast<std::size_t>(count));
+                auto first=p.original.begin();
+                for (auto it=p.states.begin();it!=p.states.begin()+p.state_count;++it) {
+                    const auto stop=std::lower_bound(first,p.original.end(),it->pair);
+                    merged.insert(merged.end(),first,stop);
+                    const bool original_has=stop!=p.original.end() && *stop==it->pair;
+                    if (original_has!=it->initial)
+                        throw std::logic_error("coalesced initial membership mismatch");
+                    if (it->present) merged.push_back(it->pair);
+                    first=original_has?std::next(stop):stop;
+                }
+                merged.insert(merged.end(),first,p.original.end());
+                if (merged.size()!=count ||
+                    std::adjacent_find(merged.begin(),merged.end(),std::greater_equal<>{})!=merged.end())
+                    throw std::logic_error("coalesced final sorted rows");
+                // The decoded original is no longer needed by the encoder or
+                // authoritative endpoint rebuild. Release before encoding SO/OS.
+                std::vector<Pair>{}.swap(p.original);
+                const auto pos=next->buckets_.find(p.predicate);
+                if (pos==next->buckets_.end())
+                    throw std::logic_error("coalesced private bucket disappeared");
+                check();
+                auto bucket=detail::Graph::make_bucket(merged,{});
+                if (bucket.size!=count)
+                    throw std::logic_error("coalesced encoded bucket count mismatch");
+                pos->second=std::move(bucket);
+                check();
+            }
+            if (!result.inserted && !result.deleted) return Staged{current, result};
+            next->statistics_.clear();
+            // Keep the existing hash capacity hint without copying posting nodes or
+            // their encoded payload. The full rebuild below remains authoritative.
+            const auto prepare = [](auto& scratch, const auto& previous) {
+                scratch.max_load_factor(previous.max_load_factor());
+                if (previous.bucket_count() > 1) scratch.rehash(previous.bucket_count());
+            };
+            prepare(next->outgoing_, base.outgoing_);
+            prepare(next->incoming_, base.incoming_);
+            next->rebuild_postings();
+            check();
+            return Staged{Store(std::move(next)), result};
+        };
+        if (auto staged = try_coalesced(current, operations, stop))
+            return std::move(*staged);
+    }
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
