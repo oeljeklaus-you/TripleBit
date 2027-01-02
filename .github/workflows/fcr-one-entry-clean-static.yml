@@ -1,0 +1,54 @@
+name: FCR one-entry clean matched static compiler only
+on:
+  push:
+    branches: [validation/fcr-one-entry-clean-static-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: fcr-one-entry-clean-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  static:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/fcr-one-entry-clean-static-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched compiler only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 26bb8cc1b639c420fab752604ffc74517a319733e7baef3d0aa62f22a53e2119 .github/benchmarks/fcr-one-entry-clean-static/compile.py | sha256sum -c -
+          printf '%s  %s\n' c21a40931382807c7e49cf97c77946ef70a7d35f65db558218e595e87769dc91 .github/benchmarks/fcr-one-entry-clean-static/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 86881803cf80d86b5d80a80e0769463caff5b0b8fab7dea35c62f175f297e928 .github/benchmarks/fcr-one-entry-clean-static/static.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-clean-static/static.py
+          (cd "$RUNNER_TEMP/fcr-one-entry-clean-static-evidence" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static-only artifact gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 26bb8cc1b639c420fab752604ffc74517a319733e7baef3d0aa62f22a53e2119 .github/benchmarks/fcr-one-entry-clean-static/compile.py | sha256sum -c -
+          printf '%s  %s\n' c21a40931382807c7e49cf97c77946ef70a7d35f65db558218e595e87769dc91 .github/benchmarks/fcr-one-entry-clean-static/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 86881803cf80d86b5d80a80e0769463caff5b0b8fab7dea35c62f175f297e928 .github/benchmarks/fcr-one-entry-clean-static/static.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-clean-static/static.py --artifact-gate "$RUNNER_TEMP/fcr-one-entry-clean-static-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: fcr-one-entry-clean-static-${{ github.sha }}
+          path: ${{ runner.temp }}/fcr-one-entry-clean-static-evidence
+          if-no-files-found: error
+          retention-days: 1
