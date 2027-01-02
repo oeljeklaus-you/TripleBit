@@ -1,0 +1,63 @@
+name: CPPR V3 relocated exact clean timing-helper compiler only
+on:
+  push:
+    branches: [validation/cppr-root-v3-relocated-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: cppr-root-v3-relocated-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/cppr-root-v3-relocated-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 6cb68a533074fa07af8b2085c778861b70f08c1d768d2ba0a4ba03b2029b1420 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' ebcdb9f37f12b61b928b0fa100feefe15e64c57e05172f847c6be40c349b0ecc .github/benchmarks/cppr-clean-qualify/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' eac9ca3f844ae5a7a9df80ae17a8b75382dc38d83da467c5cad5a6ca0c73277a .github/benchmarks/cppr-clean-qualify/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' f0e04c74a9a5a49caa0a3645892bfd042a6db9ea192b3a28a7bf25bdf49ccb90 .github/benchmarks/cppr-clean-qualify/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' dde9f7146060d9e79c3c90519188bebaebeb75e47081c7b024120b49468e7f66 .github/benchmarks/cppr-clean-qualify/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86616d59d19f531aebdb829b05db1b8ca1d9eaa7e5ff72245185e776098cc728 .github/benchmarks/cppr-clean-qualify/compile.py | sha256sum -c -
+          printf '%s  %s\n' 44b280690678823da1f34edb5bc9259817cbeaf247e452bcce699b069c5837a8 .github/benchmarks/cppr-clean-qualify/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' 6e8a6960f65193d9d4ae0050f707ebf909bc3c200daa4feacece5d001dbbb4c7 .github/benchmarks/cppr-clean-qualify/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-clean-qualify/compile_only.py
+          (cd "$RUNNER_TEMP/cppr-root-v3-relocated-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 6cb68a533074fa07af8b2085c778861b70f08c1d768d2ba0a4ba03b2029b1420 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' ebcdb9f37f12b61b928b0fa100feefe15e64c57e05172f847c6be40c349b0ecc .github/benchmarks/cppr-clean-qualify/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' eac9ca3f844ae5a7a9df80ae17a8b75382dc38d83da467c5cad5a6ca0c73277a .github/benchmarks/cppr-clean-qualify/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' f0e04c74a9a5a49caa0a3645892bfd042a6db9ea192b3a28a7bf25bdf49ccb90 .github/benchmarks/cppr-clean-qualify/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' dde9f7146060d9e79c3c90519188bebaebeb75e47081c7b024120b49468e7f66 .github/benchmarks/cppr-clean-qualify/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86616d59d19f531aebdb829b05db1b8ca1d9eaa7e5ff72245185e776098cc728 .github/benchmarks/cppr-clean-qualify/compile.py | sha256sum -c -
+          printf '%s  %s\n' 44b280690678823da1f34edb5bc9259817cbeaf247e452bcce699b069c5837a8 .github/benchmarks/cppr-clean-qualify/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' 6e8a6960f65193d9d4ae0050f707ebf909bc3c200daa4feacece5d001dbbb4c7 .github/benchmarks/cppr-clean-qualify/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-clean-qualify/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: cppr-root-v3-relocated-clean-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/cppr-root-v3-relocated-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1
