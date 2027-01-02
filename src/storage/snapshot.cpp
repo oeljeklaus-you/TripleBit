@@ -8474,6 +8474,47 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+    detail::Graph::SigaDelta siga_delta;
+    bool siga_admitted = false;
+#if !defined(TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA) && !defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION)
+    // One exact known-IRI DATA callback, bounded raw input. The original
+    // parser/mutation remains authoritative for all admitted and declined edits.
+    siga_admitted = [&] {
+        if (!base.canonical_terms_ || operations.size() != 1) return false;
+        const auto& op = operations.front();
+        if (op.scope != detail::UpdateOperation::Scope::Graph || op.silent) return false;
+        const auto& block = op.writes.begin()->second;
+        if (block.insert.empty() == block.remove.empty()) return false;
+        const auto& patterns = block.insert.empty() ? block.remove : block.insert;
+        if (patterns.size() > siga_delta.expected.size()) return false;
+        siga_delta.action = block.insert.empty() ? Store::Edit::Delete : Store::Edit::Insert;
+        const auto exact_id = [&](const Query::Term& term) -> Id {
+            const std::string_view text = term.text;
+            if (term.variable || text.size() < 3 || text.size() > 256 ||
+                text.front() != '<' || text.back() != '>') return 0;
+            const auto body = text.substr(1, text.size() - 2);
+            if (std::any_of(body.begin(), body.end(), [](unsigned char ch) {
+                return ch <= 32 || ch >= 127 || ch == '<' || ch == '>' || ch == 0x22 ||
+                    ch == '{' || ch == '}' || ch == '|' || ch == '^' || ch == 0x60 || ch == 0x5c;
+            }) || detail::rdf_value(text).kind != detail::RdfKind::Iri) return 0;
+            const auto id = base.lookup(text);
+            return id && id < base.dictionary_view().size() && base.term(id) == text ? id : 0;
+        };
+        for (const auto& pat : patterns) {
+            check();
+            const auto p = exact_id(pat.predicate), s = exact_id(pat.subject), o = exact_id(pat.object);
+            if (!p || !s || !o) return false;
+            siga_delta.expected[siga_delta.expected_count++] = {p, s, o};
+        }
+        auto last = siga_delta.expected.begin() + siga_delta.expected_count;
+        std::sort(siga_delta.expected.begin(), last);
+        siga_delta.expected_count = static_cast<std::size_t>(
+            std::unique(siga_delta.expected.begin(), last) - siga_delta.expected.begin());
+        return siga_delta.expected_count != 0;
+    }();
+#endif
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
@@ -8684,6 +8725,8 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
         [&](const std::string&
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION
             graph_name
+#elif defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+            graph_name
 #endif
             , std::istream& triples, Store::Edit action) {
             check();
@@ -8749,6 +8792,21 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 return std::uint64_t{1};
             }
 #endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+            if (siga_admitted) {
+                if (!graph_name.empty() || siga_delta.witnessed || action != siga_delta.action)
+                    throw std::logic_error("SIGA exact private stage callback");
+                const auto changed = next->apply_changes_impl(triples, action, nullptr, {}, &siga_delta);
+                if (next->dictionary_view().size() != base.dictionary_view().size())
+                    throw std::logic_error("SIGA known dictionary size invariant");
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
+                if (base.frozen_dictionary_ && (next->frozen_dictionary_ != base.frozen_dictionary_ ||
+                    !next->dictionary_.empty() || !next->ids_.empty()))
+                    throw std::logic_error("SIGA frozen dictionary ownership invariant");
+#endif
+                return changed;
+            }
+#endif
             return next->apply_changes(triples, action);
         }, detail::UpdateTargets::SingleGraph, workspace);
     check();
@@ -8756,6 +8814,18 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     if (fusion && (fusion_calls != 2 || result.deleted != 1 || result.inserted != 1 ||
                    next->triple_count_ != base.triple_count_))
         throw std::logic_error("B1 exact receipt invariant");
+#endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+    if (siga_admitted) {
+        const auto adding = siga_delta.action == Store::Edit::Insert;
+        const auto actual = adding ? result.inserted : result.deleted;
+        const auto opposite = adding ? result.deleted : result.inserted;
+        if (!siga_delta.witnessed || opposite || actual > siga_delta.expected_count ||
+            (siga_delta.overflow ? actual <= siga_delta.actual.size() : actual != siga_delta.actual_count) ||
+            (adding ? (next->triple_count_ < base.triple_count_ || next->triple_count_ - base.triple_count_ != actual)
+                    : (base.triple_count_ < next->triple_count_ || base.triple_count_ - next->triple_count_ != actual)))
+            throw std::logic_error("SIGA exact authoritative stage result");
+    }
 #endif
     if (!result.inserted && !result.deleted) return {current, result};
     next->statistics_.clear();
@@ -8779,7 +8849,12 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
 #else
     prepare(next->outgoing_, base.outgoing_);
     prepare(next->incoming_, base.incoming_);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+    if (!siga_admitted || !next->project_endpoint_postings(base, siga_delta, stop))
+        next->rebuild_postings();
+#else
     next->rebuild_postings();
+#endif
 #endif
     check();
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
