@@ -20,6 +20,13 @@
 #include <type_traits>
 #include <unordered_set>
 
+#if defined(TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS) && TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS == 1
+namespace triplebit::detail {
+// Separate translation unit; the OFF caller preprocesses to the c488 source.
+bool try_tlbc_root_select(const Graph& graph, const Query& query,
+                          const std::function<void(const Store::Row&)>& emit, std::stop_token stop);
+}
+#endif
 namespace triplebit {
 namespace {
 
@@ -1160,6 +1167,12 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS) && TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS == 1
+    if (workers == 1 && query.group && detail::try_tlbc_root_select(*graph, query, emit, cancellation)) {
+        check_cancelled(cancellation);
+        return;
+    }
+#endif
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);
