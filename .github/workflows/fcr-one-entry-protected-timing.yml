@@ -1,0 +1,117 @@
+name: FCR exact same-qualified-binary protected timing
+on:
+  push:
+    branches: [validation/fcr-one-entry-protected-timing-20270102]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fcr-one-entry-protected-timing-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  timing:
+    name: fcr-timing-group-${{ matrix.group }}
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/fcr-one-entry-protected-timing-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group: [0, 1, 2, 3]
+    env:
+      FCR_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact protected source and existing qualified prior provider inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = dffebcabcb222d155933c736bc4de35cec9c83fc
+          test "$(git rev-parse HEAD^^{tree})" = 5c5708e02ca5455c1b28691ad66d24566802bb8d
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 6b31844ee707d212c403689a0ce7c662a67ab5f91d4e086011911f5525b5455c .github/benchmarks/fcr-one-entry-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' e46d5bd057985dc9b33e09ef23f470139500fb9279b69557f815fa96c7431068 .github/benchmarks/fcr-one-entry-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 5480095c040104a5b40c0f563860a9cf8f5bacc19269f2172bfcea3317a04275 .github/benchmarks/fcr-one-entry-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' a6b4e06a27a4b84701fb3b51277a6d130a2f70121a65bed297b7d118ee46c0e1 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1280f502569688fab20fea6ce3dddfb53eb194c7ba88334cf436606a01f45fe2 .github/benchmarks/fcr-one-entry-clean-timing/controller.py | sha256sum -c -
+          printf '%s  %s\n' 15155ccbc0e1a2884c8b9b4780bccba54bfd9ab7db0d9ccf45e2e148093ff6d5 .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' a8a4037fbb64b0705b51d285aa898cae7fe4ec66c046adcb81446b197bd2b9b6 .github/workflows/fcr-one-entry-clean-timing-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6 src/query/execution.cpp | sha256sum -c -
+          META="$RUNNER_TEMP/fcr-protected-timing-provider"
+          test ! -e "$META"
+          mkdir -m 700 "$META"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          for role in qualification ordinary; do
+            if test "$role" = qualification; then run=53245116474; else run=53245116442; fi
+            fetch "$API/actions/runs/$run" "$META/$role-run.json"
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/$role-jobs.json"
+            fetch "$API/actions/runs/$run/artifacts?per_page=100" "$META/$role-artifacts.json"
+          done
+          fetch "$API/git/commits/dffebcabcb222d155933c736bc4de35cec9c83fc" "$META/qualification-commit.json"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          fetch "$API/actions/runs/$GITHUB_RUN_ID" "$META/current-run.json"
+          fetch "$API/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" "$META/current-jobs.json"
+          fetch "$API/git/ref/heads/main" "$META/main.json"
+          fetch "$API/actions/artifacts/18444123560/zip" "$META/qualification.zip"
+          unset GH_TOKEN
+      - name: Exact same qualified private role ELFs then four sequential ABBA timing arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' 6b31844ee707d212c403689a0ce7c662a67ab5f91d4e086011911f5525b5455c .github/benchmarks/fcr-one-entry-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' e46d5bd057985dc9b33e09ef23f470139500fb9279b69557f815fa96c7431068 .github/benchmarks/fcr-one-entry-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 5480095c040104a5b40c0f563860a9cf8f5bacc19269f2172bfcea3317a04275 .github/benchmarks/fcr-one-entry-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' a6b4e06a27a4b84701fb3b51277a6d130a2f70121a65bed297b7d118ee46c0e1 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1280f502569688fab20fea6ce3dddfb53eb194c7ba88334cf436606a01f45fe2 .github/benchmarks/fcr-one-entry-clean-timing/controller.py | sha256sum -c -
+          printf '%s  %s\n' 15155ccbc0e1a2884c8b9b4780bccba54bfd9ab7db0d9ccf45e2e148093ff6d5 .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' a8a4037fbb64b0705b51d285aa898cae7fe4ec66c046adcb81446b197bd2b9b6 .github/workflows/fcr-one-entry-clean-timing-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6 src/query/execution.cpp | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-protected-timing/driver.py
+          (cd "$RUNNER_TEMP/fcr-protected-timing-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded full group source physical receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' 6b31844ee707d212c403689a0ce7c662a67ab5f91d4e086011911f5525b5455c .github/benchmarks/fcr-one-entry-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' e46d5bd057985dc9b33e09ef23f470139500fb9279b69557f815fa96c7431068 .github/benchmarks/fcr-one-entry-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 5480095c040104a5b40c0f563860a9cf8f5bacc19269f2172bfcea3317a04275 .github/benchmarks/fcr-one-entry-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' a6b4e06a27a4b84701fb3b51277a6d130a2f70121a65bed297b7d118ee46c0e1 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1280f502569688fab20fea6ce3dddfb53eb194c7ba88334cf436606a01f45fe2 .github/benchmarks/fcr-one-entry-clean-timing/controller.py | sha256sum -c -
+          printf '%s  %s\n' 15155ccbc0e1a2884c8b9b4780bccba54bfd9ab7db0d9ccf45e2e148093ff6d5 .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' a8a4037fbb64b0705b51d285aa898cae7fe4ec66c046adcb81446b197bd2b9b6 .github/workflows/fcr-one-entry-clean-timing-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6 src/query/execution.cpp | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-protected-timing/driver.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: fcr-one-entry-protected-timing-${{ github.sha }}-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/fcr-protected-timing-receipts
+          if-no-files-found: error
+          retention-days: 1
