@@ -1,0 +1,61 @@
+{
+  "parent_tree": "723d698f3c2e912f092a5d0265384e230c7e679f",
+  "scope": "diagnostic-only temporary compiler overlay, not product leaf; exact inverse required",
+  "edits": [
+    {
+      "file": "execution.cpp",
+      "old": "#include \"storage/ordered_probe_test.hpp\"\n",
+      "replacement": "#include \"storage/ordered_probe_test.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n#include \"../../.github/benchmarks/fcr-cycle-domain-focused/observer.hpp\"\n#endif\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "    if (estimate(storage, Triple{0,predicates[3],0}) <= total_bound) return true;\n",
+      "replacement": "    if (estimate(storage, Triple{0,predicates[3],0}) <= total_bound) return true;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n    detail::fcr_cycle_diag::admitted(total_bound, per_a_bound);\n#endif\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "        if (!values[0] || !values[1] || !values[2] || probes >= total_bound) return {};\n        ++probes;\n        cursor.reset(storage, values, false);\n        Triple observed{};\n        if (!cursor.next(observed)) return false;\n        if (observed != values) return {}; // uncertain physical witness => no pruning\n        return true;\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n        const auto diagnostic_bound=detail::fcr_cycle_diag::probe_bound(total_bound,probes,dead_count);\n        if (!values[0] || !values[1] || !values[2] || probes >= diagnostic_bound) return {};\n        ++probes;detail::fcr_cycle_diag::mark_probe();\n        cursor.reset(storage, values, false);\n        Triple observed{};const bool has=cursor.next(observed);\n        if(detail::fcr_cycle_diag::force_unknown(dead_count))return {};\n        if (!has){detail::fcr_cycle_diag::point_result(false);return false;}\n        if (observed!=values){detail::fcr_cycle_diag::mark_unknown();return {};}\n        detail::fcr_cycle_diag::point_result(true);return true;\n#else\n        if (!values[0] || !values[1] || !values[2] || probes >= total_bound) return {};\n        ++probes;\n        cursor.reset(storage, values, false);\n        Triple observed{};\n        if (!cursor.next(observed)) return false;\n        if (observed != values) return {}; // uncertain physical witness => no pruning\n        return true;\n#endif\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "        if (!possible) dead[dead_count++] = a;\n",
+      "replacement": "        if (!possible) dead[dead_count++] = a;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n        if (!possible) detail::fcr_cycle_diag::stage(a);\n#endif\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "    for (std::size_t i = 0; i < dead_count; ++i) as.erase(dead[i]);\n",
+      "replacement": "    for (std::size_t i = 0; i < dead_count; ++i) as.erase(dead[i]);\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n    detail::fcr_cycle_diag::commit(dead_count);\n#endif\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "                   bool operator_details = false) {\n#include \"execution_fcr_cycle_body.inc\"\n",
+      "replacement": "                   bool operator_details = false) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n    detail::fcr_cycle_diag::entry(&storage,false);\n#endif\n#include \"execution_fcr_cycle_body.inc\"\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "#define TRIPLEBIT_FCR_CYCLE_SPECIALIZED_BODY\n#include \"execution_fcr_cycle_body.inc\"\n",
+      "replacement": "#define TRIPLEBIT_FCR_CYCLE_SPECIALIZED_BODY\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n    detail::fcr_cycle_diag::entry(&storage,true);\n#endif\n#include \"execution_fcr_cycle_body.inc\"\n"
+    },
+    {
+      "file": "execution_fcr_cycle_body.inc",
+      "old": "            if (!prune_fcr_cycle_domains(storage, patterns, slots.size(), projection,\n                                         domains, cancellation)) return;\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n            detail::fcr_cycle_diag::begin(domains);\n            const bool keep_cycle=prune_fcr_cycle_domains(storage, patterns, slots.size(), projection, domains, cancellation);\n            detail::fcr_cycle_diag::finish(domains,keep_cycle);\n            if(!keep_cycle)return;\n#else\n            if (!prune_fcr_cycle_domains(storage, patterns, slots.size(), projection,\n                                         domains, cancellation)) return;\n#endif\n"
+    },
+    {
+      "file": "execution.cpp",
+      "old": "void Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\nStore Store::fcr_focus_build_analyzed(std::istream& triples) {\n    auto graph=std::make_shared<detail::Graph>(detail::Graph::build(triples));\n    graph->fcr_focus_analyze();\n    return Store(std::move(graph));\n}\n#endif\nvoid Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {\n"
+    },
+    {
+      "file": "triplebit.hpp",
+      "old": "    static Store build(std::istream& triples);\n",
+      "replacement": "    static Store build(std::istream& triples);\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n    static Store fcr_focus_build_analyzed(std::istream& triples);\n#endif\n"
+    },
+    {
+      "file": "graph.hpp",
+      "old": "    static Graph build(std::istream& triples);\n",
+      "replacement": "    static Graph build(std::istream& triples);\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_FCR_FOCUSED == 1\n    void fcr_focus_analyze() { statistics_=collect_statistics(); }\n#endif\n"
+    }
+  ]
+}
