@@ -1,0 +1,58 @@
+name: PBOR adaptive overflow replay focused correctness only
+on:
+  push:
+    branches: [validation/pbor-overflow-focused-v3-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: pbor-overflow-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/pbor-overflow-focused-v3-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 76efd377507b14f4ffdcbb2b6c6ae2708802583f89bc9cc585c6ffcffc303330 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' e343408a78a53faf9fb6a4bba404c9a50c4903a47614e43eb3e48ca1f3c458a5 src/query/pbor_test.hpp | sha256sum -c -
+          printf '%s  %s\n' a15185619b07a1cdf509b4fdc461577f77de2a84f76fb50e8899faaae6d4f5d7 tests/pbor_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 5bfacd84c53abb00397f0300f31b842c7d554e561ea46a2592efc18c5d72bbd5 .github/benchmarks/pbor-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' eb17408cd416048075ec13b9a3da0e14ed68c58babfe29e8f2acb276d4bd9aeb .github/benchmarks/pbor-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' bd5c8cdfddbe07ae9c50326ad69c8db18779e4b2bc96ced1822f3297a2312a26 .github/benchmarks/pbor-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 0ddcbd5159abdc664ddc2a9f0c3d50f87f7c8b85cf767add8c89aa5346518706 .github/benchmarks/pbor-focused/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/pbor-focused/focused.py --selftest
+          python3 -B .github/benchmarks/pbor-focused/focused.py
+          (cd "$RUNNER_TEMP/pbor-overflow-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' e343408a78a53faf9fb6a4bba404c9a50c4903a47614e43eb3e48ca1f3c458a5 src/query/pbor_test.hpp | sha256sum -c -
+          printf '%s  %s\n' eb17408cd416048075ec13b9a3da0e14ed68c58babfe29e8f2acb276d4bd9aeb .github/benchmarks/pbor-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' bd5c8cdfddbe07ae9c50326ad69c8db18779e4b2bc96ced1822f3297a2312a26 .github/benchmarks/pbor-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/pbor-focused/focused.py --artifact-gate "$RUNNER_TEMP/pbor-overflow-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: pbor-overflow-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/pbor-overflow-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

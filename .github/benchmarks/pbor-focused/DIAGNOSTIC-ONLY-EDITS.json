@@ -1,0 +1,67 @@
+{
+  "base_tree": "89b71caf880751fc03fff3d092d6fb57fbe43455",
+  "path": "src/query/execution.cpp",
+  "macro": "TRIPLEBIT_TEST_PBOR",
+  "edits": [
+    {
+      "old": "#include \"storage/ordered_probe_test.hpp\"\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n#include \"query/pbor_test.hpp\"\n#endif\n#include \"storage/ordered_probe_test.hpp\"\n"
+    },
+    {
+      "old": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n",
+      "replacement": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n    detail::pbor_test::route(runtime_strategy,workers,reservation.size(),plan!=nullptr,profile!=nullptr,algorithm.has_value());\n#endif\n"
+    },
+    {
+      "old": "    const auto make_partial = [&](Id target, std::size_t streamed, std::uint64_t complete)\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n    detail::pbor_test::shape(pbor_shape);\n#endif\n    const auto make_partial = [&](Id target, std::size_t streamed, std::uint64_t complete)\n"
+    },
+    {
+      "old": "                count = estimate(storage, values);\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n                detail::pbor_test::estimate(true);\n#endif\n                count = estimate(storage, values);\n"
+    },
+    {
+      "old": "        } else {\n            count = estimate(storage, values);\n",
+      "replacement": "        } else {\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n            detail::pbor_test::estimate(false);\n#endif\n            count = estimate(storage, values);\n"
+    },
+    {
+      "old": "        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n        if (!groups) detail::pbor_test::open(false);\n#endif\n        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,\n"
+    },
+    {
+      "old": "                frame.cursor.reset(storage_, values, false);\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n                detail::pbor_test::open(true);\n#endif\n                frame.cursor.reset(storage_, values, false);\n"
+    },
+    {
+      "old": "        bool peers_buffered = true;\n",
+      "replacement": "        bool peers_buffered = true;\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n        std::size_t pbor_diag_second=detail::pbor_test::none;\n        std::uint64_t pbor_diag_mask=0;\n#endif\n"
+    },
+    {
+      "old": "                if (streamed) {\n                    peers_buffered = false;\n",
+      "replacement": "                if (streamed) {\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n                    pbor_diag_second=i;\n#endif\n                    peers_buffered = false;\n"
+    },
+    {
+      "old": "                streamed = i;\n            }\n#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1\n            else if constexpr (Partial) {\n                complete |= std::uint64_t{1} << i;\n            }\n#endif\n",
+      "replacement": "                streamed = i;\n            }\n#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1\n            else if constexpr (Partial) {\n                complete |= std::uint64_t{1} << i;\n            }\n#endif\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n            if (scan.key()!=target && i<64) pbor_diag_mask|=std::uint64_t{1}<<i;\n#endif\n"
+    },
+    {
+      "old": "        join.bindings[*hub] = target;\n",
+      "replacement": "        join.bindings[*hub] = target;\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n        detail::pbor_test::group(storage.term(target),scans.size(),per_input,streamed.value_or(detail::pbor_test::none),pbor_diag_second,pbor_diag_mask,groups);\n#endif\n"
+    },
+    {
+      "old": "                return join.seed(*streamed, triple, cancellation, output, peers_buffered ? &groups : nullptr);\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n                detail::pbor_test::seed(false);\n#endif\n                return join.seed(*streamed, triple, cancellation, output, peers_buffered ? &groups : nullptr);\n"
+    },
+    {
+      "old": "                if (mixed) {\n                    const auto partial_seed",
+      "replacement": "                if (mixed) {\n#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n                    detail::pbor_test::selected(mixed->complete,mixed->order,patterns.size()-1);\n#endif\n                    const auto partial_seed"
+    },
+    {
+      "old": "                        return join.seed_partial(*streamed, triple, cancellation, output, groups, *mixed);\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n                        detail::pbor_test::seed(true);\n#endif\n                        return join.seed_partial(*streamed, triple, cancellation, output, groups, *mixed);\n"
+    },
+    {
+      "old": "    if (query.form != Query::Form::Select) throw std::invalid_argument(\"expected a SELECT query\");\n    check_workers(workers);\n    const auto graph = graph_;  // Keep the graph alive across callbacks.\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_PBOR) && TRIPLEBIT_TEST_PBOR == 1\n    detail::pbor_test::public_store();\n#endif\n    if (query.form != Query::Form::Select) throw std::invalid_argument(\"expected a SELECT query\");\n    check_workers(workers);\n    const auto graph = graph_;  // Keep the graph alive across callbacks.\n"
+    }
+  ]
+}
