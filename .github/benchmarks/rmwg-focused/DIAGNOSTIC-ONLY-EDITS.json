@@ -1,0 +1,104 @@
+{
+  "src/storage/scan.cpp": [
+    {
+      "old": "#include \"ordered_probe_test.hpp\"",
+      "new": "#include \"ordered_probe_test.hpp\"\n#include \"../../.github/benchmarks/rmwg-focused/observer.hpp\""
+    },
+    {
+      "old": "    const auto current_key = current[endpoint];\n    if (!graph_",
+      "new": "    const auto current_key = current[endpoint];\n    namespace focus = rmwg_focus_hook;\n    const bool focus_active = focus::has_cursor(this);\n    const auto focus_state = [&] {\n        return focus::State{graph_,direction,predicate,block_index,block_end,row,end,offset,\n            {current[0],current[1],current[2]},{filter[0],filter[1],filter[2]},\n            key_filter,value_filter,reversed,object_order,bucket==bucket_end};\n    };\n    const auto focus_before = focus_active ? focus_state() : focus::State{};\n    const auto focus_complete = [&](bool used,std::uint64_t logical) {\n        if(focus_active)focus::record_seek(focus::cursor_index(this),focus_before,\n                                         focus_state(),target,used,logical);\n        return used;\n    };\n    if(focus_active)focus::bump(focus::Attempt);\n    if (!graph_"
+    },
+    {
+      "old": "        return false;\n    const auto check = [&]",
+      "new": "        return focus_complete(false,0);\n    const auto check = [&]"
+    },
+    {
+      "old": "    const auto header = [&](std::size_t i) -> const Block& {\n        check();",
+      "new": "    const auto header = [&](std::size_t i) -> const Block& {\n        if(focus_active)focus::mark(focus::Stage::Header);\n        check();\n        if(focus_active){focus::bump(focus::Header);focus::clear_stage();}"
+    },
+    {
+      "old": "        return false;\n    const auto anchor_key = [&](const Block& b, std::size_t r) {\n        check();",
+      "new": "        return focus_complete(false,0);\n    const auto anchor_key = [&](const Block& b, std::size_t r,focus::Stage stage) {\n        if(focus_active)focus::mark(stage);\n        check();\n        if(focus_active)focus::bump(stage==focus::Stage::ProofAnchor?focus::ProofAnchor:focus::SearchAnchor);"
+    },
+    {
+      "old": "        const auto pair = b.at(r);\n        if (pair.first",
+      "new": "        const auto pair = b.at(r);\n        if(focus_active)focus::clear_stage();\n        if (pair.first"
+    },
+    {
+      "old": "                blocked_until = prior.max_key;\n                return false;",
+      "new": "                blocked_until = prior.max_key;\n                return focus_complete(false,0);"
+    },
+    {
+      "old": "                blocked_until = next_block.max_key;\n                return false;",
+      "new": "                blocked_until = next_block.max_key;\n                return focus_complete(false,0);"
+    },
+    {
+      "old": "            current[endpoint] = 0;\n            return true;",
+      "new": "            current[endpoint] = 0;\n            return focus_complete(true,(block_end-1)*1024+blocks.back().size);"
+    },
+    {
+      "old": "        if (proof >= end || anchor_key(prior, proof) >= target) {\n            blocked_until = prior.max_key;\n            return false;",
+      "new": "        if (proof >= end || anchor_key(prior, proof,focus::Stage::ProofAnchor) >= target) {\n            blocked_until = prior.max_key;\n            return focus_complete(false,0);"
+    },
+    {
+      "old": "        if (anchor_key(chosen, middle * interval) < target)",
+      "new": "        if (anchor_key(chosen, middle * interval,focus::Stage::SearchAnchor) < target)"
+    },
+    {
+      "old": "        for (std::size_t i = 0; i < r % interval; ++i) {\n            check();\n            chosen.decode(position);\n        }",
+      "new": "        for (std::size_t i = 0; i < r % interval; ++i) {\n            if(focus_active)focus::mark(focus::Stage::Prefix);\n            check();\n            const auto start=position;\n            chosen.decode(position);\n            if(focus_active){focus::bump(focus::PrefixDecode);focus::bump(focus::PrefixBytes,position-start);focus::clear_stage();}\n        }"
+    },
+    {
+      "old": "        for (; found < finish; ++found) {\n            check();\n            const auto pair = chosen.decode(position);",
+      "new": "        for (; found < finish; ++found) {\n            if(focus_active)focus::mark(focus::Stage::Finish);\n            check();\n            const auto start=position;\n            const auto pair = chosen.decode(position);\n            if(focus_active){focus::bump(focus::FinishDecode);focus::bump(focus::FinishBytes,position-start);focus::clear_stage();}"
+    },
+    {
+      "old": "    const auto position = restart_offset(found);\n    check();\n    row = found;",
+      "new": "    const auto position = restart_offset(found);\n    if(focus_active)focus::mark(focus::Stage::FinalNext);\n    check();\n    if(focus_active)focus::clear_stage();\n    row = found;"
+    },
+    {
+      "old": "        throw std::logic_error(\"resident merge window cursor invariant\");\n    return true;",
+      "new": "        throw std::logic_error(\"resident merge window cursor invariant\");\n    return focus_complete(true,(block_index-1)*1024+row-1);"
+    },
+    {
+      "old": "                pair = block.decode(offset);\n                if (stats_) stats_->decoded_bytes += offset - start;",
+      "new": "                pair = block.decode(offset);\n                if(rmwg_focus_hook::has_cursor(this)){\n                    rmwg_focus_hook::bump(rmwg_focus_hook::NextRow);\n                    rmwg_focus_hook::bump(rmwg_focus_hook::NextBytes,offset-start);\n                }\n                if (stats_) stats_->decoded_bytes += offset - start;"
+    }
+  ],
+  "src/query/execution.cpp": [
+    {
+      "old": "#include \"storage/ordered_probe_test.hpp\"",
+      "new": "#include \"storage/ordered_probe_test.hpp\"\n#include \"../../.github/benchmarks/rmwg-focused/observer.hpp\""
+    },
+    {
+      "old": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;",
+      "new": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n    namespace focus = detail::rmwg_focus_hook;\n    if(focus::r.active){\n        focus::r.route_seen=true;++focus::r.route_calls;\n        focus::r.strategy=static_cast<unsigned>(runtime_strategy);\n        focus::r.merge=runtime_strategy==Strategy::MergeJoin;\n        focus::r.requested_workers=static_cast<unsigned>(workers);\n        focus::r.patterns=static_cast<unsigned>(patterns.size());\n        focus::r.slots=static_cast<unsigned>(slots.size());\n        focus::r.graph=&storage;\n    }"
+    },
+    {
+      "old": "    Groups groups(scans.size());\n    for (auto& scan : scans) scan.advance();",
+      "new": "    Groups groups(scans.size());\n    focus::Registration focus_registration;\n    if(focus::r.active){\n        focus::r.scans=static_cast<unsigned>(scans.size());\n        focus::r.registered=scans.size()<=focus::r.cursors.size();\n        if(focus::r.registered)for(std::size_t i=0;i<scans.size();++i){\n            focus::r.cursors[i]=&scans[i].cursor;\n            focus::r.endpoints[i]=static_cast<unsigned>(scans[i].endpoint);\n            focus::r.predicates[i]=patterns[i][1].constant;\n        }\n    }\n    for (auto& scan : scans) scan.advance();"
+    },
+    {
+      "old": "    }();\n    if (prefix_target) {",
+      "new": "    }();\n    if(focus::r.active)focus::r.eligible=prefix_target!=0;\n    if (prefix_target) {"
+    },
+    {
+      "old": "                scan.advance();\n            }\n            if (scan.key() == 0) return;",
+      "new": "                if(focus::r.active&&focus::r.registered)focus::bump(focus::Seq);\n                scan.advance();\n            }\n            if (scan.key() == 0) return;"
+    },
+    {
+      "old": "    const auto graph = graph_;  // Keep the graph alive across callbacks.\n    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },",
+      "new": "    const auto graph = graph_;  // Keep the graph alive across callbacks.\n    if(detail::rmwg_focus_hook::r.active){\n        auto& receipt=detail::rmwg_focus_hook::r;\n        receipt.provenance=1;\n        if(receipt.verify_graph){receipt.verify_graph(graph.get());++receipt.dictionary_checks;}\n    }\n    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },"
+    }
+  ],
+  "src/storage/storage.cpp": [
+    {
+      "old": "#include \"sparql/syntax.hpp\"",
+      "new": "#include \"sparql/syntax.hpp\"\n#include \"../../.github/benchmarks/rmwg-focused/observer.hpp\""
+    },
+    {
+      "old": "    const auto pair = decode(offset);\n    if (stats) stats->decoded_bytes += offset - start;",
+      "new": "    const auto pair = decode(offset);\n    rmwg_focus_hook::anchor_bytes(offset-start);\n    if (stats) stats->decoded_bytes += offset - start;"
+    }
+  ]
+}

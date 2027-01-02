@@ -1,0 +1,72 @@
+name: RMWG initial-prefix-only focused correctness
+on:
+  push:
+    branches: [validation/rmwg-initial-prefix-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: rmwg-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/rmwg-initial-prefix-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' c94a7b3b4feb346a434191c1b198f0d73a2cd7be7c0ad79b4ec7753c91ef9bf3 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b199936ff3ead3fb6460c602748fa21f81c5e0792036c373914467e6a9afb178 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 304971453ad966f7b3054ca83a22ec24fe39f443d44b31c4b999058c62b89280 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 20728d9e9befec10cad24fbb29a2b3b5e69a60954668cb58e058199503f724ef .github/benchmarks/rmwg-focused/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 98456f30c2fedc2c84416264cfcd64000af319724ad43c34747b9d94e0e06c89 .github/benchmarks/rmwg-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 754de050605235e0dff450f1efc66e863eaa3a75c538cfd4b9841acd761b6a4a .github/benchmarks/rmwg-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 91781d7983d2f492c0df0579fd01002a3388f4f5cf35aa39c1dc24f86a05aae6 .github/benchmarks/rmwg-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 089c63499ba2c90369b43aa6308b7c13586149420e6c1dac256ae07f4f5f2c67 .github/benchmarks/rmwg-focused/physical_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 9e43ecc481832311a813f5349990090558bb9374b65ac5307d3c36608a6aadfe .github/benchmarks/rmwg-focused/PHYSICAL-EXPECTED.json | sha256sum -c -
+          printf '%s  %s\n' dadc4e9693251ac668c5aa25ebb46b4662092c8da2ede14e5ceb699dc6f11210 .github/benchmarks/rmwg-focused/CONTROL-ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 579d614027ff12a54a6f5564993151190515d7244aa94c8ba16a3acf2a7729c0 .github/benchmarks/rmwg-focused/controls_oracle.py | sha256sum -c -
+          printf '%s  %s\n' e33f752506ad2a0298cd0c5c923862f3dbe03e65701c7e72027a62ce6ce90bd5 .github/benchmarks/rmwg-focused/CONTROL-EXPECTED.json | sha256sum -c -
+          printf '%s  %s\n' cf31dc998c398a6ecb998fc87812ccae240fa1f5d148829ebcf1b69081e33c11 .github/benchmarks/rmwg-focused/receipt_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 9dfa0ddd6845ca9b35807dd8b97f62662e11249b3ded2d6bfafc41f843a23eeb .github/benchmarks/rmwg-focused/RECEIPT-EXPECTED.json | sha256sum -c -
+          printf '%s  %s\n' 1555e58d185acc8a6da0c62d7f431fe7948b757d2aad2550ae07a8944edb9166 .github/benchmarks/rmwg-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' a0cdcafbe504005a00808c9eb8ca1161b897567e18f3d15b633cce65406951b5 .github/benchmarks/rmwg-focused/receiver_pure_test.py | sha256sum -c -
+          printf '%s  %s\n' 73081cb9392fbad72c5549a3638b7923065888dd33b0d1dcf236f21e095e0d19 .github/benchmarks/rmwg-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 4878ddada6ad0bffb3d5092a39886373c4da40c17b73535833e7e93fadfcff29 .github/benchmarks/rmwg-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-focused/focused.py --selftest
+          python3 -B .github/benchmarks/rmwg-focused/focused.py
+          (cd "$RUNNER_TEMP/rmwg-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 4878ddada6ad0bffb3d5092a39886373c4da40c17b73535833e7e93fadfcff29 .github/benchmarks/rmwg-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 1555e58d185acc8a6da0c62d7f431fe7948b757d2aad2550ae07a8944edb9166 .github/benchmarks/rmwg-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 9dfa0ddd6845ca9b35807dd8b97f62662e11249b3ded2d6bfafc41f843a23eeb .github/benchmarks/rmwg-focused/RECEIPT-EXPECTED.json | sha256sum -c -
+          printf '%s  %s\n' cf31dc998c398a6ecb998fc87812ccae240fa1f5d148829ebcf1b69081e33c11 .github/benchmarks/rmwg-focused/receipt_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 73081cb9392fbad72c5549a3638b7923065888dd33b0d1dcf236f21e095e0d19 .github/benchmarks/rmwg-focused/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-focused/focused.py --artifact-gate "$RUNNER_TEMP/rmwg-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: rmwg-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/rmwg-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
