@@ -236,6 +236,20 @@ private:
 #endif
     std::uint64_t triple_count_ = 0;
     bool canonical_terms_ = true;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+    // Conservative upper bound on stored lexical IRI key lengths. Values
+    // >=256 saturate; optimization never uses an uncertified longer key.
+    // No graph format change, allocation or term scan. Private copies carry
+    // the bound; normalization and blank translation can only increase it.
+    std::uint16_t mdnp_max_iri_bytes_ = 0;
+    void mdnp_note_iri(std::string_view term) noexcept {
+        if (term.size() >= 2 && term.front() == '<' && term.back() == '>') {
+            const auto n = term.size() >= 256 ? std::uint16_t{256} :
+                static_cast<std::uint16_t>(term.size());
+            if (n > mdnp_max_iri_bytes_) mdnp_max_iri_bytes_ = n;
+        }
+    }
+#endif
     std::shared_ptr<const Disk> disk_;
     std::size_t memory_budget_ = 0;
     WalDictionary wal_terms_;
