@@ -1,0 +1,662 @@
+[
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 0,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "T01_missing_subject",
+    "probe": [
+      "<https://mdnp.invalid/unknown_s>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "d9dbf941275cfdc3cd9ba7b93d002e652aa172829c7a5ae69ea0ffa2234c25bc",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/unknown_s> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/unknown_s> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 0,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "T02_missing_object",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/unknown_o>"
+    ],
+    "receipt_sha": "cd1ff3e1893c50a521c98ba03b802a8d75da655804718da9a49ec4650b81d8e4",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/unknown_o> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/unknown_o> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 0,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "T03_missing_predicate",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/unknown_p>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "bf1f17de3b3137d9ca3444509862abda6d36263a8d4107ea41d4e3a8efa4407b",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/unknown_p> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/unknown_p> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 0,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "T04_all_missing",
+    "probe": [
+      "<https://mdnp.invalid/unknown_s>",
+      "<https://mdnp.invalid/unknown_p>",
+      "<https://mdnp.invalid/unknown_o>"
+    ],
+    "receipt_sha": "596b90facd3a003267ee5d61cf02522ca5ac4c43ec021e45d26ef6bbb9a207de",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/unknown_s> <https://mdnp.invalid/unknown_p> <https://mdnp.invalid/unknown_o> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/unknown_s> <https://mdnp.invalid/unknown_p> <https://mdnp.invalid/unknown_o> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 0,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "T05_predicate_only_as_subject",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/only_s>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "3216f61a66d6a248593fc33e07e8b1b887859ca90806029e4d01c3a8e71bf3be",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/only_s> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/only_s> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 0,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "T06_predicate_only_as_object",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/only_o>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "917cd339c1eb95ae28ed154ee3d3fc896c2671bc1a778e0cbceaac63f72eacde",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/only_o> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/only_o> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 5,
+    "final_sha": "4bd7dfa52fa3c3b00d05867c5d9c7c2c5e4f07c460ea95360db68b4bece4bf62",
+    "group": 0,
+    "initial_count": 5,
+    "inserted": 0,
+    "kind": "emptied",
+    "label": "T07_emptied",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/emptied>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "6f9f02186a8d91842666573ba13529ce8752c451d77424170dd69bf73a934b9c",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/emptied> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/emptied> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "4bd7dfa52fa3c3b00d05867c5d9c7c2c5e4f07c460ea95360db68b4bece4bf62"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 4096,
+    "final_sha": "cbbca14c6bbfb86c5060d94d090b2180b784a8b58f9b0dba7b33e40d7bb5edf6",
+    "group": 1,
+    "initial_count": 4096,
+    "inserted": 0,
+    "kind": "dense",
+    "label": "T08_dense_missing_subject",
+    "probe": [
+      "<https://mdnp.invalid/missing_dense>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/o0>"
+    ],
+    "receipt_sha": "346c31f96473520e9179b2569fa821ac07960b76e6b8f0679a31823c5e812ac8",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/missing_dense> <https://mdnp.invalid/p> <https://mdnp.invalid/o0> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/missing_dense> <https://mdnp.invalid/p> <https://mdnp.invalid/o0> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "cbbca14c6bbfb86c5060d94d090b2180b784a8b58f9b0dba7b33e40d7bb5edf6"
+  },
+  {
+    "count": 4096,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 4096,
+    "final_sha": "cbbca14c6bbfb86c5060d94d090b2180b784a8b58f9b0dba7b33e40d7bb5edf6",
+    "group": 1,
+    "initial_count": 4096,
+    "inserted": 0,
+    "kind": "dense",
+    "label": "C01_dense_known_absent",
+    "probe": [
+      "<https://mdnp.invalid/s0>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/s1>"
+    ],
+    "receipt_sha": "9213be0775c03b141809fb25204a95f1d2657a04250eeb46e6382e7a369b37de",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p> <https://mdnp.invalid/s1> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p> <https://mdnp.invalid/s1> .\n }"
+    ],
+    "sample_sha": "11a233d8f7f780397f6f3f12c40c2576f372b6daa4cbb38b35225718699b7751",
+    "seed_sha": "cbbca14c6bbfb86c5060d94d090b2180b784a8b58f9b0dba7b33e40d7bb5edf6"
+  },
+  {
+    "count": 4096,
+    "counts": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "deleted": 2048,
+    "final_count": 4096,
+    "final_sha": "cbbca14c6bbfb86c5060d94d090b2180b784a8b58f9b0dba7b33e40d7bb5edf6",
+    "group": 1,
+    "initial_count": 4096,
+    "inserted": 2048,
+    "kind": "dense",
+    "label": "C02_dense_changed",
+    "probe": [
+      "<https://mdnp.invalid/s0>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/o0>"
+    ],
+    "receipt_sha": "f04231ba4be3e2a4202d50bd8bd474c93fc5023b36a7d8e00c7c7b794d779135",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p> <https://mdnp.invalid/o0> .\n }",
+      "INSERT DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p> <https://mdnp.invalid/o0> .\n }"
+    ],
+    "sample_sha": "11a233d8f7f780397f6f3f12c40c2576f372b6daa4cbb38b35225718699b7751",
+    "seed_sha": "cbbca14c6bbfb86c5060d94d090b2180b784a8b58f9b0dba7b33e40d7bb5edf6"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 4096,
+    "final_sha": "2f40c03c37502775ba46671246acd75d639cce716d75e1e9cbf5dda4a11fbb39",
+    "group": 2,
+    "initial_count": 4096,
+    "inserted": 0,
+    "kind": "sparse",
+    "label": "T09_sparse_missing_object",
+    "probe": [
+      "<https://mdnp.invalid/s0>",
+      "<https://mdnp.invalid/p0>",
+      "<https://mdnp.invalid/missing_sparse>"
+    ],
+    "receipt_sha": "70dc8a03582471ea52453cddeef8894555001c46d1af390b8bf8aced379c54c8",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p0> <https://mdnp.invalid/missing_sparse> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p0> <https://mdnp.invalid/missing_sparse> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "2f40c03c37502775ba46671246acd75d639cce716d75e1e9cbf5dda4a11fbb39"
+  },
+  {
+    "count": 4096,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 4096,
+    "final_sha": "2f40c03c37502775ba46671246acd75d639cce716d75e1e9cbf5dda4a11fbb39",
+    "group": 2,
+    "initial_count": 4096,
+    "inserted": 0,
+    "kind": "sparse",
+    "label": "C03_sparse_known_absent",
+    "probe": [
+      "<https://mdnp.invalid/s0>",
+      "<https://mdnp.invalid/p0>",
+      "<https://mdnp.invalid/o1>"
+    ],
+    "receipt_sha": "1a303bc0633ea68305652a360518bbd76f90621555c0d1770e23ca13a5388043",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p0> <https://mdnp.invalid/o1> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p0> <https://mdnp.invalid/o1> .\n }"
+    ],
+    "sample_sha": "11a233d8f7f780397f6f3f12c40c2576f372b6daa4cbb38b35225718699b7751",
+    "seed_sha": "2f40c03c37502775ba46671246acd75d639cce716d75e1e9cbf5dda4a11fbb39"
+  },
+  {
+    "count": 4096,
+    "counts": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "deleted": 2048,
+    "final_count": 4096,
+    "final_sha": "2f40c03c37502775ba46671246acd75d639cce716d75e1e9cbf5dda4a11fbb39",
+    "group": 2,
+    "initial_count": 4096,
+    "inserted": 2048,
+    "kind": "sparse",
+    "label": "C04_sparse_changed",
+    "probe": [
+      "<https://mdnp.invalid/s0>",
+      "<https://mdnp.invalid/p0>",
+      "<https://mdnp.invalid/o0>"
+    ],
+    "receipt_sha": "5836d60880895367728841f8a0e8d98e0acf34d8f39eddeeb0795f554286ddb0",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p0> <https://mdnp.invalid/o0> .\n }",
+      "INSERT DATA { <https://mdnp.invalid/s0> <https://mdnp.invalid/p0> <https://mdnp.invalid/o0> .\n }"
+    ],
+    "sample_sha": "11a233d8f7f780397f6f3f12c40c2576f372b6daa4cbb38b35225718699b7751",
+    "seed_sha": "2f40c03c37502775ba46671246acd75d639cce716d75e1e9cbf5dda4a11fbb39"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "C05_known_absent",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/a>"
+    ],
+    "receipt_sha": "99b4d90aae1ea8369bbfc73587a684f1ea838e583154e11ea845d7a3c32a8899",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/a> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/a> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "C06_literal_fallback",
+    "probe": [
+      "<https://mdnp.invalid/unknown_s>",
+      "<https://mdnp.invalid/p>",
+      "\"never\""
+    ],
+    "receipt_sha": "e2d690f573ac1a0c6a620f850b13550e74f1a4c0b9bf8118f19c2778c3b0a59b",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/unknown_s> <https://mdnp.invalid/p> \"never\" .\n }",
+      "DELETE DATA { <https://mdnp.invalid/unknown_s> <https://mdnp.invalid/p> \"never\" .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "C07_nonascii_fallback",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/nonascii-é>"
+    ],
+    "receipt_sha": "712c25419d441e1075440ce7310bd58444b0fc3e8ddf5dae83c27d5ebb48a028",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/nonascii-é> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/nonascii-é> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "deleted": 32768,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 32768,
+    "kind": "small",
+    "label": "C08_small_changed",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "936ab0e025bec0a4afa51b389becbdd435cf1b99d72da401d2d92e34ef225f05",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }",
+      "INSERT DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "C09_set_missing_two",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "52cac8c0b422b54d21ad9d46085bbf29a9bb714bc7fb3de2dd2fd0169e00b11c",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/missing1> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n<https://mdnp.invalid/missing2> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/missing1> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n<https://mdnp.invalid/missing2> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "deleted": 65536,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 65536,
+    "kind": "small",
+    "label": "C10_multi_net_zero",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "d43179bcb50e6ef34941ebe589204656d08b661702894d72f90162e77069236c",
+    "requests": [
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }; INSERT DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }",
+      "DELETE DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }; INSERT DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  },
+  {
+    "count": 65536,
+    "counts": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "deleted": 0,
+    "final_count": 6,
+    "final_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d",
+    "group": 3,
+    "initial_count": 6,
+    "inserted": 0,
+    "kind": "small",
+    "label": "C11_duplicate_insert",
+    "probe": [
+      "<https://mdnp.invalid/a>",
+      "<https://mdnp.invalid/p>",
+      "<https://mdnp.invalid/b>"
+    ],
+    "receipt_sha": "20ff9a5d50fc5ce5225cea45caf592548b52d94e40f6ab8b2152f85037b4c822",
+    "requests": [
+      "INSERT DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }",
+      "INSERT DATA { <https://mdnp.invalid/a> <https://mdnp.invalid/p> <https://mdnp.invalid/b> .\n }"
+    ],
+    "sample_sha": "215544b360e4ab8f4eccba14ef8eb512f72b3c80f107cbbdf23c7bf7f52651db",
+    "seed_sha": "b030c07038bd880bf769489ba3a7511db1c86848526f59cb7661a97adddd6e1d"
+  }
+]

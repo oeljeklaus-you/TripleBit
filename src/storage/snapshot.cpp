@@ -8451,6 +8451,26 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
 
 void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+namespace {
+#if defined(_MSC_VER)
+#define TRIPLEBIT_MDNP_TARGET_NOINLINE __declspec(noinline)
+#elif defined(__clang__) || defined(__GNUC__)
+#define TRIPLEBIT_MDNP_TARGET_NOINLINE __attribute__((noinline))
+#else
+#error "MDNP target isolation requires a reviewed noinline compiler"
+#endif
+// Private synchronous callable: no type erasure, memory allocation or
+// cancellation/exception handling. The lambda owns the existing private
+// access in MemorySession, and is entered only after the length fence.
+template <class Work>
+TRIPLEBIT_MDNP_TARGET_NOINLINE std::optional<Store::UpdateResult>
+mdnp_invoke_target_only(Work&& work) {
+    return work();
+}
+#undef TRIPLEBIT_MDNP_TARGET_NOINLINE
+}  // namespace
+#endif
 experimental::MemorySession::Staged experimental::MemorySession::stage(
         const Store& current, std::istream& request, std::stop_token stop) {
     const auto check = [&] {
@@ -8653,6 +8673,101 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     }();
     unsigned fusion_calls = 0;
 #endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+    // The length fence replaces older speculative MDNP paths. The common
+    // positive/unknown route below is the original clone and apply_changes.
+#if (defined(TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE) && TRIPLEBIT_PRIVATE_MEMORY_MISSING_DELETE_PRECLONE == 1) || (defined(TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK) && TRIPLEBIT_PRIVATE_MEMORY_ADAPTIVE_DELETE_CALLBACK == 1)
+#error "IRI length fence replaces older MDNP approaches"
+#endif
+    if (base.size() >= 4096 && base.canonical_terms_ &&
+        base.mdnp_max_iri_bytes_ < 256 && operations.size() == 1) {
+        const auto& op = operations.front();
+        const auto& block = op.writes.begin()->second;
+        if (op.scope == detail::UpdateOperation::Scope::Graph && !op.silent &&
+            block.insert.empty() && block.remove.size() == 1) {
+            const auto& pat = block.remove.front();
+            // Cheap bound comparisons only; construct lexical views solely
+            // in the uncommon target lane.
+            const auto bound = base.mdnp_max_iri_bytes_;
+            if (pat.subject.text.size() > bound ||
+                pat.predicate.text.size() > bound ||
+                pat.object.text.size() > bound) {
+                const auto admitted = mdnp_invoke_target_only([&]()
+                        -> std::optional<Store::UpdateResult> {
+                    const std::array terms{&pat.subject, &pat.predicate, &pat.object};
+                    const std::array<std::string_view, 3> expected{
+                        pat.subject.text, pat.predicate.text, pat.object.text};
+                    bool exact = true;
+                    for (std::size_t i = 0; i < terms.size() && exact; ++i) {
+                        const auto text = expected[i];
+                        if (terms[i]->variable || text.size() < 3 || text.size() > 256 ||
+                            text.front() != '<' || text.back() != '>') {
+                            exact = false;
+                            break;
+                        }
+                        const auto body = text.substr(1, text.size() - 2);
+                        exact = !detail::iri_scheme(body).empty() &&
+                            std::none_of(body.begin(), body.end(), [](unsigned char ch) {
+                                return ch <= 32 || ch >= 127 ||
+                                    ch == '<' || ch == '>' || ch == 0x22 ||
+                                    ch == '{' || ch == '}' || ch == '|' || ch == '^' ||
+                                    ch == 0x60 || ch == 0x5c;
+                            });
+                    }
+                    if (exact) {
+                        // The strict unescaped canonical IRI longer than every
+                        // stored IRI key proves at least one unknown ID *before*
+                        // clone. The generated single DATA callback is still
+                        // authoritative. No duplicate resolution, no grouping,
+                        // no bucket walk; impossible shape/certificate mismatch
+                        // fails closed, with no state publication or replay.
+                        std::size_t callbacks = 0;
+                        const auto proof = detail::apply_updates(operations, false,
+                            [&](const std::string&, const Query&, const auto&) {
+                                throw std::logic_error("unexpected memory update WHERE");
+                            },
+                            [&](const std::string& graph, std::istream& triples, Store::Edit actual) {
+                                check();
+                                if (++callbacks != 1 || !graph.empty() || actual != Store::Edit::Delete)
+                                    throw std::logic_error("MDNP length fence callback invariant");
+                                std::size_t rows = 0;
+                                detail::parse_triples(triples, [&](const detail::LexicalTriple& triple) {
+                                    if (++rows != 1 || triple[0] != expected[0] ||
+                                        triple[1] != expected[1] || triple[2] != expected[2])
+                                        throw std::logic_error("MDNP length fence lexical invariant");
+                                    // Exactly the ordinary DELETE resolution order.
+                                    const std::array<Id, 3> ids{base.lookup(triple[0]),
+                                        base.lookup(triple[1]), base.lookup(triple[2])};
+                                    bool witnessed = false;
+                                    for (std::size_t i = 0; i < ids.size(); ++i) {
+                                        if (expected[i].size() > base.mdnp_max_iri_bytes_) {
+                                            if (ids[i] != 0)
+                                                throw std::logic_error("MDNP length fence bound invariant");
+                                            witnessed = true;
+                                        }
+                                        if (ids[i] && (ids[i] >= base.dictionary_view().size() ||
+                                                       base.term(ids[i]) != expected[i]))
+                                            throw std::logic_error("MDNP length fence lookup invariant");
+                                    }
+                                    if (!witnessed)
+                                        throw std::logic_error("MDNP length fence missing witness");
+                                });
+                                if (rows != 1)
+                                    throw std::logic_error("MDNP length fence row count invariant");
+                                return std::uint64_t{0};
+                            }, detail::UpdateTargets::SingleGraph, workspace);
+                        check();
+                        if (callbacks != 1 || proof.deleted || proof.inserted)
+                            throw std::logic_error("MDNP length fence result invariant");
+                        return proof;
+                    }
+                    return std::nullopt;
+                });
+                if (admitted) return {current, *admitted};
+            }
+        }
+    }
+#endif
     auto next = std::make_shared<detail::Graph>();
     next->visible_blanks_ = base.visible_blanks_;
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_FROZEN_DICTIONARY
@@ -8671,6 +8786,9 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     next->buckets_ = base.buckets_;
     next->triple_count_ = base.triple_count_;
     next->canonical_terms_ = base.canonical_terms_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE) && TRIPLEBIT_PRIVATE_MEMORY_MDNP_IRI_LENGTH_FENCE == 1
+    next->mdnp_max_iri_bytes_ = base.mdnp_max_iri_bytes_;
+#endif
     next->disk_ = base.disk_;
     next->memory_budget_ = base.memory_budget_;
     next->wal_terms_ = base.wal_terms_;

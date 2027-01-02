@@ -1,0 +1,57 @@
+name: MDNP IRI length fence hot cold clean matched compiler-only
+on:
+  push:
+    branches: [validation/mdnp-iri-length-fence-hot-cold-clean-performance-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: mdnp-clean-performance-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: ${{ github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.run_attempt == 1 && github.repository == 'oeljeklaus-you/TripleBit' && github.ref == 'refs/heads/validation/mdnp-iri-length-fence-hot-cold-clean-performance-compile-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean one-role pair compiler only; no helper execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' d6e4fd6bdd0bd833b78e69d63fec6c1d3bfb856c6ba18618f59667c90cb7c2c4 .github/benchmarks/mdnp-clean-performance/fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' e5fb7d2917678b97b135643711fd806a5398b8d94c2a56932ae32712621c44c8 .github/benchmarks/mdnp-clean-performance/EXPECTED-FIXTURES.json | sha256sum -c -
+          printf '%s  %s\n' 63c5a5126290977587cf985e7f52c600442de561d72df52a08a8679d35f37cc3 .github/benchmarks/mdnp-clean-performance/performance.cpp | sha256sum -c -
+          printf '%s  %s\n' cb054268ca836b64f14da64d755c7c30965ccb326dc80a7e39c83b812e96471a .github/benchmarks/mdnp-clean-performance/receive_performance.py | sha256sum -c -
+          printf '%s  %s\n' b1bc83250f891c7e3c4b1149077c698fd237284cc090040b80f437b378d7d3b2 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 81dee42402d2ec95362b5e6065c2d21e4f7522108a8e8454a8b46b983c68bd71 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' c6ff4a85bb373def3e20802cc541f5920d32797f2d87176e0a6702b267960710 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' b9529a4438c3d11c758061ad9e52f09637951fcac112d33a90d856dbeb0b60ca .github/benchmarks/mdnp-clean-performance/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1b102f6480803797afe5e870c704fee53556dcdbc8834eb157e309af11fd5a2d .github/benchmarks/mdnp-clean-performance/static_parser.py | sha256sum -c -
+          printf '%s  %s\n' 85a2a794585d4146c9bd455406a0977dd8fe5b041e4fd61ea4abebec85245924 .github/benchmarks/mdnp-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-clean-performance/compile_pair.py
+          (cd "$RUNNER_TEMP/mdnp-clean-performance-static" && sha256sum -c SHA256SUMS)
+      - name: Independently repeat bounded raw compiler pair gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 85a2a794585d4146c9bd455406a0977dd8fe5b041e4fd61ea4abebec85245924 .github/benchmarks/mdnp-clean-performance/compile_pair.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-clean-performance/compile_pair.py --artifact-gate "$RUNNER_TEMP/mdnp-clean-performance-static"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mdnp-clean-performance-static-${{ github.sha }}
+          path: ${{ runner.temp }}/mdnp-clean-performance-static
+          if-no-files-found: error
+          retention-days: 1
