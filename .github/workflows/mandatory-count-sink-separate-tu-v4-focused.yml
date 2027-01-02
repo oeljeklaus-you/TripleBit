@@ -1,0 +1,63 @@
+name: Mandatory COUNT V4 separate TU broad and ABI route correctness
+on:
+  push:
+    branches: [validation/mandatory-count-sink-separate-tu-v4-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: mandatory-count-broad-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/mandatory-count-sink-separate-tu-v4-focused-20270102' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, uniform matched compile and guarded no-file correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 4c04e919c39dde08b41a2d0de96c8c25d6d57ee7d0d093fee4e3739275b98ac9 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9be975ef8d8203ff0a85cd83b2c4494254a1e02b36b184eb8cf388875c50393d CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' dd3da02ae62283663e71d880d87a08bc1e229d30dfe94a186aa9da90fdff9f57 src/query/mandatory_count_dispatch.hpp | sha256sum -c -
+          printf '%s  %s\n' 1653b3ca190feade0487c31b8d5aea09a9d3fd951cdd6c0fa20e7ccdeb08449f src/query/mandatory_count_dispatch.cpp | sha256sum -c -
+          printf '%s  %s\n' 89d095a38e70466ccc32e08f6d7755f714128dccf72257f70ac0fdd8b49da62a src/query/query_functions.hpp | sha256sum -c -
+          printf '%s  %s\n' 9a9afbe098e6c3408e8dde37c81cdd7a139a951f75f74de49e0224f335fe2c23 .github/benchmarks/mandatory-count-sink-broad/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' fbbbe68d2974aebe0fbc4091ab653f3cd425f9bff321fd5a5d4dd8edd46abbaa .github/benchmarks/mandatory-count-sink-broad/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 9f588564ca43e3c57b56431583c51d813a8999a0178d5007fe842ae5d114f943 .github/benchmarks/mandatory-count-sink-broad/EXPECTED-CASES.json | sha256sum -c -
+          printf '%s  %s\n' f2b3ddca2f9a03006f5ae8aba59ab6b967f03cb535a336c33a045435e2fa00b4 .github/benchmarks/mandatory-count-sink-broad/receive.py | sha256sum -c -
+          printf '%s  %s\n' a85192a69b08eab1df6c22a0cf6b83e428f7837b4e1f477bec7563548f99eb02 .github/benchmarks/mandatory-count-sink-broad/fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' 50b2c3052bd7e74c0663696d9272c2cc7170b04623490e2357d4befecfef5145 .github/benchmarks/mandatory-count-sink-broad/compile.py | sha256sum -c -
+          printf '%s  %s\n' 0792a985e851b753b7822e18d4966049e8d9df78a5f27ab717521701a165b16f .github/benchmarks/mandatory-count-sink-broad/PRIOR-RAW-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 8ba91f0c4fe36484fff8fbafeee4e1d808aeb974ca4eba4680ded607d2c9780b .github/benchmarks/mandatory-count-sink-broad/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 79558ff88baa8dc50519ab1ee42d8ae1a1b0e2b1e2819fdbebdffd013a6ce0a0 .github/benchmarks/mandatory-count-sink-broad/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 3658fa27411a100611bfcb89bbb3cae3024060b84eab35669ce3bf87f61f40ac .github/benchmarks/mandatory-count-sink-broad/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-broad/focused.py
+          (cd "$RUNNER_TEMP/mandatory-broad-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded raw correctness receipt gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 3658fa27411a100611bfcb89bbb3cae3024060b84eab35669ce3bf87f61f40ac .github/benchmarks/mandatory-count-sink-broad/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-broad/focused.py --artifact-gate "$RUNNER_TEMP/mandatory-broad-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-broad-correctness-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-broad-correctness
+          if-no-files-found: error
+          retention-days: 1

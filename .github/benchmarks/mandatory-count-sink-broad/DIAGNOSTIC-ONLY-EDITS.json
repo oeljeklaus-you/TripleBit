@@ -1,0 +1,112 @@
+{
+  "files": [
+    {
+      "path": "src/query/algebra.cpp",
+      "base": {
+        "bytes": 174589,
+        "sha256": "ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9",
+        "git_blob": "75e0698d0219202fc8224f30b7c150a4bb46d258"
+      },
+      "hooked": {
+        "bytes": 175218,
+        "sha256": "57b5e87c7e0e7c6cb8b086b1d79a6940c7013c5269fe3a2679c60bab0114a806",
+        "git_blob": "a8d67224f8a3a8367ee6797cdb5adc7329d83a49"
+      },
+      "edits": [
+        {
+          "old": "#include \"constant_lookup.hpp\"\n",
+          "replacement": "#include \"constant_lookup.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n#include \"../../.github/benchmarks/mandatory-count-sink-broad/observer.hpp\"\n#endif\n"
+        },
+        {
+          "old": "    const auto& graph = source.graph;\n    ProfileClock clock(profile);\n    auto planning = clock.measure(Phase::Planning);\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n        }\n    }\n",
+          "replacement": "    const auto& graph = source.graph;\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::GenericEnter);\n#endif\n    ProfileClock clock(profile);\n    auto planning = clock.measure(Phase::Planning);\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n        mcs_iso_diag::mark(mcs_iso_diag::GenericReserve);\n#endif\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n            mcs_iso_diag::mark(mcs_iso_diag::GenericCopy);\n#endif\n        }\n    }\n"
+        }
+      ]
+    },
+    {
+      "path": "src/query/mandatory_count_dispatch.cpp",
+      "base": {
+        "bytes": 15907,
+        "sha256": "1653b3ca190feade0487c31b8d5aea09a9d3fd951cdd6c0fa20e7ccdeb08449f",
+        "git_blob": "1c58599601f5c151a728261d0206c540aacfe3e8"
+      },
+      "hooked": {
+        "bytes": 17092,
+        "sha256": "0c2da8b8ac9f6c477bcd575e6818cbf89a313cb4facf14d1e22430b68075a2e8",
+        "git_blob": "d58b92a45a59da7ca66f2e867059036446b020f3"
+      },
+      "edits": [
+        {
+          "old": "#include \"mandatory_count_dispatch.hpp\"\n",
+          "replacement": "#include \"mandatory_count_dispatch.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n#include \"../../.github/benchmarks/mandatory-count-sink-broad/observer.hpp\"\n#endif\n"
+        },
+        {
+          "old": "    // Top-level Graph ABI has no correlation; named.empty() makes scope empty.\n",
+          "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::Attempt);\n#endif\n    // Top-level Graph ABI has no correlation; named.empty() makes scope empty.\n"
+        },
+        {
+          "old": "    QueryFunctions functions(graph, named);\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n        }\n    }\n",
+          "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::Admit);\n#endif\n    QueryFunctions functions(graph, named);\n    Query::Group basic;\n    if (!query.group) {\n        basic.steps.reserve(query.patterns.size());\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n        mcs_iso_diag::mark(mcs_iso_diag::OptReserve);\n#endif\n        for (const auto& pattern : query.patterns) {\n            Query::Step step;\n            step.pattern = pattern;\n            basic.steps.push_back(std::move(step));\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n            mcs_iso_diag::mark(mcs_iso_diag::OptCopy);\n#endif\n        }\n    }\n"
+        },
+        {
+          "old": "std::uint64_t run_mandatory_count_sink(const Graph& graph, const Query::Group& root,\n                                       QueryProfile::Scan* stats, std::stop_token stop) {\n    if (stop.stop_requested()) throw std::runtime_error(\"query cancelled\");\n",
+          "replacement": "std::uint64_t run_mandatory_count_sink(const Graph& graph, const Query::Group& root,\n                                       QueryProfile::Scan* stats, std::stop_token stop) {\n    if (stop.stop_requested()) throw std::runtime_error(\"query cancelled\");\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::mark(mcs_iso_diag::Sink);\n#endif\n"
+        },
+        {
+          "old": "    // Exact prior V3 cheap shape. No Group, QueryFunctions, Budget or\n",
+          "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::seam(mcs_iso_diag::Dispatch);\n#endif\n    // Exact prior V3 cheap shape. No Group, QueryFunctions, Budget or\n"
+        },
+        {
+          "old": "    execute_algebra(graph, query, emit, plan, profile, stop, named, workspace, workers, operator_details);\n",
+          "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::seam(mcs_iso_diag::Fallback);\n#endif\n    execute_algebra(graph, query, emit, plan, profile, stop, named, workspace, workers, operator_details);\n"
+        }
+      ]
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "base": {
+        "bytes": 64301,
+        "sha256": "4c04e919c39dde08b41a2d0de96c8c25d6d57ee7d0d093fee4e3739275b98ac9",
+        "git_blob": "6d63ce0b31fa73c13b2f1f0aac302acdc2550387"
+      },
+      "hooked": {
+        "bytes": 64769,
+        "sha256": "3ee198545d5e147f84edafa5375980d120af0dc55b9f3cad59725e9c89aaf66b",
+        "git_blob": "915561bd5c7c306778deef0c12dab0ec13270dcc"
+      },
+      "edits": [
+        {
+          "old": "#include \"algebra.hpp\"\n",
+          "replacement": "#include \"algebra.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n#include \"../../.github/benchmarks/mandatory-count-sink-broad/observer.hpp\"\n#endif\n"
+        },
+        {
+          "old": "        if (algorithm) throw std::invalid_argument(\"join profiling requires a basic graph pattern\");\n",
+          "replacement": "        if (algorithm) throw std::invalid_argument(\"join profiling requires a basic graph pattern\");\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n        mcs_iso_diag::seam(mcs_iso_diag::StoreEdge);\n#endif\n"
+        },
+        {
+          "old": "#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK\n    detail::execute_algebra_dispatch(*graph, query, emit, plan, profile, stop, named, workspace, 1, operator_details);\n",
+          "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    mcs_iso_diag::seam(mcs_iso_diag::DatasetEdge);\n#endif\n#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK\n    detail::execute_algebra_dispatch(*graph, query, emit, plan, profile, stop, named, workspace, 1, operator_details);\n"
+        }
+      ]
+    },
+    {
+      "path": "src/query/query_functions.hpp",
+      "base": {
+        "bytes": 3736,
+        "sha256": "89d095a38e70466ccc32e08f6d7755f714128dccf72257f70ac0fdd8b49da62a",
+        "git_blob": "4512eb7a2bdc48332f990226dad06aa6ab627ae6"
+      },
+      "hooked": {
+        "bytes": 3914,
+        "sha256": "dd9b074abbf9dbbe731ff83d20fc34d82fd5c60876d04c99bbe5c4450cf2f564",
+        "git_blob": "83003276eaccc6ff16c57afbac2cf5bb51b74932"
+      },
+      "edits": [
+        {
+          "old": "    static QueryFunctions& current() { return *active_; }\n",
+          "replacement": "    static QueryFunctions& current() { return *active_; }\n#if defined(TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED) && TRIPLEBIT_DIAGNOSTIC_MCS_ISOLATED == 1\n    static const QueryFunctions* diagnostic_active() noexcept { return active_; }\n#endif\n"
+        }
+      ]
+    }
+  ]
+}
