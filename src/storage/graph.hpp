@@ -280,6 +280,13 @@ public:
         }
     };
     bool next_batch(Batch& batch, std::size_t limit);
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+    // Advance an already-consumed fixed-predicate resident merge stream.
+    // False leaves the original cursor/triple unchanged (cooldown may update).
+    // True supplies first primary key >= target, or sets the key to zero.
+    bool try_merge_window(Id target, bool object_first, Triple& current, Id& blocked_until,
+                          std::stop_token stop);
+#endif
     bool next(Triple& triple);
     // Ordered exact-key probes for one fixed predicate in an immutable
     // disk base. Caller resets with both endpoints unbound and selects the
