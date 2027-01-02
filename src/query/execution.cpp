@@ -1,4 +1,7 @@
 #include "algebra.hpp"
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+#include "zwaj_root_dispatch.hpp"
+#endif
 #include "dataset_merge.hpp"
 #include "profile_clock.hpp"
 #include "rdf/rdf_value.hpp"
@@ -1160,6 +1163,15 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+    if (workers == 1 && query.patterns.size() >= 16 && query.patterns.size() <= 32 &&
+        !query.group && !query.distinct && !query.limit && !query.offset &&
+        !query.has_dataset_clause() && !graph->on_disk() &&
+        detail::try_zwaj_root(*graph, query, emit, cancellation)) {
+        check_cancelled(cancellation);
+        return;
+    }
+#endif
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
                   workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);
@@ -1320,7 +1332,20 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
 
 void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                      std::size_t workers, std::stop_token stop) const {
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+    if (uses_default_store(query)) {
+        // Dataset default delegation stays on the original generic path.
+        if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
+        check_workers(workers);
+        const auto graph = default_.graph_;
+        execute_query(*graph, query, [&](const Store::Row& row) { emit(row); return false; },
+                      workers, nullptr, nullptr, stop);
+        check_cancelled(stop);
+        return;
+    }
+#else
     if (uses_default_store(query)) return default_.select_parallel(query, emit, workers, stop);
+#endif
     check_workers(workers);
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     run(query, emit, nullptr, nullptr, stop);
