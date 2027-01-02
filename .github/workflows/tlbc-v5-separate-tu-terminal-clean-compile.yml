@@ -1,0 +1,79 @@
+name: TLBC V5 separate TU terminal clean matched compiler only
+on:
+  push:
+    branches: [validation/tlbc-v5-separate-tu-terminal-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: tlbc-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/tlbc-v5-separate-tu-terminal-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' d22f456f702216b259781d5016300945db7e2e7faa6360594441d4abf892dddb src/query/tlbc_terminal.cpp | sha256sum -c -
+          printf '%s  %s\n' 71069ee39da9281f547c79f5dfae697ee520c09158684f4497265bce34fb64a9 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 62c08fa40a0a65f6b1072b1d9d9e54ace5e7f68f197a9c0dabb8af38794480ab CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' e6de94a5b37d49f529474738b221b621c94ed48df24ac17e69af700e708e0592 Makefile | sha256sum -c -
+          printf '%s  %s\n' ab706363e7fb3c9e8bcea4cf12bfe5795e0a5adfcf319ea763ff833d846e0603 .github/benchmarks/tlbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' f4b575e300bd894a67fcfe8139afcdcc92398f7f410446e6efb206b592143399 .github/benchmarks/tlbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' f2f79d24ff7fdcb8d83cc4615c157fa078744033a7ba2f6c8f4aab6a10f7d441 .github/benchmarks/tlbc-clean-compile/timing_specs.hpp | sha256sum -c -
+          printf '%s  %s\n' f6cb6c808882f6f3106cc49859207fbb86460bdea994b83bd520ea778bc49880 .github/benchmarks/tlbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' e84d0161352eb13b060cec5af5eed26dbf73718df9ce6feef2e532ccb48c45ce .github/benchmarks/tlbc-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 12ccec1ddecc36dff81c63e4b3376ded8736e53f55ee8f2ef1c3b0c7d8b05749 .github/benchmarks/tlbc-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 1babaacddcb79ef67ca6c1a45f761a467baed7a92a29dadaaf74403cf8ea1fdf .github/benchmarks/tlbc-clean-compile/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' 39dd161f0976bf3ebf7b90ddedc5ee2cfdf70689c64a55e56c948502c94ffca1 .github/benchmarks/tlbc-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/tlbc-clean-compile/compile_only.py
+          (cd "$RUNNER_TEMP/tlbc-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' d22f456f702216b259781d5016300945db7e2e7faa6360594441d4abf892dddb src/query/tlbc_terminal.cpp | sha256sum -c -
+          printf '%s  %s\n' 71069ee39da9281f547c79f5dfae697ee520c09158684f4497265bce34fb64a9 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 62c08fa40a0a65f6b1072b1d9d9e54ace5e7f68f197a9c0dabb8af38794480ab CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' e6de94a5b37d49f529474738b221b621c94ed48df24ac17e69af700e708e0592 Makefile | sha256sum -c -
+          printf '%s  %s\n' ab706363e7fb3c9e8bcea4cf12bfe5795e0a5adfcf319ea763ff833d846e0603 .github/benchmarks/tlbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' f4b575e300bd894a67fcfe8139afcdcc92398f7f410446e6efb206b592143399 .github/benchmarks/tlbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' f2f79d24ff7fdcb8d83cc4615c157fa078744033a7ba2f6c8f4aab6a10f7d441 .github/benchmarks/tlbc-clean-compile/timing_specs.hpp | sha256sum -c -
+          printf '%s  %s\n' f6cb6c808882f6f3106cc49859207fbb86460bdea994b83bd520ea778bc49880 .github/benchmarks/tlbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' e84d0161352eb13b060cec5af5eed26dbf73718df9ce6feef2e532ccb48c45ce .github/benchmarks/tlbc-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 12ccec1ddecc36dff81c63e4b3376ded8736e53f55ee8f2ef1c3b0c7d8b05749 .github/benchmarks/tlbc-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 1babaacddcb79ef67ca6c1a45f761a467baed7a92a29dadaaf74403cf8ea1fdf .github/benchmarks/tlbc-clean-compile/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' 39dd161f0976bf3ebf7b90ddedc5ee2cfdf70689c64a55e56c948502c94ffca1 .github/benchmarks/tlbc-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/tlbc-clean-compile/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: tlbc-v5-separate-tu-terminal-clean-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/tlbc-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1
