@@ -1,0 +1,56 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED",
+  "edits": [
+    {
+      "path": "src/query/execution.cpp",
+      "old": "#include \"storage/ordered_probe_test.hpp\"\n",
+      "replacement": "#include \"storage/ordered_probe_test.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n#include \"../../.github/benchmarks/sfpf-focused/observer.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "        query.form == Query::Form::Select && !query.distinct &&\n        !projection.empty() && projection.size() <= 3) {\n        const auto& pattern = patterns.front();",
+      "replacement": "        query.form == Query::Form::Select && !query.distinct &&\n        !projection.empty() && projection.size() <= 3) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n        sfpf_diag::route(true);\n#endif\n        const auto& pattern = patterns.front();"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "            if (!cursor.next_batch(batch, cap)) return;\n            for (std::size_t i = 0; i < filters; ++i)",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n            const bool sfpf_available=cursor.next_batch(batch,cap);\n            sfpf_diag::batch(batch.size);\n            if (!sfpf_available) return;\n#else\n            if (!cursor.next_batch(batch, cap)) return;\n#endif\n            for (std::size_t i = 0; i < filters; ++i)"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "                batch.equal_columns(equalities[i].first, equalities[i].second);\n            for (auto mask = batch.selected; mask; mask &= mask - 1) {",
+      "replacement": "                batch.equal_columns(equalities[i].first, equalities[i].second);\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n            sfpf_diag::selected(std::popcount(batch.selected));\n#endif\n            for (auto mask = batch.selected; mask; mask &= mask - 1) {"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "                    fused_row[i] = storage.term(batch.columns[columns[i]][index]);\n                if (emit(fused_row)",
+      "replacement": "                    fused_row[i] = storage.term(batch.columns[columns[i]][index]);\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n                sfpf_diag::lexical(fused_row.size());\n#endif\n                if (emit(fused_row)"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "                row[i] = storage.term(ids[i]);\n            }",
+      "replacement": "                row[i] = storage.term(ids[i]);\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n                sfpf_diag::lexical(1);\n#endif\n            }"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "    if (runtime_strategy == Strategy::SerialScan) {\n        const auto& pattern = patterns.front();",
+      "replacement": "    if (runtime_strategy == Strategy::SerialScan) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n        sfpf_diag::route(false);\n#endif\n        const auto& pattern = patterns.front();"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "                if (!cursor.next_batch(batch, cap)) return;\n            }\n            if (filters)",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n                const bool sfpf_available=cursor.next_batch(batch,cap);\n                sfpf_diag::batch(batch.size);\n                if (!sfpf_available) return;\n#else\n                if (!cursor.next_batch(batch, cap)) return;\n#endif\n            }\n            if (filters)"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "            if (profile) {\n                ++profile->column_batches;",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n            sfpf_diag::selected(std::popcount(batch.selected));\n#endif\n            if (profile) {\n                ++profile->column_batches;"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "                for (std::size_t i = 0; i < projection.size(); ++i) ids[i] = batch.columns[slot_column[projection[i]]][row];\n                if (output_ids(ids)) return;",
+      "replacement": "                for (std::size_t i = 0; i < projection.size(); ++i) ids[i] = batch.columns[slot_column[projection[i]]][row];\n#if defined(TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_SFPF_FOCUSED == 1\n                sfpf_diag::staging(projection.size());\n#endif\n                if (output_ids(ids)) return;"
+    }
+  ]
+}

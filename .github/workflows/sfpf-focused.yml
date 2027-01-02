@@ -1,0 +1,58 @@
+name: SFPF scan-filter-project fusion matched focused correctness only
+on:
+  push:
+    branches: [validation/sfpf-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: sfpf-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/sfpf-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 0c13f1501d7fb4838d1565b25ea34434c2ace8c445c6aec57992f8b983d9b412 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 8d327a0400a085a3121bec4d365672a844c0de807312758252eecf05e522ccac .github/benchmarks/sfpf-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' a3a641136fe439052a23c00e98f18ceb51534826ee13a57c140b95751f9397e6 .github/benchmarks/sfpf-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' b9fb689b0070e91875e1c2cd326b87bdf4c23eaebd828517303b7213b9dae529 .github/benchmarks/sfpf-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 1e90d847aaf8d67b5b28ba350d3424aac294db48b8c5aeae9625b5e086d2f25c .github/benchmarks/sfpf-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 2f71ed9e8ae85af3400956533fab0bcbe705e4328600718deb9a9c76c797e523 .github/benchmarks/sfpf-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 382b59bc258c21bf2916bcd1521cd49d816575161234fc3881df7a9e3db029e7 .github/benchmarks/sfpf-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          python3 -B .github/benchmarks/sfpf-focused/focused.py --selftest
+          python3 -B .github/benchmarks/sfpf-focused/focused.py
+          (cd "$RUNNER_TEMP/sfpf-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a3a641136fe439052a23c00e98f18ceb51534826ee13a57c140b95751f9397e6 .github/benchmarks/sfpf-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' b9fb689b0070e91875e1c2cd326b87bdf4c23eaebd828517303b7213b9dae529 .github/benchmarks/sfpf-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 2f71ed9e8ae85af3400956533fab0bcbe705e4328600718deb9a9c76c797e523 .github/benchmarks/sfpf-focused/receive.py | sha256sum -c -
+          python3 -B .github/benchmarks/sfpf-focused/focused.py --artifact-gate "$RUNNER_TEMP/sfpf-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: sfpf-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/sfpf-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
