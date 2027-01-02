@@ -1,0 +1,50 @@
+{
+  "base_tree": "61e715ac74f2768aae126402f7448b31c6a71d09",
+  "macro": "TRIPLEBIT_TEST_TLBC_FOCUSED",
+  "paths": {
+    "src/query/algebra.cpp": [
+      {
+        "old": "namespace {\n\nstruct Binding",
+        "replacement": "namespace {\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\nthread_local std::array<std::uint64_t,6> tlbc_diagnostic{};\n#endif\n\nstruct Binding"
+      },
+      {
+        "old": "#if defined(TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS) && TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS == 1\n        if (tlbc_query && !profile_",
+        "replacement": "#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n        ++tlbc_diagnostic[0]; tlbc_diagnostic[1] += columns.size();\n#endif\n#if defined(TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS) && TRIPLEBIT_PRIVATE_TERMINAL_BGP_LIVE_COLUMNS == 1\n        if (tlbc_query && !profile_"
+      },
+      {
+        "old": "            tlbc_prune(*tlbc_query, columns, plan.projection);\n#endif\n        if (profile_) ++profile_->bgp_subplans;",
+        "replacement": "            tlbc_prune(*tlbc_query, columns, plan.projection);\n#endif\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n        tlbc_diagnostic[2] += columns.size();\n#endif\n        if (profile_) ++profile_->bgp_subplans;"
+      },
+      {
+        "old": "                next.try_emplace(columns[i], std::move(value));\n            }\n            return done = emit(next);",
+        "replacement": "                next.try_emplace(columns[i], std::move(value));\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n                ++tlbc_diagnostic[4];\n#endif\n            }\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n            ++tlbc_diagnostic[3];\n#endif\n            return done = emit(next);"
+      },
+      {
+        "old": "    void tlbc_terminal(const Query& query) noexcept { tlbc_query_ = &query; }\n",
+        "replacement": "#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n    void tlbc_terminal(const Query& query) noexcept { ++tlbc_diagnostic[5]; tlbc_query_ = &query; }\n#else\n    void tlbc_terminal(const Query& query) noexcept { tlbc_query_ = &query; }\n#endif\n"
+      },
+      {
+        "old": "}  // namespace\n\nvoid execute_algebra(",
+        "replacement": "}  // namespace\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\nvoid tlbc_reset_focused() noexcept { tlbc_diagnostic = {}; }\nstd::array<std::uint64_t,6> tlbc_read_focused() noexcept { return tlbc_diagnostic; }\n#endif\n\nvoid execute_algebra("
+      }
+    ],
+    "include/triplebit.hpp": [
+      {
+        "old": "    static Store build(std::istream& triples);\n",
+        "replacement": "    static Store build(std::istream& triples);\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n    static Store tlbc_focused_build_analyzed(std::istream& triples);\n#endif\n"
+      }
+    ],
+    "src/storage/graph.hpp": [
+      {
+        "old": "    static Graph build(std::istream& triples);\n",
+        "replacement": "    static Graph build(std::istream& triples);\n#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\n    void tlbc_focused_analyze() { statistics_ = collect_statistics(); }\n#endif\n"
+      }
+    ],
+    "src/storage/storage.cpp": [
+      {
+        "old": "std::uint64_t Store::size() const {\n",
+        "replacement": "#if defined(TRIPLEBIT_TEST_TLBC_FOCUSED) && TRIPLEBIT_TEST_TLBC_FOCUSED == 1\nStore Store::tlbc_focused_build_analyzed(std::istream& triples) {\n    auto graph = std::make_shared<detail::Graph>(detail::Graph::build(triples));\n    graph->tlbc_focused_analyze();\n    return Store(std::move(graph));\n}\n#endif\nstd::uint64_t Store::size() const {\n"
+      }
+    ]
+  }
+}

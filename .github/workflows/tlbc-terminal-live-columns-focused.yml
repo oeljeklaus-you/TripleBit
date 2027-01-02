@@ -1,0 +1,56 @@
+name: TLBC terminal live columns focused correctness only
+on:
+  push:
+    branches: [validation/tlbc-terminal-live-columns-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: tlbc-terminal-live-columns-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/tlbc-terminal-live-columns-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 384ab124788081cb7dcb9bb27cdefacbf336e04dac27acb4cd813ef43a1b8955 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' b76aeaa85b319134c1a6f440dca28e799d4433edc092ab98df5dcaa944cb005e tests/tlbc_focused.cpp | sha256sum -c -
+          printf '%s  %s\n' 5a0b8f5e760bec1b4eef035764b0f5401021c9a114708aed37fe29b77ec9b739 .github/benchmarks/tlbc-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' ec043cf885492c8fec17107d2446fce02eddc53e98b415aeb5eea03880c0d3f6 .github/benchmarks/tlbc-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 665f0118187ee0cb59c6e88a0abd97678299fe8a7d643945c1ffea0b413e8103 .github/benchmarks/tlbc-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 6f61d26db1bfdee006834a37eef9dcfa96c94370083e24af33af7023986977c8 .github/benchmarks/tlbc-focused/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/tlbc-focused/focused.py --selftest
+          python3 -B .github/benchmarks/tlbc-focused/focused.py
+          (cd "$RUNNER_TEMP/tlbc-terminal-live-columns-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' ec043cf885492c8fec17107d2446fce02eddc53e98b415aeb5eea03880c0d3f6 .github/benchmarks/tlbc-focused/receiver.py | sha256sum -c -
+          printf '%s  %s\n' 665f0118187ee0cb59c6e88a0abd97678299fe8a7d643945c1ffea0b413e8103 .github/benchmarks/tlbc-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/tlbc-focused/focused.py --artifact-gate "$RUNNER_TEMP/tlbc-terminal-live-columns-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: tlbc-terminal-live-columns-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/tlbc-terminal-live-columns-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
