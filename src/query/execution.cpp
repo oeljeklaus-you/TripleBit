@@ -416,6 +416,48 @@ public:
         return true;
     }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY) && TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY == 1
+    // Strict resident four-pattern SELECT only. All other calls use run().
+    template<class Emit>
+    bool run_fcr(Emit& emit, std::stop_token stop) {
+        NegativeMemo memo;
+        if (stop.stop_requested()) return true;
+        if (!start_fcr(frames_.front(), 0, memo)) return false;
+        std::size_t depth = 0;
+        auto guard = nullptr;
+        while (!stop.stop_requested()) {
+            auto& frame = frames_[depth];
+            clear(frame);
+            Triple triple{};
+            const bool found = next(frame, nullptr, triple);
+            if (depth == 3 && frame.pattern == 2 &&
+                memo.state == NegativeMemo::State::Pending) {
+                memo.state = !found && !stop.stop_requested()
+                    ? NegativeMemo::State::Negative : NegativeMemo::State::Empty;
+            }
+            if (!found) {
+                chosen_[frame.pattern] = false;
+                if (depth == 0) return false;
+                --depth;
+                continue;
+            }
+            if (!bind(frame, triple)) continue;
+            if (depth + 1 == frames_.size()) {
+                if (emit()) return true;
+            } else {
+                if (frame.stats) ++frame.stats->intermediate_rows;
+                if (depth + 3 == frames_.size()) {
+                    if (auto done = ordered_pair(emit, stop, depth + 1, guard)) {
+                        if (*done) return true;
+                        continue;
+                    }
+                }
+                if (start_fcr(frames_[depth + 1], depth + 1, memo)) ++depth;
+            }
+        }
+        return true;
+    }
+#endif
 private:
     struct Frame {
         Graph::Cursor cursor;
@@ -426,6 +468,13 @@ private:
         std::size_t introduced_count = 0;
     };
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY) && TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY == 1
+    struct NegativeMemo {
+        Triple key{};
+        enum class State : std::uint8_t { Empty, Pending, Negative } state = State::Empty;
+    };
+    static_assert(sizeof(Id) == 4 && sizeof(NegativeMemo) <= 16);
+#endif
     // A broad final two-pattern star/chain can stream one ordered seed
     // through exact monotone target probes instead of replanning and
     // opening a random point cursor for every seed. This is narrowly
@@ -543,6 +592,40 @@ private:
         return true;
     }
 
+#if defined(TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY) && TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY == 1
+    bool start_fcr(Frame& frame, std::size_t depth, NegativeMemo& memo) {
+        const auto [index, values] =
+            choose_pattern(storage_, patterns_, chosen_, bindings, nullptr, base_predicate_rows_,
+                           degrees_ ? &*degrees_ : nullptr);
+        // Even a rejected final candidate breaks strict adjacent-attempt reuse.
+        if (index == patterns_.size()) {
+            if (depth == 3) memo.state = NegativeMemo::State::Empty;
+            return false;
+        }
+        const bool eligible = depth == 3 && index == 2 && !chosen_[index] &&
+            frame.introduced_count == 0 && !stats_ && !probe_ && !degrees_ &&
+            values[0] != 0 && values[1] != 0 && values[2] != 0 &&
+            values[0] == bindings[1] && values[1] == patterns_[2][1].constant &&
+            values[2] == bindings[2];
+        if (depth == 3) {
+            if (eligible && memo.state == NegativeMemo::State::Negative && memo.key == values)
+                return false;
+            memo.state = NegativeMemo::State::Empty;
+        }
+        // Same original cursor setup; a proof is pending only after reset succeeds.
+        frame.pattern = index;
+        frame.stats = stats_ ? &(*stats_)[index] : nullptr;
+        frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,
+                           degrees_ ? &*degrees_ : nullptr);
+        if (eligible) {
+            memo.key = values;
+            memo.state = NegativeMemo::State::Pending;
+        }
+        frame.next_row = 0;
+        chosen_[index] = true;
+        return true;
+    }
+#endif
     bool next(Frame& frame, const Groups* groups, Triple& triple) {
         if (!groups) return frame.cursor.next(triple);
         const auto& rows = (*groups)[frame.pattern];
@@ -707,7 +790,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY) && TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY == 1
+                   bool operator_details = false, bool allow_fcr = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -1010,6 +1097,40 @@ void execute_query(const Graph& storage, const Query& query,
             if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
         }
         auto work = clock.measure(patterns.size() == 1 ? Phase::Scan : Phase::Join);
+#if defined(TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY) && TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY == 1
+        // One admission check after the original planner/reducer has completed.
+        // Only direct Store::select passes allow_fcr; explicit workers, Dataset
+        // (including default delegation), profiles and internal queries do not.
+        const auto fcr_admitted = [&] {
+            if (!allow_fcr || plan || profile || algorithm || operator_details ||
+                workers != 1 || selected_workers != 1 || reservation.size() != 0 ||
+                storage.on_disk() || storage.has_statistics() || storage.has_dataset_blanks() ||
+                runtime_strategy != Strategy::SemiJoin || pair || hub ||
+                query.form != Query::Form::Select || query.group || query.has_dataset_clause() ||
+                query.distinct || query.limit || query.offset || !query.order.empty() ||
+                !query.aggregates.empty() || !query.group_by.empty() ||
+                !query.group_expressions.empty() || !query.having.empty() || query.trailing_values ||
+                !query.select_expressions.empty() || !query.construct_template.empty() ||
+                !query.describe_iris.empty() || patterns.size() != 4 ||
+                slots.size() != 4 || projection.size() != 4 || domains.size() != 3)
+                return false;
+            constexpr std::array<std::size_t, 8> topology{0,1,0,2,1,2,0,3};
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto& p = patterns[i];
+                if (projection[i] != i || !p[0].variable || p[1].variable ||
+                    !p[1].constant || !p[2].variable ||
+                    p[0].slot != topology[2*i] || p[2].slot != topology[2*i+1])
+                    return false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (patterns[j][1].constant == p[1].constant) return false;
+            }
+            return domains.contains(0) && domains.contains(1) && domains.contains(2);
+        };
+        if (fcr_admitted()) {
+            join.run_fcr(output, cancellation);
+            return;
+        }
+#endif
         join.run(output, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt);
         return;
     }
@@ -1134,7 +1255,17 @@ void detail::execute_basic(const Graph& graph, const Query& query, const RowCons
 }
 
 void Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {
+#if defined(TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY) && TRIPLEBIT_EXPERIMENTAL_FCR_ONE_ENTRY == 1
+    if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
+    check_workers(1);
+    const auto graph = graph_;  // Keep the graph alive across callbacks.
+    const std::stop_token cancellation{};
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  1, nullptr, nullptr, cancellation, {}, false, true);
+    check_cancelled(cancellation);
+#else
     select_parallel(query, emit, 1);
+#endif
 }
 
 void Store::construct(const Query& query, const std::function<void(const Row&)>& emit,
