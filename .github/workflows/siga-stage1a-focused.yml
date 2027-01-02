@@ -1,0 +1,70 @@
+name: SIGA Stage1a direct-stage baseline diagnostic correctness only
+on:
+  push:
+    branches: [validation/siga-stage1a-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: siga-stage1a-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/siga-stage1a-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact baseline source and guarded diagnostic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935 include/triplebit.hpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 3aa0eb6106861dce613b93e5c7b69165634447b9966fd994439815e16be4d8ac src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 47ab1f9d5a4d279b2a9b2c16de4131c8ba8eaae9dda00a12bf59d28246a61bcb .github/benchmarks/siga-stage1a-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 653f9a7c5e46d142e5cd9548a7f984159c913c903ecdaa665c3dbc47c716b713 .github/benchmarks/siga-stage1a-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' b351d44888a7aa5b5189d0da019ad58484c7f572a49b8e96d96e96d588eb9f62 .github/benchmarks/siga-stage1a-focused/siga_stage1a_diag.hpp | sha256sum -c -
+          printf '%s  %s\n' da179a4e2fe9b3de2b8c75b61a1a59deefdb0dd15ce6fca9d96eb57f3ad811a1 .github/benchmarks/siga-stage1a-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 5ed9d405cfc00fb20f1a6ebbd4a99aa5e5979b96128503b8bc9985f19ee7b0ed .github/benchmarks/siga-stage1a-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' f65cd32c4506d2d4d72be0ace12c19ebf52ac3e515a077244146fe1b08f661e1 .github/benchmarks/siga-stage1a-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 48c2e73ba6537073f9171ff9539a47874cab4e011158a6d1c319c63645df4342 .github/benchmarks/siga-stage1a-focused/EXPECTED-RECEIPT.txt | sha256sum -c -
+          python3 -B .github/benchmarks/siga-stage1a-focused/focused.py --selftest
+          python3 -B .github/benchmarks/siga-stage1a-focused/focused.py
+          (cd "$RUNNER_TEMP/siga-stage1a-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935 include/triplebit.hpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 3aa0eb6106861dce613b93e5c7b69165634447b9966fd994439815e16be4d8ac src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 47ab1f9d5a4d279b2a9b2c16de4131c8ba8eaae9dda00a12bf59d28246a61bcb .github/benchmarks/siga-stage1a-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 653f9a7c5e46d142e5cd9548a7f984159c913c903ecdaa665c3dbc47c716b713 .github/benchmarks/siga-stage1a-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' b351d44888a7aa5b5189d0da019ad58484c7f572a49b8e96d96e96d588eb9f62 .github/benchmarks/siga-stage1a-focused/siga_stage1a_diag.hpp | sha256sum -c -
+          printf '%s  %s\n' da179a4e2fe9b3de2b8c75b61a1a59deefdb0dd15ce6fca9d96eb57f3ad811a1 .github/benchmarks/siga-stage1a-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 5ed9d405cfc00fb20f1a6ebbd4a99aa5e5979b96128503b8bc9985f19ee7b0ed .github/benchmarks/siga-stage1a-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' f65cd32c4506d2d4d72be0ace12c19ebf52ac3e515a077244146fe1b08f661e1 .github/benchmarks/siga-stage1a-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 48c2e73ba6537073f9171ff9539a47874cab4e011158a6d1c319c63645df4342 .github/benchmarks/siga-stage1a-focused/EXPECTED-RECEIPT.txt | sha256sum -c -
+          python3 -B .github/benchmarks/siga-stage1a-focused/focused.py --artifact-gate "$RUNNER_TEMP/siga-stage1a-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: siga-stage1a-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/siga-stage1a-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

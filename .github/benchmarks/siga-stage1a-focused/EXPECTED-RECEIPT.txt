@@ -1,0 +1,16 @@
+SIGA_START
+SIGA_CASE insert_absent 1 1 1 1 1 1 0 0 1 1 16 16 2 0 0 1 1 1 1 1 0 0 2:18:3
+SIGA_CASE delete_present 1 1 1 1 1 1 0 0 1 1 14 14 2 0 0 0 2 0 2 1 0 0 2:1:3
+SIGA_CASE insert_mixed 4 3 2 1 1 3 1 0 2 1 17 17 3 1 0 1 1 2 1 1 0 0 4:18:3 5:18:18
+SIGA_CASE delete_mixed 3 3 2 1 1 2 0 0 2 1 13 13 2 0 0 0 2 0 2 1 0 0 2:1:3 4:1:3
+SIGA_CASE delete_absent_known 1 1 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0
+SIGA_CASE insert_noop_raw64 64 1 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0
+SIGA_CASE delete_missing_bucket 1 1 0 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 1 1 0
+SIGA_CASE insert_known_new_bucket 1 1 1 1 1 1 0 0 1 1 16 16 2 0 0 0 2 0 2 1 0 0 17:1:3
+SIGA_CASE self_loop_new_out 1 1 1 1 1 1 0 0 1 1 16 16 2 1 0 1 0 2 0 1 0 0 2:17:17
+SIGA_CASE delete_last_endpoint 1 1 1 1 1 1 0 0 1 1 14 14 2 0 2 2 0 0 0 1 0 0 16:18:19
+SIGA_CASE packed_to_sparse 6 6 6 1 1 6 0 0 6 1 9 9 2 0 0 0 2 2 0 1 0 0 2:1:3 4:1:3 5:1:3 6:1:3 7:1:3 8:1:3
+SIGA_CASE fault_after_witness 1 1 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+SIGA_CASE fault_after_mutation 2 2 1 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 2:18:3
+SIGA_CASE fault_after_rebuild 1 1 1 1 1 1 0 0 1 1 14 14 2 0 0 0 2 0 2 0 0 1 2:1:3
+SIGA_END 14

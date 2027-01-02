@@ -1,0 +1,86 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A",
+  "edits": [
+    {
+      "path": "include/triplebit.hpp",
+      "old": "namespace detail { class Graph; }\n",
+      "replacement": "namespace detail { class Graph; }\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\nnamespace detail { struct SigaStage1aDiagnostic; }\n#endif\n"
+    },
+    {
+      "path": "include/triplebit.hpp",
+      "old": "    friend class experimental::MemorySession;\n",
+      "replacement": "    friend class experimental::MemorySession;\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    friend struct detail::SigaStage1aDiagnostic;\n#endif\n"
+    },
+    {
+      "path": "src/storage/graph.hpp",
+      "old": "    friend struct Snapshot;\n",
+      "replacement": "    friend struct Snapshot;\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    friend struct SigaStage1aDiagnostic;\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "#include \"sparql/syntax.hpp\"\n",
+      "replacement": "#include \"sparql/syntax.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n#include \"siga_stage1a_diag.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    const auto groups = read_triples(triples, edit, encode);\n",
+      "replacement": "    const auto groups = read_triples(triples, edit, encode);\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    SigaStage1aDiagnostic::groups(*this, groups, edit, journal, static_cast<bool>(encode));\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        if (edit == Store::Edit::Delete && current == buckets_.end()) continue;\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n        if (edit == Store::Edit::Delete && current == buckets_.end()) {\n            SigaStage1aDiagnostic::missing(*this, predicate, changes);\n            continue;\n        }\n#else\n        if (edit == Store::Edit::Delete && current == buckets_.end()) continue;\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        if (merged.size() == existing.size()) continue;\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n        SigaStage1aDiagnostic::group(*this, predicate, changes, existing, merged);\n#endif\n        if (merged.size() == existing.size()) continue;\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));\n",
+      "replacement": "        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n        SigaStage1aDiagnostic::mutated(*this);\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "                    previous = id;\n                }\n            }\n        };\n        build(bucket.so, outgoing_);",
+      "replacement": "                    previous = id;\n                }\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n                SigaStage1aDiagnostic::rebuilt_block(*this, &postings == &outgoing_, block.size);\n#endif\n            }\n        };\n        build(bucket.so, outgoing_);"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    seal_indexes();\n}\n\nvoid Graph::register_bucket",
+      "replacement": "    seal_indexes();\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    SigaStage1aDiagnostic::rebuilt(*this);\n#endif\n}\n\nvoid Graph::register_bucket"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "#include \"sparql/syntax.hpp\"\n",
+      "replacement": "#include \"sparql/syntax.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n#include \"siga_stage1a_diag.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    next->overlay_estimates_ = base.overlay_estimates_;\n    const auto result = detail::apply_updates",
+      "replacement": "    next->overlay_estimates_ = base.overlay_estimates_;\n#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    detail::SigaStage1aDiagnostic::Lease siga_diag(current, base, *next, operations);\n#endif\n    const auto result = detail::apply_updates"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION\n            graph_name\n#endif\n",
+      "replacement": "#if defined(TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION) || (defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A)\n            graph_name\n#endif\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "            return next->apply_changes(triples, action);\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n            detail::SigaStage1aDiagnostic::callback(*next, action, graph_name);\n#endif\n            return next->apply_changes(triples, action);\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    if (!result.inserted && !result.deleted) return {current, result};\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    detail::SigaStage1aDiagnostic::result(*next, result);\n#endif\n    if (!result.inserted && !result.deleted) return {current, result};\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    return {Store(std::move(next)), result};\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A) && TRIPLEBIT_DIAGNOSTIC_SIGA_STAGE1A\n    detail::SigaStage1aDiagnostic::finish(*next);\n#endif\n    return {Store(std::move(next)), result};\n"
+    }
+  ]
+}
