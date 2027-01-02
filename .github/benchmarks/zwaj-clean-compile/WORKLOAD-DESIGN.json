@@ -1,0 +1,709 @@
+{
+  "kind": "ZWAJ_CLEAN_MATCHED_COMPILER_ONLY_PROSPECTIVE_WORKLOAD",
+  "scope": "No executable invocation during preflight. Exact public untimed fixtures and counts, no diagnostic observer or timing, no real datasets acquired.",
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "productTree": "fd72ab5e0e938ab3b029c83544cac85bfd311a69",
+  "productMacro": "TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP",
+  "roles": [
+    "OFF macro absent",
+    "ON macro=1"
+  ],
+  "cases": [
+    {
+      "id": "singleton16",
+      "k": 16,
+      "kind": "singleton",
+      "mode": "select",
+      "perInput": 256,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 3,
+        "streamed": 0
+      },
+      "graphRows": 48,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "singleton24",
+      "k": 24,
+      "kind": "singleton",
+      "mode": "natural",
+      "perInput": 170,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 3,
+        "streamed": 0
+      },
+      "graphRows": 72,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 24,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "singleton32_reversed",
+      "k": 32,
+      "kind": "singleton",
+      "mode": "natural",
+      "perInput": 128,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "REVERSE_ALTERNATE",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 3,
+        "streamed": 0
+      },
+      "graphRows": 96,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 32,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "stream16_prefix1",
+      "k": 16,
+      "kind": "stream1",
+      "mode": "natural",
+      "perInput": 256,
+      "hot": [
+        {
+          "p": 0,
+          "n": 257
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 259,
+      "expectedCallbacks": 259,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 1
+      },
+      "graphRows": 4144,
+      "expectedByHub": [
+        1,
+        257,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 259,
+      "priorFocused": true
+    },
+    {
+      "id": "stream16_prefix129",
+      "k": 16,
+      "kind": "stream129",
+      "mode": "natural",
+      "perInput": 256,
+      "hot": [
+        {
+          "p": 15,
+          "n": 385
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 387,
+      "expectedCallbacks": 387,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "REVERSE_ALTERNATE",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 1
+      },
+      "root": 15,
+      "graphRows": 6192,
+      "expectedByHub": [
+        1,
+        385,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 387,
+      "priorFocused": true
+    },
+    {
+      "id": "stream24_prefix129_prospective",
+      "k": 24,
+      "kind": "stream129",
+      "mode": "natural",
+      "perInput": 170,
+      "hot": [
+        {
+          "p": 23,
+          "n": 299
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 301,
+      "expectedCallbacks": 301,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "REVERSE_ALTERNATE",
+      "projection": "H_ROOT_PEER_ROOT",
+      "root": 23,
+      "peer": 0,
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 1
+      },
+      "graphRows": 7224,
+      "expectedByHub": [
+        1,
+        299,
+        1
+      ],
+      "distinctPredicateCount": 24,
+      "globalPredicateSize": 301,
+      "priorFocused": false
+    },
+    {
+      "id": "stream32_prefix1",
+      "k": 32,
+      "kind": "stream1",
+      "mode": "natural",
+      "perInput": 128,
+      "hot": [
+        {
+          "p": 31,
+          "n": 129
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 131,
+      "expectedCallbacks": 131,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "REVERSE_ALL",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 1
+      },
+      "root": 31,
+      "graphRows": 4192,
+      "expectedByHub": [
+        1,
+        129,
+        1
+      ],
+      "distinctPredicateCount": 32,
+      "globalPredicateSize": 131,
+      "priorFocused": true
+    },
+    {
+      "id": "stream32_prefix129_duplicates",
+      "k": 32,
+      "kind": "stream129",
+      "mode": "natural",
+      "perInput": 128,
+      "hot": [
+        {
+          "p": 0,
+          "n": 257
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 259,
+      "expectedCallbacks": 259,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_PEER_PEER",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 1
+      },
+      "root": 0,
+      "graphRows": 8288,
+      "expectedByHub": [
+        1,
+        257,
+        1
+      ],
+      "distinctPredicateCount": 32,
+      "globalPredicateSize": 259,
+      "priorFocused": true
+    },
+    {
+      "id": "complete_peer2_late",
+      "k": 16,
+      "kind": "peer2",
+      "mode": "natural",
+      "perInput": 256,
+      "hot": [
+        {
+          "p": 15,
+          "n": 2
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 4,
+      "expectedCallbacks": 4,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 0
+      },
+      "peer": 15,
+      "graphRows": 64,
+      "expectedByHub": [
+        1,
+        2,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 4,
+      "priorFocused": true
+    },
+    {
+      "id": "stream_peer2_early",
+      "k": 16,
+      "kind": "streamPeer2",
+      "mode": "natural",
+      "perInput": 256,
+      "hot": [
+        {
+          "p": 15,
+          "n": 257
+        },
+        {
+          "p": 0,
+          "n": 2
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 516,
+      "expectedCallbacks": 516,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 0
+      },
+      "root": 15,
+      "peer": 0,
+      "graphRows": 4144,
+      "expectedByHub": [
+        1,
+        514,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 259,
+      "priorFocused": true
+    },
+    {
+      "id": "stream_peer2_late",
+      "k": 32,
+      "kind": "streamPeer2",
+      "mode": "natural",
+      "perInput": 128,
+      "hot": [
+        {
+          "p": 0,
+          "n": 129
+        },
+        {
+          "p": 31,
+          "n": 2
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 260,
+      "expectedCallbacks": 260,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 0
+      },
+      "root": 0,
+      "peer": 31,
+      "graphRows": 4192,
+      "expectedByHub": [
+        1,
+        258,
+        1
+      ],
+      "distinctPredicateCount": 32,
+      "globalPredicateSize": 131,
+      "priorFocused": true
+    },
+    {
+      "id": "two_stream_stale32",
+      "k": 32,
+      "kind": "twoStreams",
+      "mode": "natural",
+      "perInput": 128,
+      "hot": [
+        {
+          "p": 0,
+          "n": 129
+        },
+        {
+          "p": 1,
+          "n": 129
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 16643,
+      "expectedCallbacks": 16643,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ONLY",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 0
+      },
+      "graphRows": 4192,
+      "expectedByHub": [
+        1,
+        16641,
+        1
+      ],
+      "distinctPredicateCount": 32,
+      "globalPredicateSize": 131,
+      "priorFocused": true
+    },
+    {
+      "id": "exact_buffer_cap32",
+      "k": 32,
+      "kind": "exactCap",
+      "mode": "natural",
+      "perInput": 128,
+      "hot": [
+        {
+          "p": 0,
+          "n": 128
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 130,
+      "expectedCallbacks": 130,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ROOT_PEER_ROOT",
+      "expectedDirectNormal": {
+        "singletons": 2,
+        "streamed": 0
+      },
+      "graphRows": 4160,
+      "expectedByHub": [
+        1,
+        128,
+        1
+      ],
+      "distinctPredicateCount": 32,
+      "globalPredicateSize": 130,
+      "priorFocused": true
+    },
+    {
+      "id": "short2",
+      "k": 2,
+      "kind": "singleton",
+      "mode": "natural",
+      "perInput": 2048,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_ONLY",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 6,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 2,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "no_convergence16",
+      "k": 16,
+      "kind": "noConvergence",
+      "mode": "natural",
+      "perInput": 256,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 0,
+      "expectedCallbacks": 0,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": true,
+      "orientation": "SO",
+      "projection": "H_ONLY",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 48,
+      "expectedByHub": [
+        0,
+        0,
+        0
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "short15",
+      "k": 15,
+      "kind": "singleton",
+      "mode": "natural",
+      "perInput": 273,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 45,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 15,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "long33",
+      "k": 33,
+      "kind": "singleton",
+      "mode": "natural",
+      "perInput": 124,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 99,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 33,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "worker2",
+      "k": 16,
+      "kind": "singleton",
+      "mode": "worker2",
+      "perInput": 256,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 48,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "dataset_default",
+      "k": 16,
+      "kind": "singleton",
+      "mode": "dataset",
+      "perInput": 256,
+      "hot": [],
+      "commonHubs": 3,
+      "fullRows": 3,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_LEAF0_LAST_LEAF0",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 48,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 3,
+      "priorFocused": true
+    },
+    {
+      "id": "distinct",
+      "k": 16,
+      "kind": "stream1",
+      "mode": "distinct",
+      "perInput": 256,
+      "hot": [
+        {
+          "p": 0,
+          "n": 257
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 259,
+      "expectedCallbacks": 3,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_ONLY",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 4144,
+      "expectedByHub": [
+        1,
+        1,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 259,
+      "priorFocused": true
+    },
+    {
+      "id": "offset",
+      "k": 16,
+      "kind": "stream1",
+      "mode": "offset",
+      "perInput": 256,
+      "hot": [
+        {
+          "p": 0,
+          "n": 257
+        }
+      ],
+      "commonHubs": 3,
+      "fullRows": 259,
+      "expectedCallbacks": 257,
+      "termination": "normal",
+      "stopAt": null,
+      "routeShape": false,
+      "orientation": "SO",
+      "projection": "H_ONLY",
+      "expectedDirectNormal": {
+        "singletons": 0,
+        "streamed": 0
+      },
+      "graphRows": 4144,
+      "expectedByHub": [
+        0,
+        256,
+        1
+      ],
+      "distinctPredicateCount": 16,
+      "globalPredicateSize": 259,
+      "priorFocused": true
+    }
+  ],
+  "totalExpectedRows": 19174,
+  "fullRows": 19432,
+  "futurePerformance": "Separate approval and exact guard mandatory; use same host/dataset/semantics, separately setup/import and verify lexical correctness outside timing; ABBA matched roles, do not time diagnostic or compiler-only helper if instrumentation/row oracle overhead would dominate. Native original caps unchanged; finite samples and full per-class latency/throughput/RSS must be defined before run. No RMWG flags or combo; separate future orthogonal phase analysis only.",
+  "native": false,
+  "timing": false
+}
