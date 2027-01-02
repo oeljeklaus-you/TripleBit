@@ -479,6 +479,273 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
     return changed;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+std::uint64_t Graph::apply_changes_impl(std::istream& triples, Store::Edit edit, std::ostream* journal,
+                                        const BlankEncoder& encode, SigaDelta* delta) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
+    const auto groups = read_triples(triples, edit, encode);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+    if (delta) {
+        if (delta->witnessed || journal || encode || edit != delta->action)
+            throw std::logic_error("SIGA exact DATA callback invariant");
+        std::size_t index = 0;
+        for (const auto& [p, rows] : groups) {
+            for (const auto& [s, o] : rows) {
+                if (index >= delta->expected_count ||
+                    delta->expected[index++] != SigaDelta::Key{p, s, o})
+                    throw std::logic_error("SIGA exact grouped DATA witness");
+            }
+        }
+        if (index != delta->expected_count)
+            throw std::logic_error("SIGA exact grouped DATA count");
+        delta->witnessed = true;
+    }
+#endif
+    std::uint64_t changed = 0;
+    for (const auto& [predicate, changes] : groups) {
+        const auto current = buckets_.find(predicate);
+        if (edit == Store::Edit::Delete && current == buckets_.end()) continue;
+
+        std::vector<Pair> existing;
+        if (current != buckets_.end()) {
+            existing.reserve(static_cast<std::size_t>(current->second.size));
+            for (const auto& block : current->second.so.blocks) {
+                std::size_t offset = 0;
+                for (std::size_t row = 0; row < block.size; ++row) {
+                    existing.push_back(block.decode(offset));
+                }
+            }
+        }
+        std::vector<Pair> merged;
+        if (edit == Store::Edit::Insert) {
+            merged.reserve(std::max(existing.size(), changes.size()));
+            std::set_union(existing.begin(), existing.end(), changes.begin(), changes.end(),
+                           std::back_inserter(merged));
+            changed += merged.size() - existing.size();
+        } else {
+            merged.reserve(existing.size());
+            std::set_difference(existing.begin(), existing.end(), changes.begin(), changes.end(),
+                                std::back_inserter(merged));
+            changed += existing.size() - merged.size();
+        }
+        if (merged.size() == existing.size()) continue;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+        if (delta && !delta->overflow) {
+            const auto n = edit == Store::Edit::Insert
+                ? merged.size() - existing.size() : existing.size() - merged.size();
+            if (n > delta->actual.size() - delta->actual_count) {
+                // The original mutation remains authoritative. Abandon only
+                // the index projection; no private posting has been written.
+                delta->overflow = true;
+                delta->actual_count = 0;
+            } else {
+                const auto start = delta->actual_count;
+                for (const auto& [subject, object] : changes) {
+                    const bool present = std::binary_search(existing.begin(), existing.end(), Pair{subject, object});
+                    if (present == (edit == Store::Edit::Delete)) {
+                        if (delta->actual_count == delta->actual.size())
+                            throw std::logic_error("SIGA semantic delta bounds");
+                        delta->actual[delta->actual_count++] = {predicate, subject, object};
+                    }
+                }
+                if (delta->actual_count - start != n)
+                    throw std::logic_error("SIGA exact semantic delta count");
+            }
+        }
+#endif
+        if (journal) {
+            for (const auto& [subject, object] : changes) {
+                const bool present = std::binary_search(existing.begin(), existing.end(), Pair{subject, object});
+                if (present == (edit == Store::Edit::Delete)) {
+                    *journal << term(subject) << ' ' << term(predicate) << ' ' << term(object) << " .\n";
+                }
+            }
+        }
+        if (merged.empty()) buckets_.erase(current);
+        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+    }
+    if (changed == 0) return 0;
+    if (edit == Store::Edit::Insert) {
+        if (changed > std::numeric_limits<std::uint64_t>::max() - triple_count_) {
+            throw std::length_error("triple count overflow");
+        }
+        triple_count_ += changed;
+    } else {
+        triple_count_ -= changed;
+    }
+
+    return changed;
+}
+#endif
+
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+bool Graph::project_endpoint_postings(const Graph& base, const SigaDelta& delta,
+                                      std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    // The incoming-only existing frozen endpoint root has a different
+    // ownership contract. Never compose those paths in this candidate.
+    return false;
+#else
+    constexpr std::size_t fixed_delta_cap = 8, fixed_endpoint_cap = 2 * fixed_delta_cap;
+    constexpr std::size_t fixed_old_fanout = 16, fixed_new_fanout = fixed_old_fanout + fixed_delta_cap;
+    if (delta.overflow || !delta.actual_count || delta.actual_count > fixed_delta_cap)
+        return false;
+    const auto need = [](bool ok, const char* msg) { if (!ok) throw std::logic_error(msg); };
+    const auto check = [&] { if (stop.stop_requested()) throw std::runtime_error("query cancelled"); };
+    check();
+    need(delta.witnessed && !on_disk() && !base.on_disk() &&
+         !has_dataset_blanks() && !base.has_dataset_blanks() &&
+         canonical_terms_ && base.canonical_terms_ &&
+         outgoing_.empty() && incoming_.empty(), "SIGA private endpoint index invariant");
+    struct FixedPosting {
+        bool incoming = false;
+        Id endpoint = 0;
+        const Posting* old_owner = nullptr;
+        std::array<Pair, fixed_new_fanout> entries{};
+        std::size_t count = 0;
+        std::uint64_t total = 0;
+    };
+    std::array<FixedPosting, fixed_endpoint_cap> rows{};
+    static_assert(sizeof(rows) <= 8192, "SIGA bounded projection stack");
+    std::size_t count = 0;
+    // Complete the eligibility proof for every affected endpoint before
+    // allocating or installing any alternate index member.
+    for (std::size_t i = 0; i < delta.actual_count; ++i) {
+        const auto& key = delta.actual[i];
+        need(key[0] && key[1] && key[2] && (!i || delta.actual[i-1] < key),
+             "SIGA unique ordered actual delta");
+        for (bool incoming : {false, true}) {
+            const auto endpoint = key[incoming ? 2 : 1];
+            auto found = std::find_if(rows.begin(), rows.begin() + count, [&](const auto& row) {
+                return row.incoming == incoming && row.endpoint == endpoint;
+            });
+            if (found != rows.begin() + count) continue;
+            need(count < rows.size(), "SIGA fixed endpoint cap");
+            auto& row = rows[count++];
+            row.incoming = incoming; row.endpoint = endpoint;
+            row.old_owner = base.posting(incoming ? base.incoming_ : base.outgoing_, endpoint);
+            if (row.old_owner && row.old_owner->size() > fixed_old_fanout) return false;
+        }
+    }
+    const auto order = [](const auto& row) { return std::pair{row.incoming, row.endpoint}; };
+    std::sort(rows.begin(), rows.begin() + count, [&](const auto& a, const auto& b) {
+        return order(a) < order(b);
+    });
+    const auto fixed_decode = [&](const Posting* source, FixedPosting& out) {
+        need(!out.count&&!out.total,"SIGA fixed fresh destination");
+        if(!source)return;
+        need(source->size()>0&&source->size()<=fixed_new_fanout,"SIGA fixed fanout");
+        Id prev=0;
+        const auto emit=[&](std::uint64_t key,Id n){
+            need(key>prev&&key<=std::numeric_limits<Id>::max()&&n&&out.count<out.entries.size()&&
+                 n<=std::numeric_limits<std::uint64_t>::max()-out.total,"SIGA fixed ordered rank");
+            prev=static_cast<Id>(key);out.entries[out.count++]={prev,n};out.total+=n;
+        };
+        if(source->bits.empty()){
+            need(source->counts.empty()&&source->first_group==0,"SIGA fixed sparse shape");
+            for(auto [p,n]:source->entries)emit(p,n);
+        }else{
+            need(source->entries.empty()&&source->counts.size()>=8&&
+                 source->bits.size()<source->counts.size()*sizeof(Id),"SIGA fixed packed shape");
+            constexpr auto max_group=std::uint64_t{std::numeric_limits<Id>::max()}/7;
+            std::uint64_t group=source->first_group;std::size_t rank=0;
+            const auto literal=[&](unsigned bits){
+                need(bits&&group<=max_group,"SIGA fixed literal group");
+                for(unsigned bit=0;bit<7;++bit)if(bits&(1u<<bit)){
+                    need(rank<source->counts.size(),"SIGA fixed rank bound");
+                    emit(group*7+bit,source->counts[rank++]);
+                }
+                ++group;
+            };
+            for(unsigned code:source->bits){
+                if(code<0x80u)literal(code);
+                else{
+                    const auto run=code&0x3fu;
+                    need(run&&group<=max_group&&run<=max_group+1-group,"SIGA fixed fill bound");
+                    if(code&0x40u){
+                        need(std::size_t(run)*7<=source->counts.size()-rank,"SIGA fixed one fill rank");
+                        for(unsigned i=0;i<run;++i)literal(127);
+                    }else group+=run;
+                }
+            }
+            need(rank==source->counts.size(),"SIGA fixed consumed rank");
+        }
+        need(out.count==source->size()&&out.total==source->total,"SIGA fixed exact total");
+    };
+    const auto fixed_edit = [&](FixedPosting& out, Id predicate, bool insert) {
+        const auto last=out.entries.begin()+out.count;
+        const auto pos=std::lower_bound(out.entries.begin(),last,predicate,
+            [](const Pair& item,Id key){return item.first<key;});
+        if(insert){
+            need(out.total<std::numeric_limits<std::uint64_t>::max(),"SIGA fixed total overflow");
+            if(pos!=last&&pos->first==predicate){
+                need(pos->second<std::numeric_limits<Id>::max(),"SIGA fixed degree overflow");
+                ++pos->second;
+            }else{
+                need(out.count<out.entries.size(),"SIGA fixed entry cap");
+                std::move_backward(pos,last,last+1);*pos={predicate,1};++out.count;
+            }
+            ++out.total;
+        }else{
+            need(pos!=last&&pos->first==predicate&&pos->second&&out.total,"SIGA fixed exact delete");
+            if(--pos->second==0){std::move(pos+1,last,pos);--out.count;}
+            --out.total;
+        }
+    };
+
+    for (std::size_t i = 0; i < count; ++i) {
+        check();auto& row = rows[i];
+        fixed_decode(row.old_owner, row);
+        for (std::size_t j = 0; j < delta.actual_count; ++j) {
+            const auto& key = delta.actual[j];
+            if (key[row.incoming ? 2 : 1] == row.endpoint)
+                fixed_edit(row, key[0], delta.action == Store::Edit::Insert);
+        }
+    }
+    // From this point an error or cancellation discards the entire private
+    // generation; never retry the edit or silently rebuild a partial index.
+    // Each Graph still owns a complete eager map. No shared posting root,
+    // refcount topology, reader lookup, or cross-generation retention changes.
+    const auto copy_direction = [&](bool incoming, const Postings& old, Postings& next) {
+        std::size_t observed = 0;
+        for (const auto& [id, posting] : old) {
+            if ((observed++ & 255u) == 0) check();
+            const auto key = std::pair{incoming, id};
+            const auto pos = std::lower_bound(rows.begin(), rows.begin() + count, key,
+                [&](const FixedPosting& row, const auto& k) { return order(row) < k; });
+            if (pos != rows.begin() + count && order(*pos) == key) {
+                need(pos->old_owner == &posting, "SIGA exact old posting identity");
+                continue;
+            }
+            // Untouched sealed postings copy raw representation; no bucket
+            // rows, WAH decode or encoder calls for them.
+            need(next.emplace(id, posting).second, "SIGA duplicate untouched posting");
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& row = rows[i];if (row.incoming != incoming) continue;
+            check();
+            if (!row.count) { need(!row.total, "SIGA exact endpoint removal"); continue; }
+            Posting fresh;fresh.total = row.total;
+            fresh.entries.assign(row.entries.begin(), row.entries.begin() + row.count);
+            fresh.seal();
+            FixedPosting verified;
+            fixed_decode(&fresh, verified);
+            need(verified.count == row.count && verified.total == row.total &&
+                 std::equal(verified.entries.begin(), verified.entries.begin() + verified.count,
+                            row.entries.begin()), "SIGA exact sealed posting projection");
+            need(next.emplace(row.endpoint, std::move(fresh)).second, "SIGA duplicate projected posting");
+        }
+    };
+    copy_direction(false, base.outgoing_, outgoing_);
+    copy_direction(true, base.incoming_, incoming_);
+    check();
+    return true;
+#endif
+}
+#endif
+
 void Graph::rebuild_postings() {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     frozen_endpoints_.reset();
