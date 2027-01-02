@@ -1,0 +1,71 @@
+name: RMWG cross-block root isolated exact clean timing-helper compiler only
+on:
+  push:
+    branches: [validation/rmwg-cross-block-root-isolated-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: rmwg-cross-block-root-isolated-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/rmwg-cross-block-root-isolated-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' e9183f6bc52a7f50ac51e4f34c863bbd4daf2344ca6a21afefc1be7230f7cf2f src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 7842d10c3dc907a2d523e2617568b586fe1358b66bc48c324ce870a10c5b9931 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' f2dd1b1ca66c3361e9de92c6f2a443f182cfb17771c3c3500cb2b4f01dad2c55 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 246e060ed4acfd393d298ae9d0763a071c80e538f5c813e513e357a1a6eac289 src/query/execution_query_body.inc | sha256sum -c -
+          printf '%s  %s\n' 6ed3d8928ada39bb1e392034162285bee3e7d43d04d4a027548d27e867885dc0 .github/benchmarks/rmwg-clean-timing/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' 25d728e9ce01f6289c9782856c262e78092432607901dcb357d8b71ab2bb952b .github/benchmarks/rmwg-clean-timing/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' a21220cf287247b4863397d65f7e68f5396414f883595e1d2e26e9aeae33afc9 .github/benchmarks/rmwg-clean-timing/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 3d39e882d8c47a800a79610c4dd287e01d2c681d85bebbd778d9cf60d2826242 .github/benchmarks/rmwg-clean-timing/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' a5e1d22d68aa3de52cac81e093a05827f36e8606c2d5c239aa2efc2ebf0436a0 .github/benchmarks/rmwg-clean-timing/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 8174b995a472827ff1b49bc3b651c879d8cec2462a7fe415efbedcde51b3454d .github/benchmarks/rmwg-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' a5c1411413b30ee13a17bd64a9571bd39e2494299c1c85ec0055be00570df715 .github/benchmarks/rmwg-clean-timing/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-clean-timing/compile_only.py
+          (cd "$RUNNER_TEMP/rmwg-cross-block-root-isolated-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' e9183f6bc52a7f50ac51e4f34c863bbd4daf2344ca6a21afefc1be7230f7cf2f src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 7842d10c3dc907a2d523e2617568b586fe1358b66bc48c324ce870a10c5b9931 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' f2dd1b1ca66c3361e9de92c6f2a443f182cfb17771c3c3500cb2b4f01dad2c55 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 246e060ed4acfd393d298ae9d0763a071c80e538f5c813e513e357a1a6eac289 src/query/execution_query_body.inc | sha256sum -c -
+          printf '%s  %s\n' 6ed3d8928ada39bb1e392034162285bee3e7d43d04d4a027548d27e867885dc0 .github/benchmarks/rmwg-clean-timing/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' 25d728e9ce01f6289c9782856c262e78092432607901dcb357d8b71ab2bb952b .github/benchmarks/rmwg-clean-timing/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' a21220cf287247b4863397d65f7e68f5396414f883595e1d2e26e9aeae33afc9 .github/benchmarks/rmwg-clean-timing/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 3d39e882d8c47a800a79610c4dd287e01d2c681d85bebbd778d9cf60d2826242 .github/benchmarks/rmwg-clean-timing/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' a5e1d22d68aa3de52cac81e093a05827f36e8606c2d5c239aa2efc2ebf0436a0 .github/benchmarks/rmwg-clean-timing/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 8174b995a472827ff1b49bc3b651c879d8cec2462a7fe415efbedcde51b3454d .github/benchmarks/rmwg-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' a5c1411413b30ee13a17bd64a9571bd39e2494299c1c85ec0055be00570df715 .github/benchmarks/rmwg-clean-timing/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-clean-timing/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: rmwg-cross-block-root-isolated-clean-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/rmwg-cross-block-root-isolated-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1

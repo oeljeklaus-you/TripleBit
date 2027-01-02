@@ -94,6 +94,18 @@ public:
     bool has_statistics() const { return !statistics_.empty(); }
     bool has_exact_degrees() const { return !disk_ || disk_changes_.size() == 0; }
     const PredicateStats* statistics(Id predicate) const;
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+    // Root admission reads existing immutable resident metadata only. A raw
+    // lexical miss declines; the executor repeats authoritative planning.
+    struct InitialMergeBlock {
+        Id minimum = 0, maximum = 0;
+        std::size_t rows = 0;
+        std::uint64_t total = 0;
+        bool successor = false;
+    };
+    bool initial_merge_block(std::string_view predicate, bool object_first,
+                             InitialMergeBlock& result) const;
+#endif
     std::size_t scan_chunk_count(Id predicate) const;
     std::vector<ScanChunk> scan_chunks(Id predicate) const;
 
@@ -280,6 +292,10 @@ public:
         }
     };
     bool next_batch(Batch& batch, std::size_t limit);
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+    // Initial cross-block prefix only. False leaves cursor and triple unchanged.
+    bool try_merge_window(Id target, bool object_first, Triple& current, std::stop_token stop);
+#endif
     bool next(Triple& triple);
     // Ordered exact-key probes for one fixed predicate in an immutable
     // disk base. Caller resets with both endpoints unbound and selects the
