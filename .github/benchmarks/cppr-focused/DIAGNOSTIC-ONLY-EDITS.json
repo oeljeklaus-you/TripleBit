@@ -1,0 +1,111 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED",
+  "edits": [
+    {
+      "path": "src/query/execution.cpp",
+      "old": "#include \"algebra.hpp\"\n",
+      "replacement": "#include \"algebra.hpp\"\n#include \"../../.github/benchmarks/cppr-focused/observer.hpp\"\n"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "        if (algorithm) throw std::invalid_argument(\"join profiling requires a basic graph pattern\");\n#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE)",
+      "replacement": "        if (algorithm) throw std::invalid_argument(\"join profiling requires a basic graph pattern\");\n        cppr_diag::abi_edge(false);\n#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE)"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "    }\n#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1\n    detail::execute_algebra_positive_dispatch(*graph",
+      "replacement": "    }\n    cppr_diag::abi_edge(true);\n#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1\n    detail::execute_algebra_positive_dispatch(*graph"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "#include \"positive_path_dispatch.hpp\"\n",
+      "replacement": "#include \"positive_path_dispatch.hpp\"\n#include \"../../.github/benchmarks/cppr-focused/observer.hpp\"\n"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        cursor.reset(graph, backwards ? Triple{0, predicate, current} :",
+      "replacement": "        cppr_diag::mark(cppr_diag::Reset);\n        cursor.reset(graph, backwards ? Triple{0, predicate, current} :"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        while (cursor.next(triple)) {\n            const auto next",
+      "replacement": "        while (cursor.next(triple)) {\n            cppr_diag::mark(cppr_diag::Edge);\n            const auto next"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "    try {\n        const bool same",
+      "replacement": "    const auto observed_traverse = [&](auto& downstream) {\n        cppr_diag::event(cppr_diag::BeginTraverse);\n        traverse_plus(graph, predicate, backwards, start, memory, downstream);\n        cppr_diag::event(cppr_diag::EndTraverse);\n    };\n    try {\n        const bool same"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "            memo.count = 0;\n            traverse_plus(graph, predicate, backwards, start, memory, emit);",
+      "replacement": "            if (!same) cppr_diag::mark(cppr_diag::Seen);\n            cppr_diag::event(same ? cppr_diag::Second : cppr_diag::First);\n            memo.count = 0;\n            observed_traverse(emit);"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "            for (std::size_t i = 0; i < memo.count; ++i) emit(memo.targets[i]);",
+      "replacement": "            cppr_diag::mark(cppr_diag::Hit);\n            cppr_diag::event(cppr_diag::BeginReplay, memo.count);\n            for (std::size_t i = 0; i < memo.count; ++i) {\n                cppr_diag::mark(cppr_diag::Replay);\n                cppr_diag::event(cppr_diag::TargetReplay, memo.targets[i], 0, graph.term(memo.targets[i]));\n                emit(memo.targets[i]);\n            }\n            cppr_diag::event(cppr_diag::EndReplay);"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        if (memo.state == State::Declined) {\n            traverse_plus(graph, predicate, backwards, start, memory, emit);",
+      "replacement": "        if (memo.state == State::Declined) {\n            cppr_diag::mark(cppr_diag::Declined);\n            cppr_diag::event(cppr_diag::RepeatedDecline);\n            observed_traverse(emit);"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "                if (memo.count == memo.targets.size()) overflow = true;\n                else memo.targets[memo.count++] = target;",
+      "replacement": "                if (memo.count == memo.targets.size()) {\n                    overflow = true;\n                    cppr_diag::mark(cppr_diag::Overflow);\n                    cppr_diag::event(cppr_diag::OverflowAt, target, 0, graph.term(target));\n                } else {\n                    memo.targets[memo.count++] = target;\n                    cppr_diag::mark(cppr_diag::Stored);\n                    cppr_diag::event(cppr_diag::TargetStored, target, 0, graph.term(target));\n                }"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        traverse_plus(graph, predicate, backwards, start, memory, capture);\n        if (overflow || !memo.count) {",
+      "replacement": "        cppr_diag::mark(cppr_diag::Capture);\n        cppr_diag::event(cppr_diag::BeginCapture);\n        observed_traverse(capture);\n        cppr_diag::event(cppr_diag::EndCapture, memo.count);\n        if (overflow || !memo.count) {\n            cppr_diag::mark(cppr_diag::Decline);\n            cppr_diag::event(cppr_diag::DeclineAt, overflow);"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        } else memo.state = State::Ready;\n    } catch (...) {",
+      "replacement": "        } else {\n            memo.state = State::Ready;\n            cppr_diag::mark(cppr_diag::Ready);\n            cppr_diag::event(cppr_diag::Published, memo.count);\n        }\n    } catch (...) {\n        cppr_diag::mark(cppr_diag::Exception);\n        cppr_diag::event(cppr_diag::Error);"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "    QueryFunctions functions(graph, {});",
+      "replacement": "    cppr_diag::mark(cppr_diag::Admit);\n    cppr_diag::RootArm diagnostic_root(&graph);\n    QueryFunctions functions(graph, {});"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        const auto start = graph.lookup(bound_name);\n        if (!predicate || !start) {",
+      "replacement": "        const auto start = graph.lookup(bound_name);\n        cppr_diag::mark(cppr_diag::Attempt);\n        cppr_diag::event(cppr_diag::Seed, start, plan.backwards, start ? graph.term(start) : std::string_view{});\n        if (!predicate || !start) {\n            cppr_diag::mark(cppr_diag::Invalid);\n            cppr_diag::event(cppr_diag::InvalidAt, start, predicate);"
+    },
+    {
+      "path": "src/query/positive_path_dispatch.cpp",
+      "old": "        std::size_t workspace, std::size_t workers, bool operator_details) {\n    // Same ABI",
+      "replacement": "        std::size_t workspace, std::size_t workers, bool operator_details) {\n    cppr_diag::wrapper_entry((std::uint64_t(graph.on_disk()) | (std::uint64_t(graph.has_statistics()) << 1) | (std::uint64_t(graph.has_dataset_blanks()) << 2) | (std::uint64_t(!named.empty()) << 3) | (std::uint64_t(query.has_dataset_clause()) << 4)));\n    // Same ABI"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "#include <utility>\n",
+      "replacement": "#include <utility>\n#include \"../../.github/benchmarks/cppr-focused/observer.hpp\"\n"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n            cppr_diag::mark(cppr_diag::Reset);\n#endif\n            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                check();\n                const auto target = triple[inverse ? 0 : 2];",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Edge);\n#endif\n                check();\n                const auto target = triple[inverse ? 0 : 2];"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                     bool operator_details) {\n    QueryFunctions functions(graph, named);",
+      "replacement": "                     bool operator_details) {\n    cppr_diag::generic_entry((std::uint64_t(graph.on_disk()) | (std::uint64_t(graph.has_statistics()) << 1) | (std::uint64_t(graph.has_dataset_blanks()) << 2) | (std::uint64_t(!named.empty()) << 3) | (std::uint64_t(query.has_dataset_clause()) << 4)));\n    QueryFunctions functions(graph, named);"
+    },
+    {
+      "path": "src/query/query_functions.hpp",
+      "old": "    static QueryFunctions& current() { return *active_; }\n",
+      "replacement": "    static QueryFunctions& current() { return *active_; }\n    static const void* diagnostic_active_pointer() noexcept { return active_; }\n"
+    }
+  ]
+}
