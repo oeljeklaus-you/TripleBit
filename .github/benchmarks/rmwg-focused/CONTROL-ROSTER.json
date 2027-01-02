@@ -1,0 +1,357 @@
+{
+  "schema": "RMWG_FOCUS_CONTROL_ROSTER_V1",
+  "pure_only": true,
+  "primary_count": 15,
+  "control_count": 22,
+  "callback_count": 6,
+  "injection_count": 4,
+  "recovery_count": 4,
+  "per_role_records": 51,
+  "controls": [
+    {
+      "id": "worker2",
+      "fixture": "sparse_late_mixed",
+      "operation": "select_parallel workers=2",
+      "comparison": "bag",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "profile",
+      "fixture": "sparse_late_mixed",
+      "operation": "Store::profile workers=1",
+      "comparison": "bag+stable-profile-fields",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "explain",
+      "fixture": "sparse_late_mixed",
+      "operation": "Store::explain workers=1",
+      "comparison": "plan-stable-fields",
+      "rows": 0,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "forced_indexed",
+      "fixture": "sparse_late_mixed",
+      "operation": "Store::profile_join Indexed",
+      "comparison": "bag+stable-profile-fields",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "ask",
+      "fixture": "sparse_late_mixed",
+      "operation": "ASK WHERE existing BGP",
+      "comparison": "true",
+      "rows": 0,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "distinct",
+      "fixture": "sparse_late_mixed",
+      "operation": "SELECT DISTINCT original projection",
+      "comparison": "bag",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "limit",
+      "fixture": "sparse_late_mixed",
+      "operation": "SELECT original LIMIT 1",
+      "comparison": "ordered-prefix",
+      "rows": 1,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "offset",
+      "fixture": "sparse_late_mixed",
+      "operation": "SELECT original OFFSET 1",
+      "comparison": "ordered-suffix",
+      "rows": 148,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "order_desc",
+      "fixture": "sparse_late_mixed",
+      "operation": "SELECT original ORDER BY DESC(?h)",
+      "comparison": "ordered-reverse",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "filter",
+      "fixture": "sparse_late_mixed",
+      "operation": "SELECT original FILTER(?h=<urn:rmwg:e01900>)",
+      "comparison": "single-row",
+      "rows": 1,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "repeated_leaf",
+      "fixture": "sparse_late_mixed",
+      "operation": "replace both leaf variables with ?x and project ?h ?x",
+      "comparison": "empty",
+      "rows": 0,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "bound_endpoint",
+      "fixture": "sparse_late_mixed",
+      "operation": "replace ?x0 with <urn:rmwg:e01900>, project ?h ?x1",
+      "comparison": "single-row",
+      "rows": 1,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "subquery",
+      "fixture": "sparse_late_mixed",
+      "operation": "SELECT ?h ?x0 ?x1 WHERE { { SELECT ?h ?x0 WHERE { ?h <urn:rmwg:p00> ?x0 . } } ?x1 <urn:rmwg:p01> ?h . }",
+      "comparison": "bag",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "from_named",
+      "fixture": "sparse_late_mixed",
+      "operation": "Dataset default original, named <urn:rmwg:n> same immutable Store; SELECT original FROM <urn:rmwg:n>",
+      "comparison": "bag",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "graph_named",
+      "fixture": "sparse_late_mixed",
+      "operation": "same Dataset; SELECT original WHERE { GRAPH <urn:rmwg:n> { original BGP } }",
+      "comparison": "bag",
+      "rows": 149,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "K1",
+      "fixture": "fixed_small_K1",
+      "operation": "single stream seq(1,2), SO, original projection",
+      "comparison": "ordered",
+      "rows": 2,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "K33",
+      "fixture": "fixed_small_K33",
+      "operation": "33 streams seq(1,2), orientation alternating",
+      "comparison": "bag",
+      "rows": 2,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "default_dataset_delegate",
+      "fixture": "sparse_late_mixed",
+      "operation": "Dataset default original, no names, SELECT original",
+      "comparison": "ordered",
+      "rows": 149,
+      "on_attempts": 1,
+      "off_attempts": 0
+    },
+    {
+      "id": "repeated_projection",
+      "fixture": "duplicate_restart_block",
+      "operation": "direct Query projection [h,h], parser not used for duplicate",
+      "comparison": "ordered",
+      "rows": 25,
+      "on_attempts": 2,
+      "off_attempts": 0
+    },
+    {
+      "id": "omitted_projection",
+      "fixture": "streamed_singleton_peers",
+      "operation": "direct Query projection [h,x1], all 257 rows duplicate",
+      "comparison": "ordered",
+      "rows": 257,
+      "on_attempts": 1,
+      "off_attempts": 0
+    },
+    {
+      "id": "missing_predicate",
+      "fixture": "sparse_late_mixed",
+      "operation": "replace p01 with <urn:rmwg:missing>",
+      "comparison": "empty",
+      "rows": 0,
+      "on_attempts": 0,
+      "off_attempts": 0
+    },
+    {
+      "id": "pre_cancel",
+      "fixture": "sparse_late_mixed",
+      "operation": "request stop before public select_parallel",
+      "comparison": "cancel",
+      "rows": 0,
+      "on_attempts": 0,
+      "off_attempts": 0
+    }
+  ],
+  "callbacks": [
+    {
+      "id": "cancel_first",
+      "fixture": "sparse_late_mixed",
+      "prefix": 1,
+      "terminal": "cancel",
+      "one_invocation": true,
+      "request_stop": true,
+      "no_replay": true
+    },
+    {
+      "id": "cancel_mid",
+      "fixture": "sparse_late_mixed",
+      "prefix": 75,
+      "terminal": "cancel",
+      "one_invocation": true,
+      "request_stop": true,
+      "no_replay": true
+    },
+    {
+      "id": "cancel_last",
+      "fixture": "sparse_late_mixed",
+      "prefix": 149,
+      "terminal": "cancel",
+      "one_invocation": true,
+      "request_stop": true,
+      "no_replay": true
+    },
+    {
+      "id": "cancel_duplicate_13",
+      "fixture": "duplicate_restart_block",
+      "prefix": 13,
+      "terminal": "cancel",
+      "one_invocation": true,
+      "request_stop": true,
+      "no_replay": true
+    },
+    {
+      "id": "throw_first",
+      "fixture": "sparse_late_mixed",
+      "prefix": 1,
+      "terminal": "marker_throw",
+      "one_invocation": true,
+      "request_stop": false,
+      "no_replay": true
+    },
+    {
+      "id": "throw_duplicate_13",
+      "fixture": "duplicate_restart_block",
+      "prefix": 13,
+      "terminal": "marker_throw",
+      "one_invocation": true,
+      "request_stop": false,
+      "no_replay": true
+    }
+  ],
+  "injections": [
+    {
+      "id": "inject_Header",
+      "fixture": "sparse_late_mixed",
+      "stage": "Header",
+      "on": {
+        "terminal": "cancel",
+        "callbacks": 0,
+        "attempts": 1,
+        "admitted": 0,
+        "injected": 1
+      },
+      "off": {
+        "terminal": "not_applicable",
+        "native_invocation": false
+      },
+      "recovery": {
+        "id": "post_Header",
+        "same_store": true,
+        "no_injection": true,
+        "expected_full": true
+      }
+    },
+    {
+      "id": "inject_ProofAnchor",
+      "fixture": "inblock_64",
+      "stage": "ProofAnchor",
+      "on": {
+        "terminal": "cancel",
+        "callbacks": 0,
+        "attempts": 1,
+        "admitted": 0,
+        "injected": 1
+      },
+      "off": {
+        "terminal": "not_applicable",
+        "native_invocation": false
+      },
+      "recovery": {
+        "id": "post_ProofAnchor",
+        "same_store": true,
+        "no_injection": true,
+        "expected_full": true
+      }
+    },
+    {
+      "id": "inject_Prefix",
+      "fixture": "sparse_late_mixed",
+      "stage": "Prefix",
+      "on": {
+        "terminal": "cancel",
+        "callbacks": 0,
+        "attempts": 1,
+        "admitted": 0,
+        "injected": 1
+      },
+      "off": {
+        "terminal": "not_applicable",
+        "native_invocation": false
+      },
+      "recovery": {
+        "id": "post_Prefix",
+        "same_store": true,
+        "no_injection": true,
+        "expected_full": true
+      }
+    },
+    {
+      "id": "inject_FinalNext",
+      "fixture": "sparse_late_mixed",
+      "stage": "FinalNext",
+      "on": {
+        "terminal": "cancel",
+        "callbacks": 0,
+        "attempts": 1,
+        "admitted": 0,
+        "injected": 1
+      },
+      "off": {
+        "terminal": "not_applicable",
+        "native_invocation": false
+      },
+      "recovery": {
+        "id": "post_FinalNext",
+        "same_store": true,
+        "no_injection": true,
+        "expected_full": true
+      }
+    }
+  ],
+  "notes": "OFF injection is a typed not-applicable record, no native invocation. Recovery is a new explicit query on same unchanged Store, not replay after callback throw. Worker2 bag only; no cross-role schedule ordering claim. K33 never put 33 cursors into 32-slot hook; record route independently and disable per-cursor metrics. All queries fixed synthetics, no arbitrary input."
+}

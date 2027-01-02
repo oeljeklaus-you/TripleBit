@@ -204,6 +204,166 @@ bool Graph::Cursor::next(Triple& triple) {
     }
 }
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+bool Graph::Cursor::try_merge_window(Id target, bool object_first, Triple& current,
+                                     Id& blocked_until, std::stop_token stop) {
+    constexpr std::size_t min_skip = 64;
+    constexpr auto interval = Block::restart_interval;
+    const auto endpoint = object_first ? 2U : 0U;
+    const auto current_key = current[endpoint];
+    if (!graph_ || graph_->disk_ || stats_ || degrees_ || !current_key ||
+        target <= current_key || target <= blocked_until || target - current_key < min_skip ||
+        filter[0] || !filter[1] || filter[2] || predicate != filter[1] ||
+        current[1] != predicate || !current[object_first ? 0U : 2U] ||
+        key_filter || value_filter || reversed != object_first || object_order != object_first ||
+        subjects || objects || candidates || other || overlay_ || disk_posting_ ||
+        fixed_bucket_pending_ || bucket != bucket_end ||
+        !direction || !block_index || block_index > block_end ||
+        block_end != direction->blocks.size() || !row || row > end)
+        return false;
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    const auto& blocks = direction->blocks;
+    const auto id_limit = graph_->dictionary_view().size();
+    const auto header = [&](std::size_t i) -> const Block& {
+        check();
+        const auto& b = blocks.at(i);
+        if (!b.size || b.size > block_rows || b.object_first != object_first ||
+            !b.min_key || b.min_key > b.max_key || b.max_key >= id_limit ||
+            b.bytes.size() < 2 * b.size || b.bytes.size() > 10 * b.size ||
+            b.restarts.size() != (b.size - 1) / interval + 1 ||
+            b.restarts.empty() || b.restarts.front() != 0 ||
+            b.restarts.back() >= b.bytes.size())
+            throw std::logic_error("resident merge window header invariant");
+        return b;
+    };
+    const auto current_index = block_index - 1;
+    const auto& prior = header(current_index);
+    if (end != prior.size || current_key < prior.min_key || current_key > prior.max_key ||
+        !offset || offset > prior.bytes.size() || (row == end) != (offset == prior.bytes.size()))
+        return false;
+    const auto anchor_key = [&](const Block& b, std::size_t r) {
+        check();
+        if (r >= b.size || r % interval || r / interval >= b.restarts.size() ||
+            b.restarts[r / interval] >= b.bytes.size())
+            throw std::logic_error("resident merge window restart invariant");
+        const auto pair = b.at(r);
+        if (pair.first >= id_limit || pair.second >= id_limit)
+            throw std::logic_error("resident merge window ID invariant");
+        return pair.first;
+    };
+    auto selected = current_index;
+    auto first_row = row;
+    if (prior.max_key < target) {
+        const auto remaining = end - row;
+        if (remaining < min_skip) {
+            if (block_index == block_end) {
+                blocked_until = prior.max_key;
+                return false;
+            }
+            const auto& next_block = header(block_index);
+            // Count actual excluded rows, including a short final block.
+            // A next.max < target alone is not a 64-row proof.
+            if (next_block.max_key >= target || next_block.size < min_skip - remaining) {
+                blocked_until = next_block.max_key;
+                return false;
+            }
+        }
+        // Every residual current row is excluded. Gallop exact ordered
+        // maximum headers, then binary lower_bound; equality is retained.
+        const auto base = block_index;
+        auto lo = base, hi = block_end;
+        std::size_t width = 1;
+        while (lo < hi) {
+            const auto span = hi - base;
+            const auto probe = base + std::min(width - 1, span - 1);
+            if (header(probe).max_key >= target) {
+                hi = probe + 1;
+                break;
+            }
+            lo = probe + 1;
+            if (lo == hi) break;
+            width = width >= span - width ? span : width * 2;
+        }
+        while (lo < hi) {
+            const auto middle = lo + (hi - lo) / 2;
+            if (header(middle).max_key < target) lo = middle + 1;
+            else hi = middle;
+        }
+        if (lo == block_end) {
+            check();
+            row = end;
+            offset = prior.bytes.size();
+            block_index = block_end;
+            current[endpoint] = 0;
+            return true;
+        }
+        selected = lo;
+        first_row = 0;
+    } else {
+        // Inclusive anchor must prove at least 64 actual unconsumed rows.
+        // The held current triple is not counted.
+        const auto proof = ((row + min_skip - 1 + interval - 1) / interval) * interval;
+        if (proof >= end || anchor_key(prior, proof) >= target) {
+            blocked_until = prior.max_key;
+            return false;
+        }
+        first_row = proof + 1;
+    }
+    const auto& chosen = header(selected);
+    if (chosen.max_key < target || first_row >= chosen.size)
+        throw std::logic_error("resident merge window rank invariant");
+    // Same bounded restart lower_bound rule as range(), using primary
+    // ID only. Preserve the first equal row across restart boundaries.
+    const auto first_anchor = (first_row + interval - 1) / interval;
+    auto lo = first_anchor;
+    auto hi = (chosen.size + interval - 1) / interval;
+    while (lo < hi) {
+        const auto middle = lo + (hi - lo) / 2;
+        if (anchor_key(chosen, middle * interval) < target) lo = middle + 1;
+        else hi = middle;
+    }
+    const auto finish = std::min(chosen.size, lo * interval);
+    auto found = lo == 0 ? first_row : std::max(first_row, (lo - 1) * interval);
+    const auto restart_offset = [&](std::size_t r) {
+        check();
+        const auto index = r / interval;
+        if (r >= chosen.size || index >= chosen.restarts.size() ||
+            chosen.restarts[index] >= chosen.bytes.size())
+            throw std::logic_error("resident merge window offset invariant");
+        std::size_t position = chosen.restarts[index];
+        for (std::size_t i = 0; i < r % interval; ++i) {
+            check();
+            chosen.decode(position);
+        }
+        return position;
+    };
+    if (found < finish) {
+        auto position = restart_offset(found);
+        for (; found < finish; ++found) {
+            check();
+            const auto pair = chosen.decode(position);
+            if (pair.first >= id_limit || pair.second >= id_limit)
+                throw std::logic_error("resident merge window ID invariant");
+            if (pair.first >= target) break;
+        }
+    }
+    if (found >= chosen.size)
+        throw std::logic_error("resident merge window missing qualifying row");
+    const auto position = restart_offset(found);
+    check();
+    row = found;
+    end = chosen.size;
+    offset = position;
+    block_index = selected + 1;
+    if (!next(current) || current[endpoint] < target || current[1] != predicate)
+        throw std::logic_error("resident merge window cursor invariant");
+    return true;
+}
+
+#endif
 bool Graph::Cursor::next_batch(Batch& batch, std::size_t limit) {
     batch.size = 0;
     Triple triple;
