@@ -1,4 +1,7 @@
 #include "algebra.hpp"
+#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
+#include "mandatory_count_dispatch.hpp"
+#endif
 #include "dataset_merge.hpp"
 #include "profile_clock.hpp"
 #include "rdf/rdf_value.hpp"
@@ -717,7 +720,11 @@ void execute_query(const Graph& storage, const Query& query,
         !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
         (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
         if (algorithm) throw std::invalid_argument("join profiling requires a basic graph pattern");
+#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
+        detail::execute_algebra_dispatch(storage, query, [&](const auto& row) { emit(row); }, plan, profile,
+#else
         detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile,
+#endif
                                 cancellation, {}, 0, workers, operator_details);
         return;
     }
@@ -1314,7 +1321,11 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
     } else {
         for (const auto& [name, store] : named_) include(name, store);
     }
+#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
+    detail::execute_algebra_dispatch(*graph, query, emit, plan, profile, stop, named, workspace, 1, operator_details);
+#else
     detail::execute_algebra(*graph, query, emit, plan, profile, stop, named, workspace, 1, operator_details);
+#endif
     check_cancelled(stop);
 }
 
