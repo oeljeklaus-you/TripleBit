@@ -1,0 +1,70 @@
+name: ZWAJ separate TU ordered star focused correctness only
+on:
+  push:
+    branches: [validation/zwaj-root-separate-tu-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: zwaj-root-separate-tu-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/zwaj-root-separate-tu-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' e741d5e7fa03c234da07c949dfddf7a90f678c2a167a02813e7fea29c278b98f src/query/zwaj_root_dispatch.hpp | sha256sum -c -
+          printf '%s  %s\n' 3ee8f3a26423a4e22cd99ee55a5188f2a4023187ae4aa0d42babd23fccf5d13c src/query/zwaj_root_dispatch.cpp | sha256sum -c -
+          printf '%s  %s\n' 9dec787f3604537394d417a4990a2769ab5027fc91aa125e075e4913ef6b37fb src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' fef85c4122598604fb3cfc35f81c60dc5dc2a99a9fe105e6ea9d1b568cd1a856 CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' e6c9219c9de0393f06c5637c2f03887b626328bd4049f3c283b626f7465314dd Makefile | sha256sum -c -
+          printf '%s  %s\n' 967beab79d63b057be903c27771fc6a47acfa64a391428feb1793b2259df896b .github/benchmarks/zwaj-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 27becd9a6cc3c979ab992e5c037927ae0a42f7e7f1876095c86e6ddb7d5e2827 .github/benchmarks/zwaj-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' a88fc503ac7ca1aa988534c1f1807b111c3a84dbcd2f8a868ade73cc7c3fe743 .github/benchmarks/zwaj-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 48a0df473dbf85fb1f1c8f3f6c7cb09dd2e5f5b39a754809c6ac800953285753 .github/benchmarks/zwaj-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' e7aa433dc84e44281e4912d0df8621fedd231dcd4e09d56a894287d5ab5259f6 .github/benchmarks/zwaj-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' c76b550720093bfc2db3a0e667ff4c7c88e39c0f7aaf87da35894d0038c185e2 .github/benchmarks/zwaj-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-focused/focused.py --selftest
+          python3 -B .github/benchmarks/zwaj-focused/focused.py
+          (cd "$RUNNER_TEMP/zwaj-root-separate-tu-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' e741d5e7fa03c234da07c949dfddf7a90f678c2a167a02813e7fea29c278b98f src/query/zwaj_root_dispatch.hpp | sha256sum -c -
+          printf '%s  %s\n' 3ee8f3a26423a4e22cd99ee55a5188f2a4023187ae4aa0d42babd23fccf5d13c src/query/zwaj_root_dispatch.cpp | sha256sum -c -
+          printf '%s  %s\n' 9dec787f3604537394d417a4990a2769ab5027fc91aa125e075e4913ef6b37fb src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' fef85c4122598604fb3cfc35f81c60dc5dc2a99a9fe105e6ea9d1b568cd1a856 CMakeLists.txt | sha256sum -c -
+          printf '%s  %s\n' e6c9219c9de0393f06c5637c2f03887b626328bd4049f3c283b626f7465314dd Makefile | sha256sum -c -
+          printf '%s  %s\n' 967beab79d63b057be903c27771fc6a47acfa64a391428feb1793b2259df896b .github/benchmarks/zwaj-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 27becd9a6cc3c979ab992e5c037927ae0a42f7e7f1876095c86e6ddb7d5e2827 .github/benchmarks/zwaj-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' a88fc503ac7ca1aa988534c1f1807b111c3a84dbcd2f8a868ade73cc7c3fe743 .github/benchmarks/zwaj-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 48a0df473dbf85fb1f1c8f3f6c7cb09dd2e5f5b39a754809c6ac800953285753 .github/benchmarks/zwaj-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' e7aa433dc84e44281e4912d0df8621fedd231dcd4e09d56a894287d5ab5259f6 .github/benchmarks/zwaj-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' c76b550720093bfc2db3a0e667ff4c7c88e39c0f7aaf87da35894d0038c185e2 .github/benchmarks/zwaj-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-focused/focused.py --artifact-gate "$RUNNER_TEMP/zwaj-root-separate-tu-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: zwaj-root-separate-tu-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/zwaj-root-separate-tu-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

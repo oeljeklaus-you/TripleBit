@@ -1,0 +1,71 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_ZWAJ_FOCUSED",
+  "edits": [
+    {
+      "path": "src/query/execution.cpp",
+      "old": "#include \"algebra.hpp\"\n",
+      "replacement": "#include \"algebra.hpp\"\n#include \"../../.github/benchmarks/zwaj-focused/observer.hpp\"\n"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "    ProfileClock clock(profile);\n    auto planning = clock.measure(Phase::Planning);",
+      "replacement": "    zwaj_diag::mark(&zwaj_diag::Trace::generic);\n    ProfileClock clock(profile);\n    auto planning = clock.measure(Phase::Planning);"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "#include \"zwaj_root_dispatch.hpp\"\n",
+      "replacement": "#include \"zwaj_root_dispatch.hpp\"\n#include \"../../.github/benchmarks/zwaj-focused/observer.hpp\"\n"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "    const auto plan = plan_star(graph, query, stop);",
+      "replacement": "    zwaj_diag::mark(&zwaj_diag::Trace::attempt);\n    const auto plan = plan_star(graph, query, stop);"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "    QueryWorkers reservation(1);",
+      "replacement": "    zwaj_diag::mark(&zwaj_diag::Trace::admitted);\n    QueryWorkers reservation(1);"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "            if (peers_buffered) {",
+      "replacement": "            zwaj_diag::group(graph_.term(target));\n            zwaj_diag::mark(&zwaj_diag::Trace::ordinary);\n            if (peers_buffered) {"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "                if (buffered_rows == singleton_rows) {",
+      "replacement": "                if (buffered_rows == singleton_rows) {\n                    zwaj_diag::kind(streamed ? 'S' : 'I');\n                    zwaj_diag::mark(streamed ? &zwaj_diag::Trace::streamed : &zwaj_diag::Trace::singleton);"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "                    const auto order = order_peers(plan_.count, streamed,\n                        [&](std::size_t i) { return groups_[i].size(); });",
+      "replacement": "                    zwaj_diag::kind('B');\n                    zwaj_diag::mark(&zwaj_diag::Trace::buffered);\n                    const auto order = order_peers(plan_.count, streamed,\n                        [&](std::size_t i) { return groups_[i].size(); });"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "                if (!streamed) throw std::logic_error(\"ZWAJ missing streamed seed\");",
+      "replacement": "                zwaj_diag::kind('P');\n                zwaj_diag::mark(&zwaj_diag::Trace::point);\n                if (!streamed) throw std::logic_error(\"ZWAJ missing streamed seed\");"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "        if (query_.distinct) {",
+      "replacement": "        if (query_.distinct) {\n            zwaj_diag::mark(&zwaj_diag::Trace::distinct_checks);"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "            if (!distinct_->seen.insert(distinct_->projected).second) return;",
+      "replacement": "            if (!distinct_->seen.insert(distinct_->projected).second) {\n                zwaj_diag::mark(&zwaj_diag::Trace::distinct_suppressed); return;\n            }"
+    },
+    {
+      "path": "src/query/zwaj_root_dispatch.cpp",
+      "old": "            points_[d].reset(graph_, bound(order.index[d], target), false);",
+      "replacement": "            zwaj_diag::mark(&zwaj_diag::Trace::point_resets);\n            points_[d].reset(graph_, bound(order.index[d], target), false);"
+    },
+    {
+      "path": "src/query/execution.cpp",
+      "old": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n",
+      "replacement": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n    if (zwaj_diag::active) zwaj_diag::active->strategy = static_cast<unsigned>(runtime_strategy)+1;\n"
+    }
+  ]
+}
