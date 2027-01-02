@@ -1,0 +1,43 @@
+name: TBC exact isolated ON snapshot compile-only diagnostic
+on:
+  push:
+    branches: [validation/tbc-isolated-coalescer-on-snapshot-compile-diagnostic-typed-v2-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: tbc-isolated-coalescer-on-snapshot-compile-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_failure_diagnostic:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/tbc-isolated-coalescer-on-snapshot-compile-diagnostic-typed-v2-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact one original ON snapshot compiler invocation; no link or native
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' f9694220998da9e991baa033a536dbaf314d82f4b9d4d5b3f5f6e01314cb72ad src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 6282351b63a5834eaee58c4aacf31e949b84e1d07a774e954acee59682041935 include/triplebit.hpp | sha256sum -c -
+          printf '%s  %s\n' 5dacf9e2ae586f2e96cd0233a933ee36983ba459bef574e63e4f59ab00c0723d .github/benchmarks/tbc-transaction-bucket-focused/tbc_diag.hpp | sha256sum -c -
+          printf '%s  %s\n' bc4686eb7368169505e57e25fa450e7891ffc104840fb22f4083e557e414909b .github/benchmarks/tbc-transaction-bucket-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' d5ab129f620cf930f30634a422211c7c9cda418ae7f471f1b89b5c0bf7f70bb0 .github/benchmarks/tbc-transaction-bucket-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 1e67760ea0197ef455d89f02a3f134462891754040b671115f004c7fa4a5ca82 .github/benchmarks/tbc-transaction-bucket-focused/EXPECTED-OFF.txt | sha256sum -c -
+          printf '%s  %s\n' 003958b55d7cf710c11dc4da94ed1c9bc7f4ce28c0b95d7e8800eeeb51647213 .github/benchmarks/tbc-transaction-bucket-focused/EXPECTED-ON.txt | sha256sum -c -
+          printf '%s  %s\n' dd417d133328d542d057bd3dfe2bf814b69d48b448827d6e8e8fe709bc78aa0d .github/benchmarks/tbc-transaction-bucket-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 7a74043b2e46cca04dc19eace254b3448bd099b3fe4e5a25272215afcfd318c8 .github/benchmarks/tbc-transaction-bucket-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' ff79d6f158ddf631d02a893cc74a55429301fe20e47b96ebe7688594f7714147 .github/benchmarks/tbc-transaction-bucket-focused/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-transaction-bucket-focused/focused.py
