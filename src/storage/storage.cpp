@@ -427,6 +427,12 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
     if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
 #endif
     const auto groups = read_triples(triples, edit, encode);
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE) && TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE
+    return apply_parsed_changes(groups, edit, journal);
+}
+
+std::uint64_t Graph::apply_parsed_changes(const TripleGroups& groups, Store::Edit edit, std::ostream* journal) {
+#endif
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
         const auto current = buckets_.find(predicate);
@@ -479,6 +485,255 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std:
     return changed;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE) && TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE
+std::uint64_t Graph::apply_volatile_suffix(std::istream& triples, Store::Edit edit,
+                                            const Graph& base, std::stop_token stop) {
+#ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
+    if (frozen_endpoints_) throw std::logic_error("cannot mutate frozen endpoint index");
+#endif
+    if (this == &base || disk_ || base.disk_ || visible_blanks_ || base.visible_blanks_ ||
+        !canonical_terms_ || !base.canonical_terms_ || triple_count_ != base.triple_count_)
+        throw std::logic_error("DSS private eager graph invariant");
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    const auto base_slots = base.dictionary_view().size();
+    // Authoritative resolution/deduplication once, including canonical aliases.
+    // Declines always continue through the unchanged parsed-groups loop.
+    const auto groups = read_triples(triples, edit);
+    const auto fallback = [&] { return apply_parsed_changes(groups, edit, nullptr); };
+    if (groups.size() != 1 || dictionary_view().size() != base_slots) return fallback();
+    const auto& [predicate, changes] = *groups.begin();
+    constexpr std::size_t max_edits = 64;
+    constexpr std::size_t max_tail_blocks = 4;
+    if (changes.empty() || changes.size() > max_edits) return fallback();
+    const auto current = buckets_.find(predicate);
+    const auto original = base.buckets_.find(predicate);
+    if (original == base.buckets_.end()) return fallback();
+    if (current == buckets_.end() || current->second.size != original->second.size)
+        throw std::logic_error("DSS private bucket invariant");
+    auto& bucket = current->second;
+    const auto old_count = bucket.size;
+    if (old_count < 16 * block_rows || old_count > std::vector<Pair>{}.max_size()) return fallback();
+    const auto count = static_cast<std::size_t>(old_count);
+    if (edit == Store::Edit::Insert && changes.size() > std::vector<Pair>{}.max_size() - count)
+        return fallback();
+    const auto blocks_for = [](std::size_t n) {
+        return n ? (n - 1) / block_rows + 1 : std::size_t{0};
+    };
+    const auto valid_id = [&](Id id) {
+        return id != 0 && static_cast<std::uint64_t>(id) < base_slots;
+    };
+    const auto valid_pair = [&](Pair pair) {
+        return valid_id(pair.first) && valid_id(pair.second);
+    };
+    if (!valid_id(predicate) || !std::all_of(changes.begin(), changes.end(), valid_pair) ||
+        std::adjacent_find(changes.begin(), changes.end(), std::greater_equal<>{}) != changes.end())
+        throw std::logic_error("DSS exact parsed ID invariant");
+
+    struct Fence {
+        std::size_t first;
+        Pair predecessor;
+    };
+    struct Suffix {
+        std::size_t first;
+        std::size_t changed;
+        std::uint64_t affected;
+        std::vector<Pair> rows;
+    };
+    constexpr auto interval = Block::restart_interval;
+    const auto metadata = [&](const Direction& direction, std::size_t i, bool object_first) -> const Block& {
+        if (i > (count - 1) / block_rows) throw std::logic_error("DSS block rank invariant");
+        const auto& block = direction.blocks.at(i);
+        const auto expected = std::min(block_rows, count - i * block_rows);
+        if (!expected || block.size != expected || block.object_first != object_first ||
+            !valid_id(block.min_key) || !valid_id(block.max_key) || block.min_key > block.max_key ||
+            block.bytes.size() < 2 * expected || block.bytes.size() > 10 * expected ||
+            block.restarts.size() != (expected - 1) / interval + 1 ||
+            block.restarts.empty() || block.restarts.front() != 0 ||
+            block.restarts.back() >= block.bytes.size() ||
+            std::adjacent_find(block.restarts.begin(), block.restarts.end(),
+                               std::greater_equal<>{}) != block.restarts.end())
+            throw std::logic_error("DSS block metadata invariant");
+        return block;
+    };
+    const auto fence = [&](const Direction& direction, const std::vector<Pair>& edits,
+                           bool object_first) -> std::optional<Fence> {
+        const auto& blocks = direction.blocks;
+        if (blocks.size() != blocks_for(count))
+            throw std::logic_error("DSS block partition invariant");
+        const auto floor = blocks.size() - max_tail_blocks;
+        const auto last_pair = [&](std::size_t i) {
+            const auto& block = metadata(direction, i, object_first);
+            const auto pair = block.at(block.size - 1);
+            if (!valid_pair(pair) || pair.first != block.max_key)
+                throw std::logic_error("DSS full-pair fence invariant");
+            return pair;
+        };
+        // One predecessor and up to four suffix fences, full (key,value)
+        // rather than key-only: equal keys may span block boundaries.
+        auto predecessor = last_pair(floor - 1);
+        if (!(predecessor < edits.front())) return std::nullopt;
+        auto first = floor;
+        auto before_last = predecessor;
+        for (; first < blocks.size(); ++first) {
+            const auto last = last_pair(first);
+            if (!(predecessor < last)) throw std::logic_error("DSS fence ordering invariant");
+            if (!(last < edits.front())) break;
+            before_last = predecessor;
+            predecessor = last;
+        }
+        // An append after a partial block must re-encode that block.
+        if (first == blocks.size() && count % block_rows != 0) {
+            --first;
+            predecessor = before_last;
+        }
+        if (first > count / block_rows) throw std::logic_error("DSS full prefix invariant");
+        const auto prefix = first * block_rows;
+        if (count - prefix > max_tail_blocks * block_rows)
+            throw std::logic_error("DSS prefix row invariant");
+        return Fence{first, predecessor};
+    };
+    const auto plan = [&](const Direction& direction, const std::vector<Pair>& edits,
+                          bool object_first, Fence rank) -> Suffix {
+        check();
+        const auto& blocks = direction.blocks;
+        const auto first = rank.first;
+        const auto predecessor = rank.predecessor;
+        const auto prefix = first * block_rows;
+        std::vector<Pair> tail;
+        tail.reserve(count - prefix);
+        auto prev = predecessor;
+        for (auto i = first; i < blocks.size(); ++i) {
+            const auto& block = metadata(direction, i, object_first);
+            std::size_t offset = 0;
+            for (std::size_t row = 0; row < block.size; ++row) {
+                if (row % interval == 0 && block.restarts[row / interval] != offset)
+                    throw std::logic_error("DSS restart invariant");
+                const auto pair = block.decode(offset);
+                if (!valid_pair(pair) || !(prev < pair) ||
+                    (row == 0 && pair.first != block.min_key) ||
+                    (row + 1 == block.size && pair.first != block.max_key))
+                    throw std::logic_error("DSS suffix ordering invariant");
+                tail.push_back(pair);
+                prev = pair;
+            }
+            if (offset != block.bytes.size())
+                throw std::logic_error("DSS suffix encoding invariant");
+        }
+        if (tail.size() != count - prefix || !(predecessor < edits.front()))
+            throw std::logic_error("DSS complete suffix invariant");
+        check();
+        std::vector<Pair> merged;
+        if (edit == Store::Edit::Insert) {
+            merged.reserve(tail.size() + edits.size());  // <= 4096 + 64
+            std::set_union(tail.begin(), tail.end(), edits.begin(), edits.end(),
+                           std::back_inserter(merged));
+        } else {
+            merged.reserve(tail.size());
+            std::set_difference(tail.begin(), tail.end(), edits.begin(), edits.end(),
+                                std::back_inserter(merged));
+        }
+        if ((!merged.empty() && !(predecessor < merged.front())) ||
+            std::adjacent_find(merged.begin(), merged.end(), std::greater_equal<>{}) != merged.end() ||
+            (edit == Store::Edit::Insert ? merged.size() < tail.size() : merged.size() > tail.size()))
+            throw std::logic_error("DSS replacement ordering invariant");
+        const auto changed = edit == Store::Edit::Insert ?
+            merged.size() - tail.size() : tail.size() - merged.size();
+        // Independently certify the exact affected edit IDs, not merely a
+        // cardinality that could conceal an SO/OS disagreement.
+        std::uint64_t affected = 0;
+        for (std::size_t i = 0; i < edits.size(); ++i) {
+            const auto present = std::binary_search(tail.begin(), tail.end(), edits[i]);
+            if (present == (edit == Store::Edit::Delete)) affected |= std::uint64_t{1} << i;
+        }
+        if (changed > edits.size() || static_cast<std::size_t>(std::popcount(affected)) != changed)
+            throw std::logic_error("DSS replacement count invariant");
+        check();
+        return Suffix{first, changed, affected, std::move(merged)};
+    };
+
+    // Prove both physical rank fences before decoding or allocating a suffix.
+    // A one-direction decline never retains a candidate row buffer on fallback.
+    const auto so_fence = fence(bucket.so, changes, false);
+    if (!so_fence) return fallback();
+    std::vector<Pair> transpose;
+    transpose.reserve(changes.size());
+    for (const auto& [s, o] : changes) transpose.emplace_back(o, s);
+    std::sort(transpose.begin(), transpose.end());
+    const auto os_fence = fence(bucket.os, transpose, true);
+    if (!os_fence) {
+        std::vector<Pair>().swap(transpose);
+        return fallback();
+    }
+    auto so = plan(bucket.so, changes, false, *so_fence);
+    auto os = plan(bucket.os, transpose, true, *os_fence);
+    if (so.changed != os.changed) throw std::logic_error("DSS dual count invariant");
+    for (std::size_t i = 0; i < transpose.size(); ++i) {
+        const auto& [o, s] = transpose[i];
+        const Pair forward{s, o};
+        const auto it = std::lower_bound(changes.begin(), changes.end(), forward);
+        if (it == changes.end() || *it != forward ||
+            ((os.affected >> i) & 1U) != ((so.affected >> (it - changes.begin())) & 1U))
+            throw std::logic_error("DSS dual affected-pair invariant");
+    }
+    std::vector<Pair>().swap(transpose);
+    const auto changed = so.changed;
+    if (changed == 0) return 0;
+    if (edit == Store::Edit::Insert && changed > std::numeric_limits<std::uint64_t>::max() - triple_count_)
+        throw std::length_error("triple count overflow");
+    if (edit == Store::Edit::Delete && (changed > old_count || changed > triple_count_))
+        throw std::logic_error("DSS deletion count invariant");
+    const auto new_count = edit == Store::Edit::Insert ? count + changed : count - changed;
+    if (new_count == 0 || so.first > new_count / block_rows ||
+        os.first > new_count / block_rows ||
+        so.rows.size() != new_count - so.first * block_rows ||
+        os.rows.size() != new_count - os.first * block_rows ||
+        blocks_for(new_count) > std::vector<Block>{}.max_size())
+        throw std::logic_error("DSS exact new size invariant");
+    const auto encode_tail = [&](Suffix& suffix, bool object_first) {
+        check();
+        auto result = encode(suffix.rows, object_first);
+        if (result.blocks.size() != blocks_for(suffix.rows.size()) ||
+            suffix.first + result.blocks.size() != blocks_for(new_count) ||
+            !result.index.empty())
+            throw std::logic_error("DSS replacement encoding invariant");
+        // Release logical row buffers before final full-size metadata vectors.
+        std::vector<Pair>().swap(suffix.rows);
+        return result;
+    };
+    auto replacement_so = encode_tail(so, false);
+    auto replacement_os = encode_tail(os, true);
+    check();
+    // Reconstruct the same fresh final vector reserve path as Graph::encode,
+    // avoiding geometric append growth or retained oversized delete capacity.
+    Direction final_so, final_os;
+    final_so.blocks.reserve(blocks_for(new_count));
+    final_os.blocks.reserve(blocks_for(new_count));
+    const auto install = [&](Direction& result, Direction& old, Direction& tail, std::size_t first) {
+        for (std::size_t i = 0; i < first; ++i)
+            result.blocks.push_back(std::move(old.blocks[i]));
+        for (auto& block : tail.blocks) result.blocks.push_back(std::move(block));
+        if (result.blocks.size() != blocks_for(new_count))
+            throw std::logic_error("DSS final block invariant");
+        // The destination index starts empty even when build_index() skips.
+        result.build_index();
+    };
+    // Both tails and final metadata reserves succeeded. From here any
+    // failure discards the entire unpublished stage; never retry partially.
+    install(final_so, bucket.so, replacement_so, so.first);
+    check();
+    install(final_os, bucket.os, replacement_os, os.first);
+    check();
+    bucket.so = std::move(final_so);
+    bucket.os = std::move(final_os);
+    bucket.size = new_count;
+    if (edit == Store::Edit::Insert) triple_count_ += changed;
+    else triple_count_ -= changed;
+    check();
+    return changed;
+}
+#endif
 void Graph::rebuild_postings() {
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     frozen_endpoints_.reset();

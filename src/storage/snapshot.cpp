@@ -8474,6 +8474,26 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
     // postings and statistics are derived state discarded on every change;
     // a no-op returns the original Store. Copy all remaining graph fields.
     const auto& base = *current.graph_;
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE) && TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE
+    // One canonical DATA callback only; B1 and P1 require two operations.
+    const auto dss_action = [&]() -> std::optional<Store::Edit> {
+        if (!base.canonical_terms_ || base.size() < 16 * detail::Graph::block_rows ||
+            operations.size() != 1) return std::nullopt;
+        const auto& op = operations.front();
+        if (op.silent || op.scope != detail::UpdateOperation::Scope::Graph) return std::nullopt;
+        const auto& writes = op.writes.begin()->second;
+        if (writes.insert.empty() == writes.remove.empty()) return std::nullopt;
+        const auto& patterns = writes.remove.empty() ? writes.insert : writes.remove;
+        if (patterns.size() > 64) return std::nullopt;
+        for (const auto& pattern : patterns) {
+            const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
+            for (const auto* term : terms)
+                if (term->variable || term->text.starts_with("_:")) return std::nullopt;
+        }
+        return writes.remove.empty() ? Store::Edit::Insert : Store::Edit::Delete;
+    }();
+    unsigned dss_calls = 0;
+#endif
 #ifdef TRIPLEBIT_PRIVATE_MEMORY_ENDPOINT_DELTA
     // Restrict the endpoint delta to two exact existing-IRI DATA patterns.
     // The original parser and apply_updates still own all write semantics.
@@ -8747,6 +8767,13 @@ experimental::MemorySession::Staged experimental::MemorySession::stage(
                 install(bucket.os, fusion->os.index, std::move(os));
                 check();
                 return std::uint64_t{1};
+            }
+#endif
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE) && TRIPLEBIT_PRIVATE_MEMORY_DSS_SUFFIX_SPLICE
+            if (dss_action) {
+                if (++dss_calls != 1 || action != *dss_action)
+                    throw std::logic_error("DSS single staged callback invariant");
+                return next->apply_volatile_suffix(triples, action, base, stop);
             }
 #endif
             return next->apply_changes(triples, action);
