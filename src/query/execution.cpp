@@ -707,7 +707,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+                   bool operator_details = false, bool zwaj_public_select = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -1030,6 +1034,103 @@ void execute_query(const Graph& storage, const Query& query,
     Groups groups(scans.size());
     for (auto& scan : scans) scan.advance();
     Id target = 1;
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+    // Only the original, natural top-level resident SELECT MergeJoin.
+    // The planner, input cursors, buffering, generic frames and output are
+    // unchanged. A group-local physical specialization may follow.
+    // Freeze every query-level fact before the first output callback. The
+    // remaining structural proof uses only the local compiled patterns and
+    // fixed cursor endpoints, so it can be delayed until a potential group.
+    enum class ZwajShape : unsigned char { Rejected, Pending, Admitted };
+    auto zwaj_shape = [&] {
+        if (patterns.size() < 16 || patterns.size() > 32 ||
+            !zwaj_public_select || workers != 1 || plan || profile || algorithm || operator_details ||
+            storage.on_disk() || runtime_strategy != Strategy::MergeJoin ||
+            query.form != Query::Form::Select || query.group || query.has_dataset_clause() ||
+            query.distinct || query.limit || query.offset || !query.order.empty() ||
+            !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty() ||
+            !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
+            !query.construct_template.empty() || !query.describe_iris.empty() ||
+            !hub || slots.size() != patterns.size() + 1 || *hub >= slots.size() || *hub >= 64 ||
+            scans.size() != patterns.size() || join.bindings.size() != slots.size())
+            return ZwajShape::Rejected;
+        return ZwajShape::Pending;
+    }();
+    const auto zwaj_certify_shape = [&] {
+        std::uint64_t seen_slots = std::uint64_t{1} << *hub;
+        for (std::size_t i = 0; i < patterns.size(); ++i) {
+            const auto& p = patterns[i];
+            const auto end = scans[i].endpoint;
+            if ((end != 0 && end != 2) || p[1].variable || !p[1].constant ||
+                !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
+                p[end].slot != *hub) return false;
+            const auto leaf = p[2 - end].slot;
+            if (leaf >= slots.size() || leaf >= 64) return false;
+            const auto bit = std::uint64_t{1} << leaf;
+            if (seen_slots & bit) return false;
+            seen_slots |= bit;
+        }
+        return true;
+    };
+    const auto zwaj_leaf = [&](std::size_t i) {
+        return patterns[i][2 - scans[i].endpoint].slot;
+    };
+    const auto zwaj_valid = [&](std::size_t i, const Triple& row) {
+        const auto end = scans[i].endpoint;
+        return row[end] == target && row[1] == patterns[i][1].constant && row[2 - end] != 0;
+    };
+    const auto zwaj_group = [&](std::optional<std::size_t> streamed,
+                                bool peers_buffered) -> std::optional<bool> {
+        // Later groups can retain earlier target rows after a second
+        // overflow. Never read even one group before this short circuit.
+        if (!peers_buffered || (streamed && *streamed >= scans.size()) ||
+            groups.size() != scans.size() || join.bindings[*hub] != target) return {};
+        // Certify all ownership and group shape before assigning any leaf.
+        for (std::size_t i = 0; i < scans.size(); ++i) {
+            if (join.bindings[zwaj_leaf(i)] != 0) return {};
+            if (streamed && i == *streamed) {
+                if (groups[i].size() != per_input || scans[i].key() != target ||
+                    !zwaj_valid(i, scans[i].triple)) return {};
+                for (const auto& prefix : groups[i]) if (!zwaj_valid(i, prefix)) return {};
+            } else if (groups[i].size() != 1 ||
+                       (scans[i].key() != 0 && scans[i].key() <= target) ||
+                       !zwaj_valid(i, groups[i].front())) return {};
+        }
+        if (cancellation.stop_requested()) return true;
+        // All slots were zero and distinct. Clear only the owned leaves on
+        // normal, stopped or exceptional exit, never the prebound hub.
+        const auto clear_leaves = [&]() noexcept {
+            for (std::size_t i = 0; i < scans.size(); ++i) join.bindings[zwaj_leaf(i)] = 0;
+        };
+        struct ClearLeaves {
+            decltype(clear_leaves)& clear;
+            ~ClearLeaves() { clear(); }
+        } cleanup{clear_leaves};
+        for (std::size_t i = 0; i < scans.size(); ++i) {
+            if (!streamed || i != *streamed)
+                join.bindings[zwaj_leaf(i)] = groups[i].front()[2 - scans[i].endpoint];
+        }
+        if (!streamed) return output() || cancellation.stop_requested();
+        auto& scan = scans[*streamed];
+        const auto seed = [&](const Triple& triple) {
+            check_cancelled(cancellation);
+            // No fallback after a direct callback. The tail is from the
+            // already held cursor and exact target; fail closed on invariant.
+            if (!zwaj_valid(*streamed, triple)) throw std::logic_error("ZWAJ singleton root invariant");
+            join.bindings[zwaj_leaf(*streamed)] = triple[2 - scan.endpoint];
+            return output() || cancellation.stop_requested();
+        };
+        for (const auto& triple : groups[*streamed]) {
+            if (seed(triple)) return true;
+        }
+        while (scan.key() == target) {
+            // A callback-triggered stop is returned by seed before advancing.
+            if (seed(scan.triple) || cancellation.stop_requested()) return true;
+            scan.advance();
+        }
+        return false;
+    };
+#endif
     for (;;) {
         check_cancelled(cancellation);
         bool converged = true;
@@ -1069,6 +1170,29 @@ void execute_query(const Graph& storage, const Query& query,
         }
         if (profile) profile->merge_peak_buffer_rows = std::max(profile->merge_peak_buffer_rows, buffered_rows);
         join.bindings[*hub] = target;
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+        std::optional<bool> zwaj_done;
+        if (zwaj_shape != ZwajShape::Rejected && peers_buffered) {
+            // Convergence proves each current input contributes at least one
+            // row; a streamed input contributes exactly per_input. The
+            // already accumulated group cardinality therefore proves whether
+            // all complete peers are singleton without inspecting any row.
+            // With a second overflow, peers_buffered is false and no stale
+            // group or partial cardinality may participate in this proof.
+            const auto singleton_rows = streamed ? per_input + scans.size() - 1 : scans.size();
+            if (buffered_rows == singleton_rows) {
+                if (zwaj_shape == ZwajShape::Pending)
+                    zwaj_shape = zwaj_certify_shape() ? ZwajShape::Admitted : ZwajShape::Rejected;
+                if (zwaj_shape == ZwajShape::Admitted)
+                    zwaj_done = zwaj_group(streamed, peers_buffered);
+            }
+        }
+        if (zwaj_done) {
+            // Even false is an engaged, fully consumed group. Never replay
+            // any direct callback through the generic fallback.
+            if (*zwaj_done) return;
+        } else
+#endif
         if (streamed) {
             if (profile) ++profile->merge_streamed_groups;
             const auto seed = [&](const Triple& triple) {
@@ -1161,7 +1285,11 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
@@ -1320,7 +1448,21 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
 
 void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                      std::size_t workers, std::stop_token stop) const {
+#if defined(TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP) && TRIPLEBIT_PRIVATE_ZWAJ_SINGLETON_GROUP == 1
+    if (uses_default_store(query)) {
+        // Same original Store dispatch, with private provenance false:
+        // Dataset's default delegation stays on the generic operator.
+        if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
+        check_workers(workers);
+        const auto graph = default_.graph_;
+        execute_query(*graph, query, [&](const Store::Row& row) { emit(row); return false; },
+                      workers, nullptr, nullptr, stop);
+        check_cancelled(stop);
+        return;
+    }
+#else
     if (uses_default_store(query)) return default_.select_parallel(query, emit, workers, stop);
+#endif
     check_workers(workers);
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     run(query, emit, nullptr, nullptr, stop);

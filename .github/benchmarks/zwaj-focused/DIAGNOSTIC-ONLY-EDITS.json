@@ -1,0 +1,83 @@
+{
+  "base_tree": "fa4682602e09562fd3695e8cca9afe776bff2d4e",
+  "path": "src/query/execution.cpp",
+  "macro": "TRIPLEBIT_TEST_ZWAJ_SINGLETON",
+  "edits": [
+    {
+      "old": "#include \"storage/ordered_probe_test.hpp\"\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n#include \"query/zwaj_test.hpp\"\n#endif\n#include \"storage/ordered_probe_test.hpp\"\n"
+    },
+    {
+      "old": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n",
+      "replacement": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n    detail::zwaj_test::route(runtime_strategy,workers,reservation.size(),profile!=nullptr,algorithm.has_value(),query.group!=nullptr);\n#endif\n"
+    },
+    {
+      "old": "    Id target = 1;\n",
+      "replacement": "    Id target = 1;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n    detail::zwaj_test::Group* zwaj_test_group=nullptr;\n#endif\n"
+    },
+    {
+      "old": "            for (std::size_t i = 0; i < scans.size(); ++i) join.bindings[zwaj_leaf(i)] = 0;\n",
+      "replacement": "            for (std::size_t i = 0; i < scans.size(); ++i) join.bindings[zwaj_leaf(i)] = 0;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n            bool valid=join.bindings[*hub]==target;\n            for(std::size_t i=0;i<scans.size();++i) valid=valid&&join.bindings[zwaj_leaf(i)]==0;\n            detail::zwaj_test::cleanup(zwaj_test_group,valid);\n#endif\n"
+    },
+    {
+      "old": "        } cleanup{clear_leaves};\n",
+      "replacement": "        } cleanup{clear_leaves};\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n        detail::zwaj_test::admitted(zwaj_test_group,streamed.has_value());\n        bool zwaj_test_tail=false;\n#endif\n"
+    },
+    {
+      "old": "        if (!streamed) return output() || cancellation.stop_requested();\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n        if (!streamed) detail::zwaj_test::single(zwaj_test_group);\n#endif\n        if (!streamed) return output() || cancellation.stop_requested();\n"
+    },
+    {
+      "old": "            join.bindings[zwaj_leaf(*streamed)] = triple[2 - scan.endpoint];\n",
+      "replacement": "            join.bindings[zwaj_leaf(*streamed)] = triple[2 - scan.endpoint];\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n            detail::zwaj_test::direct_row(zwaj_test_group,zwaj_test_tail);\n#endif\n"
+    },
+    {
+      "old": "        while (scan.key() == target) {\n            // A callback-triggered stop is returned by seed before advancing.\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n        zwaj_test_tail=true;\n#endif\n        while (scan.key() == target) {\n            // A callback-triggered stop is returned by seed before advancing.\n"
+    },
+    {
+      "old": "            if (seed(scan.triple) || cancellation.stop_requested()) return true;\n            scan.advance();\n",
+      "replacement": "            if (seed(scan.triple) || cancellation.stop_requested()) return true;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n            detail::zwaj_test::advance(zwaj_test_group);\n#endif\n            scan.advance();\n"
+    },
+    {
+      "old": "        bool peers_buffered = true;\n",
+      "replacement": "        bool peers_buffered = true;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n        std::size_t zwaj_test_second=detail::zwaj_test::none;\n#endif\n"
+    },
+    {
+      "old": "                if (streamed) {\n                    peers_buffered = false;\n",
+      "replacement": "                if (streamed) {\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n                    zwaj_test_second=i;\n#endif\n                    peers_buffered = false;\n"
+    },
+    {
+      "old": "        if (streamed) {\n            if (profile) ++profile->merge_streamed_groups;\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n        if ((detail::zwaj_test::generic(zwaj_test_group),streamed)) {\n#else\n        if (streamed) {\n#endif\n            if (profile) ++profile->merge_streamed_groups;\n"
+    },
+    {
+      "old": "                if (seed(scan.triple)) return;\n                scan.advance();\n",
+      "replacement": "                if (seed(scan.triple)) return;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n                detail::zwaj_test::legacy_advance(zwaj_test_group);\n#endif\n                scan.advance();\n"
+    },
+    {
+      "old": "void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,\n                            std::size_t workers, std::stop_token cancellation) const {\n",
+      "replacement": "void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,\n                            std::size_t workers, std::stop_token cancellation) const {\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n    detail::zwaj_test::public_store();\n#endif\n"
+    },
+    {
+      "old": "void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,\n                     std::size_t workers, std::stop_token stop) const {\n",
+      "replacement": "void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,\n                     std::size_t workers, std::stop_token stop) const {\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n    detail::zwaj_test::dataset();\n#endif\n"
+    },
+    {
+      "old": "        join.bindings[*hub] = target;\n",
+      "replacement": "        join.bindings[*hub] = target;\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n        zwaj_test_group=detail::zwaj_test::group(storage.term(target),scans.size(),per_input,streamed.value_or(detail::zwaj_test::none),zwaj_test_second,peers_buffered,false,groups);\n#endif\n"
+    },
+    {
+      "old": "            if (buffered_rows == singleton_rows) {\n",
+      "replacement": "            if (buffered_rows == singleton_rows) {\n#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n                detail::zwaj_test::cardinality(zwaj_test_group);\n#endif\n"
+    },
+    {
+      "old": "                if (zwaj_shape == ZwajShape::Pending)\n                    zwaj_shape = zwaj_certify_shape() ? ZwajShape::Admitted : ZwajShape::Rejected;\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n                if (zwaj_shape == ZwajShape::Pending) {\n                    zwaj_shape = zwaj_certify_shape() ? ZwajShape::Admitted : ZwajShape::Rejected;\n                    detail::zwaj_test::certify(zwaj_test_group,zwaj_shape == ZwajShape::Admitted);\n                }\n#else\n                if (zwaj_shape == ZwajShape::Pending)\n                    zwaj_shape = zwaj_certify_shape() ? ZwajShape::Admitted : ZwajShape::Rejected;\n#endif\n"
+    },
+    {
+      "old": "                if (zwaj_shape == ZwajShape::Admitted)\n                    zwaj_done = zwaj_group(streamed, peers_buffered);\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_ZWAJ_SINGLETON) && TRIPLEBIT_TEST_ZWAJ_SINGLETON == 1\n                if (zwaj_shape == ZwajShape::Admitted) {\n                    detail::zwaj_test::validate(zwaj_test_group);\n                    zwaj_done = zwaj_group(streamed, peers_buffered);\n                }\n#else\n                if (zwaj_shape == ZwajShape::Admitted)\n                    zwaj_done = zwaj_group(streamed, peers_buffered);\n#endif\n"
+    }
+  ]
+}
