@@ -1,0 +1,92 @@
+{
+  "kind": "PROSPECTIVE_RMWG_MATCHED_CLEAN_NO_TIMING_AUTHORITY",
+  "source_tree": "0e6f5a556141b69c2d27f8ef9ddaf464cb8a6484",
+  "parent": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "fixture": "Exact already exercised fixtures.hpp; all 15 primary+22 semantic controls, no new corpus. Later clean measurement excludes pre_cancel and debug/profile/forced if overhead-incomparable only from aggregate, reports them separately if actually run; no hidden exclusions.",
+  "groups": [
+    {
+      "name": "sparse late",
+      "cases": [
+        "sparse_late_SO",
+        "sparse_late_mixed",
+        "sparse_late_OS"
+      ],
+      "expect": "Large seek/skip target. Exact 149 rows. Existing actual logical 2198→314 pair decodes including anchors; not time."
+    },
+    {
+      "name": "dense / alternating",
+      "cases": [
+        "dense_aligned",
+        "dense_alternating",
+        "sparse_alternating"
+      ],
+      "expect": "Dense controls unchanged decoder work; sparse alternating actual +2 pair decodes (declined proof overhead). No assumption of benefit."
+    },
+    {
+      "name": "boundaries and tails",
+      "cases": [
+        "inblock_63",
+        "inblock_64",
+        "tail_1_plus_1",
+        "tail_0_plus_63",
+        "tail_1_plus_63",
+        "tail_0_plus_64"
+      ],
+      "expect": "63 just below threshold may decline after proof; 64 target. Preserve boundary/tail classes even if regressed."
+    },
+    {
+      "name": "representative targets",
+      "cases": [
+        "duplicate_restart_block",
+        "high_ID_three_stream",
+        "streamed_singleton_peers",
+        "default_dataset_delegate",
+        "repeated_projection",
+        "omitted_projection"
+      ],
+      "expect": "Existing exact semantic reference including duplicate multiplicity and multi-stream topology."
+    },
+    {
+      "name": "unsupported controls",
+      "cases": [
+        "worker2",
+        "profile",
+        "explain",
+        "forced_indexed",
+        "ask",
+        "distinct",
+        "limit",
+        "offset",
+        "order_desc",
+        "filter",
+        "repeated_leaf",
+        "bound_endpoint",
+        "subquery",
+        "from_named",
+        "graph_named",
+        "K1",
+        "K33",
+        "missing_predicate",
+        "pre_cancel"
+      ],
+      "expect": "No accelerated path in prior actual correctness. Pre_cancel exception semantics only; all other controls report measured tails separately if later authorized, never remove from correctness."
+    }
+  ],
+  "measurement_future": {
+    "entry": "Separate reviewed clean helper, not this compiler-only executable. Untimed semantic full exact row check before/after; immutable fixed graphs built once per process, same lexical ID insertion and exact query, no file or corpus changes.",
+    "timed_allocation": "Prebuild immutable fixture/reference/query, preallocate sample arrays and expected lexical rows before clock; callback compare exact lexical views/count with existing precomputed reference (or preallocated slot for unordered controls), no diagnostic/extra allocation inside measurement. Product's own allocations may still occur; cannot promise allocation-free engine.",
+    "roles": "OFF macro absent; ON=1; -O3 -DNDEBUG -std=c++20 uniform, no hooks/profile forced for primary; same source tree/toolchain/flags otherwise, exact static before timing, no mixed objects.",
+    "matching": "Same host/runner, same fixed graph, query semantics, compiler and exposure. Predeclared ABBA OFF/ON/ON/OFF rounds, per-class paired P50/P95/P99 and total wall/QPS, separate setup; preserve raw samples and exact correctness. No timing launched until reviewed separate finite group/sample cap and user authorized scope.",
+    "guard": "Keep original native AS 268435456:1073741824; FSIZE 65536:65536; original RSS<=1048576KiB, body175+cleanup5=180s each guarded process, total native artifact members 65536/max aggregate1MiB, static 16MiB/member and32MiB total, job45min; no raised inherited caps, no extra allocation/corpus. Same host physical guard, reject OOM/cancel/incorrect/partial and any host mismatch. Compiler-only stage has original compiler timeout180/command, 45-min job; native AS caps reserved for native later, not silently changed.",
+    "tails": "All target and ordinary controls retain raw p50/p95/p99; memory RSS and tail regressions measured. User tolerance up to +10% RSS and <=10% slowdown only for small minority weighed by prevalence; predeclared separate target/control classes, no threshold relax after seeing results. Require meaningful target overall gain, no broad regression, no unjustified global claim. At most 5% branch classes with <=10% regression if using user earlier 95% preference; exact final gate needs independent review before run.",
+    "adversarial": "Admitted seeks add header inspections and proof/search anchor/prefix/finish reads; dense aligned/alternating have no skip; sparse alternating and inblock63 observed +2 and +1 reads; near threshold may cost more, report this and rate of declined attempts. No clean timing counters in measured helper."
+  },
+  "authority": {
+    "native": false,
+    "compiler": false,
+    "CI": false,
+    "ref": false,
+    "timing": false,
+    "merge": false
+  }
+}
