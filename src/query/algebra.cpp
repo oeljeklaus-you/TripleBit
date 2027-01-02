@@ -2522,6 +2522,197 @@ std::uint64_t run_factorized_star_count(const Graph& graph,
     return count;
 }
 
+#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
+// Plain mandatory COUNT of a bound endpoint needs no lexical values.
+// Keep the ordinary two-pattern join and its bag enumeration.
+bool plan_mandatory_count_sink(const Graph& graph, const Query& query) {
+    if (query.aggregates.size() != 1) return false;
+    const auto& aggregate = query.aggregates.front();
+    const auto& argument = aggregate.expression;
+    if (aggregate.kind != Query::Aggregate::Kind::Count || aggregate.star ||
+        aggregate.distinct || aggregate.alias.empty() ||
+        argument.op != Op::Term || !argument.term.variable || argument.term.text.empty() ||
+        argument.term.text.starts_with('@') || !argument.args.empty() || argument.pattern) return false;
+    if (graph.on_disk() || graph.has_dataset_blanks() ||
+        query.form != Query::Form::Select || query.has_dataset_clause() ||
+        query.distinct || query.limit || query.offset || !query.order.empty() ||
+        !query.group_by.empty() || !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values ||
+        query.projection.size() != 1 ||
+        (query.group ? query.group->steps.size() != 2 || !query.group->filters.empty() ||
+                       query.group->has_anonymous : query.patterns.size() != 2)) return false;
+    const bool direct = !aggregate.hidden && query.select_expressions.empty() &&
+        !query.projection.front().starts_with('@') && query.projection.front() == aggregate.alias;
+    const auto parsed = [&] {
+        if (!aggregate.hidden || aggregate.alias != "@aggregate:0" ||
+            query.select_expressions.size() != 1 ||
+            query.projection.front().empty() || query.projection.front().starts_with('@')) return false;
+        const auto& selected = query.select_expressions.front();
+        const auto& expression = selected.expression;
+        return selected.alias == query.projection.front() &&
+            expression.op == Op::Term && expression.term.variable &&
+            expression.term.text == aggregate.alias && expression.args.empty() &&
+            !expression.pattern;
+    }();
+    if (!direct && !parsed) return false;
+
+    // Observe the original patterns directly. For a flat Query, synthetic
+    // Step defaults are Triple/no path; allocate the Group only after admission.
+    if (query.group) {
+        for (const auto& step : query.group->steps)
+            if (step.kind != Query::Step::Kind::Triple || step.has_path()) return false;
+    }
+    const auto& first = query.group ? query.group->steps[0].pattern : query.patterns[0];
+    const auto& second = query.group ? query.group->steps[1].pattern : query.patterns[1];
+    const std::array patterns{&first, &second};
+    if (first.predicate.text == second.predicate.text) return false;
+    std::array<std::array<std::string_view, 2>, 2> endpoints{};
+    bool necessarily_bound = false;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        const auto& [s, p, o] = *patterns[i];
+        if (p.variable || p.text.size() < 2 || p.text.front() != '<' || p.text.back() != '>' ||
+            p.text.find('\\') != std::string::npos || p.text.find('"') != std::string::npos ||
+            !s.variable || !o.variable || s.text.empty() || o.text.empty() ||
+            s.text.starts_with('@') || o.text.starts_with('@') || s.text == o.text) return false;
+        endpoints[i] = {s.text, o.text};
+        necessarily_bound |= argument.term.text == s.text || argument.term.text == o.text;
+    }
+    if (!necessarily_bound) return false;
+    unsigned common = 0;
+    for (auto a : endpoints[0])
+        for (auto b : endpoints[1])
+            if (a == b) ++common;
+    if (common != 1) return false;
+
+    // Exact resident input counts are used only to bound possible output.
+    // No estimate is a result. Rejection does not begin a join.
+    std::array<Id, 2> predicates{};
+    std::array<std::uint64_t, 2> rows{};
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        predicates[i] = graph.lookup(patterns[i]->predicate.text);
+        if (!predicates[i]) return false;
+        rows[i] = graph.eager_count(0, predicates[i], 0);
+        if (rows[i] < 128) return false;
+    }
+    if (predicates[0] == predicates[1]) return false;
+    const auto smaller = std::min(rows[0], rows[1]);
+    const auto larger = std::max(rows[0], rows[1]);
+    return smaller >= 128 && larger / smaller < 16 &&
+           larger <= std::numeric_limits<std::uint64_t>::max() / smaller;
+}
+
+std::uint64_t run_mandatory_count_sink(const Graph& graph, const Query::Group& root,
+                                       QueryProfile::Scan* stats, std::stop_token stop) {
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    Query plan;
+    plan.patterns.reserve(root.steps.size());
+    for (const auto& step : root.steps) plan.patterns.push_back(step.pattern);
+    // Default SELECT, no DISTINCT or LIMIT. Empty projection does not
+    // collapse the bag and avoids all dictionary lookups at output.
+    std::uint64_t count = 0;
+    execute_basic(graph, plan, [&](const Store::Row& matched) {
+        if (!matched.empty()) throw std::logic_error("mandatory count sink projection");
+        if (count == std::numeric_limits<std::uint64_t>::max())
+            throw std::overflow_error("mandatory count sink overflow");
+        ++count;
+        return false;
+    }, stop, stats);
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    return count;
+}
+
+// Top-level isolated plain COUNT sink. Decline before entering the unchanged
+// generic algebra executor; no speculative work is published on rejection.
+bool try_isolated_mandatory_count_sink(Source source, const Query& query,
+        const std::function<void(const Store::Row&)>& emit, QueryPlan* plan,
+        QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
+        std::size_t workspace, std::size_t workers, bool operator_details) {
+    const auto& graph = source.graph;
+    if (workers != 1 || operator_details || source.correlation || !source.scope.empty() ||
+        !named.empty() || graph.on_disk() || graph.has_dataset_blanks() ||
+        (workspace && workspace != std::numeric_limits<std::size_t>::max()) ||
+        graph.size() < 256) return false;
+    // Measure selection only if admitted; a decline never mutates profile or plan.
+    const auto selection_start = profile ? std::chrono::steady_clock::now()
+                                         : std::chrono::steady_clock::time_point{};
+    if (!plan_mandatory_count_sink(graph, query)) return false;
+    // A parsed group already exists: preserve explicit earlier-path priority.
+    // A flat admitted two-pattern, non-star COUNT is disjoint from both
+    // existing fast paths (count_scan requires one step, star_count a star).
+    if (query.group && (plan_count_scan(graph, *query.group, query, workers) ||
+                        plan_factorized_star_count(graph, *query.group, query))) return false;
+    Query::Group basic;
+    if (!query.group) {
+        basic.steps.reserve(query.patterns.size());
+        for (const auto& pattern : query.patterns) {
+            Query::Step step;
+            step.pattern = pattern;
+            basic.steps.push_back(std::move(step));
+        }
+    }
+    const auto& root = query.group ? *query.group : basic;
+    if (profile) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - selection_start).count();
+        profile->timing.phase_ns[static_cast<std::size_t>(Phase::Planning)] += elapsed;
+        profile->timing.elapsed_ns += elapsed;
+    }
+    ProfileClock clock(profile);
+    auto planning = clock.measure(Phase::Planning);
+    if (plan) {
+        plan->strategy = QueryPlan::Strategy::Algebra;
+        plan->workers = 1;
+        plan->operators.emplace_back("mandatory-count-sink");
+        describe(root, *plan);
+        plan->operators.emplace_back("aggregate");
+        if (!query.select_expressions.empty()) {
+            plan->operators.emplace_back("select-expression");
+            for (const auto& item : query.select_expressions) describe_filter(item.expression, *plan);
+        }
+        if (!profile) return true;
+        profile->actual_strategy = plan->strategy;
+        profile->workers = 1;
+    }
+    planning.finish();
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    auto* stats = profile ? &profile->algebra : nullptr;
+    Budget memory(std::numeric_limits<std::size_t>::max(),
+                  stats ? &stats->peak_workspace_bytes : nullptr);
+    auto work = clock.measure(Phase::Aggregate);
+    const auto count = run_mandatory_count_sink(graph, root, stats ? &stats->scans : nullptr, stop);
+    if (stats) {
+        ++profile->bgp_subplans;
+        profile->bgp_rows += count;
+        stats->aggregate_input_rows += count;
+        stats->aggregate_groups = 1;
+    }
+    // Admission proves either the direct COUNT alias or precisely a plain
+    // hidden-aggregate alias projection. Both produce the same one RDF integer.
+    // Retain the original Accumulator lexical formatter; no hand-built term.
+    Accumulator accumulator(query.aggregates.front(), &memory);
+    accumulator.add_count(count);
+    auto value = accumulator.finish();
+    if (!value) throw std::logic_error("mandatory count scalar invariant");
+    work.finish();
+    {
+        auto project = clock.measure(Phase::Project);
+        check();
+        Store::Row projected(1);
+        projected[0] = *value;
+        if (profile) {
+            ++profile->solutions;
+            ++profile->output_rows;
+        }
+        auto writing = clock.measure(Phase::Output);
+        emit(projected);
+    }
+    return true;
+}
+#endif
+
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
                   std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
@@ -3446,6 +3637,17 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
                      bool operator_details) {
     QueryFunctions functions(graph, named);
     const Source source{graph, named.empty() || graph.has_dataset_blanks() ? std::string_view{} : default_blank_scope};
+#if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
+    // Fast rejection precedes the separate planner/executor. The generic
+    // algebra_rows function is exactly the original implementation.
+    if (query.form == Query::Form::Select && query.aggregates.size() == 1 &&
+        query.aggregates.front().kind == Query::Aggregate::Kind::Count &&
+        !query.aggregates.front().star && !query.aggregates.front().distinct &&
+        (query.group ? query.group->steps.size() == 2 && query.group->filters.empty() &&
+                       !query.group->has_anonymous : query.patterns.size() == 2) &&
+        try_isolated_mandatory_count_sink(source, query, emit, plan, profile, stop,
+                                         named, workspace, workers, operator_details)) return;
+#endif
     algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
                  plan, profile, stop, named, workspace, nullptr, workers, operator_details);
 }

@@ -1,0 +1,71 @@
+name: MCS isolated V2 clean matched compiler only
+on:
+  push:
+    branches: [validation/mcs-isolated-v2-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: mcs-isolated-v2-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/mcs-isolated-v2-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 2a02dd7da857bc534b2ab5138ed6e2d24e36f85d98447837a34ab05c54273fe8 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 135fdc3575fe616b2c50a456c7d9b71f61267863ac0686041ad5151eddd9b0db src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 31343d5300472984bffd65621adf5108ddea89c2d16475d37d531d73dc441d81 .github/benchmarks/mcs-clean-synthetic/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 09b76c828932f3951e405f24951461e969eb7ed49016424cea2907da199ded97 .github/benchmarks/mcs-clean-synthetic/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' ebe94dc9081eb25f823630968d5da4fc674c768f2ba63ae55b02198c7e4ddc4f .github/benchmarks/mcs-clean-synthetic/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 79aaf3fb6fdfc648c4730ad56e20513ab0717ae794fe172055a75bb1a78034a0 .github/benchmarks/mcs-clean-synthetic/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86ccfe181b16514f7bc45180295d1e1a415f44aac4311fc2c2d6c4f10cf5042b .github/benchmarks/mcs-clean-synthetic/compile.py | sha256sum -c -
+          printf '%s  %s\n' ace064f9f9203914b5b569ae51d6c8d48a9fb3d511e169119ade895b9802c082 .github/benchmarks/mcs-clean-synthetic/qualification_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 53b09534253e39b1832fa2640ae173a1ee0634b20641a8b53bc1974b97f02592 .github/benchmarks/mcs-clean-synthetic/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/mcs-clean-synthetic/compile_only.py
+          (cd "$RUNNER_TEMP/mcs-isolated-v2-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 2a02dd7da857bc534b2ab5138ed6e2d24e36f85d98447837a34ab05c54273fe8 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 135fdc3575fe616b2c50a456c7d9b71f61267863ac0686041ad5151eddd9b0db src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 31343d5300472984bffd65621adf5108ddea89c2d16475d37d531d73dc441d81 .github/benchmarks/mcs-clean-synthetic/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 09b76c828932f3951e405f24951461e969eb7ed49016424cea2907da199ded97 .github/benchmarks/mcs-clean-synthetic/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' ebe94dc9081eb25f823630968d5da4fc674c768f2ba63ae55b02198c7e4ddc4f .github/benchmarks/mcs-clean-synthetic/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 79aaf3fb6fdfc648c4730ad56e20513ab0717ae794fe172055a75bb1a78034a0 .github/benchmarks/mcs-clean-synthetic/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 86ccfe181b16514f7bc45180295d1e1a415f44aac4311fc2c2d6c4f10cf5042b .github/benchmarks/mcs-clean-synthetic/compile.py | sha256sum -c -
+          printf '%s  %s\n' ace064f9f9203914b5b569ae51d6c8d48a9fb3d511e169119ade895b9802c082 .github/benchmarks/mcs-clean-synthetic/qualification_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 53b09534253e39b1832fa2640ae173a1ee0634b20641a8b53bc1974b97f02592 .github/benchmarks/mcs-clean-synthetic/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/mcs-clean-synthetic/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mcs-isolated-v2-clean-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/mcs-isolated-v2-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1
