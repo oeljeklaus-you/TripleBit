@@ -1,0 +1,142 @@
+name: TBC exact same-qualified-binary protected timing
+on:
+  push:
+    branches: [validation/tbc-protected-timing-metadata-v4-20270102]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tbc-protected-timing-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  timing:
+    name: tbc-timing-group-${{ matrix.group }}
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/tbc-protected-timing-metadata-v4-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group: [0, 1, 2, 3]
+    env:
+      TBC_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact protected source and existing qualified prior provider inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = 929a329359dcdd350c981ae1a76739a593aad738
+          test "$(git rev-parse HEAD^^{tree})" = 9293c0d1bc2f85942561f554c46e9e968b829eb0
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' ecc1466f0d6d4302b642afdb9c0c2c1f0fb50584100e1a1888444e1d76744450 .github/benchmarks/tbc-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' 2c51fdd271ffcd2d7649f361f003a1588162be5fe504500d4310f1569bda3b08 .github/benchmarks/tbc-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 01b7ae3896f473c47a309e9c5b83fa3fea3e3a586b19c0549933fec6af0f9d17 .github/benchmarks/tbc-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' cf066a6f8973d64ae8b5dd5d337f3443dcdcc1412705be11a34cfb2819806732 .github/benchmarks/tbc-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 342d4d6b0f58add267c529b32b45eb20b4ffcb550029f18eace6efcf2ed3d228 .github/benchmarks/tbc-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' e2560f833fa4698218bd1c4b1d8886843c819742cdcd1f314d6a6d915336fc3a .github/benchmarks/tbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 26ae23cea65eb80b0a4a512590cbf3506ec5a48b47918f40b833591a9fc82b43 .github/benchmarks/tbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 766e65104a6e5482f329c9e771ee64ccb7d33585b46f8b3a2153af97a8e6dd1f .github/benchmarks/tbc-clean-compile/controller.py | sha256sum -c -
+          printf '%s  %s\n' d0e5c4eec0525a6f9468bf43780cf70a25335145d8e0918697bf71ee45d914b9 .github/benchmarks/tbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 2ce98b041282711e49ac1b539f02e50dfdec63b1e0153e0b3137f68598a59d85 .github/benchmarks/tbc-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 40e866f6f6332634d69f019670e1e71c68fe50b75f45e329c4bb7c03db995eb8 .github/workflows/tbc-clean-timing-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          META="$RUNNER_TEMP/tbc-protected-timing-provider"
+          test ! -e "$META"
+          mkdir -m 700 "$META"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          for role in qualification ordinary; do
+            if test "$role" = qualification; then run=53252129107; else run=53252129045; fi
+            fetch "$API/actions/runs/$run" "$META/$role-run.json"
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/$role-jobs.json"
+            fetch "$API/actions/runs/$run/artifacts?per_page=100" "$META/$role-artifacts.json"
+          done
+          fetch "$API/git/commits/929a329359dcdd350c981ae1a76739a593aad738" "$META/qualification-commit.json"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          fetch "$API/git/ref/heads/main" "$META/main.json"
+          fetch "$API/actions/artifacts/18447457030/zip" "$META/qualification.zip"
+          # Bounded read-only eventual-consistency wait; exact first-attempt admission never relaxed.
+          export CURRENT_PREFLIGHT_DEADLINE_NS="$(python3 -B -c 'import time; print(time.monotonic_ns()+30_000_000_000)')"
+          /usr/bin/timeout --signal=KILL 29s /bin/bash -s -- "$API" "$META" <<'CURRENT_PREFLIGHT'
+          set -euo pipefail
+          API="$1"; META="$2"
+          for attempt in 1 2 3; do
+            export CURRENT_FETCH_ATTEMPT="$attempt"
+            export CURRENT_FETCH_START_NS="$(python3 -B -c 'import time; print(time.monotonic_ns())')"
+            for route in run jobs workflow; do
+              if test "$route" = run; then endpoint="$API/actions/runs/$GITHUB_RUN_ID"; elif test "$route" = jobs; then endpoint="$API/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100"; else endpoint="$API/actions/workflows/tbc-protected-timing.yml"; fi
+              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" --max-time 3 --max-filesize 2097152 "$endpoint" -o "$META/current-$route.json"
+            done
+            rc=0
+            env -u GH_TOKEN python3 -B .github/benchmarks/tbc-protected-timing/driver.py --current-preflight || rc=$?
+            if test "$rc" = 0; then break; fi
+            test "$rc" = 75 && test "$attempt" -lt 3 || exit "$rc"
+            sleep 2
+          done
+          test -f "$META/current-admitted.json"
+          CURRENT_PREFLIGHT
+          python3 -B -c 'import os,time; raise SystemExit(0 if time.monotonic_ns() < int(os.environ["CURRENT_PREFLIGHT_DEADLINE_NS"]) else 1)'
+          unset GH_TOKEN
+      - name: Exact same qualified private role ELFs then four sequential ABBA timing arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' ecc1466f0d6d4302b642afdb9c0c2c1f0fb50584100e1a1888444e1d76744450 .github/benchmarks/tbc-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' 2c51fdd271ffcd2d7649f361f003a1588162be5fe504500d4310f1569bda3b08 .github/benchmarks/tbc-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 01b7ae3896f473c47a309e9c5b83fa3fea3e3a586b19c0549933fec6af0f9d17 .github/benchmarks/tbc-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' cf066a6f8973d64ae8b5dd5d337f3443dcdcc1412705be11a34cfb2819806732 .github/benchmarks/tbc-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 342d4d6b0f58add267c529b32b45eb20b4ffcb550029f18eace6efcf2ed3d228 .github/benchmarks/tbc-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' e2560f833fa4698218bd1c4b1d8886843c819742cdcd1f314d6a6d915336fc3a .github/benchmarks/tbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 26ae23cea65eb80b0a4a512590cbf3506ec5a48b47918f40b833591a9fc82b43 .github/benchmarks/tbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 766e65104a6e5482f329c9e771ee64ccb7d33585b46f8b3a2153af97a8e6dd1f .github/benchmarks/tbc-clean-compile/controller.py | sha256sum -c -
+          printf '%s  %s\n' d0e5c4eec0525a6f9468bf43780cf70a25335145d8e0918697bf71ee45d914b9 .github/benchmarks/tbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 2ce98b041282711e49ac1b539f02e50dfdec63b1e0153e0b3137f68598a59d85 .github/benchmarks/tbc-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 40e866f6f6332634d69f019670e1e71c68fe50b75f45e329c4bb7c03db995eb8 .github/workflows/tbc-clean-timing-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-protected-timing/driver.py
+          (cd "$RUNNER_TEMP/tbc-protected-timing-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded full group source physical receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' ecc1466f0d6d4302b642afdb9c0c2c1f0fb50584100e1a1888444e1d76744450 .github/benchmarks/tbc-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' 2c51fdd271ffcd2d7649f361f003a1588162be5fe504500d4310f1569bda3b08 .github/benchmarks/tbc-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 01b7ae3896f473c47a309e9c5b83fa3fea3e3a586b19c0549933fec6af0f9d17 .github/benchmarks/tbc-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' cf066a6f8973d64ae8b5dd5d337f3443dcdcc1412705be11a34cfb2819806732 .github/benchmarks/tbc-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 342d4d6b0f58add267c529b32b45eb20b4ffcb550029f18eace6efcf2ed3d228 .github/benchmarks/tbc-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' e2560f833fa4698218bd1c4b1d8886843c819742cdcd1f314d6a6d915336fc3a .github/benchmarks/tbc-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 26ae23cea65eb80b0a4a512590cbf3506ec5a48b47918f40b833591a9fc82b43 .github/benchmarks/tbc-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 766e65104a6e5482f329c9e771ee64ccb7d33585b46f8b3a2153af97a8e6dd1f .github/benchmarks/tbc-clean-compile/controller.py | sha256sum -c -
+          printf '%s  %s\n' d0e5c4eec0525a6f9468bf43780cf70a25335145d8e0918697bf71ee45d914b9 .github/benchmarks/tbc-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 2ce98b041282711e49ac1b539f02e50dfdec63b1e0153e0b3137f68598a59d85 .github/benchmarks/tbc-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 40e866f6f6332634d69f019670e1e71c68fe50b75f45e329c4bb7c03db995eb8 .github/workflows/tbc-clean-timing-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' 43cc72e9014853e136e4917389b0e8d2be03c5db88345477091e8502029ba61c src/storage/snapshot.cpp | sha256sum -c -
+          python3 -B .github/benchmarks/tbc-protected-timing/driver.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: tbc-protected-timing-${{ github.sha }}-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/tbc-protected-timing-receipts
+          if-no-files-found: error
+          retention-days: 1
