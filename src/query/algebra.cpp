@@ -2523,23 +2523,23 @@ std::uint64_t run_factorized_star_count(const Graph& graph,
 }
 
 #if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
-// Plain mandatory COUNT of a bound endpoint needs no lexical values.
-// Keep the ordinary two-pattern join and its bag enumeration.
-bool plan_mandatory_count_sink(const Graph& graph, const Query::Group& root, const Query& query) {
-    if (query.aggregates.size() != 1) return false;
+// Plain mandatory COUNT of a necessarily-bound endpoint has exactly the
+// same bag cardinality as COUNT(*). Reuse the resident factorized cursor.
+std::optional<FactorizedStarCount> plan_mandatory_count_sink(const Graph& graph, const Query::Group& root, const Query& query) {
+    if (query.aggregates.size() != 1) return {};
     const auto& aggregate = query.aggregates.front();
     const auto& argument = aggregate.expression;
     if (aggregate.kind != Query::Aggregate::Kind::Count || aggregate.star ||
         aggregate.distinct || aggregate.alias.empty() ||
         argument.op != Op::Term || !argument.term.variable || argument.term.text.empty() ||
-        argument.term.text.starts_with('@') || !argument.args.empty() || argument.pattern) return false;
+        argument.term.text.starts_with('@') || !argument.args.empty() || argument.pattern) return {};
     if (graph.on_disk() || graph.has_dataset_blanks() ||
         query.form != Query::Form::Select || query.has_dataset_clause() ||
         query.distinct || query.limit || query.offset || !query.order.empty() ||
         !query.group_by.empty() || !query.group_expressions.empty() ||
         !query.having.empty() || query.trailing_values ||
         query.projection.size() != 1 || root.steps.size() != 2 ||
-        !root.filters.empty() || root.has_anonymous) return false;
+        !root.filters.empty() || root.has_anonymous) return {};
     const bool direct = !aggregate.hidden && query.select_expressions.empty() &&
         !query.projection.front().starts_with('@') && query.projection.front() == aggregate.alias;
     const auto parsed = [&] {
@@ -2553,7 +2553,7 @@ bool plan_mandatory_count_sink(const Graph& graph, const Query::Group& root, con
             expression.term.text == aggregate.alias && expression.args.empty() &&
             !expression.pattern;
     }();
-    if (!direct && !parsed) return false;
+    if (!direct && !parsed) return {};
 
     std::array<std::array<std::string_view, 2>, 2> endpoints{};
     bool necessarily_bound = false;
@@ -2564,55 +2564,40 @@ bool plan_mandatory_count_sink(const Graph& graph, const Query::Group& root, con
             p.variable || p.text.size() < 2 || p.text.front() != '<' || p.text.back() != '>' ||
             p.text.find('\\') != std::string::npos || p.text.find('"') != std::string::npos ||
             !s.variable || !o.variable || s.text.empty() || o.text.empty() ||
-            s.text.starts_with('@') || o.text.starts_with('@') || s.text == o.text) return false;
+            s.text.starts_with('@') || o.text.starts_with('@') || s.text == o.text) return {};
         endpoints[i] = {s.text, o.text};
         necessarily_bound |= argument.term.text == s.text || argument.term.text == o.text;
     }
     if (!necessarily_bound || root.steps[0].pattern.predicate.text ==
-                             root.steps[1].pattern.predicate.text) return false;
+                             root.steps[1].pattern.predicate.text) return {};
+    FactorizedStarCount plan{};
     unsigned common = 0;
-    for (auto a : endpoints[0])
-        for (auto b : endpoints[1])
-            if (a == b) ++common;
-    if (common != 1) return false;
+    for (std::size_t a = 0; a < endpoints[0].size(); ++a) {
+        for (std::size_t b = 0; b < endpoints[1].size(); ++b) {
+            if (endpoints[0][a] != endpoints[1][b]) continue;
+            ++common;
+            plan.hub_positions = {2 * a, 2 * b};
+        }
+    }
+    if (common != 1) return {};
 
     // Exact resident input counts are used only to bound possible output.
     // No estimate is a result. Rejection does not begin a join.
-    std::array<Id, 2> predicates{};
     std::array<std::uint64_t, 2> rows{};
     for (std::size_t i = 0; i < root.steps.size(); ++i) {
-        predicates[i] = graph.lookup(root.steps[i].pattern.predicate.text);
-        if (!predicates[i]) return false;
-        rows[i] = graph.eager_count(0, predicates[i], 0);
+        plan.predicates[i] = graph.lookup(root.steps[i].pattern.predicate.text);
+        if (!plan.predicates[i]) return {};
+        rows[i] = graph.eager_count(0, plan.predicates[i], 0);
     }
-    if (predicates[0] == predicates[1]) return false;
+    if (plan.predicates[0] == plan.predicates[1]) return {};
     const auto smaller = std::min(rows[0], rows[1]);
     const auto larger = std::max(rows[0], rows[1]);
-    return smaller >= 128 && larger / smaller < 16 &&
-           larger <= std::numeric_limits<std::uint64_t>::max() / smaller;
+    if (smaller < 128 || larger / smaller >= 16 ||
+        larger > std::numeric_limits<std::uint64_t>::max() / smaller) return {};
+    return plan;
 }
 
-std::uint64_t run_mandatory_count_sink(const Graph& graph, const Query::Group& root,
-                                       QueryProfile::Scan* stats, std::stop_token stop) {
-    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
-    Query plan;
-    plan.patterns.reserve(root.steps.size());
-    for (const auto& step : root.steps) plan.patterns.push_back(step.pattern);
-    // Default SELECT, no DISTINCT or LIMIT. Empty projection does not
-    // collapse the bag and avoids all dictionary lookups at output.
-    std::uint64_t count = 0;
-    execute_basic(graph, plan, [&](const Store::Row& matched) {
-        if (!matched.empty()) throw std::logic_error("mandatory count sink projection");
-        if (count == std::numeric_limits<std::uint64_t>::max())
-            throw std::overflow_error("mandatory count sink overflow");
-        ++count;
-        return false;
-    }, stop, stats);
-    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
-    return count;
-}
 #endif
-
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
                   std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
@@ -2692,10 +2677,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         !source.scope.empty() || !named.empty() || aggregate_exists
         ? std::nullopt : plan_factorized_star_count(graph, root, query);
 #if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
-    const bool mandatory_count_sink = workers == 1 && !spillable && !parent_memory &&
+    const auto mandatory_count_sink = workers == 1 && !spillable && !parent_memory &&
         !source.correlation && source.scope.empty() && named.empty() && !aggregate_exists &&
-        !operator_details && !count_scan && !star_count &&
-        plan_mandatory_count_sink(graph, root, query);
+        !operator_details && !count_scan && !star_count
+        ? plan_mandatory_count_sink(graph, root, query) : std::nullopt;
 #endif
     // A single mandatory fixed-predicate triple binds both endpoints in
     // every solution. For non-distinct counts of either endpoint (or *),
@@ -3312,12 +3297,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
 #if defined(TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK) && TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK
         } else if (mandatory_count_sink) {
             auto work = clock.measure(Phase::Aggregate);
-            const auto count = run_mandatory_count_sink(graph, root, stats ? &stats->scans : nullptr, stop);
+            const auto count = run_factorized_star_count(graph, *mandatory_count_sink, stats ? &stats->scans : nullptr, stop);
             if (stats) {
-                // Logical bag counters; the unchanged basic executor
-                // records its actual physical scan work independently.
-                ++profile->bgp_subplans;
-                profile->bgp_rows += count;
+                // Exact logical aggregate cardinality; no BGP rows were
+                // enumerated. The cursor records the actual input scans.
                 stats->aggregate_input_rows += count;
                 stats->aggregate_groups = 1;
             }
