@@ -1,0 +1,58 @@
+name: CPPR complete positive path replay matched focused correctness only
+on:
+  push:
+    branches: [validation/cppr-focused-20270102-v2]
+permissions:
+  contents: read
+concurrency:
+  group: cppr-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/cppr-focused-20270102-v2' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' e9a874a40b78d2e9f63651a8aec47d7170c1918ba2b4fa526d00b24235478130 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 4e146f9626861d44b187442fa0f77df22365657453a67c6b7e1a196468b3af8f .github/benchmarks/cppr-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 90c3575b890a98f188f8b1ecabc11a1c31314c83a52443a037165fbccd9db1d7 .github/benchmarks/cppr-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 77939b7a204864cac4ce1cac1166e77b50e0936833fde5df8ccbebebfb475f0b .github/benchmarks/cppr-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 855af9690f2b73aa42b16ae69ff2dc23c6d8ff8b924296364cbbeecf28ad9c67 .github/benchmarks/cppr-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' d2da6a537f033b00f164854b8f4d8308d18e36b31ca7c21011d2fb9fffe3a782 .github/benchmarks/cppr-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 4b6016b380a560f2ff46a4b22721db855b2d83f177cef87c13516667bbcbb5ff .github/benchmarks/cppr-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-focused/focused.py --selftest
+          python3 -B .github/benchmarks/cppr-focused/focused.py
+          (cd "$RUNNER_TEMP/cppr-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 90c3575b890a98f188f8b1ecabc11a1c31314c83a52443a037165fbccd9db1d7 .github/benchmarks/cppr-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 77939b7a204864cac4ce1cac1166e77b50e0936833fde5df8ccbebebfb475f0b .github/benchmarks/cppr-focused/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' d2da6a537f033b00f164854b8f4d8308d18e36b31ca7c21011d2fb9fffe3a782 .github/benchmarks/cppr-focused/receive.py | sha256sum -c -
+          python3 -B .github/benchmarks/cppr-focused/focused.py --artifact-gate "$RUNNER_TEMP/cppr-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: cppr-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/cppr-focused-correctness
+          if-no-files-found: error
+          retention-days: 1

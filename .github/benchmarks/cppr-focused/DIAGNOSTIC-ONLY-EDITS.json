@@ -1,0 +1,81 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED",
+  "edits": [
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "#include \"constant_lookup.hpp\"\n",
+      "replacement": "#include \"constant_lookup.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n#include \"../../.github/benchmarks/cppr-focused/observer.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "        positive_path_reuse_.step = &step;",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n        cppr_diag::mark(cppr_diag::Admit);\n#endif\n        positive_path_reuse_.step = &step;"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "        // Root proof restricts expr to exactly one fixed predicate child.",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n        cppr_diag::mark(cppr_diag::Attempt);\n#endif\n        // Root proof restricts expr to exactly one fixed predicate child."
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            memo.disarm();\n            return follow(source, expr, ids, backwards, start, emit);",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n            cppr_diag::mark(cppr_diag::Invalid);\n#endif\n            memo.disarm();\n            return follow(source, expr, ids, backwards, start, emit);"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                // First encounter only remembers the key; unique starts do",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Seen);\n#endif\n                // First encounter only remembers the key; unique starts do"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                // No binding, filter, projection or callback result is cached.",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Hit);\n#endif\n                // No binding, filter, projection or callback result is cached."
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                    if (emit(memo.targets[i])) { memo.disarm(); return true; }",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                    cppr_diag::mark(cppr_diag::Replay);\n#endif\n                    if (emit(memo.targets[i])) { memo.disarm(); return true; }"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                const auto done = follow(source, expr, ids, backwards, start, emit);\n                if (done) memo.disarm();\n                return done;\n            }\n            // Second repeated key captures",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Declined);\n#endif\n                const auto done = follow(source, expr, ids, backwards, start, emit);\n                if (done) memo.disarm();\n                return done;\n            }\n            // Second repeated key captures"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            memo.count = 0;\n            const auto done = follow(source, expr, ids, backwards, start, std::ref(capture));",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n            cppr_diag::mark(cppr_diag::Capture);\n#endif\n            memo.count = 0;\n            const auto done = follow(source, expr, ids, backwards, start, std::ref(capture));"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                        if (memo.count == memo.targets.size()) overflow = true;\n                        else memo.targets[memo.count++] = target;",
+      "replacement": "                        if (memo.count == memo.targets.size()) {\n#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                            cppr_diag::mark(cppr_diag::Overflow);\n#endif\n                            overflow = true;\n                        } else {\n#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                            cppr_diag::mark(cppr_diag::Stored);\n#endif\n                            memo.targets[memo.count++] = target;\n                        }"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                memo.count = 0; memo.state = State::Declined;",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Decline);\n#endif\n                memo.count = 0; memo.state = State::Declined;"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            } else memo.state = State::Ready;",
+      "replacement": "            } else {\n#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Ready);\n#endif\n                memo.state = State::Ready;\n            }"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            // Partial traversal, downstream error and cancellation publish",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n            cppr_diag::mark(cppr_diag::Exception);\n#endif\n            // Partial traversal, downstream error and cancellation publish"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n            cppr_diag::mark(cppr_diag::Reset);\n#endif\n            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},"
+    },
+    {
+      "path": "src/query/algebra.cpp",
+      "old": "                check();\n                const auto target = triple[inverse ? 0 : 2];",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED) && TRIPLEBIT_DIAGNOSTIC_CPPR_FOCUSED == 1\n                cppr_diag::mark(cppr_diag::Edge);\n#endif\n                check();\n                const auto target = triple[inverse ? 0 : 2];"
+    }
+  ]
+}
