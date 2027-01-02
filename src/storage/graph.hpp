@@ -183,6 +183,22 @@ private:
     TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
                                 const BlankEncoder& encode = {});
+#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1
+    // Transaction-local exact DATA witness. No persistent Graph field.
+    struct SigaDelta {
+        using Key = std::array<Id, 3>; // predicate, subject, object
+        std::array<Key, 64> expected{};
+        std::array<Key, 8> actual{};
+        std::size_t expected_count = 0, actual_count = 0;
+        Store::Edit action{};
+        bool witnessed = false, overflow = false;
+    };
+    std::uint64_t apply_changes_impl(std::istream& triples, Store::Edit edit,
+                                     std::ostream* journal, const BlankEncoder& encode,
+                                     SigaDelta* delta);
+    bool project_endpoint_postings(const Graph& base, const SigaDelta& delta,
+                                   std::stop_token stop);
+#endif
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);

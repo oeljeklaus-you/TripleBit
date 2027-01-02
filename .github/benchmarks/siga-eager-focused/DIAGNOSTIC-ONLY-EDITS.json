@@ -1,0 +1,121 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "macro": "TRIPLEBIT_TEST_SIGA_EAGER",
+  "edits": [
+    {
+      "path": "include/triplebit.hpp",
+      "old": "namespace detail { class Graph; }\n",
+      "replacement": "namespace detail { class Graph; }\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\nnamespace detail { struct SigaEagerTest; }\n#endif\n"
+    },
+    {
+      "path": "include/triplebit.hpp",
+      "old": "    friend class experimental::MemorySession;\n",
+      "replacement": "    friend class experimental::MemorySession;\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    friend struct detail::SigaEagerTest;\n#endif\n"
+    },
+    {
+      "path": "src/storage/graph.hpp",
+      "old": "    friend struct Snapshot;\n",
+      "replacement": "    friend struct Snapshot;\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    friend struct SigaEagerTest;\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "#include \"sparql/syntax.hpp\"\n",
+      "replacement": "#include \"sparql/syntax.hpp\"\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n#include \"siga_eager_test.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "#include \"sparql/syntax.hpp\"\n",
+      "replacement": "#include \"sparql/syntax.hpp\"\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n#include \"siga_eager_test.hpp\"\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    std::uint64_t changed = 0;\n    for (const auto& [predicate, changes] : groups) {",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    SigaEagerTest::witness(*this,groups);\n#endif\n    std::uint64_t changed = 0;\n    for (const auto& [predicate, changes] : groups) {"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        if (merged.size() == existing.size()) continue;\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n        SigaEagerTest::group(*this,predicate,edit,changes,existing,merged);\n#endif\n        if (merged.size() == existing.size()) continue;\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));\n",
+      "replacement": "        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n        SigaEagerTest::mutated(*this);\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "bool Graph::project_endpoint_postings(const Graph& base, const SigaDelta& delta,\n                                      std::stop_token stop) {\n",
+      "replacement": "bool Graph::project_endpoint_postings(const Graph& base, const SigaDelta& delta,\n                                      std::stop_token stop) {\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    SigaEagerTest::attempt(*this);\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    const auto copy_direction = [&](bool incoming, const Postings& old, Postings& next) {\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    SigaEagerTest::select_projection(*this);\n#endif\n    const auto copy_direction = [&](bool incoming, const Postings& old, Postings& next) {\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "            need(next.emplace(id, posting).second, \"SIGA duplicate untouched posting\");\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n            SigaEagerTest::allocation(*this);\n#endif\n            need(next.emplace(id, posting).second, \"SIGA duplicate untouched posting\");\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n            SigaEagerTest::copy(*this,incoming);\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "            fresh.seal();\n",
+      "replacement": "            fresh.seal();\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n            SigaEagerTest::touched_seal(*this,incoming);\n#endif\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "            need(next.emplace(row.endpoint, std::move(fresh)).second, \"SIGA duplicate projected posting\");\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n            SigaEagerTest::allocation(*this);\n#endif\n            need(next.emplace(row.endpoint, std::move(fresh)).second, \"SIGA duplicate projected posting\");\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    copy_direction(true, base.incoming_, incoming_);\n    check();\n    return true;\n",
+      "replacement": "    copy_direction(true, base.incoming_, incoming_);\n    check();\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    SigaEagerTest::index_done(*this,true);\n#endif\n    return true;\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    outgoing_.clear();\n    incoming_.clear();\n    for (const auto& [predicate, bucket] : buckets_) {",
+      "replacement": "    outgoing_.clear();\n    incoming_.clear();\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    SigaEagerTest::rebuild_begin(*this);\n#endif\n    for (const auto& [predicate, bucket] : buckets_) {"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "                    const auto id = block.decode(offset).first;\n                    auto& posting = postings[id];\n",
+      "replacement": "                    const auto id = block.decode(offset).first;\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n                    SigaEagerTest::allocation(*this);\n#endif\n                    auto& posting = postings[id];\n"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "                    previous = id;\n                }\n            }\n        };\n        build(bucket.so, outgoing_);",
+      "replacement": "                    previous = id;\n                }\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n                SigaEagerTest::rebuild_block(*this,&postings==&outgoing_,block.size);\n#endif\n            }\n        };\n        build(bucket.so, outgoing_);"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "    seal_indexes();\n}\n\nvoid Graph::register_bucket",
+      "replacement": "    seal_indexes();\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    SigaEagerTest::index_done(*this,false);\n#endif\n}\n\nvoid Graph::register_bucket"
+    },
+    {
+      "path": "src/storage/storage.cpp",
+      "old": "        for (auto& [key, posting] : *index) posting.seal();\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n        for(auto& [key, posting]:*index){posting.seal();SigaEagerTest::seal(*this);}\n#endif\n#if !defined(TRIPLEBIT_TEST_SIGA_EAGER) || TRIPLEBIT_TEST_SIGA_EAGER != 1\n        for (auto& [key, posting] : *index) posting.seal();\n#endif\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    next->overlay_estimates_ = base.overlay_estimates_;\n    const auto result = detail::apply_updates",
+      "replacement": "    next->overlay_estimates_ = base.overlay_estimates_;\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n#if defined(TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS) && TRIPLEBIT_PRIVATE_MEMORY_SIGA_INCREMENTAL_POSTINGS == 1\n    detail::SigaEagerTest::Lease siga_test(current,base,*next,siga_admitted);\n#else\n    detail::SigaEagerTest::Lease siga_test(current,base,*next,false);\n#endif\n    detail::SigaEagerTest::before_witness(*next);\n#endif\n    const auto result = detail::apply_updates"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "            , std::istream& triples, Store::Edit action) {\n            check();\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION",
+      "replacement": "            , std::istream& triples, Store::Edit action) {\n            check();\n#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n            detail::SigaEagerTest::callback(*next);\n#endif\n#ifdef TRIPLEBIT_PRIVATE_MEMORY_B1_BLOCK_PAIR_FUSION"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    if (!result.inserted && !result.deleted) return {current, result};\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    detail::SigaEagerTest::result(*next,result);\n#endif\n    if (!result.inserted && !result.deleted) return {current, result};\n"
+    },
+    {
+      "path": "src/storage/snapshot.cpp",
+      "old": "    return {Store(std::move(next)), result};\n",
+      "replacement": "#if defined(TRIPLEBIT_TEST_SIGA_EAGER) && TRIPLEBIT_TEST_SIGA_EAGER == 1\n    detail::SigaEagerTest::before_publish(*next);\n#endif\n    return {Store(std::move(next)), result};\n"
+    }
+  ]
+}
