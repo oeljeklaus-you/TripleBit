@@ -1,0 +1,65 @@
+name: RMWG clean matched compiler only
+on:
+  push:
+    branches: [validation/rmwg-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: rmwg-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/rmwg-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' c94a7b3b4feb346a434191c1b198f0d73a2cd7be7c0ad79b4ec7753c91ef9bf3 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b199936ff3ead3fb6460c602748fa21f81c5e0792036c373914467e6a9afb178 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' ebad76a0ec64ac66a0928edaf5695a2a0700bb4a78fcfa1d8a779bf94162b780 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 25d728e9ce01f6289c9782856c262e78092432607901dcb357d8b71ab2bb952b .github/benchmarks/rmwg-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 4befe9f779ecf12f714d5be716f55a9b3c6c3c1c9d165aac93ca1035dbdfa603 .github/benchmarks/rmwg-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' dd0399d22ded9cdffa9f123be12a672874dec0095e743366b3c5e4bfbab436b7 .github/benchmarks/rmwg-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 21d55a12bcb30061d0170a886e4335941309de1a5453ad35253db16f1e8431a6 .github/benchmarks/rmwg-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' 68ae3a81421dd3a71ff4ebfe875f5b8a2722cc47c0a8811ff0a28df9dae85d3e .github/benchmarks/rmwg-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-clean-compile/compile_only.py
+          (cd "$RUNNER_TEMP/rmwg-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' c94a7b3b4feb346a434191c1b198f0d73a2cd7be7c0ad79b4ec7753c91ef9bf3 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b199936ff3ead3fb6460c602748fa21f81c5e0792036c373914467e6a9afb178 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' ebad76a0ec64ac66a0928edaf5695a2a0700bb4a78fcfa1d8a779bf94162b780 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 25d728e9ce01f6289c9782856c262e78092432607901dcb357d8b71ab2bb952b .github/benchmarks/rmwg-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 4befe9f779ecf12f714d5be716f55a9b3c6c3c1c9d165aac93ca1035dbdfa603 .github/benchmarks/rmwg-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' dd0399d22ded9cdffa9f123be12a672874dec0095e743366b3c5e4bfbab436b7 .github/benchmarks/rmwg-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 21d55a12bcb30061d0170a886e4335941309de1a5453ad35253db16f1e8431a6 .github/benchmarks/rmwg-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' 68ae3a81421dd3a71ff4ebfe875f5b8a2722cc47c0a8811ff0a28df9dae85d3e .github/benchmarks/rmwg-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-clean-compile/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: rmwg-clean-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/rmwg-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1
