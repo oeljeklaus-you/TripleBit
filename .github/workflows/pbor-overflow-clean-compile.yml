@@ -1,0 +1,67 @@
+name: PBOR clean matched compiler only
+on:
+  push:
+    branches: [validation/pbor-overflow-clean-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: pbor-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/pbor-overflow-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 76efd377507b14f4ffdcbb2b6c6ae2708802583f89bc9cc585c6ffcffc303330 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 6b4a275aef87018e548de589140d793f13cbc1fed090e24c1634fd91ca0be9d1 .github/benchmarks/pbor-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 23ba929c2f7f75cdd0cda8846ee03f44d4d09b667de8ffcd3c9ef8b519c5e102 .github/benchmarks/pbor-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' d30655f4a4a1961f27cafd5fa5bda43765ebfc8386f83975bc78f9862d545108 .github/benchmarks/pbor-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 10882f8b05aca464b0eb64ec2ce285bb2c8fe05e9d89cf9e139e4edb5869ee43 .github/benchmarks/pbor-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' ccf49e2082b22c16d5e85614a1032c592f9a01d14ce369dce09ce602f9deaf62 .github/benchmarks/pbor-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/pbor-clean-compile/compile_only.py
+          (cd "$RUNNER_TEMP/pbor-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 76efd377507b14f4ffdcbb2b6c6ae2708802583f89bc9cc585c6ffcffc303330 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9 src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 6b4a275aef87018e548de589140d793f13cbc1fed090e24c1634fd91ca0be9d1 .github/benchmarks/pbor-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 23ba929c2f7f75cdd0cda8846ee03f44d4d09b667de8ffcd3c9ef8b519c5e102 .github/benchmarks/pbor-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' d30655f4a4a1961f27cafd5fa5bda43765ebfc8386f83975bc78f9862d545108 .github/benchmarks/pbor-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 10882f8b05aca464b0eb64ec2ce285bb2c8fe05e9d89cf9e139e4edb5869ee43 .github/benchmarks/pbor-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' ccf49e2082b22c16d5e85614a1032c592f9a01d14ce369dce09ce602f9deaf62 .github/benchmarks/pbor-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/pbor-clean-compile/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: pbor-clean-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/pbor-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1

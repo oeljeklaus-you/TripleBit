@@ -359,6 +359,30 @@ public:
     }
 
     std::vector<Id> bindings;
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+    // A per-hub plan only for a certified independent-leaf natural star
+    // whose second overflowing group forced the original all-index fallback.
+    // Existing frame/cursor/group storage is reused; no member/heap expansion.
+    struct PartialGroupPlan {
+        std::array<std::size_t,32> order{};
+        std::uint64_t complete = 0;
+    };
+    template<class Emit>
+    bool seed_partial(std::size_t index, const Triple& triple, std::stop_token stop,
+                      Emit& emit, const Groups& groups, const PartialGroupPlan& plan) {
+        auto& root = frames_.front();
+        root.pattern = index;
+        if (!bind(root, triple)) {
+            clear(root);
+            return false;
+        }
+        chosen_[index] = true;
+        const bool done = run_partial(emit, groups, stop, plan);
+        chosen_[index] = false;
+        clear(root);
+        return done;
+    }
+#endif
 
     template<class Emit>
     bool seed(std::size_t index, const Triple& triple, std::stop_token stop, Emit& emit,
@@ -527,6 +551,57 @@ private:
         return stop.stop_requested();
     }
 
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+    // For this strict star, every remaining unchosen predicate has exactly
+    // the already-bound hub and fixed predicate; distinct leaf slots remain
+    // unbound until their own frame. Reuse the original exact rank order at
+    // every depth and seed; use only complete current-hub buffered groups.
+    template<class Emit>
+    bool run_partial(Emit& emit, const Groups& groups, std::stop_token stop,
+                     const PartialGroupPlan& plan) {
+        if (stop.stop_requested()) return true;
+        const auto buffered = [&](std::size_t index) {
+            return (plan.complete & (std::uint64_t{1} << index)) != 0;
+        };
+        const auto start_fixed = [&](std::size_t depth) {
+            auto& frame = frames_[depth];
+            const auto index = plan.order[depth - 1];
+            frame.pattern = index;
+            frame.stats = nullptr;
+            frame.next_row = 0;
+            if (!buffered(index)) {
+                Triple values{};
+                for (std::size_t j = 0; j < values.size(); ++j) {
+                    const auto& operand = patterns_[index][j];
+                    values[j] = operand.variable ? bindings[operand.slot] : operand.constant;
+                }
+                frame.cursor.reset(storage_, values, false);
+            }
+            chosen_[index] = true;
+        };
+        std::size_t depth = 1;
+        start_fixed(depth);
+        while (!stop.stop_requested()) {
+            auto& frame = frames_[depth];
+            clear(frame);
+            Triple triple{};
+            if (!next(frame, buffered(frame.pattern) ? &groups : nullptr, triple)) {
+                chosen_[frame.pattern] = false;
+                if (depth == 1) return false;
+                --depth;
+                continue;
+            }
+            if (!bind(frame, triple)) continue;
+            if (depth + 1 == frames_.size()) {
+                if (emit()) return true;
+            } else {
+                ++depth;
+                start_fixed(depth);
+            }
+        }
+        return true;
+    }
+#endif
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
         const auto [index, values] = first
             ? Candidate{*first, constants(patterns_[*first])}
@@ -707,7 +782,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+                   bool operator_details = false, bool pbor_public_select = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -1029,6 +1108,80 @@ void execute_query(const Graph& storage, const Query& query,
     const auto per_input = merge_buffer_rows / scans.size();
     Groups groups(scans.size());
     for (auto& scan : scans) scan.advance();
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+    const bool pbor_shape = [&] {
+        if (!pbor_public_select || plan || profile || algorithm || operator_details ||
+            workers != 1 || storage.on_disk() || storage.has_dataset_blanks() ||
+            query.form != Query::Form::Select || query.group || query.has_dataset_clause() ||
+            query.distinct || query.limit || query.offset || !query.order.empty() ||
+            !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty() ||
+            !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
+            !query.construct_template.empty() || !query.describe_iris.empty() ||
+            !hub || patterns.size() < 16 || patterns.size() > 32 ||
+            slots.size() != patterns.size() + 1 || *hub >= slots.size() || *hub >= 64 ||
+            scans.size() != patterns.size() || join.bindings.size() != slots.size()) return false;
+        std::uint64_t seen = std::uint64_t{1} << *hub;
+        for (std::size_t i = 0; i < patterns.size(); ++i) {
+            const auto& p = patterns[i];
+            const auto end = scans[i].endpoint;
+            if ((end != 0 && end != 2) || p[1].variable || !p[1].constant ||
+                !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
+                p[end].slot != *hub) return false;
+            const auto leaf = p[2 - end].slot;
+            if (leaf >= slots.size() || leaf >= 64) return false;
+            const auto bit = std::uint64_t{1} << leaf;
+            if (seen & bit) return false;
+            seen |= bit;
+        }
+        return true;
+    }();
+    const auto make_partial = [&](Id target, std::size_t streamed, std::uint64_t complete)
+        -> std::optional<JoinState::PartialGroupPlan> {
+        // At least two already paid complete peers. Early second overflow,
+        // any stale/incomplete group, or invalid state stays on original path.
+        if (streamed >= scans.size() || (complete & (std::uint64_t{1} << streamed)) ||
+            std::popcount(complete) < 2 || groups[streamed].size() != per_input ||
+            scans[streamed].key() != target || join.bindings[*hub] != target) return {};
+        for (std::size_t i = 0; i < patterns.size(); ++i)
+            if (join.bindings[patterns[i][2 - scans[i].endpoint].slot] != 0) return {};
+        JoinState::PartialGroupPlan out;
+        out.complete = complete;
+        std::array<std::uint64_t,32> rank{};
+        std::size_t used = 0;
+        for (std::size_t i = 0; i < patterns.size(); ++i) {
+            if (i == streamed) continue;
+            const auto end = scans[i].endpoint;
+            std::uint64_t count;
+            if (complete & (std::uint64_t{1} << i)) {
+                // The mask is assigned only after an actual complete group
+                // this iteration. No later stale group is marked.
+                if (groups[i].empty() || (scans[i].key() != 0 && scans[i].key() <= target) ||
+                    groups[i].front()[end] != target || groups[i].back()[end] != target ||
+                    groups[i].front()[1] != patterns[i][1].constant ||
+                    groups[i].back()[1] != patterns[i][1].constant) return {};
+                count = groups[i].size();
+            } else {
+                // Unbuffered (including second overflow and all later inputs)
+                // must use the exact existing bound-predicate estimate and cursor.
+                if (scans[i].key() != target) return {};
+                auto values = constants(patterns[i]); values[end] = target;
+                count = estimate(storage, values);
+                if (!count) return {};
+            }
+            rank[i] = count;
+            // Insertion in original pattern index order: exact choose_pattern
+            // tie order (all candidates have bound hub+predicate, no shared leaf).
+            auto pos = used;
+            while (pos && rank[out.order[pos - 1]] > count) {
+                out.order[pos] = out.order[pos - 1]; --pos;
+            }
+            out.order[pos] = i; ++used;
+        }
+        if (used + 1 != patterns.size()) return {};
+        return out;
+    };
+    const auto merge_loop = [&]<bool Partial>() {
+#endif
     Id target = 1;
     for (;;) {
         check_cancelled(cancellation);
@@ -1049,6 +1202,9 @@ void execute_query(const Graph& storage, const Query& query,
         std::optional<std::size_t> streamed;
         bool peers_buffered = true;
         std::size_t buffered_rows = 0;
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+        std::conditional_t<Partial,std::uint64_t,std::nullptr_t> complete{};
+#endif
         for (std::size_t i = 0; i < scans.size(); ++i) {
             auto& group = groups[i];
             auto& scan = scans[i];
@@ -1066,6 +1222,11 @@ void execute_query(const Graph& storage, const Query& query,
                 }
                 streamed = i;
             }
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+            else if constexpr (Partial) {
+                complete |= std::uint64_t{1} << i;
+            }
+#endif
         }
         if (profile) profile->merge_peak_buffer_rows = std::max(profile->merge_peak_buffer_rows, buffered_rows);
         join.bindings[*hub] = target;
@@ -1076,6 +1237,31 @@ void execute_query(const Graph& storage, const Query& query,
                 if (profile) ++profile->merge_streamed_rows;
                 return join.seed(*streamed, triple, cancellation, output, peers_buffered ? &groups : nullptr);
             };
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+            // One dispatch per overflow hub, never one check per emitted row.
+            const auto replay = [&](const auto& apply) {
+                for (const auto& triple : groups[*streamed]) {
+                    if (apply(triple)) return true;
+                }
+                auto& scan = scans[*streamed];
+                while (scan.key() == target) {
+                    if (apply(scan.triple)) return true;
+                    scan.advance();
+                }
+                return false;
+            };
+            if constexpr (Partial) {
+                const auto mixed = peers_buffered ? std::optional<JoinState::PartialGroupPlan>{}
+                                                  : make_partial(target, *streamed, complete);
+                if (mixed) {
+                    const auto partial_seed = [&](const Triple& triple) {
+                        check_cancelled(cancellation);
+                        return join.seed_partial(*streamed, triple, cancellation, output, groups, *mixed);
+                    };
+                    if (replay(partial_seed)) return;
+                } else if (replay(seed)) return;
+            } else if (replay(seed)) return;
+#else
             // Replay the buffered prefix, then consume the rest directly from the
             // ordered cursor. Complete peer groups can be reused for every seed.
             for (const auto& triple : groups[*streamed]) {
@@ -1086,12 +1272,18 @@ void execute_query(const Graph& storage, const Query& query,
                 if (seed(scan.triple)) return;
                 scan.advance();
             }
+#endif
         } else if (join.run(output, &groups, cancellation)) {
             return;
         }
         if (target == std::numeric_limits<Id>::max()) return;
         ++target;
     }
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+    };
+    if (pbor_shape) merge_loop.template operator()<true>();
+    else merge_loop.template operator()<false>();
+#endif
 }
 
 void check_workers(std::size_t workers) {
@@ -1161,7 +1353,11 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+#if defined(TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY) && TRIPLEBIT_PRIVATE_PARTIAL_BUFFER_OVERFLOW_REPLAY == 1
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 

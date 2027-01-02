@@ -1,0 +1,190 @@
+{
+  "status": "first prospective clean timing roster; derived from exact actual PBOR focused 33; not measured",
+  "samples": 32,
+  "clock_ticks": 64,
+  "qualification_cases": 33,
+  "qualification_callbacks": 150140,
+  "qualification_full": 399106,
+  "timing": [
+    {
+      "ordinal": 0,
+      "id": "late32",
+      "inner": 4,
+      "target": true,
+      "calls": 128,
+      "callbacks": 2130304,
+      "control_kind": "second overflow with certified complete peers"
+    },
+    {
+      "ordinal": 1,
+      "id": "mixed_rank32",
+      "inner": 2,
+      "target": true,
+      "calls": 64,
+      "callbacks": 2130176,
+      "control_kind": "second overflow with certified complete peers"
+    },
+    {
+      "ordinal": 4,
+      "id": "two_hot_stale32",
+      "inner": 4,
+      "target": true,
+      "calls": 128,
+      "callbacks": 2130560,
+      "control_kind": "second overflow with certified complete peers"
+    },
+    {
+      "ordinal": 24,
+      "id": "cancel_root_boundary",
+      "inner": 64,
+      "target": true,
+      "calls": 2048,
+      "callbacks": 266240,
+      "control_kind": "second overflow with certified complete peers"
+    },
+    {
+      "ordinal": 25,
+      "id": "cancel_tail_seed",
+      "inner": 4,
+      "target": true,
+      "calls": 128,
+      "callbacks": 2113792,
+      "control_kind": "second overflow with certified complete peers"
+    },
+    {
+      "ordinal": 2,
+      "id": "early32",
+      "inner": 4,
+      "target": false,
+      "calls": 128,
+      "callbacks": 2130304,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 3,
+      "id": "one_complete32",
+      "inner": 64,
+      "target": false,
+      "calls": 2048,
+      "callbacks": 8192,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 5,
+      "id": "late16_prefix",
+      "inner": 64,
+      "target": false,
+      "calls": 2048,
+      "callbacks": 6144,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 6,
+      "id": "singleton16",
+      "inner": 256,
+      "target": false,
+      "calls": 8192,
+      "callbacks": 24576,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 7,
+      "id": "single_stream32",
+      "inner": 32,
+      "target": false,
+      "calls": 1024,
+      "callbacks": 134144,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 8,
+      "id": "exact_cap32",
+      "inner": 32,
+      "target": false,
+      "calls": 1024,
+      "callbacks": 133120,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 9,
+      "id": "no_convergence16",
+      "inner": 256,
+      "target": false,
+      "calls": 8192,
+      "callbacks": 0,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 10,
+      "id": "short15",
+      "inner": 256,
+      "target": false,
+      "calls": 8192,
+      "callbacks": 24576,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 11,
+      "id": "long33",
+      "inner": 256,
+      "target": false,
+      "calls": 8192,
+      "callbacks": 24576,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 12,
+      "id": "worker2_late",
+      "inner": 64,
+      "target": false,
+      "calls": 2048,
+      "callbacks": 8192,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 13,
+      "id": "profile_late",
+      "inner": 64,
+      "target": false,
+      "calls": 2048,
+      "callbacks": 8192,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 14,
+      "id": "forced_late",
+      "inner": 64,
+      "target": false,
+      "calls": 2048,
+      "callbacks": 8192,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 16,
+      "id": "distinct_late",
+      "inner": 4,
+      "target": false,
+      "calls": 128,
+      "callbacks": 384,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 31,
+      "id": "nested",
+      "inner": 128,
+      "target": false,
+      "calls": 4096,
+      "callbacks": 12288,
+      "control_kind": "predeclared negative/low opportunity route"
+    },
+    {
+      "ordinal": 32,
+      "id": "order",
+      "inner": 128,
+      "target": false,
+      "calls": 4096,
+      "callbacks": 12288,
+      "control_kind": "predeclared negative/low opportunity route"
+    }
+  ]
+}
