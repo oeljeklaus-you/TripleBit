@@ -1,0 +1,64 @@
+name: MDNP small all-three focused correctness S2 on
+on:
+  push:
+    branches: [validation/mdnp-small-all-three-focused-s2-on-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: mdnp-length-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/mdnp-small-all-three-focused-s2-on-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched source and guarded synthetic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' b1bc83250f891c7e3c4b1149077c698fd237284cc090040b80f437b378d7d3b2 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 81dee42402d2ec95362b5e6065c2d21e4f7522108a8e8454a8b46b983c68bd71 src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' ba59096cfc54b198c6f7a881cc0fb743c53ebe161de7071169ee094fcf9b2063 src/storage/snapshot.cpp | sha256sum -c -
+          printf '%s  %s\n' a95fabee1c972507c277231e584a2b725adbc0d1badd7f74be2cc5816d7f6d41 .github/benchmarks/mdnp-length-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' 6d0e439a550dfde761209184ca554f20e2f5ce32efb48afbcc2f1ebbf25f6cf1 .github/benchmarks/mdnp-length-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' f4d66deaac3823281f61a231b012a74de743340ae6ffdfa92990f566b7a4ac71 .github/benchmarks/mdnp-length-focused/EXPECTED-CASES.json | sha256sum -c -
+          printf '%s  %s\n' 3ce276acc95de240800e0e410072b9125da28331c8a7ec2a796aaef14ea557a9 .github/benchmarks/mdnp-length-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 064a367df36318941ab6858d755870135b4aa54779683402833d04af53b546dc .github/benchmarks/mdnp-length-focused/expected_generator.py | sha256sum -c -
+          printf '%s  %s\n' d6e4fd6bdd0bd833b78e69d63fec6c1d3bfb856c6ba18618f59667c90cb7c2c4 .github/benchmarks/mdnp-length-focused/original_fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' e5fb7d2917678b97b135643711fd806a5398b8d94c2a56932ae32712621c44c8 .github/benchmarks/mdnp-length-focused/ORIGINAL-EXPECTED-FIXTURES.json | sha256sum -c -
+          printf '%s  %s\n' 6daee6c2a5dac7ad2f447fb87dce072ea69fc646a1302e45dc768b319ac68f1b .github/benchmarks/mdnp-length-focused/pure_replay.py | sha256sum -c -
+          printf '%s  %s\n' d452d585a28916d6cb063b2627b1d3b02cfd3f8574f5c4498d1b24a719f5fd17 .github/benchmarks/mdnp-length-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 1f351074dcec14378e0b791aade8229bc2890cc94323ccad9ec015ace4bc58e0 .github/benchmarks/mdnp-length-focused/compile.py | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-length-focused/focused.py --selftest
+          python3 -B .github/benchmarks/mdnp-length-focused/focused.py
+          (cd "$RUNNER_TEMP/mdnp-length-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' d452d585a28916d6cb063b2627b1d3b02cfd3f8574f5c4498d1b24a719f5fd17 .github/benchmarks/mdnp-length-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 3ce276acc95de240800e0e410072b9125da28331c8a7ec2a796aaef14ea557a9 .github/benchmarks/mdnp-length-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' f4d66deaac3823281f61a231b012a74de743340ae6ffdfa92990f566b7a4ac71 .github/benchmarks/mdnp-length-focused/EXPECTED-CASES.json | sha256sum -c -
+          python3 -B .github/benchmarks/mdnp-length-focused/focused.py --artifact-gate "$RUNNER_TEMP/mdnp-length-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mdnp-length-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/mdnp-length-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
