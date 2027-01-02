@@ -1,0 +1,222 @@
+[
+  {
+    "id": "missing16",
+    "ordinal": 0,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": true,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "positive16",
+    "ordinal": 1,
+    "graph": 137,
+    "inner": 256,
+    "expected": 32,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 2097152
+  },
+  {
+    "id": "alternating16",
+    "ordinal": 2,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "mixed16",
+    "ordinal": 3,
+    "graph": 137,
+    "inner": 256,
+    "expected": 16,
+    "target": true,
+    "ops": 65536,
+    "callbacks": 1048576
+  },
+  {
+    "id": "missing64",
+    "ordinal": 4,
+    "graph": 521,
+    "inner": 128,
+    "expected": 0,
+    "target": true,
+    "ops": 32768,
+    "callbacks": 0
+  },
+  {
+    "id": "positive64",
+    "ordinal": 5,
+    "graph": 521,
+    "inner": 128,
+    "expected": 128,
+    "target": false,
+    "ops": 32768,
+    "callbacks": 4194304
+  },
+  {
+    "id": "alternating64",
+    "ordinal": 6,
+    "graph": 521,
+    "inner": 128,
+    "expected": 0,
+    "target": false,
+    "ops": 32768,
+    "callbacks": 0
+  },
+  {
+    "id": "mixed64",
+    "ordinal": 7,
+    "graph": 521,
+    "inner": 128,
+    "expected": 64,
+    "target": true,
+    "ops": 32768,
+    "callbacks": 2097152
+  },
+  {
+    "id": "missing256",
+    "ordinal": 8,
+    "graph": 2057,
+    "inner": 32,
+    "expected": 0,
+    "target": true,
+    "ops": 8192,
+    "callbacks": 0
+  },
+  {
+    "id": "positive256",
+    "ordinal": 9,
+    "graph": 2057,
+    "inner": 32,
+    "expected": 512,
+    "target": false,
+    "ops": 8192,
+    "callbacks": 4194304
+  },
+  {
+    "id": "alternating256",
+    "ordinal": 10,
+    "graph": 2057,
+    "inner": 32,
+    "expected": 0,
+    "target": false,
+    "ops": 8192,
+    "callbacks": 0
+  },
+  {
+    "id": "mixed256",
+    "ordinal": 11,
+    "graph": 2057,
+    "inner": 32,
+    "expected": 256,
+    "target": true,
+    "ops": 8192,
+    "callbacks": 2097152
+  },
+  {
+    "id": "dataset",
+    "ordinal": 12,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "filter_false",
+    "ordinal": 13,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "parallel1",
+    "ordinal": 14,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "analyzed",
+    "ordinal": 15,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "reordered_projection",
+    "ordinal": 16,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "limit1",
+    "ordinal": 17,
+    "graph": 137,
+    "inner": 256,
+    "expected": 1,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 65536
+  },
+  {
+    "id": "missing_predicate",
+    "ordinal": 18,
+    "graph": 137,
+    "inner": 256,
+    "expected": 0,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 0
+  },
+  {
+    "id": "wrong_final",
+    "ordinal": 19,
+    "graph": 15,
+    "inner": 256,
+    "expected": 2,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 131072
+  },
+  {
+    "id": "throw_old_fresh",
+    "ordinal": 20,
+    "graph": 154,
+    "inner": 256,
+    "expected": 2,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 131072
+  },
+  {
+    "id": "nested",
+    "ordinal": 21,
+    "graph": 34,
+    "inner": 256,
+    "expected": 2,
+    "target": false,
+    "ops": 65536,
+    "callbacks": 131072
+  }
+]

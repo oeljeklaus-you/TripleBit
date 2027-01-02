@@ -1,0 +1,63 @@
+name: FCR cycle-domain clean matched static compiler only
+on:
+  push:
+    branches: [validation/fcr-cycle-domain-clean-static-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: fcr-cycle-domain-clean-static-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  static:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/fcr-cycle-domain-clean-static-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched compiler only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' ed18e7e5051abf3c95d660f3dd6dcd22b215797d51261bd3fb6c101a41b5cc5e src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' ef767d68164ab23eba4e522781c1b4a64ffb37f8a06a642d352b88443cbd085f src/query/execution_fcr_cycle_body.inc | sha256sum -c -
+          printf '%s  %s\n' e25caf89ed2c62afa9f87bc6207962f5dd58d9dbf6178457711cfb79210e863a .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' a9e5886de8a502f514dd6164755152645ec285ff95d62722b634edd4c0359843 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' 59da9dfa3854466dc2b2a161de7614a365455dd2f4dde26a438b3a2fecdf39ed .github/benchmarks/fcr-one-entry-clean-timing/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' b15b380faea7ff65ca492f0b27fdd8a8984c22a7d433af741cd33cd8ad4f26ad .github/benchmarks/fcr-one-entry-clean-timing/static.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-clean-timing/static.py
+          (cd "$RUNNER_TEMP/fcr-cycle-domain-clean-static-evidence" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static-only artifact gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' ed18e7e5051abf3c95d660f3dd6dcd22b215797d51261bd3fb6c101a41b5cc5e src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' ef767d68164ab23eba4e522781c1b4a64ffb37f8a06a642d352b88443cbd085f src/query/execution_fcr_cycle_body.inc | sha256sum -c -
+          printf '%s  %s\n' e25caf89ed2c62afa9f87bc6207962f5dd58d9dbf6178457711cfb79210e863a .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' a9e5886de8a502f514dd6164755152645ec285ff95d62722b634edd4c0359843 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' 59da9dfa3854466dc2b2a161de7614a365455dd2f4dde26a438b3a2fecdf39ed .github/benchmarks/fcr-one-entry-clean-timing/generic_codegen_gate.py | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' b15b380faea7ff65ca492f0b27fdd8a8984c22a7d433af741cd33cd8ad4f26ad .github/benchmarks/fcr-one-entry-clean-timing/static.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-clean-timing/static.py --artifact-gate "$RUNNER_TEMP/fcr-cycle-domain-clean-static-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: fcr-cycle-domain-clean-static-${{ github.sha }}
+          path: ${{ runner.temp }}/fcr-cycle-domain-clean-static-evidence
+          if-no-files-found: error
+          retention-days: 1
