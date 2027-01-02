@@ -1,0 +1,73 @@
+name: RMWG clean matched timing
+on:
+  push:
+    branches: [validation/rmwg-clean-timing-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: rmwg-clean-timing-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  timing:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/rmwg-clean-timing-20270102' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3]
+    env:
+      RMWG_GROUP: ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched static gate then four sequential native arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' c94a7b3b4feb346a434191c1b198f0d73a2cd7be7c0ad79b4ec7753c91ef9bf3 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b199936ff3ead3fb6460c602748fa21f81c5e0792036c373914467e6a9afb178 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' ebad76a0ec64ac66a0928edaf5695a2a0700bb4a78fcfa1d8a779bf94162b780 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 25d728e9ce01f6289c9782856c262e78092432607901dcb357d8b71ab2bb952b .github/benchmarks/rmwg-clean-timing/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 2f7a6f45ab3c5ab9ad9b632d11b641d8ca9309c2b6c468e7bc2360d14a5bc3c3 .github/benchmarks/rmwg-clean-timing/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' bcc6bb125a73aef45b6163fbc135915eb23641802a6fddf2564015e3b1470632 .github/benchmarks/rmwg-clean-timing/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 31f0e1b13f0eb454669e216b6e8e081c10b27b0bdd7dfb35ade15ddcc17056cb .github/benchmarks/rmwg-clean-timing/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 8174b995a472827ff1b49bc3b651c879d8cec2462a7fe415efbedcde51b3454d .github/benchmarks/rmwg-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' e2e41adbafaf23c891f9216acc885f1cf75b34d07d964626a6323c86765909a5 .github/benchmarks/rmwg-clean-timing/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-clean-timing/controller.py
+          (cd "$RUNNER_TEMP/rmwg-clean-timing-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded complete raw receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' c94a7b3b4feb346a434191c1b198f0d73a2cd7be7c0ad79b4ec7753c91ef9bf3 src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' b199936ff3ead3fb6460c602748fa21f81c5e0792036c373914467e6a9afb178 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' ebad76a0ec64ac66a0928edaf5695a2a0700bb4a78fcfa1d8a779bf94162b780 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 25d728e9ce01f6289c9782856c262e78092432607901dcb357d8b71ab2bb952b .github/benchmarks/rmwg-clean-timing/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 2f7a6f45ab3c5ab9ad9b632d11b641d8ca9309c2b6c468e7bc2360d14a5bc3c3 .github/benchmarks/rmwg-clean-timing/timing_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' bcc6bb125a73aef45b6163fbc135915eb23641802a6fddf2564015e3b1470632 .github/benchmarks/rmwg-clean-timing/timing_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 31f0e1b13f0eb454669e216b6e8e081c10b27b0bdd7dfb35ade15ddcc17056cb .github/benchmarks/rmwg-clean-timing/ROSTER.json | sha256sum -c -
+          printf '%s  %s\n' 8174b995a472827ff1b49bc3b651c879d8cec2462a7fe415efbedcde51b3454d .github/benchmarks/rmwg-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' e2e41adbafaf23c891f9216acc885f1cf75b34d07d964626a6323c86765909a5 .github/benchmarks/rmwg-clean-timing/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/rmwg-clean-timing/controller.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: rmwg-clean-timing-${{ github.sha }}-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/rmwg-clean-timing-receipts
+          if-no-files-found: error
+          retention-days: 1

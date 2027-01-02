@@ -707,7 +707,11 @@ void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+                   bool operator_details = false, bool natural_store_select = false) {
+#else
                    bool operator_details = false) {
+#endif
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -1029,6 +1033,36 @@ void execute_query(const Graph& storage, const Query& query,
     const auto per_input = merge_buffer_rows / scans.size();
     Groups groups(scans.size());
     for (auto& scan : scans) scan.advance();
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+    // A single dispatch. Preserve the old convergence loop specialization
+    // for every unsupported route, and keep cooldown state stack-only.
+    const bool merge_window = [&] {
+        if (!natural_store_select || storage.on_disk() || storage.has_dataset_blanks() ||
+            query.form != Query::Form::Select || query.group || query.has_dataset_clause() ||
+            query.distinct || query.limit || query.offset || !query.order.empty() ||
+            !query.aggregates.empty() || !query.group_by.empty() ||
+            !query.group_expressions.empty() || !query.having.empty() ||
+            query.trailing_values || !query.select_expressions.empty() ||
+            workers != 1 || plan || profile || algorithm || operator_details ||
+            !hub || patterns.size() < 2 || patterns.size() > 32 ||
+            slots.size() != patterns.size() + 1) return false;
+        std::uint64_t leaves = 0;
+        for (const auto& pattern : patterns) {
+            if (pattern[1].variable || !pattern[1].constant ||
+                !pattern[0].variable || !pattern[2].variable ||
+                pattern[0].slot == pattern[2].slot ||
+                (pattern[0].slot == *hub) == (pattern[2].slot == *hub)) return false;
+            const auto leaf = pattern[0].slot == *hub ? pattern[2].slot : pattern[0].slot;
+            if (leaf >= slots.size() || leaf >= 64) return false;
+            const auto bit = std::uint64_t{1} << leaf;
+            if (leaves & bit) return false;
+            leaves |= bit;
+        }
+        return true;
+    }();
+    const auto converge = [&]<bool Gallop>() {
+    std::conditional_t<Gallop, std::array<Id, 32>, std::nullptr_t> blocked{};
+#endif
     Id target = 1;
     for (;;) {
         check_cancelled(cancellation);
@@ -1036,6 +1070,14 @@ void execute_query(const Graph& storage, const Query& query,
         for (auto& scan : scans) {
             while (scan.key() != 0 && scan.key() < target) {
                 check_cancelled(cancellation);
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+                if constexpr (Gallop) {
+                    const auto i = static_cast<std::size_t>(&scan - scans.data());
+                    if (target > blocked[i] && target - scan.key() >= 64 &&
+                        scan.cursor.try_merge_window(target, scan.endpoint == 2,
+                            scan.triple, blocked[i], cancellation)) continue;
+                }
+#endif
                 scan.advance();
             }
             if (scan.key() == 0) return;
@@ -1092,6 +1134,11 @@ void execute_query(const Graph& storage, const Query& query,
         if (target == std::numeric_limits<Id>::max()) return;
         ++target;
     }
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+    };
+    if (merge_window) converge.template operator()<true>();
+    else converge.template operator()<false>();
+#endif
 }
 
 void check_workers(std::size_t workers) {
@@ -1161,7 +1208,11 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
     execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP) && TRIPLEBIT_PRIVATE_RESIDENT_MERGE_WINDOW_GALLOP
+                  workers, nullptr, nullptr, cancellation, {}, false, true);
+#else
                   workers, nullptr, nullptr, cancellation);
+#endif
     check_cancelled(cancellation);
 }
 
