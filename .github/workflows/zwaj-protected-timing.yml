@@ -1,0 +1,142 @@
+name: ZWAJ exact same-qualified-binary protected timing
+on:
+  push:
+    branches: [validation/zwaj-lazy-protected-timing-20270102]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zwaj-protected-timing-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  timing:
+    name: zwaj-timing-group-${{ matrix.group }}
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/zwaj-lazy-protected-timing-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group: [0, 1, 2, 3]
+    env:
+      ZWAJ_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact protected source and existing qualified prior provider inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = a9e75712a4e1ded235df0a9c22c2c04b2b48e171
+          test "$(git rev-parse HEAD^^{tree})" = c5de75e78579309699ab55f4da126b7a559579e7
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' f0cdeb66a8075ce529451ad6a36f694cff09f9a7755793209ce916b362dfee41 .github/benchmarks/zwaj-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' e48c584aec3d83ac66e957b7f52815640a8e0d456a6ae5e5d69c8f0f60d4a780 .github/benchmarks/zwaj-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 9ee4cee1cf05325457c3aeab97ec7702dbc107db0c4ac6443e774f04ad225e60 .github/benchmarks/zwaj-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' 5bf22cb596279e74ab7a4965c4a70e1fd3dd663628c177b905a8b2d2d59c9524 .github/benchmarks/zwaj-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' a1d4ed20de95def72cf46c278fa5aa86cf214d178ed31da6745223634879b52d .github/benchmarks/zwaj-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1ae167a08a6f08cfa69ad792e0d200aef1d130d2baec63b776bd4af6d224289c .github/benchmarks/zwaj-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' f667a072c35516d280feabc79f9e4cac6ddaeaf51255dea6d1ec81f4e3e1fe4a .github/benchmarks/zwaj-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 8b6f03b9e2e667ab8b2a8a6a3f876ea805cffef787e37c4ad120da51dbed5adc .github/benchmarks/zwaj-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' c0a8d1fdf50f076f8f7e3560f93f07bd5d942ef8a5a15adcfcf8be14447cf0f8 .github/benchmarks/zwaj-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 6b61609c7c563e57ad06e312daba09ac775c890aa6e771143a5ef8c75e88fc9b .github/benchmarks/zwaj-clean-compile/controller.py | sha256sum -c -
+          printf '%s  %s\n' bec89c0932666e4a27249ab4e179fcac47925733f7aac087562d9a138bce29c4 .github/workflows/zwaj-lazy-dual-entry-clean-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' 5ffdca1774586f0dadd549cbd15d90c200d0e9603f1f6c204c5437c677b869ea src/query/execution.cpp | sha256sum -c -
+          META="$RUNNER_TEMP/zwaj-protected-timing-provider"
+          test ! -e "$META"
+          mkdir -m 700 "$META"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          for role in qualification ordinary; do
+            if test "$role" = qualification; then run=53264654039; else run=53264653878; fi
+            fetch "$API/actions/runs/$run" "$META/$role-run.json"
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/$role-jobs.json"
+            fetch "$API/actions/runs/$run/artifacts?per_page=100" "$META/$role-artifacts.json"
+          done
+          fetch "$API/git/commits/a9e75712a4e1ded235df0a9c22c2c04b2b48e171" "$META/qualification-commit.json"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          fetch "$API/git/ref/heads/main" "$META/main.json"
+          fetch "$API/actions/artifacts/18451939438/zip" "$META/qualification.zip"
+          # Bounded read-only eventual-consistency wait; exact first-attempt admission never relaxed.
+          export CURRENT_PREFLIGHT_DEADLINE_NS="$(python3 -B -c 'import time; print(time.monotonic_ns()+30_000_000_000)')"
+          /usr/bin/timeout --signal=KILL 29s /bin/bash -s -- "$API" "$META" <<'CURRENT_PREFLIGHT'
+          set -euo pipefail
+          API="$1"; META="$2"
+          for attempt in 1 2 3; do
+            export CURRENT_FETCH_ATTEMPT="$attempt"
+            export CURRENT_FETCH_START_NS="$(python3 -B -c 'import time; print(time.monotonic_ns())')"
+            for route in run jobs workflow attempt-jobs; do
+              if test "$route" = run; then endpoint="$API/actions/runs/$GITHUB_RUN_ID"; elif test "$route" = jobs; then endpoint="$API/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100"; elif test "$route" = attempt-jobs; then endpoint="$API/actions/runs/$GITHUB_RUN_ID/attempts/1/jobs?per_page=100"; else endpoint="$API/actions/workflows/zwaj-protected-timing.yml"; fi
+              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" --max-time 3 --max-filesize 2097152 "$endpoint" -o "$META/current-$route.json"
+            done
+            rc=0
+            env -u GH_TOKEN python3 -B .github/benchmarks/zwaj-protected-timing/driver.py --current-preflight || rc=$?
+            if test "$rc" = 0; then break; fi
+            test "$rc" = 75 && test "$attempt" -lt 3 || exit "$rc"
+            sleep 2
+          done
+          test -f "$META/current-admitted.json"
+          CURRENT_PREFLIGHT
+          python3 -B -c 'import os,time; raise SystemExit(0 if time.monotonic_ns() < int(os.environ["CURRENT_PREFLIGHT_DEADLINE_NS"]) else 1)'
+          unset GH_TOKEN
+      - name: Exact same qualified private role ELFs then four sequential ABBA timing arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' f0cdeb66a8075ce529451ad6a36f694cff09f9a7755793209ce916b362dfee41 .github/benchmarks/zwaj-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' e48c584aec3d83ac66e957b7f52815640a8e0d456a6ae5e5d69c8f0f60d4a780 .github/benchmarks/zwaj-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 9ee4cee1cf05325457c3aeab97ec7702dbc107db0c4ac6443e774f04ad225e60 .github/benchmarks/zwaj-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' 5bf22cb596279e74ab7a4965c4a70e1fd3dd663628c177b905a8b2d2d59c9524 .github/benchmarks/zwaj-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' a1d4ed20de95def72cf46c278fa5aa86cf214d178ed31da6745223634879b52d .github/benchmarks/zwaj-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1ae167a08a6f08cfa69ad792e0d200aef1d130d2baec63b776bd4af6d224289c .github/benchmarks/zwaj-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' f667a072c35516d280feabc79f9e4cac6ddaeaf51255dea6d1ec81f4e3e1fe4a .github/benchmarks/zwaj-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 8b6f03b9e2e667ab8b2a8a6a3f876ea805cffef787e37c4ad120da51dbed5adc .github/benchmarks/zwaj-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' c0a8d1fdf50f076f8f7e3560f93f07bd5d942ef8a5a15adcfcf8be14447cf0f8 .github/benchmarks/zwaj-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 6b61609c7c563e57ad06e312daba09ac775c890aa6e771143a5ef8c75e88fc9b .github/benchmarks/zwaj-clean-compile/controller.py | sha256sum -c -
+          printf '%s  %s\n' bec89c0932666e4a27249ab4e179fcac47925733f7aac087562d9a138bce29c4 .github/workflows/zwaj-lazy-dual-entry-clean-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' 5ffdca1774586f0dadd549cbd15d90c200d0e9603f1f6c204c5437c677b869ea src/query/execution.cpp | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-protected-timing/driver.py
+          (cd "$RUNNER_TEMP/zwaj-protected-timing-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded full group source physical receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' f0cdeb66a8075ce529451ad6a36f694cff09f9a7755793209ce916b362dfee41 .github/benchmarks/zwaj-protected-timing/driver.py | sha256sum -c -
+          printf '%s  %s\n' e48c584aec3d83ac66e957b7f52815640a8e0d456a6ae5e5d69c8f0f60d4a780 .github/benchmarks/zwaj-protected-timing/PRIOR-PINS.json | sha256sum -c -
+          printf '%s  %s\n' 9ee4cee1cf05325457c3aeab97ec7702dbc107db0c4ac6443e774f04ad225e60 .github/benchmarks/zwaj-protected-timing/NUMERIC-ANALYZER.py | sha256sum -c -
+          printf '%s  %s\n' 5bf22cb596279e74ab7a4965c4a70e1fd3dd663628c177b905a8b2d2d59c9524 .github/benchmarks/zwaj-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' a1d4ed20de95def72cf46c278fa5aa86cf214d178ed31da6745223634879b52d .github/benchmarks/zwaj-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1ae167a08a6f08cfa69ad792e0d200aef1d130d2baec63b776bd4af6d224289c .github/benchmarks/zwaj-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' f667a072c35516d280feabc79f9e4cac6ddaeaf51255dea6d1ec81f4e3e1fe4a .github/benchmarks/zwaj-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' 8b6f03b9e2e667ab8b2a8a6a3f876ea805cffef787e37c4ad120da51dbed5adc .github/benchmarks/zwaj-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' c0a8d1fdf50f076f8f7e3560f93f07bd5d942ef8a5a15adcfcf8be14447cf0f8 .github/benchmarks/zwaj-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' 6b61609c7c563e57ad06e312daba09ac775c890aa6e771143a5ef8c75e88fc9b .github/benchmarks/zwaj-clean-compile/controller.py | sha256sum -c -
+          printf '%s  %s\n' bec89c0932666e4a27249ab4e179fcac47925733f7aac087562d9a138bce29c4 .github/workflows/zwaj-lazy-dual-entry-clean-qualify.yml | sha256sum -c -
+          printf '%s  %s\n' 5ffdca1774586f0dadd549cbd15d90c200d0e9603f1f6c204c5437c677b869ea src/query/execution.cpp | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-protected-timing/driver.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: zwaj-protected-timing-${{ github.sha }}-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/zwaj-protected-timing-receipts
+          if-no-files-found: error
+          retention-days: 1
