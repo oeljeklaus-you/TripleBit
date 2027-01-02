@@ -1,0 +1,97 @@
+name: MCS same ON archive selector diagnostic compiler only
+on:
+  push:
+    branches: [validation/mcs-v4-same-on-selector-clean-compile-20270102]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mcs-selector-clean-compiler-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compiler:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/mcs-v4-same-on-selector-clean-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact current source and prior artifact inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = 4676a7ddcf3b2be2ba89e414484265498ef6928f
+          test "$(git rev-parse HEAD^^{tree})" = aa1793218aa97168a6c9270fc3cec78e38b0d301
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 4ae7a02e74207caf6a7db84de476e1a6e8a4cbc8b86bcf3782d512d192cd725b .github/benchmarks/mcs-v4-same-on-selector/driver.py | sha256sum -c -
+          printf '%s  %s\n' f027b6d6f55183cc00a84676bcb9413c60b3a1293ddb956950d78f887307f9e7 .github/benchmarks/mcs-v4-same-on-selector/selector_diagnostic.cpp | sha256sum -c -
+          printf '%s  %s\n' 49f2d441ad88e5a30d7eff3ab04901ab45b3e986920a0ddb44cba3925d8e8310 .github/benchmarks/mcs-v4-same-on-selector/selector_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 725e739302a666da08ba3304e8fcd7e6eb5f97aa2a8352e842395a473816a7c8 .github/benchmarks/mcs-v4-same-on-selector/PARENT-PROVIDER.json | sha256sum -c -
+          META="$RUNNER_TEMP/mcs-selector-compiler-provider"
+          test ! -e "$META"
+          mkdir -m 700 "$META"
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          for role in qualification ordinary timing timing-ordinary; do
+            case "$role" in
+              qualification) run=53265782316 ;;
+              ordinary) run=53265782269 ;;
+              timing) run=53269533672 ;;
+              timing-ordinary) run=53269533596 ;;
+              *) exit 2 ;;
+            esac
+            fetch "$API/actions/runs/$run" "$META/$role-run.json"
+            fetch "$API/actions/runs/$run/jobs?per_page=100" "$META/$role-jobs.json"
+            fetch "$API/actions/runs/$run/artifacts?per_page=100" "$META/$role-artifacts.json"
+          done
+          fetch "$API/git/commits/55c0411d58214826a0c54af2f9ad6efe494de195" "$META/qualification-commit.json"
+          fetch "$API/git/commits/4676a7ddcf3b2be2ba89e414484265498ef6928f" "$META/timing-commit.json"
+          fetch "$API/git/ref/heads/main" "$META/main.json"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          fetch "$API/actions/runs/$GITHUB_RUN_ID" "$META/current-run.json"
+          fetch "$API/actions/artifacts/18453420468/zip" "$META/qualification.zip"
+          unset GH_TOKEN
+      - name: Exact prior raw ABI then one diagnostic entry compile and link only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' 4ae7a02e74207caf6a7db84de476e1a6e8a4cbc8b86bcf3782d512d192cd725b .github/benchmarks/mcs-v4-same-on-selector/driver.py | sha256sum -c -
+          printf '%s  %s\n' f027b6d6f55183cc00a84676bcb9413c60b3a1293ddb956950d78f887307f9e7 .github/benchmarks/mcs-v4-same-on-selector/selector_diagnostic.cpp | sha256sum -c -
+          printf '%s  %s\n' 49f2d441ad88e5a30d7eff3ab04901ab45b3e986920a0ddb44cba3925d8e8310 .github/benchmarks/mcs-v4-same-on-selector/selector_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 725e739302a666da08ba3304e8fcd7e6eb5f97aa2a8352e842395a473816a7c8 .github/benchmarks/mcs-v4-same-on-selector/PARENT-PROVIDER.json | sha256sum -c -
+          python3 -B .github/benchmarks/mcs-v4-same-on-selector/driver.py
+          (cd "$RUNNER_TEMP/mcs-selector-compiler-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict compiler-only raw receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          printf '%s  %s\n' 4ae7a02e74207caf6a7db84de476e1a6e8a4cbc8b86bcf3782d512d192cd725b .github/benchmarks/mcs-v4-same-on-selector/driver.py | sha256sum -c -
+          printf '%s  %s\n' f027b6d6f55183cc00a84676bcb9413c60b3a1293ddb956950d78f887307f9e7 .github/benchmarks/mcs-v4-same-on-selector/selector_diagnostic.cpp | sha256sum -c -
+          printf '%s  %s\n' 49f2d441ad88e5a30d7eff3ab04901ab45b3e986920a0ddb44cba3925d8e8310 .github/benchmarks/mcs-v4-same-on-selector/selector_receiver.py | sha256sum -c -
+          printf '%s  %s\n' 725e739302a666da08ba3304e8fcd7e6eb5f97aa2a8352e842395a473816a7c8 .github/benchmarks/mcs-v4-same-on-selector/PARENT-PROVIDER.json | sha256sum -c -
+          python3 -B .github/benchmarks/mcs-v4-same-on-selector/driver.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mcs-v4-same-on-selector-compiler-${{ github.sha }}
+          path: ${{ runner.temp }}/mcs-selector-compiler-receipts
+          if-no-files-found: error
+          retention-days: 1
