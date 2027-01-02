@@ -1,0 +1,85 @@
+{
+  "overlays": [
+    {
+      "source": "src/query/algebra.cpp",
+      "base": {
+        "bytes": 174589,
+        "sha256": "ca141480b4acacb62dd041e21680b11cecbccee4606062611d5fe4b15b75ede9",
+        "git_blob": "75e0698d0219202fc8224f30b7c150a4bb46d258"
+      },
+      "hook": {
+        "bytes": 174681,
+        "sha256": "05ef6691b6443278045391eb3b55f554047103114ab8f6b08dbab9e48bc51672",
+        "git_blob": "3764f0fb017a76635c394bad4ffcc49ae451d578"
+      },
+      "edits": [
+        {
+          "old": "#include \"algebra.hpp\"\n",
+          "new": "#include \"algebra.hpp\"\n#include \"../../.github/benchmarks/tlbc-clean-compile/observer.hpp\"\n"
+        },
+        {
+          "old": "    algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },\n",
+          "new": "    tlbc_focus::hit(6);\n    algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },\n"
+        }
+      ]
+    },
+    {
+      "source": "src/query/tlbc_terminal.cpp",
+      "base": {
+        "bytes": 9559,
+        "sha256": "d22f456f702216b259781d5016300945db7e2e7faa6360594441d4abf892dddb",
+        "git_blob": "4e7b5119e392e1b611076eb473178068e37e7c70"
+      },
+      "hook": {
+        "bytes": 9821,
+        "sha256": "ed3cbfa4f6af7e9f3eb6c639ef5f171326d4fedd905a5598c953ba686539557c",
+        "git_blob": "54d7a08a024e687d02d92d8ede4c22cf45260adb"
+      },
+      "edits": [
+        {
+          "old": "#include \"algebra.hpp\"\n",
+          "new": "#include \"algebra.hpp\"\n#include \"../../.github/benchmarks/tlbc-clean-compile/observer.hpp\"\n"
+        },
+        {
+          "old": "    check();\n    if (graph.on_disk()",
+          "new": "    check();\n    tlbc_focus::hit(0);\n    if (graph.on_disk()"
+        },
+        {
+          "old": "    if (!keep || keep > 16 || columns.count - keep < 2) return false;\n",
+          "new": "    if (!keep || keep > 16 || columns.count - keep < 2) return false;\n    tlbc_focus::admitted(columns.count,keep);\n"
+        },
+        {
+          "old": "    physical.patterns.reserve(root.steps.size());\n    for (const auto& step : root.steps) physical.patterns.push_back(step.pattern);\n",
+          "new": "    tlbc_focus::hit(2);\n    physical.patterns.reserve(root.steps.size());\n    for (const auto& step : root.steps) {\n        physical.patterns.push_back(step.pattern);\n        tlbc_focus::hit(3);\n    }\n"
+        },
+        {
+          "old": "        physical.projection.emplace_back(columns.names[i]);\n",
+          "new": "        physical.projection.emplace_back(columns.names[i]);\n        tlbc_focus::hit(4);\n"
+        },
+        {
+          "old": "        check();\n        emit(projected);\n",
+          "new": "        check();\n        tlbc_focus::hit(5);\n        emit(projected);\n"
+        }
+      ]
+    },
+    {
+      "source": "src/query/query_functions.hpp",
+      "base": {
+        "bytes": 3736,
+        "sha256": "89d095a38e70466ccc32e08f6d7755f714128dccf72257f70ac0fdd8b49da62a",
+        "git_blob": "4512eb7a2bdc48332f990226dad06aa6ab627ae6"
+      },
+      "hook": {
+        "bytes": 3812,
+        "sha256": "ab398d4c636a60b1e1141e1d47a9c2753c708b4bc32963d4d583fc509d6f5f77",
+        "git_blob": "d10b295e3402eb2ccad91d2162c113755dc10d44"
+      },
+      "edits": [
+        {
+          "old": "    static QueryFunctions& current() { return *active_; }\n",
+          "new": "    static QueryFunctions& current() { return *active_; }\n    static QueryFunctions* diagnostic_active() noexcept { return active_; }\n"
+        }
+      ]
+    }
+  ]
+}
