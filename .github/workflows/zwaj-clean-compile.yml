@@ -1,0 +1,69 @@
+name: ZWAJ clean timing helper matched compiler only
+on:
+  push:
+    branches: [validation/zwaj-clean-timing-compile-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: zwaj-clean-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile_only:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/zwaj-clean-timing-compile-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact clean matched static compiler custody only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 375f074421f96e2e4228ff5ea3eca255e4e09bf1f6d54cb8ff2fcc6b19811c77 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 5bf22cb596279e74ab7a4965c4a70e1fd3dd663628c177b905a8b2d2d59c9524 .github/benchmarks/zwaj-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 1507d3e11ba5ad3474ecef638d34318d38cb9189f658e6e6539fc1eeda55c14c .github/benchmarks/zwaj-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 7823625d6536d286e0a17c9d2a45ac1d81a8e3c4c37bf7a076a047b8f5627d21 .github/benchmarks/zwaj-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' f667a072c35516d280feabc79f9e4cac6ddaeaf51255dea6d1ec81f4e3e1fe4a .github/benchmarks/zwaj-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' a1d4ed20de95def72cf46c278fa5aa86cf214d178ed31da6745223634879b52d .github/benchmarks/zwaj-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1ae167a08a6f08cfa69ad792e0d200aef1d130d2baec63b776bd4af6d224289c .github/benchmarks/zwaj-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' cfac91ec8bd7365a681daf3336317c8430f98c089029bdc95958bac7a9206b1a .github/benchmarks/zwaj-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-clean-compile/compile_only.py
+          (cd "$RUNNER_TEMP/zwaj-clean-compile-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded static receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' a30c454dc9b82301d02719a9e8a908835155853516f985628eadfea17386850c src/storage/graph.hpp | sha256sum -c -
+          printf '%s  %s\n' 30c6b14e14dc68b1b9fe585d3a7cd5261d7836b285ee6dfa28ee7edef0d84316 src/storage/scan.cpp | sha256sum -c -
+          printf '%s  %s\n' 375f074421f96e2e4228ff5ea3eca255e4e09bf1f6d54cb8ff2fcc6b19811c77 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 9bb4b3986080a9176af5838309e03a7299c0ddeafccaddb26612fc39f3138a5c src/storage/storage.cpp | sha256sum -c -
+          printf '%s  %s\n' 5bf22cb596279e74ab7a4965c4a70e1fd3dd663628c177b905a8b2d2d59c9524 .github/benchmarks/zwaj-clean-compile/fixtures.hpp | sha256sum -c -
+          printf '%s  %s\n' 1507d3e11ba5ad3474ecef638d34318d38cb9189f658e6e6539fc1eeda55c14c .github/benchmarks/zwaj-clean-compile/clean_driver.cpp | sha256sum -c -
+          printf '%s  %s\n' 7823625d6536d286e0a17c9d2a45ac1d81a8e3c4c37bf7a076a047b8f5627d21 .github/benchmarks/zwaj-clean-compile/receive_timing.py | sha256sum -c -
+          printf '%s  %s\n' f667a072c35516d280feabc79f9e4cac6ddaeaf51255dea6d1ec81f4e3e1fe4a .github/benchmarks/zwaj-clean-compile/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' a1d4ed20de95def72cf46c278fa5aa86cf214d178ed31da6745223634879b52d .github/benchmarks/zwaj-clean-compile/compile.py | sha256sum -c -
+          printf '%s  %s\n' 1ae167a08a6f08cfa69ad792e0d200aef1d130d2baec63b776bd4af6d224289c .github/benchmarks/zwaj-clean-compile/WORKLOAD-DESIGN.json | sha256sum -c -
+          printf '%s  %s\n' cfac91ec8bd7365a681daf3336317c8430f98c089029bdc95958bac7a9206b1a .github/benchmarks/zwaj-clean-compile/compile_only.py | sha256sum -c -
+          python3 -B .github/benchmarks/zwaj-clean-compile/compile_only.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: zwaj-clean-timing-compile-${{ github.sha }}
+          path: ${{ runner.temp }}/zwaj-clean-compile-receipts
+          if-no-files-found: error
+          retention-days: 1
