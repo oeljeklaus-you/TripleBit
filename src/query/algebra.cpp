@@ -582,6 +582,34 @@ public:
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
     }
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+    // Only a root, plain two-step SELECT with one bound path endpoint.
+    // Retain neither bindings nor an owner beyond this Evaluator.
+    void enable_positive_path_reuse(Source source, const Query::Group& root) noexcept {
+        if (root.has_anonymous || !root.filters.empty() || root.steps.size() != 2) return;
+        const auto& seed = root.steps.front();
+        const auto& step = root.steps.back();
+        using StepKind = Query::Step::Kind;
+        if (seed.kind != StepKind::Triple || seed.has_path() || seed.pattern.predicate.variable ||
+            step.kind != StepKind::Triple || !step.path_expression) return;
+        const auto& expr = *step.path_expression;
+        if (expr.kind != Path::Kind::Plus || expr.children.size() != 1 ||
+            !expr.predicate.empty() || !expr.excluded.empty()) return;
+        const auto& child = expr.children.front();
+        if (child.kind != Path::Kind::Predicate || child.predicate.empty() ||
+            !child.children.empty() || !child.excluded.empty()) return;
+        const auto& a = step.pattern.subject;
+        const auto& b = step.pattern.object;
+        if (!a.variable || !b.variable || a.text == b.text) return;
+        const auto binds = [&](const Query::Term& t) {
+            return (seed.pattern.subject.variable && seed.pattern.subject.text == t.text) ||
+                   (seed.pattern.object.variable && seed.pattern.object.text == t.text);
+        };
+        if (binds(a) == binds(b)) return;
+        positive_path_reuse_.graph = &source.graph;
+        positive_path_reuse_.step = &step;
+    }
+#endif
     Value project_expression(Source source, const Query::Expression& expr, const Binding& row) {
         // Query-level expressions run on the root active graph (or the
         // subquery's active graph), not the last GRAPH step in WHERE.
@@ -1165,6 +1193,96 @@ private:
     using PathEmit = std::function<bool(Id)>;
     using PathIds = std::pmr::map<std::string_view, Id>;
 
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+    // Positive-only, single-entry, query-local closure receipt. Unlike the
+    // tiny disk OPTIONAL scans, this reuses a fully completed resident p+
+    // traversal, preserving its exact emission order through cycles.
+    struct PositivePathReuse {
+        enum class State : std::uint8_t { Empty, Seen, Ready, Declined };
+        const Graph* graph = nullptr;
+        const Query::Step* step = nullptr;
+        Id start = 0, predicate = 0;
+        std::array<Id, 32> targets{};
+        std::size_t count = 0;
+        bool backwards = false, busy = false;
+        State state = State::Empty;
+        void disarm() noexcept { state = State::Empty; count = 0; }
+    };
+    static_assert(sizeof(PositivePathReuse) <= 256);
+
+    bool follow_positive_path(Source source, const Query::Step& step, const Path& expr,
+                              const PathIds& ids, bool backwards, Id start, const PathEmit& emit) {
+        auto& memo = positive_path_reuse_;
+        if (memo.graph != &source.graph || memo.step != &step || memo.busy)
+            return follow(source, expr, ids, backwards, start, emit);
+        // Root proof restricts expr to exactly one fixed predicate child.
+        const auto predicate = ids.at(expr.children.front().predicate);
+        if (!start || !predicate || source.correlation || !source.scope.empty()) {
+            memo.disarm();
+            return follow(source, expr, ids, backwards, start, emit);
+        }
+        struct Busy {
+            bool& flag;
+            explicit Busy(bool& value) noexcept : flag(value) { flag = true; }
+            ~Busy() { flag = false; }
+        } busy(memo.busy);
+        using State = PositivePathReuse::State;
+        try {
+            check();
+            const bool same = memo.state != State::Empty && memo.start == start &&
+                              memo.predicate == predicate && memo.backwards == backwards;
+            if (!same) {
+                // First encounter only remembers the key; unique starts do
+                // not incur capture, copying or extra per-target checks.
+                memo.start = start; memo.predicate = predicate; memo.backwards = backwards;
+                memo.state = State::Seen; memo.count = 0;
+                const auto done = follow(source, expr, ids, backwards, start, emit);
+                if (done) memo.disarm();
+                return done;
+            }
+            if (memo.state == State::Ready) {
+                // No binding, filter, projection or callback result is cached.
+                // The ordinary target adapter runs for every occurrence.
+                for (std::size_t i = 0; i < memo.count; ++i) {
+                    check();
+                    if (emit(memo.targets[i])) { memo.disarm(); return true; }
+                }
+                return false;
+            }
+            if (memo.state == State::Declined) {
+                const auto done = follow(source, expr, ids, backwards, start, emit);
+                if (done) memo.disarm();
+                return done;
+            }
+            // Second repeated key captures raw IDs as the original traversal
+            // emits them. Never turn overflow into a truncated replay.
+            struct Capture {
+                PositivePathReuse& memo;
+                const PathEmit& downstream;
+                bool overflow = false;
+                bool operator()(Id target) {
+                    if (!overflow) {
+                        if (memo.count == memo.targets.size()) overflow = true;
+                        else memo.targets[memo.count++] = target;
+                    }
+                    return downstream(target);
+                }
+            } capture{memo, emit};
+            memo.count = 0;
+            const auto done = follow(source, expr, ids, backwards, start, std::ref(capture));
+            if (done) memo.disarm();
+            else if (capture.overflow || memo.count == 0) {
+                memo.count = 0; memo.state = State::Declined;
+            } else memo.state = State::Ready;
+            return done;
+        } catch (...) {
+            // Partial traversal, downstream error and cancellation publish
+            // nothing. Preserve the first exception, never replay a callback.
+            memo.disarm();
+            throw;
+        }
+    }
+#endif
     bool path_edges(Source source, const Path& path, const PathIds& ids, bool backwards, Id start,
                     const PathEmit& emit) {
         if (start == 0) return false;  // A bound term outside the dictionary has no incident edges.
@@ -1356,7 +1474,16 @@ private:
                 return emit(next);
             };
             bool absent_handled = false;
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+            const auto follow_path = [&](const PathEmit& target_emit) {
+                if (from && !to)
+                    return follow_positive_path(source, step, expr, ids, backwards, start, target_emit);
+                return follow(source, expr, ids, backwards, start, target_emit);
+            };
+            return follow_path([&](Id target) {
+#else
             return follow(source, expr, ids, backwards, start, [&](Id target) {
+#endif
                 if (to && target != end) return false;
                 // A zero-length match between two variables ranges over graph
                 // nodes. A tentative VALUES binding alone cannot introduce one.
@@ -1820,6 +1947,9 @@ private:
     static_assert(sizeof(optional_constants_) <= 512);
     std::size_t optional_constant_count_ = 0;
     SubjectHint subject_hint_;
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+    PositivePathReuse positive_path_reuse_;
+#endif
     std::size_t depth_ = 0;
 };
 
@@ -2678,6 +2808,15 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         trace->add(root);
     }
     Evaluator evaluator(&memory, limit, stop, named, profile, clock, trace ? &*trace : nullptr);
+#if defined(TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE) && TRIPLEBIT_PRIVATE_RESIDENT_POSITIVE_PATH_REUSE == 1
+    if (!parent_memory && !spillable && !graph.on_disk() && !graph.has_dataset_blanks() &&
+        !plan && !profile && !trace && workers == 1 && named.empty() &&
+        !source.correlation && source.scope.empty() && !stop.stop_possible() &&
+        query.form == Query::Form::Select && !query.distinct && !query.limit && !query.offset &&
+        !grouped && query.having.empty() && query.order.empty() && !query.trailing_values &&
+        query.select_expressions.empty() && query.from_graphs.empty() && query.from_named.empty())
+        evaluator.enable_positive_path_reuse(source, root);
+#endif
     planning.finish();
     evaluator.check();
     if (query.limit == 0 && !describe_query) return;
