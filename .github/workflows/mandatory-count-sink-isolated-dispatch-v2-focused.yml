@@ -1,0 +1,58 @@
+name: Mandatory COUNT isolated dispatcher V2 full broad and direct route correctness
+on:
+  push:
+    branches: [validation/mandatory-count-sink-isolated-dispatch-v2-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: mandatory-count-broad-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/validation/mandatory-count-sink-isolated-dispatch-v2-focused-20270102' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source, uniform matched compile and guarded no-file correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 135fdc3575fe616b2c50a456c7d9b71f61267863ac0686041ad5151eddd9b0db src/query/algebra.cpp | sha256sum -c -
+          printf '%s  %s\n' a25f0f58535fdabd9c33f7a90307f78bc33cf3c00bbc6797686568676b6ff002 .github/benchmarks/mandatory-count-sink-broad/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' fbbbe68d2974aebe0fbc4091ab653f3cd425f9bff321fd5a5d4dd8edd46abbaa .github/benchmarks/mandatory-count-sink-broad/no_file_guard.py | sha256sum -c -
+          printf '%s  %s\n' 9f588564ca43e3c57b56431583c51d813a8999a0178d5007fe842ae5d114f943 .github/benchmarks/mandatory-count-sink-broad/EXPECTED-CASES.json | sha256sum -c -
+          printf '%s  %s\n' 38b3523a0085c58b60d0d13a84d1e5c84bfe093c1af55cb7bfa4d913470e9b18 .github/benchmarks/mandatory-count-sink-broad/receive.py | sha256sum -c -
+          printf '%s  %s\n' a85192a69b08eab1df6c22a0cf6b83e428f7837b4e1f477bec7563548f99eb02 .github/benchmarks/mandatory-count-sink-broad/fixture_oracle.py | sha256sum -c -
+          printf '%s  %s\n' adcf8306533bd2c58de19ce9229e1e89222329575b3853c789aa28fa650c25d5 .github/benchmarks/mandatory-count-sink-broad/compile.py | sha256sum -c -
+          printf '%s  %s\n' 0792a985e851b753b7822e18d4966049e8d9df78a5f27ab717521701a165b16f .github/benchmarks/mandatory-count-sink-broad/PRIOR-RAW-PINS.json | sha256sum -c -
+          printf '%s  %s\n' e0883e3336b8166dbefacb1e16e8fa7db5f0dea9687d0d32c8ab7ee90e3a871e .github/benchmarks/mandatory-count-sink-broad/observer.hpp | sha256sum -c -
+          printf '%s  %s\n' 76cdfa40f0f2fcc67851e4726e864ae8de749c659257a3dca8f5303f976144f5 .github/benchmarks/mandatory-count-sink-broad/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' 9d3e5a9470757967b35ccfb2b5a5b9cacf6ced1b9ac287d9d5b8b645a852f9f9 .github/benchmarks/mandatory-count-sink-broad/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-broad/focused.py
+          (cd "$RUNNER_TEMP/mandatory-broad-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded raw correctness receipt gate
+        id: artifact_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 9d3e5a9470757967b35ccfb2b5a5b9cacf6ced1b9ac287d9d5b8b645a852f9f9 .github/benchmarks/mandatory-count-sink-broad/focused.py | sha256sum -c -
+          python3 -B .github/benchmarks/mandatory-count-sink-broad/focused.py --artifact-gate "$RUNNER_TEMP/mandatory-broad-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: mandatory-count-sink-broad-correctness-${{ github.sha }}
+          path: ${{ runner.temp }}/mandatory-broad-correctness
+          if-no-files-found: error
+          retention-days: 1

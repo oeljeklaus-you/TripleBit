@@ -1,0 +1,1949 @@
+{
+  "kind": "mandatory-count-sink-broad-correctness-only",
+  "count": 141,
+  "role_macro": "TRIPLEBIT_PRIVATE_MANDATORY_COUNT_SINK",
+  "cases": [
+    {
+      "label": "sparse-count-h",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "sparse-count-a",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "sparse-count-b",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "sparse-star",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "dense-count-h",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "dense-count-a",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "dense-count-b",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "dense-star",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "skew-count-h",
+      "fixture": "skew",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"968\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 968
+    },
+    {
+      "label": "skew-count-a",
+      "fixture": "skew",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"968\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 968
+    },
+    {
+      "label": "skew-count-b",
+      "fixture": "skew",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"968\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 968
+    },
+    {
+      "label": "skew-star",
+      "fixture": "skew",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"968\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 968
+    },
+    {
+      "label": "disjoint-count-h",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "disjoint-count-a",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "disjoint-count-b",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "disjoint-star",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "dup-count-h",
+      "fixture": "dup",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "dup-count-a",
+      "fixture": "dup",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "dup-count-b",
+      "fixture": "dup",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "dup-star",
+      "fixture": "dup",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "equal-count-h",
+      "fixture": "equal",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "equal-count-a",
+      "fixture": "equal",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "equal-count-b",
+      "fixture": "equal",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "equal-star",
+      "fixture": "equal",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 16384
+    },
+    {
+      "label": "typed-count-h",
+      "fixture": "typed",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "typed-count-a",
+      "fixture": "typed",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "typed-count-b",
+      "fixture": "typed",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "typed-star",
+      "fixture": "typed",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "ratio15-count-h",
+      "fixture": "ratio15",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "ratio15-count-a",
+      "fixture": "ratio15",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "ratio15-count-b",
+      "fixture": "ratio15",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "ratio15-star",
+      "fixture": "ratio15",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "below-count",
+      "fixture": "below",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"127\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "below-star",
+      "fixture": "below",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"127\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "ratio16-count",
+      "fixture": "ratio16",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "ratio16-star",
+      "fixture": "ratio16",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "empty-count",
+      "fixture": "empty",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "empty-star",
+      "fixture": "empty",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "tiny-count",
+      "fixture": "tiny",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "tiny-star",
+      "fixture": "tiny",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "blank-small-count",
+      "fixture": "blank-small",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "blank-small-star",
+      "fixture": "blank-small",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "orient-0-0-h",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-0-a",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-0-b",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-0-star",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-1-h",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-1-a",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-1-b",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-0-1-star",
+      "fixture": "orient0",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "same-predicate-0-0",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:p> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "same-predicate-0-1",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?b . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "orient-1-0-h",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-0-a",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-0-b",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-0-star",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:q> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-1-h",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-1-a",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-1-b",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-1-1-star",
+      "fixture": "orient1",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:q> ?b . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "same-predicate-1-0",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:p> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "same-predicate-1-1",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?b . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "orient-2-0-h",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-0-a",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-0-b",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-0-star",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-1-h",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-1-a",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-1-b",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-2-1-star",
+      "fixture": "orient2",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "same-predicate-2-0",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?b <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "same-predicate-2-1",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?b <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:p> ?a .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "orient-3-0-h",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-0-a",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-0-b",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-0-star",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?b <urn:mcs-broad:q> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-1-h",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-1-a",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-1-b",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "orient-3-1-star",
+      "fixture": "orient3",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?b <urn:mcs-broad:q> ?h . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "query",
+      "logical": 128
+    },
+    {
+      "label": "same-predicate-3-0",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?a <urn:mcs-broad:p> ?h . ?b <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "same-predicate-3-1",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?b <urn:mcs-broad:p> ?h . ?a <urn:mcs-broad:p> ?h .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "dense-distinct-h",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(DISTINCT ?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "dense-distinct-a",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(DISTINCT ?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "dense-distinct-star",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(DISTINCT *) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "unbound",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?absent) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "constant",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(1) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "expression",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(STR(?a)) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "multiple-counts",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?h) AS ?n) (COUNT(DISTINCT ?a) AS ?m) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "select-distinct",
+      "fixture": "dense",
+      "query": "SELECT DISTINCT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "filter-true",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . FILTER(BOUND(?a)) }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "filter-false",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . FILTER(!BOUND(?a)) }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "filter-equality",
+      "fixture": "equal",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . FILTER(?a = ?b) }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "optional-unmatched-left",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . OPTIONAL { ?h <urn:mcs-broad:q> ?b . } }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "optional-unmatched-right",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . OPTIONAL { ?h <urn:mcs-broad:q> ?b . } }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "optional-matched",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . OPTIONAL { ?h <urn:mcs-broad:q> ?b . } }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "union-duplicate",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { { ?h <urn:mcs-broad:p> ?a . } UNION { ?h <urn:mcs-broad:p> ?a . } }",
+      "rows": [
+        [
+          "\"256\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "union-distinct",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(DISTINCT ?a) AS ?n) WHERE { { ?h <urn:mcs-broad:p> ?a . } UNION { ?h <urn:mcs-broad:p> ?a . } }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "values-fixed",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . VALUES ?h { <urn:mcs-broad:h0> } }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "trailing-values-fixed",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } VALUES ?h { <urn:mcs-broad:h0> }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "bind",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?x) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . BIND(?a AS ?x) }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "group-projected",
+      "fixture": "dense",
+      "query": "SELECT ?h (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } GROUP BY ?h",
+      "rows": [
+        [
+          "<urn:mcs-broad:h0>",
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "group-constant",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } GROUP BY (1 AS ?key)",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "having-true",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } HAVING (COUNT(?a) > 0)",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "having-false",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } HAVING (COUNT(?a) < 0)",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "order",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } ORDER BY ?n",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "limit1",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } LIMIT 1",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "limit0",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } LIMIT 0",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "offset1",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } OFFSET 1",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "fixed-endpoint",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> <urn:mcs-broad:a0> . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "variable-predicate",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h ?p ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"32768\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "different-missing",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:missing> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "disconnected",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?r <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "two-common-endpoints",
+      "fixture": "equal",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?a . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "repeat-endpoint",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?h . ?h <urn:mcs-broad:q> ?a . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "anonymous-root",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { _:hub <urn:mcs-broad:p> ?a . _:hub <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "property-path",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h (<urn:mcs-broad:p>) ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "blank-filter",
+      "fixture": "blank-small",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . FILTER(ISBLANK(?a)) }",
+      "rows": [
+        [
+          "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "typed-bound-filter",
+      "fixture": "typed",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . FILTER(BOUND(?a)) }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "worker-2",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 2,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "worker-4",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 4,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "worker-8",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 8,
+      "kind": "query",
+      "logical": 0
+    },
+    {
+      "label": "dataset-default",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "dataset-default",
+      "logical": 16384
+    },
+    {
+      "label": "dataset-details",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "dataset-details",
+      "logical": 0
+    },
+    {
+      "label": "dataset-named-present",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "dataset-named",
+      "logical": 0
+    },
+    {
+      "label": "dataset-from",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) FROM <urn:mcs-broad:named> WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "dataset-named",
+      "logical": 0
+    },
+    {
+      "label": "dataset-graph-clause",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { GRAPH <urn:mcs-broad:named> { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . } }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "dataset-named",
+      "logical": 0
+    },
+    {
+      "label": "malformed-missing-brace",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a .",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "parse-error",
+      "logical": 0
+    },
+    {
+      "label": "malformed-count-paren",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "parse-error",
+      "logical": 0
+    },
+    {
+      "label": "malformed-bad-iri",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p ?a . }",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "parse-error",
+      "logical": 0
+    },
+    {
+      "label": "cancel-eligible",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "cancel",
+      "logical": 0
+    },
+    {
+      "label": "cancel-factor",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "cancel",
+      "logical": 0
+    },
+    {
+      "label": "cancel-fallback",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(DISTINCT ?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [],
+      "route": 0,
+      "workers": 1,
+      "kind": "cancel",
+      "logical": 0
+    },
+    {
+      "label": "direct-sparse-count-h",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(?h) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 128
+    },
+    {
+      "label": "direct-dense-count-a",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 16384
+    },
+    {
+      "label": "direct-skew-count-b",
+      "fixture": "skew",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"968\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 968
+    },
+    {
+      "label": "direct-disjoint-count-a",
+      "fixture": "disjoint",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 0
+    },
+    {
+      "label": "direct-ratio15-count-b",
+      "fixture": "ratio15",
+      "query": "SELECT (COUNT(?b) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 2,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 128
+    },
+    {
+      "label": "direct-sparse-star",
+      "fixture": "sparse",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 128
+    },
+    {
+      "label": "direct-dense-star",
+      "fixture": "dense",
+      "query": "SELECT (COUNT(*) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:q> ?b . }",
+      "rows": [
+        [
+          "\"16384\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 1,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 16384
+    },
+    {
+      "label": "direct-same-predicate-0-0",
+      "fixture": "cycle",
+      "query": "SELECT (COUNT(?a) AS ?n) WHERE { ?h <urn:mcs-broad:p> ?a . ?h <urn:mcs-broad:p> ?b .  }",
+      "rows": [
+        [
+          "\"128\"^^<http://www.w3.org/2001/XMLSchema#integer>"
+        ]
+      ],
+      "route": 0,
+      "workers": 1,
+      "kind": "direct",
+      "logical": 0
+    }
+  ],
+  "scope": "Exact synthetic no-file single-thread/internal-worker fallback correctness; no corpus, timing or merge",
+  "prior_focused84_separate": true
+}
