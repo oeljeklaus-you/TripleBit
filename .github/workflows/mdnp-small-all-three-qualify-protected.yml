@@ -1,0 +1,138 @@
+name: MDNP same-binary untimed qualifier protected ABBA per fixed S2 state
+on:
+  push:
+    branches:
+      - validation/mdnp-small-all-three-qualify-protected-s2-off-20270102
+      - validation/mdnp-small-all-three-qualify-protected-s2-on-20270102
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  dsdm-protected-group:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event_name == 'push' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.event.ref == github.ref && github.run_attempt == 1 && contains(fromJSON('["refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-off-20270102","refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-on-20270102"]'), github.ref) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      DSDM_SOURCE_SHA: 13dd411fcc66e3c4e1461fd7ebef25b32e223410ba4fc9f2d8a2e74a4214d149
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact trusted first-created group and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          case "$GITHUB_REF" in
+            refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-off-20270102) BASE=4eeb6944cb8ddac83808947c877a5a34ae36e716; BASE_TREE=cafe11b47f684986118b099fd35ff56f967f1e6f ;;
+            refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-on-20270102) BASE=caae0f39fe8bfba49e5a1d6cff0beeef513dcf22; BASE_TREE=f7cda67db71f7bfd7a10ad17e4e43dc09b8d1e6d ;;
+            *) exit 1 ;;
+          esac
+          CODE=.github/benchmarks/dsdm-clean-stage-protected
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          git diff --check "$BASE" HEAD
+          PYTHONPATH="$CODE" python3 -B -c 'import os,re,pathlib,dsdm_actual_binding as b,dsdm_host_prepare as h,scope; e=b.unique(h.read_regular(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]),scope.OUTPUT_MAX),scope.OUTPUT_MAX,False); ref=os.environ["GITHUB_REF"]; assert os.environ["GITHUB_REPOSITORY"]=="oeljeklaus-you/TripleBit" and type(e["repository"]) is dict and e["repository"]["full_name"]=="oeljeklaus-you/TripleBit"; assert re.fullmatch(r"refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-(?:off|on)-20270102",ref); assert e["created"] is True and e["deleted"] is False and e["forced"] is False and e["before"]=="0"*40 and e["after"]==os.environ["GITHUB_SHA"] and e["ref"]==ref'
+          [[ "$DSDM_SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$DSDM_SOURCE_SHA" "$CODE/SOURCE-INVENTORY.json" | sha256sum --check
+          PYTHONPATH="$CODE" python3 -B -c 'import dsdm_provider as p,os; print(p.verify_source_inventory(os.environ["DSDM_SOURCE_SHA"])); p.provider_pins()'
+          python3 -B -c 'import json; d=".github/benchmarks/dsdm-clean-stage-protected/"; x=json.load(open(d+"SOURCE-INVENTORY.json")); print("\n".join(sorted([d+k for k in x["files"]]+[d+"SOURCE-INVENTORY.json",".github/workflows/mdnp-small-all-three-qualify-protected.yml"])))' | cmp - <(git diff --name-only --no-renames "$BASE" HEAD | LC_ALL=C sort)
+          git diff --name-status --no-renames "$BASE" HEAD | awk '$1!="A"{exit 1}'
+          while IFS= read -r p; do cmp <(git show "$BASE:$p") "$p"; done < <(git ls-tree -r --name-only "$BASE" .github/workflows)
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = 400d60f38585b653ba43669643e69bf5716bd361
+      - name: Exact prior provider metadata, current job, static pair, original harmless proof
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          CODE=.github/benchmarks/dsdm-clean-stage-protected
+          META="$RUNNER_TEMP/dsdm-provider"
+          BENIGN="$RUNNER_TEMP/dsdm-benign-provider"
+          WORK="$RUNNER_TEMP/dsdm-bounded"
+          test ! -e "$META" && test ! -e "$BENIGN" && test ! -e "$WORK" && test ! -e "$RUNNER_TEMP/dsdm-parent-inputs"
+          mkdir -m 700 "$META" "$BENIGN" "$WORK"
+          export PYTHONPATH="$CODE"
+          python3 -B -c 'import pathlib,os,dsdm_host_container as h,dsdm_group_controller as c,dsdm_actual_binding as b; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"dsdm-bounded"/"expiry-host-before-fetch.json"; c.write_sealed(p,b.canonical(h.host_mark("batch")))'
+          API=https://api.github.com/repos/oeljeklaus-you/TripleBit
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" --max-time 120 --max-filesize 33554432 "$1" -o "$2"
+          }
+          case "$GITHUB_REF" in
+            refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-off-20270102) STATIC=53269936966; STOCK=53269936837; PAIR=18454637214 ;;
+            refs/heads/validation/mdnp-small-all-three-qualify-protected-s2-on-20270102) STATIC=53269917853; STOCK=53269917782; PAIR=18453738808 ;;
+            *) exit 1 ;;
+          esac
+          for id in "$STATIC" "$STOCK" 53138815459 53139346662; do
+            fetch "$API/actions/runs/$id" "$META/$id-run.json"
+            fetch "$API/actions/runs/$id/jobs?per_page=100" "$META/$id-jobs.json"
+            fetch "$API/actions/runs/$id/artifacts?per_page=100" "$META/$id-artifacts.json"
+            head="$(python3 -B -c 'import json,sys; x=json.load(open(sys.argv[1])); print(x[sys.argv[2]]["head"])' "$CODE/PROVIDER-PINS.json" "$id")"
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+            fetch "$API/git/commits/$head" "$META/$id-commit.json"
+          done
+          fetch "$API/actions/runs/$STOCK/attempts/1" "$META/$STOCK-attempt1-run.json"
+          fetch "$API/actions/runs/$STOCK/attempts/1/jobs?per_page=100" "$META/$STOCK-attempt1-jobs.json"
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          fetch "$API/actions/runs/$GITHUB_RUN_ID" "$META/current-run.json"
+          fetch "$API/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" "$META/current-jobs.json"
+          fetch "$API/actions/artifacts/$PAIR/zip" "$META/matched-pair.zip"
+          fetch "$API/actions/artifacts/18401627039/zip" "$META/renewed-build.zip"
+          fetch "$API/actions/artifacts/18400778480/zip" "$META/kernel-qualification.zip"
+          unset GH_TOKEN
+          python3 -B "$CODE/dsdm_host_prepare.py"
+          for n in run jobs artifacts commit; do cp "$META/53138815459-$n.json" "$BENIGN/$n.json"; done
+          (set -C; python3 -B "$CODE/prepare_benign_input.py" --metadata "$BENIGN" --zip "$META/renewed-build.zip" --workspace "$WORK" > "$WORK/renewed-build-verification.json")
+          chmod 0400 "$WORK/renewed-build-verification.json"
+          python3 -B -c 'import pathlib,os,dsdm_host_container as h,dsdm_group_controller as c,dsdm_actual_binding as b; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"dsdm-bounded"/"expiry-host-after-provider.json"; c.write_sealed(p,b.canonical(h.host_mark("batch")))'
+      - name: Prepare exact pinned nonprivileged Debian 13 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+          CODE=.github/benchmarks/dsdm-clean-stage-protected
+          docker pull "$BASE"
+          docker build --pull=false --build-arg BASE="$BASE" --tag triplebit-dsdm-protected-group:local --file "$CODE/Dockerfile" "$CODE"
+          IMAGE_ID="$(docker image inspect triplebit-dsdm-protected-group:local --format '{{.Id}}')"
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'DSDM_IMAGE_ID=%s\n' "$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Exact same-job original harmless probe then one fixed protected group
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          CODE=.github/benchmarks/dsdm-clean-stage-protected
+          python3 -B "$CODE/dsdm_host_container.py"
+      - name: Preserve exact actual raw group artifact
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mdnp-small-all-three-qualify-protected-group-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dsdm-bounded/dsdm-actual-result/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve bounded HOLD evidence only
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mdnp-small-all-three-qualify-protected-HOLD-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/dsdm-bounded/host-container.*
+            ${{ runner.temp }}/dsdm-bounded/expiry-host-*.json
+            ${{ runner.temp }}/dsdm-bounded/prework-probe-proof/
+            ${{ runner.temp }}/dsdm-bounded/prework-probe-run1/
+            ${{ runner.temp }}/dsdm-bounded/dsdm-batch-proof/
+            ${{ runner.temp }}/dsdm-bounded/dsdm-group-*-arm-*/
+          if-no-files-found: warn
+          retention-days: 7

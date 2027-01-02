@@ -1,0 +1,103 @@
+{
+  "artifact_id": 18400778480,
+  "zip_sha256": "31c392ab18ba6e7a0d347db219283047a632542288dbd558365d9fa7d40dbd8c",
+  "zip_bytes": 12975,
+  "members": {
+    "prework-benign-bounded/container-postprobe.json": {
+      "sha256": "18c60f41be063017e76e6eecfc2206d4e52848d8f1ae3777d0391b0db4eb6aec",
+      "bytes": 230
+    },
+    "prework-benign-bounded/container-preapproval.json": {
+      "sha256": "c7efb26d595dfc55a487369300e8da1f7b1c7c9ddd4aa580e2ae04155a7ce42d",
+      "bytes": 229
+    },
+    "prework-benign-bounded/container-preprobe.json": {
+      "sha256": "5b7fd61d3879f6655efde9d68c13212593ccdcdb70c9207128984c8d837df958",
+      "bytes": 229
+    },
+    "prework-benign-bounded/prework-observer-normal-return.json": {
+      "sha256": "244738c5037a1f2c212e3602da7d0b76a4b504bb7e59e80dfde9bca7bc8e12cd",
+      "bytes": 1534
+    },
+    "prework-benign-bounded/prework-probe-observed.json": {
+      "sha256": "244738c5037a1f2c212e3602da7d0b76a4b504bb7e59e80dfde9bca7bc8e12cd",
+      "bytes": 1534
+    },
+    "prework-benign-bounded/prework-probe-proof/approval.json": {
+      "sha256": "baef6c0d939f9a1d97648c47ccc9cdd0cbfc70358ec4e2e87ba424c5f6fa1178",
+      "bytes": 1908
+    },
+    "prework-benign-bounded/prework-probe-proof/attempt-once.json": {
+      "sha256": "de217f959c4a2fad9f5dfa9aa5f910caa553540b0042899a491e2612ee49f838",
+      "bytes": 302
+    },
+    "prework-benign-bounded/prework-probe-run1/completion.json": {
+      "sha256": "8b4766c9dd0f62e95a9475933fb2ddc6fbbbf5c0a5a7f30ae2a79dcdb9ca3f4d",
+      "bytes": 158
+    },
+    "prework-benign-bounded/prework-probe-run1/gate-status.partial": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "prework-benign-bounded/prework-probe-run1/native.stdout": {
+      "sha256": "9b0d7877e4e3540737e451a12056eb60c02f06d1d5664a6919ec81d85110e0b9",
+      "bytes": 47
+    },
+    "prework-benign-bounded/prework-probe-run1/probe-verification.json": {
+      "sha256": "fb933784db330278b8d8ae02f114580f11644b02ef18fc94581b8f32f72858a7",
+      "bytes": 1335
+    },
+    "prework-benign-bounded/prework-probe-run1/terminal.json": {
+      "sha256": "bfafa4a2b06adeeec3f6b7bdd699ce09c18dfda620d3fe1307836952ede35b1f",
+      "bytes": 10542
+    },
+    "prework-benign-provider/host-after-provider.json": {
+      "sha256": "e2d6fe8b160d0fc9304d73204173a479cf741b86d9f15b8951be5d1f1440b160",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-before-container.json": {
+      "sha256": "e7bc323ddefa496ade119efd90e409aa871e015626d211a0350736d31ce07da9",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-before-fetch.json": {
+      "sha256": "de1bbd3545361a46531e5db8e5e5495d7477f7243a62f18b39850c2de3966a13",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-before-zip.json": {
+      "sha256": "c084ab9c10d4085883af1c5be0ef80b141f4e4bd8e53c907ec3f6582d3dcc954",
+      "bytes": 231
+    },
+    "prework-benign-provider/host-final.json": {
+      "sha256": "58a8754c52a5bdcbb0a02d7301ec3370e0d16345382d923fb30f7e5634ece208",
+      "bytes": 230
+    },
+    "prework-benign-provider/utc-chain.json": {
+      "sha256": "5b4025d15ff6e12b9bbdcb60dd47ae0107a61e6e13ad7d5b46facd72c4fee9a3",
+      "bytes": 2277
+    },
+    "prework-benign-provider/verification.json": {
+      "sha256": "82e6b1e679a6336932785265956218b229f18a99735290fcf712c3b45e75a646",
+      "bytes": 640
+    }
+  },
+  "kernel_exit_stop_observed": true,
+  "normal_return_log_matches": true,
+  "ci": {
+    "head_sha": "6148fc8ac290f5b18ff6c9fa798cddf4ec4a9598",
+    "job": "kernel-exit-stop-benign",
+    "run_attempt": "1",
+    "run_id": "53139346662"
+  },
+  "ptrace_evidence_sha256": "d0408b2d52261ac80126d3873fcb52cae06ecf2000b626f8e0866ba0236b2a04",
+  "observed_sha256": "244738c5037a1f2c212e3602da7d0b76a4b504bb7e59e80dfde9bca7bc8e12cd",
+  "utc_chain_sha256": "5b4025d15ff6e12b9bbdcb60dd47ae0107a61e6e13ad7d5b46facd72c4fee9a3",
+  "provider_sha256": "82e6b1e679a6336932785265956218b229f18a99735290fcf712c3b45e75a646",
+  "independent_raw_proof_sha256": "3ec5f91ff94c6dd3233e78bd20a616cfbc68ed5c31764d60ffe9e4af97fa4d77",
+  "actual_benign_only": true,
+  "product_native_executed": false,
+  "performance_claim": false
+}
