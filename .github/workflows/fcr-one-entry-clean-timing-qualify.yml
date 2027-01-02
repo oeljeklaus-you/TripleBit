@@ -1,0 +1,59 @@
+name: FCR exact clean matched untimed qualification
+on:
+  push:
+    branches: [validation/fcr-one-entry-clean-timing-qualify-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: fcr-one-entry-clean-timing-qualify-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: ${{ github.repository == 'oeljeklaus-you/TripleBit' && github.event.repository.full_name == 'oeljeklaus-you/TripleBit' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/fcr-one-entry-clean-timing-qualify-20270102' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact matched static gate then two sequential untimed qualification roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 15155ccbc0e1a2884c8b9b4780bccba54bfd9ab7db0d9ccf45e2e148093ff6d5 .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' a6b4e06a27a4b84701fb3b51277a6d130a2f70121a65bed297b7d118ee46c0e1 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 1280f502569688fab20fea6ce3dddfb53eb194c7ba88334cf436606a01f45fe2 .github/benchmarks/fcr-one-entry-clean-timing/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-clean-timing/controller.py
+          (cd "$RUNNER_TEMP/fcr-one-entry-clean-timing-qualify-receipts" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded complete raw receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' 15155ccbc0e1a2884c8b9b4780bccba54bfd9ab7db0d9ccf45e2e148093ff6d5 .github/benchmarks/fcr-one-entry-clean-timing/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' a6b4e06a27a4b84701fb3b51277a6d130a2f70121a65bed297b7d118ee46c0e1 .github/benchmarks/fcr-one-entry-clean-timing/compile.py | sha256sum -c -
+          printf '%s  %s\n' e0c8fdff58a2aeac72c6e7d777047aa6e9e9b30bc85e10b3e09845de0b2d7231 .github/benchmarks/fcr-one-entry-clean-timing/receive.py | sha256sum -c -
+          printf '%s  %s\n' 87e29c385861d4ce38016b21564bf4b9362b6712bbbe8cfedefd2bbc596426f2 .github/benchmarks/fcr-one-entry-clean-timing/MATRIX.json | sha256sum -c -
+          printf '%s  %s\n' f6f8c1da023d643f48bc9f3af28e5113b6925897c003112195bf7d8266453ce6 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 1280f502569688fab20fea6ce3dddfb53eb194c7ba88334cf436606a01f45fe2 .github/benchmarks/fcr-one-entry-clean-timing/controller.py | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-one-entry-clean-timing/controller.py --verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: fcr-one-entry-clean-timing-qualify-${{ github.sha }}
+          path: ${{ runner.temp }}/fcr-one-entry-clean-timing-qualify-receipts
+          if-no-files-found: error
+          retention-days: 1
