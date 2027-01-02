@@ -1,0 +1,58 @@
+{
+  "base": "c488ccf8c06819e51d739878225f368909c0ad56",
+  "target": "src/query/execution.cpp",
+  "edits": [
+    {
+      "old": "#include \"storage/ordered_probe_test.hpp\"\n",
+      "replacement": "#include \"storage/ordered_probe_test.hpp\"\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n#include \"../../.github/benchmarks/fcr-baseline-focused/observer.hpp\"\n#endif\n"
+    },
+    {
+      "old": "    std::vector<Id> bindings;\n",
+      "replacement": "    std::vector<Id> bindings;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n    void fcr_diagnostic(detail::fcr_diag::Observer* observer) noexcept { fcr_=observer; }\n#endif\n"
+    },
+    {
+      "old": "            if (!next(frame, groups, triple)) {\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n            const bool fcr_found=next(frame, groups, triple);\n            if(fcr_) fcr_->next_result(depth,frame.pattern,fcr_found,stop.stop_requested());\n            if (!fcr_found) {\n#else\n            if (!next(frame, groups, triple)) {\n#endif\n"
+    },
+    {
+      "old": "        if (index == patterns_.size()) return false;\n        frame.pattern = index;\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n        if(index==patterns_.size()&&fcr_)fcr_->no_candidate();\n#endif\n        if (index == patterns_.size()) return false;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n        const auto fcr_depth=static_cast<std::size_t>(&frame-frames_.data());\n        if(fcr_)fcr_->selected(fcr_depth,index,values,bindings);\n#endif\n        frame.pattern = index;\n"
+    },
+    {
+      "old": "        else if (frame.stats) ++frame.stats->group_opens;\n        frame.next_row = 0;\n",
+      "replacement": "        else if (frame.stats) ++frame.stats->group_opens;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n        if(fcr_)fcr_->reset_ok(fcr_depth);\n#endif\n        frame.next_row = 0;\n"
+    },
+    {
+      "old": "    std::optional<Graph::DegreeCache> degrees_;\n};\n",
+      "replacement": "    std::optional<Graph::DegreeCache> degrees_;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n    detail::fcr_diag::Observer* fcr_=nullptr;\n#endif\n};\n"
+    },
+    {
+      "old": "                   bool operator_details = false) {\n    check_cancelled(cancellation);\n",
+      "replacement": "#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n                   bool operator_details = false, detail::fcr_diag::Observer* fcr_observer=nullptr) {\n#else\n                   bool operator_details = false) {\n#endif\n    check_cancelled(cancellation);\n"
+    },
+    {
+      "old": "        if (algorithm) throw std::invalid_argument(\"join profiling requires a basic graph pattern\");\n        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile,\n",
+      "replacement": "        if (algorithm) throw std::invalid_argument(\"join profiling requires a basic graph pattern\");\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n        if(fcr_observer)fcr_observer->algebra_rejected(!storage.on_disk(),storage.has_statistics());\n#endif\n        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile,\n"
+    },
+    {
+      "old": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n",
+      "replacement": "    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n    bool fcr_admitted=false;\n    if(fcr_observer){\n        const auto exact=[&]{\n            if(plan||profile||algorithm||operator_details||workers!=1||selected_workers!=1||\n               reservation.size()!=0||storage.on_disk()||storage.has_statistics()||\n               runtime_strategy!=Strategy::SemiJoin||pair||hub||query.form!=Query::Form::Select||\n               query.group||query.has_dataset_clause()||query.distinct||query.limit||query.offset||\n               !query.order.empty()||!query.aggregates.empty()||!query.group_by.empty()||\n               !query.group_expressions.empty()||!query.having.empty()||query.trailing_values||\n               !query.select_expressions.empty()||!query.construct_template.empty()||\n               !query.describe_iris.empty()||patterns.size()!=4||slots.size()!=4||projection.size()!=4)\n                return false;\n            constexpr std::array<std::string_view,4> names{\"a\",\"b\",\"c\",\"z\"};\n            for(std::size_t i=0;i<4;++i){\n                const auto it=slots.find(names[i]);\n                if(it==slots.end()||it->second!=i||projection[i]!=i||query.projection[i]!=names[i])return false;\n            }\n            constexpr std::array<std::size_t,8> wanted{0,1,0,2,1,2,0,3};\n            std::array<std::size_t,8> actual{};\n            std::array<Id,4> pred{};\n            for(std::size_t i=0;i<4;++i){\n                const auto& p=patterns[i];\n                if(!p[0].variable||p[1].variable||!p[1].constant||!p[2].variable||\n                   p[0].slot==p[2].slot||p[1].constant!=fcr_observer->expected_pred[i])return false;\n                actual[2*i]=p[0].slot;actual[2*i+1]=p[2].slot;pred[i]=p[1].constant;\n                for(std::size_t j=0;j<i;++j)if(pred[j]==pred[i])return false;\n            }\n            if(actual!=wanted)return false;\n            fcr_observer->admit(selected_workers,!storage.on_disk(),storage.has_statistics(),actual,pred);\n            return true;\n        };\n        fcr_admitted=exact();\n        if(!fcr_admitted)fcr_observer->fault();\n    }\n#endif\n"
+    },
+    {
+      "old": "            if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;\n",
+      "replacement": "            if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n            if(fcr_admitted){\n                const auto a=domains.find(0),b=domains.find(1),c=domains.find(2);\n                if(a==domains.end()||b==domains.end()||c==domains.end()||domains.size()!=3||\n                   domains.find(3)!=domains.end())fcr_observer->fault();\n                else {\n                    fcr_observer->reduced(a->second.size(),b->second.size(),c->second.size(),false);\n                    join.fcr_diagnostic(fcr_observer);\n                }\n            }\n#endif\n"
+    },
+    {
+      "old": "void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,\n                            std::size_t workers, std::stop_token cancellation) const {\n",
+      "replacement": "void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,\n                            std::size_t workers, std::stop_token cancellation) const {\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n    auto* fcr_observer=detail::fcr_diag::take();\n    if(fcr_observer)fcr_observer->store_entry(workers);\n#endif\n"
+    },
+    {
+      "old": "    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },\n                  workers, nullptr, nullptr, cancellation);\n    check_cancelled(cancellation);\n",
+      "replacement": "    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n                  workers, nullptr, nullptr, cancellation, {}, false, fcr_observer);\n#else\n                  workers, nullptr, nullptr, cancellation);\n#endif\n    check_cancelled(cancellation);\n"
+    },
+    {
+      "old": "void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,\n                     std::size_t workers, std::stop_token stop) const {\n",
+      "replacement": "void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,\n                     std::size_t workers, std::stop_token stop) const {\n#if defined(TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE) && TRIPLEBIT_DIAGNOSTIC_FCR_BASELINE == 1\n    if(auto* fcr_observer=detail::fcr_diag::take()) fcr_observer->dataset_entry(workers);\n#endif\n"
+    }
+  ]
+}

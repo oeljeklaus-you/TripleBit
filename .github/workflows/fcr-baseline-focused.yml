@@ -1,0 +1,58 @@
+name: FCR baseline diagnostic focused correctness only
+on:
+  push:
+    branches: [validation/fcr-baseline-focused-20270102]
+permissions:
+  contents: read
+concurrency:
+  group: fcr-baseline-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: ${{ github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/validation/fcr-baseline-focused-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact baseline source and guarded diagnostic correctness
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          umask 022
+          export LC_ALL=C.UTF-8
+          test "$(git rev-parse HEAD^)" = c488ccf8c06819e51d739878225f368909c0ad56
+          test "$(git rev-parse HEAD^^{tree})" = 109d22dd74be764bb604a05f738b98ec49ecacb1
+          git diff --check HEAD^ HEAD
+          printf '%s  %s\n' 2a02dd7da857bc534b2ab5138ed6e2d24e36f85d98447837a34ab05c54273fe8 src/query/execution.cpp | sha256sum -c -
+          printf '%s  %s\n' 3133d467a861b170b61b93eda9fd03b1d95da68931df9219b98f18a043a93db8 .github/benchmarks/fcr-baseline-focused/focus.cpp | sha256sum -c -
+          printf '%s  %s\n' e986e328489f8e5e859b601112fe0752cd6a155b22d9437d46fa2824d126d5cb .github/benchmarks/fcr-baseline-focused/DIAGNOSTIC-ONLY-EDITS.json | sha256sum -c -
+          printf '%s  %s\n' bee9cd9f966ff02f8a75bbda3cdc48da73caad54c5f4bf475c072982b284d677 .github/benchmarks/fcr-baseline-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 4bba38e20ae2e425598e0380d9ce78bb778903345835682869d329fb5e9451d8 .github/benchmarks/fcr-baseline-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' c2a17db3eead7b2dc10d06110a8d8fbfde98b8315ced309e3bd88925f93f3314 .github/benchmarks/fcr-baseline-focused/compile.py | sha256sum -c -
+          printf '%s  %s\n' 0108cefb0033f3ca622d4a197bf1b3eca6f64f1eef9c27ed9a6ce2e3dc5c5e55 .github/benchmarks/fcr-baseline-focused/observer.hpp | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-baseline-focused/focused.py --selftest
+          python3 -B .github/benchmarks/fcr-baseline-focused/focused.py
+          (cd "$RUNNER_TEMP/fcr-baseline-focused-correctness" && sha256sum -c SHA256SUMS)
+      - name: Strict bounded synthetic receipt gate
+        id: artifact_gate
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PYTHONOPTIMIZE
+          printf '%s  %s\n' bee9cd9f966ff02f8a75bbda3cdc48da73caad54c5f4bf475c072982b284d677 .github/benchmarks/fcr-baseline-focused/receive.py | sha256sum -c -
+          printf '%s  %s\n' 4bba38e20ae2e425598e0380d9ce78bb778903345835682869d329fb5e9451d8 .github/benchmarks/fcr-baseline-focused/focused.py | sha256sum -c -
+          printf '%s  %s\n' 0108cefb0033f3ca622d4a197bf1b3eca6f64f1eef9c27ed9a6ce2e3dc5c5e55 .github/benchmarks/fcr-baseline-focused/observer.hpp | sha256sum -c -
+          python3 -B .github/benchmarks/fcr-baseline-focused/focused.py --artifact-gate "$RUNNER_TEMP/fcr-baseline-focused-correctness"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() && steps.artifact_gate.outcome == 'success' }}
+        with:
+          name: fcr-baseline-focused-${{ github.sha }}
+          path: ${{ runner.temp }}/fcr-baseline-focused-correctness
+          if-no-files-found: error
+          retention-days: 1
